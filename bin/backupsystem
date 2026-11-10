@@ -84,5 +84,7 @@ source "${BSNG_LIB_DIR}/cmd_doctor.sh"
 source "${BSNG_LIB_DIR}/cmd_config.sh"
 # shellcheck source=../lib/cmd_schedule.sh
 source "${BSNG_LIB_DIR}/cmd_schedule.sh"
+# shellcheck source=../lib/cmd_verify.sh
+source "${BSNG_LIB_DIR}/cmd_verify.sh"
 
 main "$@"

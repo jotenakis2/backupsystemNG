@@ -24,6 +24,8 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 - `init --allow-local` pour assumer explicitement une sauvegarde locale sur `/`,
   `init --reinit` pour déplacer un dépôt sur un autre disque.
 - Contrôle d'espace libre **avant** toute écriture.
+- `verify` : contrôle structurel, lecture d'échantillon, ou empreintes SHA-256
+  complètes (opt-in `--checksums`), code de sortie 10 en cas d'échec.
 - Verrou `flock` : plus d'exécutions concurrentes.
 - Sources absentes : échec du run, aucune suppression (l'ancienne version
   effaçait la sauvegarde spécifique existante).
@@ -52,5 +54,5 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 ### À venir
 
 - TUI basée sur Gum (`backupsystem tui`), avec un menu Planification.
-- Vérification d'intégrité (`verify`) et restauration d'échantillon.
+- Restauration d'échantillon automatique après `verify`.
 - Man page et PKGBUILD.

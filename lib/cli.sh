@@ -56,6 +56,8 @@ parse_args() {
 	OPT_NO_ENABLE=0
 	OPT_NO_SYSTEMCTL=0
 	OPT_UNIT_DIR=${BSNG_UNIT_DIR:-/etc/systemd/system}
+	OPT_CHECKSUMS=0
+	OPT_SAMPLE_ARG=""
 
 	local -a pos=()
 	local arg
@@ -186,6 +188,19 @@ parse_args() {
 		--unit-dir)
 			_need_value "${arg}" "$#"
 			OPT_UNIT_DIR=$2
+			shift 2
+			;;
+		--checksums)
+			OPT_CHECKSUMS=1
+			shift
+			;;
+		--sample=*)
+			OPT_SAMPLE_ARG=${arg#*=}
+			shift
+			;;
+		--sample)
+			_need_value "${arg}" "$#"
+			OPT_SAMPLE_ARG=$2
 			shift 2
 			;;
 		-c | --config)
@@ -431,6 +446,7 @@ COMMANDES
   archive     crée une archive tar.zst d'un snapshot
   push        envoie une archive vers un remote rclone
   delete      supprime sauvegardes, logs ou configuration
+  verify      contrôle l'intégrité d'un snapshot
   schedule    génère et installe les timers systemd (système, root)
   doctor      vérifie l'installation et la destination
   config      affiche / vérifie / modifie la configuration
@@ -451,6 +467,12 @@ OPTIONS GLOBALES
 SAUVEGARDE
   --only PARTS         parties à traiter : full, specific, meta, all
   --tag NAME           suffixe lisible ajouté à l'identifiant du snapshot
+  --checksums          calcule les empreintes SHA-256 du snapshot (plus lent)
+
+VÉRIFICATION
+  --snapshot REF       latest (défaut), identifiant exact ou préfixe unique
+  --checksums          vérifie toutes les empreintes enregistrées
+  --sample N           limite le contrôle à N fichiers (lecture ou empreintes)
 
 INITIALISATION
   --destination DIR    destination à créer et/ou configurer
@@ -529,7 +551,7 @@ main() {
 		printf '%s %s\n' "${BSNG_APP}" "${BSNG_VERSION}"
 		return "${EX_OK}"
 		;;
-	init | backup | restore | list | prune | archive | push | delete | doctor | config | schedule | tui) ;;
+	init | backup | restore | list | prune | archive | push | delete | doctor | config | schedule | verify | tui) ;;
 	*)
 		ui_err "commande inconnue : ${CMD}"
 		usage_full
@@ -549,6 +571,7 @@ main() {
 	doctor) cmd_doctor ;;
 	config) cmd_config ;;
 	schedule) cmd_schedule ;;
+	verify) cmd_verify ;;
 	*) die "${EX_USAGE}" "commande non implémentée : ${CMD}" ;;
 	esac
 }

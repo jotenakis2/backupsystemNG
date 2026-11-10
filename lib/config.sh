@@ -17,6 +17,7 @@ ARCHIVE_COMPRESS
 ARCHIVE_DIR
 BACKUP_FULL
 BACKUP_METADATA
+CHECKSUMS
 DESTINATION
 EMAIL
 EXCLUDE_FULL
@@ -70,6 +71,7 @@ config_defaults() {
 	CFG[EXCLUDE_FULL]="${BSNG_CONFIG_DIR}/exclude-full.txt"
 	CFG[BACKUP_FULL]="true"
 	CFG[BACKUP_METADATA]="true"
+	CFG[CHECKSUMS]="false"
 	CFG[NICENESS]="10"
 	CFG[RSYNC_ARGS_FULL]="-aHAXS"
 	CFG[RSYNC_ARGS_SPECIFIC]="-aH"
@@ -197,7 +199,7 @@ config_validate() {
 		errs+=("${key} doit être un chemin absolu : ${value}")
 	fi
 
-	for key in BACKUP_FULL BACKUP_METADATA; do
+	for key in BACKUP_FULL BACKUP_METADATA CHECKSUMS; do
 		value=${CFG[${key}]:-}
 		if ! is_true "${value}" && ! [[ ${value,,} == "false" || ${value,,} == "non" || ${value,,} == "n" || ${value,,} == "no" || ${value,,} == "off" || ${value} == 0 ]]; then
 			errs+=("${key} doit être vrai ou faux : ${value}")

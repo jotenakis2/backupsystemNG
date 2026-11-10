@@ -17,6 +17,7 @@ mais avec un historique réel, des garde-fous et des tests.
   systemd, processus, disques, empreinte du run).
 - **Rétention** : `--keep-last`, `--keep-daily`, `--keep-weekly`, `--keep-monthly`.
 - **Restauration** d'une partie, d'une source ou d'un chemin précis.
+- **Vérification** : structure, échantillon lu, ou empreintes SHA-256 complètes.
 - **Archive** `tar.zst` + empreinte SHA-256, **envoi rclone** optionnel.
 - **Garde-fous** : identité du dépôt, verrou, contrôle d'espace libre, refus des
   cibles dangereuses, `--dry-run`, codes de sortie exploitables.
@@ -61,6 +62,7 @@ sudo backupsystem init --destination /var/backups --allow-local
 | `restore` | restaure un snapshot, une partie ou un chemin |
 | `list` | snapshots, parties, fichiers (`--json`) |
 | `prune` | applique la politique de rétention |
+| `verify` | contrôle l'intégrité d'un snapshot (structure, empreintes, échantillon) |
 | `archive` | `tar.zst` + `.sha256` d'un snapshot |
 | `push` | envoie l'archive vers un remote rclone |
 | `delete` | supprime sauvegardes, logs, restauration ou configuration |
@@ -159,6 +161,34 @@ montage.
 | 7 | archive / cloud en échec |
 | 8 | verrou occupé |
 | 9 | action annulée |
+| 10 | vérification d'intégrité en échec |
+
+## Vérification
+
+`verify` contrôle un snapshot sans dépendre de l'état actuel des sources :
+
+```bash
+sudo backupsystem verify                              # structure + lecture d'un échantillon
+sudo backupsystem verify --snapshot 2026-11-09T02-00-00Z
+sudo backupsystem verify --checksums                  # toutes les empreintes SHA-256
+sudo backupsystem verify --checksums --sample 200     # 200 empreintes au hasard
+sudo backupsystem verify --json
+```
+
+Trois niveaux :
+
+1. **Structure** : manifeste lisible, `STATUS=success`, parties annoncées
+   réellement présentes.
+2. **Contenu sans empreintes** : lecture réelle de 100 fichiers au hasard —
+   détecte les erreurs d'E/S, les fichiers illisibles, un disque qui commence à
+   lâcher. Ne détecte pas une corruption silencieuse.
+3. **Contenu avec empreintes** : `backup --checksums` (ou `CHECKSUMS="true"`)
+   écrit `checksums.sha256` dans le snapshot ; `verify --checksums` recalcule et
+   compare. C'est le seul mode qui détecte une corruption silencieuse. Coût :
+   une lecture complète du snapshot à chaque sauvegarde — d'où l'opt-in.
+
+Code de sortie `10` si un contrôle échoue, ce qui rend la vérification
+utilisable depuis un timer ou un monitoring.
 
 ## Automatisation : systemd, pas de cron
 

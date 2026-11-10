@@ -15,6 +15,7 @@ readonly EX_RESTORE=6
 readonly EX_CLOUD=7
 readonly EX_LOCKED=8
 readonly EX_CANCELLED=9
+readonly EX_VERIFY=10
 
 BSNG_LOG_FILE=""
 BSNG_LOG_LEVEL=2 # 0 muet, 1 erreurs+warn, 2 info, 3 debug

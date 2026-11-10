@@ -116,6 +116,7 @@ snap_size_bytes() {
 # Arguments nommés : id, status, parts, started, duration, rsync_log.
 snap_write_manifest() {
 	local id=$1 status=$2 parts=$3 started=$4 duration=$5 size_bytes=$6
+	local files=${7:-0} checksums=${8:-no}
 	local dir
 	dir=$(snap_dir "${id}")
 	[[ -d ${dir} ]] || die "${EX_BACKUP}" "dossier de snapshot absent : ${dir}"
@@ -133,6 +134,8 @@ DURATION_S=${duration}
 STATUS=${status}
 PARTS=${parts}
 SIZE_BYTES=${size_bytes}
+FILES=${files}
+CHECKSUMS=${checksums}
 EOF
 
 	local parts_json="" part
@@ -158,7 +161,9 @@ EOF
   "duration_s": ${duration},
   "status": "$(json_escape "${status}")",
   "parts": [${parts_json}],
-  "size_bytes": ${size_bytes}
+  "size_bytes": ${size_bytes},
+  "files": ${files},
+  "checksums": "${checksums}"
 }
 EOF
 	return 0

@@ -180,6 +180,30 @@ backup_meta() {
 	} >"${meta}/run-info.txt"
 }
 
+# Calcule checksums.sha256 à la racine du snapshot (chemins relatifs, triés).
+# Coût : lecture complète du snapshot. À la demande (CHECKSUMS ou --checksums).
+backup_checksums() {
+	local id=$1 dir tmp
+	dir=$(snap_dir "${id}")
+	tmp="${dir}/.checksums.$$.tmp"
+	log_info "calcul des empreintes SHA-256 du snapshot (lecture complète)"
+	if ! (
+		cd "${dir}" &&
+			find . -type f ! -name 'checksums.sha256' ! -name '.checksums.*.tmp' -print0 |
+			sort -z |
+			xargs -0 -r sha256sum
+	) >"${tmp}"; then
+		rm -f -- "${tmp}"
+		log_warn "échec du calcul des empreintes"
+		return 1
+	fi
+	mv -f -- "${tmp}" "${dir}/checksums.sha256"
+	local count
+	count=$(wc -l <"${dir}/checksums.sha256" | tr -d ' ')
+	log_info "empreintes calculées : ${count} fichier(s)"
+	return 0
+}
+
 backup_cleanup_failed() {
 	local id=$1
 	local dir
@@ -277,6 +301,16 @@ cmd_backup() {
 		return "${EX_OK}"
 	fi
 
+	# empreintes facultatives (opt-in : lit tout le snapshot)
+	local checksums="no"
+	if ((rc == 0)) && { ((${OPT_CHECKSUMS:-0} != 0)) || is_true "${CFG[CHECKSUMS]:-false}"; }; then
+		checksums="yes"
+		backup_checksums "${id}" || {
+			rc=$?
+			checksums="failed"
+		}
+	fi
+
 	# logs du run copiés dans le snapshot (utile en cas de restauration)
 	if [[ -d ${dir}/logs ]]; then
 		cp -a -- "${LOG_DIR}/${id}.log" "${dir}/logs/backup.log" 2>/dev/null || true
@@ -290,22 +324,31 @@ cmd_backup() {
 	parts_str=$(printf '%s,' "${done_parts[@]}")
 	parts_str=${parts_str%,}
 
+	local -i files=0
+	if ((rc == 0)); then
+		files=$(find "${dir}" -type f | wc -l | tr -d ' ')
+	fi
+
 	if ((rc != 0)); then
 		local size=0
 		size=$(snap_size_bytes "${id}") || size=0
-		snap_write_manifest "${id}" "failed" "${parts_str}" "${started}" "${duration}" "${size}" || true
+		snap_write_manifest "${id}" "failed" "${parts_str}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" || true
 		backup_cleanup_failed "${id}"
 		die "${EX_BACKUP}" "sauvegarde interrompue : ${LOG_DIR}/${id}.log"
 	fi
 
 	local size
 	size=$(snap_size_bytes "${id}") || size=0
-	snap_write_manifest "${id}" "success" "${parts_str}" "${started}" "${duration}" "${size}"
+	snap_write_manifest "${id}" "success" "${parts_str}" "${started}" "${duration}" "${size}" "${files}" "${checksums}"
 	snap_set_latest "${id}"
 
 	log_ok "snapshot ${id} créé"
 	ui_kv "durée" "${duration}s"
+	ui_kv "fichiers" "${files}"
 	ui_kv "taille apparente" "$(fmt_bytes "${size}")"
+	if [[ ${checksums} == "yes" ]]; then
+		ui_kv "empreintes" "SHA-256 enregistrées"
+	fi
 	ui_kv "log" "${LOG_DIR}/${id}.log"
 
 	if [[ -n ${CFG[EMAIL]:-} ]]; then
