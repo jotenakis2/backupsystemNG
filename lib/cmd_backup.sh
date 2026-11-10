@@ -242,8 +242,16 @@ cmd_backup() {
 	local started
 	started=$(now_utc)
 
-	local id
-	id=$(snap_new_id "${OPT_TAG}")
+	local id base
+	base=$(snap_new_id "${OPT_TAG}")
+	id=${base}
+	# deux exécutions dans la même seconde (test, automatisation) ne doivent
+	# pas se marcher dessus : suffixe incrémental tant que le dossier existe.
+	local -i collision=0
+	while [[ -e $(snap_dir "${id}") ]]; do
+		collision=$((collision + 1))
+		id="${base}-${collision}"
+	done
 	local dir
 	dir=$(snap_dir "${id}")
 	RSYNC_LOG=${LOG_DIR}/${id}.rsync.log
