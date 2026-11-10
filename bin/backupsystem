@@ -8,7 +8,7 @@ set -Eeuo pipefail
 
 BSNG_APP="backupsystemNG"
 BSNG_VERSION="2.0.0-dev"
-BSNG_SCHEMA="1"
+BSNG_SCHEMA="2"
 
 # --- localisation des modules ---------------------------------------------
 _self=${BASH_SOURCE[0]}

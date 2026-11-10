@@ -63,7 +63,6 @@ config_is_known() {
 config_defaults() {
 	CFG=()
 	CFG[DESTINATION]=""
-	CFG[REQUIRE_MOUNTPOINT]="false"
 	CFG[MIN_FREE]="10GiB"
 	CFG[FULL_SOURCE]="/"
 	CFG[SOURCES]="/home"
@@ -167,6 +166,12 @@ config_load() {
 	dir=$(dirname -- "${file}")
 	if [[ -z ${CFG[EXCLUDE_HOME]} ]]; then CFG[EXCLUDE_HOME]="${dir}/exclude-home.txt"; fi
 	if [[ -z ${CFG[EXCLUDE_FULL]} ]]; then CFG[EXCLUDE_FULL]="${dir}/exclude-full.txt"; fi
+
+	# clé obsolète : acceptée pour ne pas casser une configuration existante
+	if [[ -n ${CFG[REQUIRE_MOUNTPOINT]:-} ]] && ((${_WARNED_DEPRECATED:-0} == 0)); then
+		_WARNED_DEPRECATED=1
+		ui_warn "REQUIRE_MOUNTPOINT est obsolète et ignoré : l'empreinte du système de fichiers enregistrée par 'init' la remplace."
+	fi
 	return 0
 }
 
@@ -192,7 +197,7 @@ config_validate() {
 		errs+=("${key} doit être un chemin absolu : ${value}")
 	fi
 
-	for key in REQUIRE_MOUNTPOINT BACKUP_FULL BACKUP_METADATA; do
+	for key in BACKUP_FULL BACKUP_METADATA; do
 		value=${CFG[${key}]:-}
 		if ! is_true "${value}" && ! [[ ${value,,} == "false" || ${value,,} == "non" || ${value,,} == "n" || ${value,,} == "no" || ${value,,} == "off" || ${value} == 0 ]]; then
 			errs+=("${key} doit être vrai ou faux : ${value}")

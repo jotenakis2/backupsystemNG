@@ -30,7 +30,10 @@ parse_args() {
 	OPT_IN_PLACE=0
 	OPT_MKDIR=0
 	OPT_STRICT=0
+	OPT_ALLOW_LOCAL=0
+	OPT_REINIT=0
 	OPT_CONFIG=""
+	OPT_CONFIG_DIR_SET=0
 	OPT_TAG=""
 	OPT_SNAPSHOT="latest"
 	OPT_PART="all"
@@ -112,6 +115,14 @@ parse_args() {
 			OPT_STRICT=1
 			shift
 			;;
+		--allow-local)
+			OPT_ALLOW_LOCAL=1
+			shift
+			;;
+		--reinit)
+			OPT_REINIT=1
+			shift
+			;;
 		-c | --config)
 			_need_value "${arg}" "$#"
 			OPT_CONFIG=$2
@@ -124,12 +135,14 @@ parse_args() {
 		--config-dir=*)
 			BSNG_CONFIG_DIR=${arg#*=}
 			BSNG_CONFIG_FILE=${BSNG_CONFIG_DIR}/backupsystemNG.conf
+			OPT_CONFIG_DIR_SET=1
 			shift
 			;;
 		--config-dir)
 			_need_value "${arg}" "$#"
 			BSNG_CONFIG_DIR=$2
 			BSNG_CONFIG_FILE=${BSNG_CONFIG_DIR}/backupsystemNG.conf
+			OPT_CONFIG_DIR_SET=1
 			shift 2
 			;;
 		--destination=*)
@@ -275,6 +288,13 @@ parse_args() {
 		ARGS=()
 	fi
 
+	# --config FILE sans --config-dir : le répertoire de configuration est
+	# celui du fichier (gabarits, exclusions, logs y sont cohérents).
+	if [[ -n ${OPT_CONFIG} && ${OPT_CONFIG_DIR_SET} == 0 ]]; then
+		BSNG_CONFIG_DIR=$(dirname -- "${OPT_CONFIG}")
+		BSNG_CONFIG_FILE=${OPT_CONFIG}
+	fi
+
 	if ((OPT_HELP != 0)); then
 		CMD=help
 	fi
@@ -365,6 +385,12 @@ OPTIONS GLOBALES
 SAUVEGARDE
   --only PARTS         parties à traiter : full, specific, meta, all
   --tag NAME           suffixe lisible ajouté à l'identifiant du snapshot
+
+INITIALISATION
+  --destination DIR    destination à créer et/ou configurer
+  --allow-local        autorise une destination sur le système de fichiers /
+  --reinit             réenregistre l'empreinte du système de fichiers
+                       (destination déplacée sur un autre disque)
 
 RESTAURATION
   --snapshot REF       latest (défaut), identifiant exact ou préfixe unique

@@ -46,6 +46,12 @@ sudo backupsystem list
 sudo backupsystem restore --snapshot latest --part full --to /mnt/restore
 ```
 
+Sauvegarde locale assumée (même disque, sans montage) :
+
+```bash
+sudo backupsystem init --destination /var/backups --allow-local
+```
+
 ## Commandes
 
 | Commande | Rôle |
@@ -70,7 +76,7 @@ Options globales : `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
 ```
 /mnt/backup/
 ├── .backupsystem/
-│   ├── identity.json       # identité du dépôt (uuid, schéma)
+│   ├── identity.json       # identité du dépôt + empreinte du système de fichiers
 │   ├── lock                # verrou flock
 │   └── logs/               # journaux des runs
 └── <hôte>/
@@ -95,17 +101,42 @@ comme du shell. Voir `share/templates/backupsystemNG.conf` pour le détail.
 Points importants :
 
 - `DESTINATION` : peut être un montage (NAS) **ou** un dossier local.
-- `REQUIRE_MOUNTPOINT="true"` : refuse d'écrire si la destination n'est pas sur
-  un système de fichiers monté. À laisser à `false` pour une sauvegarde locale.
 - `MIN_FREE` : espace libre minimal avant de démarrer, sinon abandon immédiat.
 - `FULL_SOURCE` : `/` en usage normal, un autre chemin pour sauvegarder un
   système monté ailleurs.
 - `SOURCES` : un ou plusieurs dossiers, séparés par des espaces.
 
+### Destination : l'empreinte du système de fichiers
+
+`init` enregistre dans `.backupsystem/identity.json` l'UUID du système de
+fichiers, son point de montage et son device. À chaque exécution, ces valeurs
+sont comparées à la réalité :
+
+- montage absent → l'UUID (ou le device) ne correspond plus → **refus** ;
+- disque remplacé ou `init` fait alors que le volume n'était pas monté → **refus** ;
+- destination déplacée volontairement sur un autre disque → `init --reinit`.
+
+L'intention est donc déclarée **une seule fois**, au moment de l'init :
+
+```bash
+# NAS / disque externe : le volume doit être monté
+sudo backupsystem init --destination /mnt/backup
+
+# dossier local sur /, assumé (même disque que le système)
+sudo backupsystem init --destination /var/backups --allow-local
+```
+
+Il n'y a plus de booléen `REQUIRE_MOUNTPOINT` à régler : le contrôle de montage
+est déduit de l'empreinte enregistrée. Sur un système de fichiers sans UUID
+(tmpfs, NFS/CIFS, exFAT), la comparaison porte sur le device et le point de
+montage.
+
 ## Sécurité et robustesse
 
 - Aucune suppression de sauvegarde n'est un effet de bord : si une source
   disparaît, le run échoue et **rien n'est supprimé**.
+- Empreinte du système de fichiers enregistrée à l'init : un montage absent ou
+  un disque différent est refusé avant toute écriture.
 - `--delete` ne s'applique qu'au snapshot en cours : l'historique est intact.
 - Verrou `flock` : deux exécutions simultanées sont impossibles.
 - Destination non initialisée, montage absent, espace insuffisant, source dans

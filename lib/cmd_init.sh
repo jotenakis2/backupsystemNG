@@ -92,7 +92,28 @@ cmd_init() {
 		die "${EX_PREFLIGHT}" "destination non inscriptible : ${DEST_RAW}"
 	fi
 
-	dest_init_identity "${DEST_META}"
+	# --- empreinte du système de fichiers ---------------------------------
+	dest_fs_read "${DEST_RAW}" || die "${EX_PREFLIGHT}" "impossible de déterminer le système de fichiers de ${DEST_RAW}."
+	local kind="mounted"
+	if [[ ${DEST_FS_MOUNT} == "/" ]]; then
+		if ((${OPT_ALLOW_LOCAL:-0} == 0)); then
+			die "${EX_PREFLIGHT}" "destination sur le système de fichiers racine (${DEST_RAW} → /). Monter le volume attendu, ou assumer explicitement une sauvegarde locale avec --allow-local."
+		fi
+		kind="local"
+	fi
+
+	if dest_is_initialized && ((${OPT_REINIT:-0} == 0)); then
+		# l'identité existante doit correspondre, sinon --reinit est requis
+		dest_verify_identity
+		log_info "destination déjà initialisée : identité et système de fichiers conservés"
+	else
+		local force=0
+		if dest_is_initialized; then
+			force=1
+		fi
+		dest_write_identity "${DEST_META}" "${kind}" "${force}"
+	fi
+
 	mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
 	chmod 700 -- "${DEST_META}" "${LOG_DIR}" 2>/dev/null || true
 

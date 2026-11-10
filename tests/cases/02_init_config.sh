@@ -39,8 +39,15 @@ printf 'ligne invalide\n' >>"${CONF}"
 run_capture bsng config check
 assert_eq "3" "${RC}" "ligne invalide => code 3"
 
-# --- doctor --------------------------------------------------------------
+# --- ancienne clé obsolète : acceptée, avertissement seulement ------------
 sed -i '/CLE_INCONNUE/d;/ligne invalide/d' "${CONF}"
+printf 'REQUIRE_MOUNTPOINT="true"\n' >>"${CONF}"
+run_capture bsng config check
+assert_eq "0" "${RC}" "clé obsolète acceptée"
+assert_contains "obsolète" "${OUTPUT}" "avertissement de dépréciation"
+
+# --- doctor --------------------------------------------------------------
+sed -i '/REQUIRE_MOUNTPOINT/d' "${CONF}"
 run_capture bsng doctor
 assert_eq "0" "${RC}" "doctor doit être vert"
 

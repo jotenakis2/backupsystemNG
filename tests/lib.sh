@@ -74,7 +74,6 @@ sandbox_init() {
 	"${BSNG_BIN}" --no-color init --config-dir "${CFG_DIR}" --destination "${DEST}" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set FULL_SOURCE "${ROOT_SRC}" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set SOURCES "${HOME_SRC}" >/dev/null
-	"${BSNG_BIN}" --no-color --config "${CONF}" config set REQUIRE_MOUNTPOINT "false" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set MIN_FREE "1M" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set EMAIL "" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set EXCLUDE_FULL "${CFG_DIR}/exclude-full.txt" >/dev/null

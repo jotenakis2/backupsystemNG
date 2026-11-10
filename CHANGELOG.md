@@ -16,9 +16,11 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Robustesse
 
-- Identité de dépôt obligatoire (`init`) : plus d'écriture silencieuse sur un
-  montage absent.
-- `REQUIRE_MOUNTPOINT` optionnel : sauvegarde locale possible sans faux positif.
+- Empreinte du système de fichiers enregistrée par `init` (UUID, point de
+  montage, device) et revérifiée à chaque exécution : plus d'écriture
+  silencieuse sur un montage absent ou un disque différent.
+- `init --allow-local` pour assumer explicitement une sauvegarde locale sur `/`,
+  `init --reinit` pour déplacer un dépôt sur un autre disque.
 - Contrôle d'espace libre **avant** toute écriture.
 - Verrou `flock` : plus d'exécutions concurrentes.
 - Sources absentes : échec du run, aucune suppression (l'ancienne version

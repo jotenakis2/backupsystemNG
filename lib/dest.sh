@@ -1,8 +1,8 @@
 # shellcheck enable=all
 # shellcheck shell=bash
 #
-# Destination : identité du dépôt, verrou, contrôles de montage / espace /
-# recouvrement, puis préflight commun aux commandes de sauvegarde.
+# Destination : identité du dépôt, empreinte du système de fichiers, verrou,
+# contrôles d'espace / recouvrement, puis préflight commun aux sauvegardes.
 
 DEST_RAW=""
 DEST_META=""
@@ -47,9 +47,92 @@ dest_identity_value() {
 	file=$(dest_identity_file)
 	[[ -f ${file} ]] || return 1
 	local value
-	value=$(sed -n "s/^[[:space:]]*\"${key}\":[[:space:]]*\"\{0,1\}\([^\",]*\)\"\{0,1\},\{0,1\}$/\1/p" "${file}" | head -n1)
-	[[ -n ${value} ]] || return 1
+	# valeur = tout ce qui suit le premier ':' (les valeurs peuvent contenir
+	# elles-mêmes des ':', ex. device NFS "serveur:/export"), puis on retire
+	# la virgule finale et les guillemets englobants.
+	value=$(awk -v k="\"${key}\"" '
+		index($0, k) {
+			line = $0
+			sub(/^[^:]*:[[:space:]]*/, "", line)
+			sub(/,[[:space:]]*$/, "", line)
+			gsub(/^"|"$/, "", line)
+			print line
+			exit
+		}' "${file}")
+	if [[ -z ${value} && ${key} != "fs_uuid" && ${key} != "device" ]]; then
+		return 1
+	fi
 	printf '%s\n' "${value}"
+}
+
+# Lit l'empreinte du système de fichiers qui porte un chemin.
+# Résultat dans DEST_FS_MOUNT / DEST_FS_UUID / DEST_FS_DEVICE.
+DEST_FS_MOUNT=""
+DEST_FS_UUID=""
+DEST_FS_DEVICE=""
+dest_fs_read() {
+	local path=$1
+	DEST_FS_MOUNT=""
+	DEST_FS_UUID=""
+	DEST_FS_DEVICE=""
+	[[ -e ${path} ]] || return 1
+	DEST_FS_MOUNT=$(findmnt -n -o TARGET -T "${path}" 2>/dev/null) || return 1
+	DEST_FS_UUID=$(findmnt -n -o UUID -T "${path}" 2>/dev/null) || DEST_FS_UUID=""
+	DEST_FS_DEVICE=$(findmnt -n -o SOURCE -T "${path}" 2>/dev/null) || DEST_FS_DEVICE=""
+	[[ -n ${DEST_FS_MOUNT} ]] || return 1
+	return 0
+}
+
+# Vrai si la destination est posée sur le système de fichiers racine.
+dest_is_on_root_fs() {
+	dest_fs_read "${DEST_RAW}" || return 1
+	[[ ${DEST_FS_MOUNT} == "/" ]]
+}
+
+# Empreinte enregistrée dans identity.json.
+# Résultat dans ID_FS_UUID / ID_FS_MOUNT / ID_FS_DEVICE / ID_KIND.
+ID_FS_UUID=""
+ID_FS_MOUNT=""
+ID_FS_DEVICE=""
+ID_KIND=""
+dest_identity_fs() {
+	ID_FS_UUID=$(dest_identity_value fs_uuid) || ID_FS_UUID=""
+	ID_FS_MOUNT=$(dest_identity_value mountpoint) || ID_FS_MOUNT=""
+	ID_FS_DEVICE=$(dest_identity_value device) || ID_FS_DEVICE=""
+	ID_KIND=$(dest_identity_value kind) || ID_KIND=""
+	return 0
+}
+
+# Compare l'empreinte enregistrée à celle du moment. Le contrôle porte sur le
+# système de fichiers, pas sur le chemin : un montage absent, un disque
+# remplacé ou un init fait hors montage sont détectés ici.
+dest_verify_fs() {
+	local rec_uuid=${ID_FS_UUID} rec_mount=${ID_FS_MOUNT} rec_dev=${ID_FS_DEVICE}
+	if ! dest_fs_read "${DEST_RAW}"; then
+		die "${EX_PREFLIGHT}" "destination inaccessible : ${DEST_RAW} (montage absent ?)."
+	fi
+
+	if [[ -n ${rec_uuid} ]]; then
+		if [[ -z ${DEST_FS_UUID} ]]; then
+			die "${EX_PREFLIGHT}" "le système de fichiers de ${DEST_RAW} ne fournit plus d'UUID (${DEST_FS_DEVICE}) : la destination attendue est introuvable. Si le déplacement est volontaire : 'backupsystem init --reinit'."
+		fi
+		if [[ ${rec_uuid} != "${DEST_FS_UUID}" ]]; then
+			die "${EX_PREFLIGHT}" "mauvais système de fichiers pour ${DEST_RAW} : attendu uuid ${rec_uuid}, trouvé ${DEST_FS_UUID} sur ${DEST_FS_DEVICE}. Montage absent ou disque différent. Si le déplacement est volontaire : 'backupsystem init --reinit'."
+		fi
+		log_debug "système de fichiers vérifié : uuid ${DEST_FS_UUID} (${DEST_FS_DEVICE})"
+		return 0
+	fi
+
+	# Certains systèmes de fichiers (tmpfs, NFS/CIFS sans UUID, exFAT) n'ont
+	# pas d'UUID : on compare alors le device et le point de montage.
+	if [[ -n ${rec_dev} && ${rec_dev} != "${DEST_FS_DEVICE}" ]]; then
+		die "${EX_PREFLIGHT}" "mauvais système de fichiers pour ${DEST_RAW} : attendu ${rec_dev}, trouvé ${DEST_FS_DEVICE}."
+	fi
+	if [[ -n ${rec_mount} && ${rec_mount} != "${DEST_FS_MOUNT}" ]]; then
+		die "${EX_PREFLIGHT}" "mauvais point de montage pour ${DEST_RAW} : attendu ${rec_mount}, trouvé ${DEST_FS_MOUNT}. Montage absent ?"
+	fi
+	log_debug "système de fichiers vérifié (sans uuid) : ${DEST_FS_DEVICE} sur ${DEST_FS_MOUNT}"
+	return 0
 }
 
 dest_verify_identity() {
@@ -61,7 +144,7 @@ dest_verify_identity() {
 	uuid=$(dest_identity_value uuid) || uuid=""
 	host=$(dest_identity_value hostname) || host=""
 	if [[ ${schema} != "${BSNG_SCHEMA}" ]]; then
-		die "${EX_PREFLIGHT}" "destination incompatible : schéma ${schema:-absent}, attendu ${BSNG_SCHEMA}."
+		die "${EX_PREFLIGHT}" "destination incompatible : schéma ${schema:-absent}, attendu ${BSNG_SCHEMA}. Relancer 'backupsystem init --reinit'."
 	fi
 	if [[ -z ${uuid} ]]; then
 		die "${EX_PREFLIGHT}" "identité de destination illisible (${DEST_META}/identity.json)."
@@ -69,31 +152,60 @@ dest_verify_identity() {
 	if [[ -n ${host} && ${host} != "${HOST_RAW}" ]]; then
 		log_warn "la destination a été initialisée par '${host}', hôte courant '${HOST_RAW}'."
 	fi
+	dest_identity_fs
+	dest_verify_fs
 	return 0
 }
 
-dest_init_identity() {
-	local dir=$1
+# Écrit (ou met à jour) l'identité. Conserve l'uuid existant.
+# $1 répertoire .backupsystem, $2 kind (mounted|local), $3 force (0/1)
+dest_write_identity() {
+	local dir=$1 kind=$2 force=${3:-0}
 	local identity=${dir}/identity.json
 	mkdir -p -- "${dir}"
-	if [[ -f ${identity} ]]; then
-		return 0
-	fi
+
 	local uuid created
-	uuid=$(cat /proc/sys/kernel/random/uuid)
+	uuid=""
+	if [[ -f ${identity} ]]; then
+		uuid=$(dest_identity_value uuid) || uuid=""
+	fi
+	if [[ -z ${uuid} ]]; then
+		uuid=$(cat /proc/sys/kernel/random/uuid)
+	fi
 	created=$(now_utc)
-	cat >"${identity}" <<EOF
+	if [[ -f ${identity} ]]; then
+		created=$(dest_identity_value created_utc) || created=$(now_utc)
+	fi
+
+	dest_fs_read "${DEST_RAW}" || true
+	cat >"${identity}.tmp" <<EOF
 {
   "schema": ${BSNG_SCHEMA},
-  "uuid": "${uuid}",
-  "hostname": "${HOST_RAW}",
-  "created_utc": "${created}",
-  "tool": "${BSNG_APP}",
-  "version": "${BSNG_VERSION}"
+  "uuid": "$(json_escape "${uuid}")",
+  "hostname": "$(json_escape "${HOST_RAW}")",
+  "created_utc": "$(json_escape "${created}")",
+  "fs_uuid": "$(json_escape "${DEST_FS_UUID}")",
+  "mountpoint": "$(json_escape "${DEST_FS_MOUNT}")",
+  "device": "$(json_escape "${DEST_FS_DEVICE}")",
+  "kind": "$(json_escape "${kind}")",
+  "tool": "$(json_escape "${BSNG_APP}")",
+  "version": "$(json_escape "${BSNG_VERSION}")"
 }
 EOF
+	mv -f -- "${identity}.tmp" "${identity}"
 	chmod 600 -- "${identity}"
-	log_info "identité créée : ${identity} (uuid ${uuid})"
+	if ((force != 0)); then
+		log_info "identité mise à jour : ${identity}"
+	else
+		log_info "identité créée : ${identity} (uuid ${uuid})"
+	fi
+	ui_kv "système de fichiers" "${DEST_FS_DEVICE:-?} sur ${DEST_FS_MOUNT:-?} (uuid ${DEST_FS_UUID:-aucun})"
+	return 0
+}
+
+# Ancien nom conservé pour la compatibilité interne.
+dest_init_identity() {
+	dest_write_identity "$@"
 }
 
 # Verrou exclusif non bloquant sur le dépôt. Échoue proprement si occupé.
@@ -121,19 +233,6 @@ dest_mount_target() {
 	target=$(findmnt -n -o TARGET -T "${path}" 2>/dev/null) || return 1
 	[[ -n ${target} ]] || return 1
 	printf '%s\n' "${target}"
-}
-
-# La destination doit être sur un système de fichiers distinct de /.
-dest_require_mountpoint() {
-	local target
-	target=$(dest_mount_target "${DEST_RAW}") || {
-		die "${EX_PREFLIGHT}" "impossible de déterminer le point de montage de ${DEST_RAW}."
-	}
-	if [[ ${target} == "/" ]]; then
-		die "${EX_PREFLIGHT}" "${DEST_RAW} n'est pas sur un système de fichiers monté (cible ${target}) : montage absent ? Utiliser REQUIRE_MOUNTPOINT=\"false\" pour une sauvegarde locale assumée."
-	fi
-	log_debug "point de montage de la destination : ${target}"
-	return 0
 }
 
 dest_free_bytes() {
@@ -202,10 +301,6 @@ dest_preflight() {
 	read -r -a parts <<<"${OPT_PARTS:-full specific meta}"
 
 	dest_verify_identity
-
-	if is_true "${CFG[REQUIRE_MOUNTPOINT]}"; then
-		dest_require_mountpoint
-	fi
 
 	if [[ ! -w ${DEST_RAW} ]]; then
 		die "${EX_PREFLIGHT}" "destination non inscriptible : ${DEST_RAW}"

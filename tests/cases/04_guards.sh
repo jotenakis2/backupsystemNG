@@ -49,14 +49,39 @@ assert_eq "8" "${RC}" "verrou occupé => code 8"
 kill "${holder}" 2>/dev/null || true
 wait "${holder}" 2>/dev/null || true
 
-# --- montage requis -------------------------------------------------------
-target=$(findmnt -n -o TARGET -T "${DEST}" 2>/dev/null) || target=""
-if [[ ${target} == "/" ]]; then
-	bsng config set REQUIRE_MOUNTPOINT "true" >/dev/null
+# --- empreinte du système de fichiers ------------------------------------
+IDENTITY="${DEST}/.backupsystem/identity.json"
+cp -a -- "${IDENTITY}" "${TS}/identity.bak"
+fs_uuid=$(sed -n 's/.*"fs_uuid": "\(.*\)".*/\1/p' "${IDENTITY}")
+
+if [[ -n ${fs_uuid} ]]; then
+	sed -i 's/"fs_uuid": "[^"]*"/"fs_uuid": "deadbeef-0000"/' "${IDENTITY}"
 	run_capture bsng backup --only full
-	assert_eq "4" "${RC}" "montage absent => code 4"
-	assert_contains "montage absent" "${OUTPUT}" "message montage"
-	bsng config set REQUIRE_MOUNTPOINT "false" >/dev/null
+	assert_eq "4" "${RC}" "empreinte fs modifiée => code 4"
+	assert_contains "système de fichiers" "${OUTPUT}" "message système de fichiers"
+	assert_contains "--reinit" "${OUTPUT}" "message de remise à zéro"
+else
+	# systèmes de fichiers sans uuid (tmpfs, NFS/CIFS, exFAT) : device + montage
+	sed -i 's/"device": "[^"]*"/"device": "faux-device"/' "${IDENTITY}"
+	run_capture bsng backup --only full
+	assert_eq "4" "${RC}" "device modifié => code 4"
+	assert_contains "système de fichiers" "${OUTPUT}" "message système de fichiers"
+fi
+cp -a -- "${TS}/identity.bak" "${IDENTITY}"
+
+# --- init --reinit réenregistre l'empreinte ------------------------------
+sed -i 's/"device": "[^"]*"/"device": "faux-device"/;s/"fs_uuid": "[^"]*"/"fs_uuid": "deadbeef-0000"/' "${IDENTITY}"
+run_capture bsng init --reinit
+assert_eq "0" "${RC}" "init --reinit"
+run_capture bsng backup --only full
+assert_eq "0" "${RC}" "backup après reinit"
+
+# --- destination sur / : refusée sans --allow-local ----------------------
+target=$(findmnt -n -o TARGET -T "${TS}" 2>/dev/null) || target=""
+if [[ ${target} == "/" ]]; then
+	run_capture "${BSNG_BIN}" --no-color init --config-dir "${TS}/etc2" --destination "${TS}/local-dest"
+	assert_eq "4" "${RC}" "destination sur / sans --allow-local => code 4"
+	assert_contains "allow-local" "${OUTPUT}" "message allow-local"
 fi
 
 # --- chevauchement destination/source ------------------------------------

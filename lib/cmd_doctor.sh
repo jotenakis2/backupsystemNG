@@ -83,19 +83,30 @@ cmd_doctor() {
 		else
 			_doc_row FAIL "destination" "absente : ${dest}"
 		fi
-		if is_true "${CFG[REQUIRE_MOUNTPOINT]}"; then
-			local target
-			if target=$(dest_mount_target "${dest}"); then
-				if [[ ${target} == "/" ]]; then
-					_doc_row FAIL "montage" "REQUIRE_MOUNTPOINT=true mais ${dest} est sur /"
+		if dest_is_initialized; then
+			dest_identity_fs
+			local rec_uuid=${ID_FS_UUID} rec_dev=${ID_FS_DEVICE} rec_mount=${ID_FS_MOUNT} rec_kind=${ID_KIND}
+			if dest_fs_read "${dest}"; then
+				local cur_uuid=${DEST_FS_UUID} cur_dev=${DEST_FS_DEVICE} cur_mount=${DEST_FS_MOUNT}
+				if [[ -n ${rec_uuid} ]]; then
+					if [[ ${rec_uuid} == "${cur_uuid}" ]]; then
+						_doc_row OK "système de fichiers" "uuid ${cur_uuid} (${cur_dev} sur ${cur_mount})"
+					else
+						_doc_row FAIL "système de fichiers" "enregistré ${rec_uuid}, trouvé ${cur_uuid:-aucun} (${cur_dev} sur ${cur_mount})"
+					fi
 				else
-					_doc_row OK "montage" "cible ${target}"
+					if [[ ${rec_dev} == "${cur_dev}" && ${rec_mount} == "${cur_mount}" ]]; then
+						_doc_row OK "système de fichiers" "${cur_dev} sur ${cur_mount} (sans uuid)"
+					else
+						_doc_row FAIL "système de fichiers" "enregistré ${rec_dev} sur ${rec_mount}, trouvé ${cur_dev} sur ${cur_mount}"
+					fi
+				fi
+				if [[ ${rec_kind} == "local" ]]; then
+					_doc_row WARN "destination locale" "sauvegarde sur le même système de fichiers que /"
 				fi
 			else
-				_doc_row FAIL "montage" "indéterminable"
+				_doc_row FAIL "système de fichiers" "illisible pour ${dest}"
 			fi
-		else
-			_doc_row OK "montage" "non requis (REQUIRE_MOUNTPOINT=false)"
 		fi
 		if dest_is_initialized; then
 			_doc_row OK "identité" "$(dest_identity_value uuid || printf '?')"
