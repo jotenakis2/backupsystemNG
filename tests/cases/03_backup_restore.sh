@@ -67,6 +67,16 @@ run_capture bsng restore --snapshot "${id1}" --part full --to relatif
 assert_eq "2" "${RC}" "cible relative => code usage"
 assert_contains "doit être absolu" "${OUTPUT}" "message de cible relative"
 
+# --- restauration : --delete refusé, aucune suppression côté cible ------
+mkdir -p -- "${TS}/restore-nodelete"
+printf 'ancien\n' >"${TS}/restore-nodelete/extra.txt"
+run_capture bsng restore --snapshot "${id1}" --part full --to "${TS}/restore-nodelete" --delete
+assert_eq "2" "${RC}" "restore --delete refusé"
+assert_contains "--delete n'est pas supporté en restauration" "${OUTPUT}" "message restore --delete"
+run_capture bsng restore --snapshot "${id1}" --part full --to "${TS}/restore-nodelete"
+assert_eq "0" "${RC}" "restauration sans --delete"
+assert_exists "${TS}/restore-nodelete/extra.txt" "absence de suppression en restauration"
+
 # --- list ----------------------------------------------------------------
 run_capture bsng list snapshots
 assert_eq "0" "${RC}" "list snapshots"

@@ -51,12 +51,6 @@ restore_tree() {
 		die "${EX_PREFLIGHT}" "partie absente du snapshot : ${src}"
 	fi
 	local -a args=(-aHAX --numeric-ids --stats)
-	if ((${OPT_DELETE:-0} != 0)); then
-		if [[ ${dest} == "/" ]]; then
-			die "${EX_PREFLIGHT}" "--delete est interdit lors d'une restauration vers /."
-		fi
-		args+=(--delete)
-	fi
 	if ((${OPT_PROGRESS:-0} != 0)); then
 		args+=(--info=progress2)
 	fi
@@ -88,9 +82,6 @@ restore_one() {
 		die "${EX_PREFLIGHT}" "chemin absent du snapshot : ${rel}"
 	fi
 	local -a args=(-aHAX --numeric-ids -R)
-	if ((${OPT_DELETE:-0} != 0)); then
-		die "${EX_USAGE}" "--delete ne peut pas être combiné avec --only."
-	fi
 	log_info "restauration ciblée : ${rel} → ${dest}/"
 	local rc=0
 	run_cmd "${RESTORE_LOG}" "restauration de ${rel}" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${part_root}/./${rel}" "${dest}/" || rc=$?
@@ -105,6 +96,9 @@ cmd_restore() {
 	ctx_load
 	dest_verify_identity
 
+	if ((${OPT_DELETE:-0} != 0)); then
+		die "${EX_USAGE}" "--delete n'est pas supporté en restauration ; il l'est uniquement en sauvegarde"
+	fi
 	if [[ -n ${OPT_ONLY:-} && ${OPT_PART} != "full" ]]; then
 		die "${EX_USAGE}" "--only nécessite --part full (le chemin est relatif à la racine du snapshot complet)."
 	fi

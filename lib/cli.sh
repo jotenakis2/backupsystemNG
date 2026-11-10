@@ -502,7 +502,6 @@ RESTAURATION
   --source DIR         source précise pour --part specific
   --to DIR             dossier de restauration
   --only PATH          restaure un seul chemin
-  --delete             supprime les fichiers absents du snapshot
   --mkdir              crée le dossier de restauration
   --in-place           autorise --to /
 

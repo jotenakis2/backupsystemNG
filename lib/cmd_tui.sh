@@ -250,9 +250,6 @@ _tui_restore() {
 	if _tui_confirm "Créer le dossier de restauration s'il manque ?"; then
 		args+=(--mkdir)
 	fi
-	if _tui_confirm "Supprimer les fichiers absents du snapshot (--delete) ?"; then
-		args+=(--delete)
-	fi
 
 	_tui_say "Commande : backupsystem ${args[*]}"
 	if ! _tui_confirm "Restaurer maintenant ?"; then

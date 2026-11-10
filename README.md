@@ -151,7 +151,7 @@ montage.
   disparaît, le run échoue et **rien n'est supprimé**.
 - Empreinte du système de fichiers enregistrée à l'init : un montage absent ou
   un disque différent est refusé avant toute écriture.
-- `--delete` ne s'applique qu'au snapshot en cours : l'historique est intact.
+- `--delete` de rsync ne s'applique qu'au snapshot en cours pendant la sauvegarde : l'historique est intact. La restauration ne supporte pas `--delete`.
 - Verrou `flock` : deux exécutions simultanées sont impossibles.
 - Destination non initialisée, montage absent, espace insuffisant, source dans
   la destination : refus explicite avec code de sortie dédié.
@@ -194,7 +194,7 @@ dupliquée : chaque choix appelle la commande correspondante) :
 󰒓  backupsystemNG 2.0.0 — machine
 ╭──────────────────────────────────────╮
 │   Sauvegarder                        │  choix des parties, tag, empreintes, dry-run
-│   Restaurer                          │  snapshot, partie, source, cible, --delete
+│   Restaurer                          │  snapshot, partie, source, cible
 │   Snapshots                          │  tableau : id, statut, taille, fichiers, latest
 │   Vérifier                           │  structure, empreintes complètes ou échantillon
 │   Élaguer                            │  politique modifiable + aperçu avant suppression
