@@ -360,7 +360,7 @@ parse_args() {
 			shift 2
 			;;
 		-*)
-			die "${EX_USAGE}" "option inconnue : ${arg} (voir --help)"
+			die "${EX_USAGE}" "option inconnue : ${arg} (voir --help ; les options de l'ancienne CLI ont été retirées, migrer vers les commandes modernes)"
 			;;
 		*)
 			pos+=("${arg}")
@@ -522,21 +522,6 @@ ARCHIVE / CLOUD
   --output DIR         dossier de sortie de l'archive
   --archive FILE       archive à envoyer
   --remote REMOTE      destination rclone (ex. PCloud:backups)
-
-ÉQUIVALENCES AVEC L'ANCIENNE VERSION
-  -D                  → delete backups
-  -k                  → delete specific
-  -K                  → delete full
-  -B                  → delete restore
-  -d                  → delete logs
-  -S                  → delete config
-  -E                  → delete all
-  -R                  → restore --part all
-  -C                  → backup --only specific,meta
-  -H                  → backup --only full,meta
-  -a                  → backup puis archive
-  -A                  → archive puis push
-  -W                  → supprimé volontairement (le script ne s'auto-détruit plus)
 
 Codes de sortie : 0 ok, 1 échec inattendu, 2 usage, 3 config, 4 préflight,
 5 sauvegarde, 6 restauration, 7 archive/cloud, 8 verrou occupé, 9 annulé,

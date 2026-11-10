@@ -82,4 +82,14 @@ run_capture bsng delete config --yes
 assert_eq "0" "${RC}" "delete config avec configuration cassée"
 assert_missing "${CONF}"
 
+# --- suppression des alias de l'ancienne CLI -----------------------------
+run_capture bsng --help
+assert_eq "0" "${RC}" "help"
+if [[ ${OUTPUT} == *"ÉQUIVALENCES AVEC L'ANCIENNE VERSION"* ]]; then
+	fail "les équivalences de l'ancienne CLI ne doivent plus être documentées"
+fi
+run_capture bsng -R
+assert_eq "2" "${RC}" "option ancienne inconnue => usage"
+assert_contains "migrer vers les commandes modernes" "${OUTPUT}" "message de migration"
+
 printf 'audit : ok\n'

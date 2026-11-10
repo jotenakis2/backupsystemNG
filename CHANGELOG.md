@@ -7,7 +7,8 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 ### Conception
 
 - Sauvegardes par **snapshots** (`--link-dest`) au lieu d'un miroir écrasé :
-  historique conservé, `--delete` non destructeur.
+  historique conservé, suppression limitée au snapshot en cours lors de la
+  sauvegarde.
 - Arborescence `<destination>/<hôte>/snapshots/<id>/{full,specific,meta,logs}`.
 - Configuration `KEY=VALUE` **sans `source`/`eval`**, validée par schéma.
 - Modules séparés (`lib/`), point d'entrée unique, installation `make install`.
@@ -51,6 +52,28 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 - Option `-W` (auto-suppression du script).
 - Mode démon rsyncd (incomplet ; préférer un montage ou SSH).
 - Fichiers temporaires dans `/tmp`.
+- Option `--delete` de la restauration (refusée explicitement ; la suppression
+  pendant la sauvegarde reste limitée au snapshot en cours).
+- Aliases de l'ancienne CLI (`-D/-k/-K/-B/-d/-S/-E/-R/-C/-H/-a/-A/-W`) :
+  rupture, les scripts hérités doivent être migrés vers les commandes modernes
+  (`delete`, `restore --part all`, `backup --only`, `archive`, `push`).
+- Clé de configuration `ARCHIVE_COMPRESS` : l'archiveur est figé sur
+  `zstd -T0 -10` ; une clé obsolète encore présente est ignorée avec
+  avertissement, sans échec, et n'est jamais utilisée.
+
+### Correctifs
+
+- Archive : archiveur unique figé (`zstd -T0 -10`) pour supprimer toute
+  injection via la configuration ; extension `.tar.zst` toujours cohérente.
+- Restauration : `--delete` n'est plus accepté ; la restauration ne supprime
+  jamais de fichiers.
+- Sauvegarde/rétention : statuts à trois niveaux (`success`,
+  `success_warnings` pour rsync 23/24, `failed`) avec `WARNINGS` et
+  `WARNING_CODES` dans le manifeste ; seuls les snapshots sains sont
+  conservables, l'élagage refuse de ne laisser aucun snapshot sain et avertit
+  si seuls des `success_warnings` restent.
+- Aide et documentation : suppression des équivalences de l'ancienne CLI et
+  message d'option inconnue orientant vers la migration.
 
 ### Audit interne (avant première utilisation)
 

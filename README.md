@@ -272,27 +272,6 @@ utilisés au moment de l'installation. Pour un test sans toucher à systemd :
 La TUI (`backupsystem tui`, à venir) exposera ces mêmes actions dans un menu
 « Planification ».
 
-## Migration depuis backupsystem 1.4.x
-
-| Ancienne option | Nouvelle commande |
-|---|---|
-| `-D` | `delete backups` |
-| `-k` | `delete specific` |
-| `-K` | `delete full` |
-| `-B` | `delete restore` |
-| `-d` | `delete logs` |
-| `-S` | `delete config` |
-| `-E` | `delete all` |
-| `-R` | `restore --part all` |
-| `-C` | `backup --only specific,meta` |
-| `-H` | `backup --only full,meta` |
-| `-a` | `backup` puis `archive` |
-| `-A` | `archive` puis `push` |
-| `-W` | supprimé (le script ne s'auto-détruit plus) |
-
-La configuration 1.4 n'est pas reprise automatiquement : `init` génère un
-nouveau modèle, les snapshots sont refaits (aucune migration binaire).
-
 ## Limites connues
 
 - Les chemins **source** contenant des espaces ne sont pas exprimables dans
