@@ -25,6 +25,7 @@ unset _self _self_dir
 
 BSNG_LIB_DIR=""
 _candidates=(
+	"${BSNG_BIN_DIR}/../lib/backupsystemNG"
 	"${BSNG_BIN_DIR}/../lib"
 	"/usr/local/lib/backupsystemNG"
 	"/usr/lib/backupsystemNG"
@@ -43,7 +44,7 @@ if [[ -z ${BSNG_LIB_DIR} ]]; then
 fi
 
 BSNG_SHARE_DIR=""
-for _candidate in "${BSNG_LIB_DIR}/../share/backupsystemNG" "${BSNG_LIB_DIR}/../share" "/usr/local/share/backupsystemNG" "/usr/share/backupsystemNG"; do
+for _candidate in "${BSNG_BIN_DIR}/../share/backupsystemNG" "${BSNG_LIB_DIR}/../share/backupsystemNG" "${BSNG_LIB_DIR}/../share" "/usr/local/share/backupsystemNG" "/usr/share/backupsystemNG"; do
 	if [[ -d ${_candidate}/templates ]]; then
 		BSNG_SHARE_DIR=$(cd -- "${_candidate}/templates" && pwd -P)
 		break
