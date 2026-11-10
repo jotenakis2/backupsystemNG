@@ -1,0 +1,61 @@
+# shellcheck enable=all
+# shellcheck shell=bash
+#
+# config : consultation, vérification et modification de la configuration.
+
+cmd_config() {
+	local action=${ARGS[0]:-show}
+
+	case ${action} in
+	path)
+		printf '%s\n' "$(config_file_path)"
+		return "${EX_OK}"
+		;;
+	show)
+		config_load
+		local key
+		for key in ARCHIVE_COMPRESS ARCHIVE_DIR BACKUP_FULL BACKUP_METADATA DESTINATION EMAIL EXCLUDE_FULL EXCLUDE_HOME KEEP_DAILY KEEP_LAST KEEP_MONTHLY KEEP_WEEKLY MAIL_COMMAND MIN_FREE NICENESS RCLONE_REMOTE REQUIRE_MOUNTPOINT RESTORE_DIR_ROOT RESTORE_DIR_SPECIFIC RSYNC_ARGS_FULL RSYNC_ARGS_SPECIFIC SOURCES UMASK; do
+			ui_kv "${key}" "${CFG[${key}]:-}"
+		done
+		return "${EX_OK}"
+		;;
+	check)
+		config_load
+		if config_validate relaxed >/dev/null; then
+			ui_ok "configuration valide : $(config_file_path)"
+			return "${EX_OK}"
+		fi
+		ui_err "configuration invalide : $(config_file_path)"
+		config_validate relaxed || true
+		return "${EX_CONFIG}"
+		;;
+	get)
+		local key=${ARGS[1]:-}
+		[[ -n ${key} ]] || die "${EX_USAGE}" "clé manquante (config get CLE)"
+		config_load
+		config_is_known "${key}" || die "${EX_USAGE}" "clé inconnue : ${key}"
+		printf '%s\n' "${CFG[${key}]:-}"
+		return "${EX_OK}"
+		;;
+	set)
+		local key=${ARGS[1]:-}
+		local value=${ARGS[2]:-}
+		[[ -n ${key} ]] || die "${EX_USAGE}" "clé manquante (config set CLE VALEUR)"
+		require_root
+		config_is_known "${key}" || die "${EX_USAGE}" "clé inconnue : ${key}"
+		config_set "${key}" "${value}"
+		ui_ok "${key} mis à jour dans $(config_file_path)"
+		return "${EX_OK}"
+		;;
+	edit)
+		require_root
+		local editor=${EDITOR:-vi}
+		have_cmd "${editor}" || die "${EX_CONFIG}" "éditeur introuvable : ${editor}"
+		"${editor}" "$(config_file_path)"
+		return "${EX_OK}"
+		;;
+	*)
+		die "${EX_USAGE}" "action inconnue : ${action} (path, show, check, get, set, edit)"
+		;;
+	esac
+}

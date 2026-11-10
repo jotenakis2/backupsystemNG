@@ -1,0 +1,8 @@
+[Unit]
+Description=backupsystemNG — application de la rétention
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/backupsystem prune --yes --quiet
+Nice=19
+IOSchedulingClass=idle

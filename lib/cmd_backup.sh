@@ -1,0 +1,348 @@
+# shellcheck enable=all
+# shellcheck shell=bash
+#
+# backup : crée un snapshot. Chaque partie est indépendante et reprend les
+# fichiers inchangés du snapshot précédent via --link-dest (déduplication).
+
+RSYNC_LOG=""
+
+# rsync avec acceptation du code 24 (fichiers disparus en cours de copie).
+_rsync_part() {
+	local desc=$1
+	shift
+	local rc=0
+	run_cmd "${RSYNC_LOG}" "${desc}" "$@" || rc=$?
+	if ((rc == 24)); then
+		log_warn "${desc} : fichiers modifiés pendant la copie (code 24), snapshot cohérent au mieux."
+		return 0
+	fi
+	return "${rc}"
+}
+
+backup_full() {
+	local id=$1 prev=$2
+	local dir
+	dir=$(snap_dir "${id}")
+	local src=${CFG[FULL_SOURCE]}
+	log_info "sauvegarde complète de ${src} (destination ${dir}/full)"
+
+	local -a args=(--delete --numeric-ids --stats)
+	local -a extra=()
+	read -r -a extra <<<"${CFG[RSYNC_ARGS_FULL]}"
+	args+=("${extra[@]}")
+	args+=("--exclude-from=${CFG[EXCLUDE_FULL]}")
+	# la destination ne doit jamais être incluse dans son propre snapshot
+	args+=("--exclude=${DEST_RAW}")
+	if [[ -n ${prev} ]]; then
+		args+=("--link-dest=$(snap_dir "${prev}")/full")
+	fi
+	if ((${OPT_DRY_RUN:-0} == 0)); then
+		mkdir -p -- "${dir}/full"
+	fi
+	_rsync_part "rsync ${src} → ${dir}/full" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${src}/" "${dir}/full/"
+}
+
+backup_specific() {
+	local id=$1 prev=$2
+	local dir
+	dir=$(snap_dir "${id}")
+	local -a srcs=()
+	mapfile -t srcs < <(config_sources)
+
+	local src rel dest
+	for src in "${srcs[@]}"; do
+		if [[ ${src} == "/" ]]; then
+			die "${EX_USAGE}" "la source / relève de la partie 'full', pas de 'specific'."
+		fi
+		rel=$(source_rel "${src}")
+		dest=${dir}/${rel}
+		log_info "sauvegarde spécifique de ${src} (destination ${dest})"
+
+		local -a args=(--delete --numeric-ids --stats)
+		local -a extra=()
+		read -r -a extra <<<"${CFG[RSYNC_ARGS_SPECIFIC]}"
+		args+=("${extra[@]}")
+		if [[ -f ${CFG[EXCLUDE_HOME]} ]]; then
+			args+=("--exclude-from=${CFG[EXCLUDE_HOME]}")
+		else
+			log_warn "liste d'exclusion absente : ${CFG[EXCLUDE_HOME]}"
+		fi
+		if [[ -n ${prev} ]]; then
+			args+=("--link-dest=$(snap_dir "${prev}")/${rel}")
+		fi
+		if ((${OPT_DRY_RUN:-0} == 0)); then
+			mkdir -p -- "${dest}"
+		fi
+		_rsync_part "rsync ${src} → ${dest}" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${src}/" "${dest}/"
+	done
+}
+
+_meta_write() {
+	local out=$1
+	shift
+	"$@" >"${out}" 2>/dev/null
+}
+
+backup_meta() {
+	local id=$1
+	local dir meta
+	dir=$(snap_dir "${id}")
+	meta=${dir}/meta
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		ui_dry "collecte des métadonnées système dans ${meta}"
+		return 0
+	fi
+	mkdir -p -- "${meta}"
+
+	log_info "sauvegarde additionnelle (métadonnées système)"
+
+	# fichiers système utiles
+	if [[ -f /etc/os-release ]]; then
+		cp -a -- /etc/os-release "${meta}/os-release.txt" 2>/dev/null || true
+	fi
+	if [[ -f /etc/fstab ]]; then
+		cp -a -- /etc/fstab "${meta}/fstab.txt" 2>/dev/null || true
+	fi
+	if have_cmd lsblk; then
+		_meta_write "${meta}/disks.txt" lsblk -f || log_warn "lsblk indisponible, liste des disques ignorée"
+	fi
+	if have_cmd ps; then
+		ps -eo pid,ppid,user,rss,pcpu,pmem,args --sort=-rss 2>/dev/null | cut -c1-200 >"${meta}/processes.list" || true
+	fi
+	ls -alh -- / >"${meta}/root-files.list" 2>/dev/null || true
+
+	# crontabs
+	mkdir -p -- "${meta}/cron"
+	if have_cmd crontab; then
+		crontab -l >"${meta}/cron/crontab-root.txt" 2>/dev/null || rm -f -- "${meta}/cron/crontab-root.txt"
+	fi
+	[[ -f /etc/crontab ]] && cp -a -- /etc/crontab "${meta}/cron/crontab-system.txt" 2>/dev/null || true
+	if [[ -d /etc/cron.d ]]; then
+		cp -a -- /etc/cron.d "${meta}/cron/cron.d" 2>/dev/null || true
+	fi
+	local user
+	while IFS= read -r user; do
+		[[ -n ${user} ]] || continue
+		crontab -l -u "${user}" >"${meta}/cron/crontab-${user}.txt" 2>/dev/null || rm -f -- "${meta}/cron/crontab-${user}.txt"
+	done < <(system_users)
+
+	# paquets
+	mkdir -p -- "${meta}/packages"
+	local distro=""
+	if [[ -f /etc/os-release ]]; then
+		# shellcheck source=/dev/null
+		distro=$(. /etc/os-release && printf '%s' "${ID:-}")
+	fi
+	case ${distro} in
+	arch | archarm | arch32 | endeavouros | manjaro | garuda | biglinux | artix)
+		if have_cmd pacman; then
+			pacman -Qe >"${meta}/packages/pacman-explicit.list" 2>/dev/null || true
+			pacman -Q >"${meta}/packages/pacman-all.list" 2>/dev/null || true
+			pacman -Qm >"${meta}/packages/pacman-foreign.list" 2>/dev/null || true
+		fi
+		;;
+	debian | ubuntu | linuxmint | mx | zorin | pop)
+		if have_cmd dpkg; then
+			dpkg-query -W -f='${Package}\t${Version}\n' >"${meta}/packages/dpkg.list" 2>/dev/null || true
+		fi
+		;;
+	fedora | rhel | centos | rocky | almalinux)
+		if have_cmd rpm; then
+			rpm -qa | sort >"${meta}/packages/rpm.list" 2>/dev/null || true
+		fi
+		;;
+	opensuse* | sles)
+		if have_cmd rpm; then
+			rpm -qa | sort >"${meta}/packages/rpm.list" 2>/dev/null || true
+		fi
+		;;
+	*)
+		log_warn "distribution non reconnue (${distro:-?}) : liste de paquets ignorée"
+		;;
+	esac
+	if have_cmd flatpak; then
+		flatpak list --columns=application,version,origin,size >"${meta}/packages/flatpak.list" 2>/dev/null || true
+	fi
+
+	# services systemd
+	if have_cmd systemctl; then
+		mkdir -p -- "${meta}/systemd"
+		systemctl list-unit-files --type=service --no-pager >"${meta}/systemd/services-system.txt" 2>/dev/null || true
+		systemctl list-units --type=service --state=running --no-pager >"${meta}/systemd/running-system.txt" 2>/dev/null || true
+	fi
+
+	# empreinte du run
+	{
+		printf 'generated_utc=%s\n' "$(now_utc)"
+		printf 'hostname=%s\n' "${HOST_RAW}"
+		printf 'tool=%s\n' "${BSNG_APP}"
+		printf 'version=%s\n' "${BSNG_VERSION}"
+	} >"${meta}/run-info.txt"
+}
+
+backup_cleanup_failed() {
+	local id=$1
+	local dir
+	dir=$(snap_dir "${id}")
+	if [[ -d ${dir} && ${dir} == "${SNAP_ROOT}/"* ]]; then
+		rm -rf -- "${dir}"
+		log_warn "snapshot incomplet supprimé : ${dir} (logs conservés dans ${LOG_DIR})"
+	fi
+	return 0
+}
+
+cmd_backup() {
+	require_root
+	need_cmd rsync
+	need_cmd findmnt
+	need_cmd flock
+
+	ctx_load
+	dest_verify_identity
+
+	# Sans --only explicite, ce sont les interrupteurs de la configuration
+	# qui décident des parties à produire.
+	if [[ -z ${OPT_ONLY_RAW} ]]; then
+		local -a conf_parts=()
+		if is_true "${CFG[BACKUP_FULL]}"; then
+			conf_parts+=(full)
+		fi
+		conf_parts+=(specific)
+		if is_true "${CFG[BACKUP_METADATA]}"; then
+			conf_parts+=(meta)
+		fi
+		OPT_PARTS=$(printf '%s\n' "${conf_parts[*]}")
+	fi
+
+	local -i dry=${OPT_DRY_RUN:-0}
+	local started
+	started=$(now_utc)
+
+	local id
+	id=$(snap_new_id "${OPT_TAG}")
+	local dir
+	dir=$(snap_dir "${id}")
+	RSYNC_LOG=${LOG_DIR}/${id}.rsync.log
+
+	if ((dry == 0)); then
+		mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
+		log_open "${LOG_DIR}/${id}.log"
+	fi
+	log_info "${BSNG_APP} ${BSNG_VERSION} — démarrage ${started}"
+	log_info "destination : ${DEST_RAW} / hôte : ${HOST_SAFE} / snapshot : ${id}"
+
+	trap 'dest_unlock' EXIT
+	trap 'exit 130' INT TERM
+	dest_preflight
+
+	if ((dry == 0)); then
+		dest_lock
+	fi
+
+	if [[ -e ${dir} ]]; then
+		die "${EX_BACKUP}" "le snapshot ${id} existe déjà."
+	fi
+	if ((dry == 0)); then
+		mkdir -p -- "${dir}/logs"
+	fi
+
+	local prev
+	prev=$(snap_previous "${id}") || prev=""
+	if [[ -n ${prev} ]]; then
+		log_info "référence --link-dest : ${prev}"
+	else
+		log_info "aucun snapshot antérieur : copie complète"
+	fi
+
+	local rc=0
+	local -a done_parts=()
+	local -a parts=()
+	read -r -a parts <<<"${OPT_PARTS}"
+	local part
+
+	for part in "${parts[@]}"; do
+		case ${part} in
+		full) backup_full "${id}" "${prev}" || rc=$? ;;
+		specific) backup_specific "${id}" "${prev}" || rc=$? ;;
+		meta) backup_meta "${id}" || rc=$? ;;
+		esac
+		if ((rc != 0)); then
+			break
+		fi
+		done_parts+=("${part}")
+	done
+
+	if ((dry != 0)); then
+		log_ok "simulation terminée : aucun fichier écrit (snapshot ${id})"
+		return "${EX_OK}"
+	fi
+
+	# logs du run copiés dans le snapshot (utile en cas de restauration)
+	if [[ -d ${dir}/logs ]]; then
+		cp -a -- "${LOG_DIR}/${id}.log" "${dir}/logs/backup.log" 2>/dev/null || true
+		if [[ -n ${RSYNC_LOG} && -f ${RSYNC_LOG} ]]; then
+			cp -a -- "${RSYNC_LOG}" "${dir}/logs/rsync.log" 2>/dev/null || true
+		fi
+	fi
+
+	local -i duration=$((SECONDS))
+	local parts_str
+	parts_str=$(printf '%s,' "${done_parts[@]}")
+	parts_str=${parts_str%,}
+
+	if ((rc != 0)); then
+		local size=0
+		size=$(snap_size_bytes "${id}") || size=0
+		snap_write_manifest "${id}" "failed" "${parts_str}" "${started}" "${duration}" "${size}" || true
+		backup_cleanup_failed "${id}"
+		die "${EX_BACKUP}" "sauvegarde interrompue : ${LOG_DIR}/${id}.log"
+	fi
+
+	local size
+	size=$(snap_size_bytes "${id}") || size=0
+	snap_write_manifest "${id}" "success" "${parts_str}" "${started}" "${duration}" "${size}"
+	snap_set_latest "${id}"
+
+	log_ok "snapshot ${id} créé"
+	ui_kv "durée" "${duration}s"
+	ui_kv "taille apparente" "$(fmt_bytes "${size}")"
+	ui_kv "log" "${LOG_DIR}/${id}.log"
+
+	if [[ -n ${CFG[EMAIL]:-} ]]; then
+		send_email "${id}" || log_warn "envoi du courriel échoué"
+	fi
+
+	return "${EX_OK}"
+}
+
+# Liste des utilisateurs avec un shell de connexion.
+system_users() {
+	local passwd=/etc/passwd
+	local login shell
+	while IFS=: read -r login _ _ _ _ _ shell; do
+		case ${shell} in
+		*/nologin | */false | /bin/sync | '') continue ;;
+		esac
+		printf '%s\n' "${login}"
+	done <"${passwd}"
+}
+
+send_email() {
+	local id=$1
+	local mailcmd=${CFG[MAIL_COMMAND]:-mail}
+	local email=${CFG[EMAIL]:-}
+	local subject="[${HOST_RAW}] ${BSNG_APP} ${id}"
+	local body="${LOG_DIR}/${id}.log"
+	if ! have_cmd "${mailcmd}"; then
+		log_warn "commande de courriel absente : ${mailcmd}"
+		return 1
+	fi
+	if [[ ! -f ${body} ]]; then
+		return 1
+	fi
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		ui_dry "envoi du log à ${email}"
+		return 0
+	fi
+	"${mailcmd}" -s "${subject}" "${email}" <"${body}"
+}

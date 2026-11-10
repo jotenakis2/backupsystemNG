@@ -1,0 +1,231 @@
+# shellcheck enable=all
+# shellcheck shell=bash
+#
+# Snapshots : nommage, résolution, liste, manifeste, plan de rétention.
+# Un snapshot est un dossier autonome :
+#   snapshots/<id>/{full,specific/<source>,meta,logs}/ + manifest.env
+# Le lien 'latest' pointe vers le dernier snapshot réussi.
+
+snap_dir() {
+	local id=$1
+	printf '%s/%s\n' "${SNAP_ROOT}" "${id}"
+}
+
+snap_exists() {
+	[[ -d $(snap_dir "$1") ]]
+}
+
+# Nouvel identifiant. Le tag optionnel est assaini pour rester portable.
+snap_new_id() {
+	local tag=${1:-}
+	local ts
+	ts=$(snap_ts)
+	if [[ -n ${tag} ]]; then
+		tag=${tag//[^A-Za-z0-9._-]/_}
+		printf '%s-%s\n' "${ts}" "${tag}"
+	else
+		printf '%s\n' "${ts}"
+	fi
+}
+
+snap_list() {
+	[[ -d ${SNAP_ROOT} ]] || return 0
+	find "${SNAP_ROOT}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort
+}
+
+snap_latest() {
+	[[ -L ${DEST_REPO}/latest ]] || return 1
+	local target
+	target=$(readlink -f -- "${DEST_REPO}/latest") || return 1
+	[[ -n ${target} ]] || return 1
+	basename -- "${target}"
+}
+
+# Résout 'latest', un id exact ou un préfixe unique.
+# Résultat dans SNAP_ID. Appeler directement (jamais en substitution de
+# commande) : un échec doit terminer le processus, pas un sous-shell.
+SNAP_ID=""
+snap_resolve() {
+	local ref=${1:-latest}
+	if [[ ${ref} == "latest" ]]; then
+		local id
+		id=$(snap_latest) || die "${EX_PREFLIGHT}" "aucun snapshot 'latest' dans ${DEST_REPO}."
+		SNAP_ID=${id}
+		return 0
+	fi
+	if snap_exists "${ref}"; then
+		SNAP_ID=${ref}
+		return 0
+	fi
+	local -a matches=()
+	local id
+	while IFS= read -r id; do
+		[[ ${id} == "${ref}"* ]] && matches+=("${id}")
+	done < <(snap_list)
+	case ${#matches[@]} in
+	0) die "${EX_PREFLIGHT}" "snapshot introuvable : ${ref}" ;;
+	1) SNAP_ID=${matches[0]} ;;
+	*) die "${EX_USAGE}" "préfixe ambigu '${ref}' : ${matches[*]}" ;;
+	esac
+	return 0
+}
+
+# Snapshot immédiatement précédent (pour --link-dest).
+snap_previous() {
+	local id=$1
+	local -a all=()
+	mapfile -t all < <(snap_list)
+	local -a earlier=()
+	local item
+	for item in "${all[@]}"; do
+		[[ ${item} < ${id} ]] && earlier+=("${item}")
+	done
+	((${#earlier[@]} > 0)) || return 1
+	printf '%s\n' "${earlier[-1]}"
+}
+
+snap_parts() {
+	local id=$1 dir
+	dir=$(snap_dir "${id}")
+	[[ -d ${dir} ]] || return 1
+	[[ -d ${dir}/full ]] && printf 'full\n'
+	[[ -d ${dir}/specific ]] && printf 'specific\n'
+	[[ -d ${dir}/meta ]] && printf 'meta\n'
+	return 0
+}
+
+snap_manifest_get() {
+	local id=$1 key=$2 file
+	file=$(snap_dir "${id}")/manifest.env
+	[[ -f ${file} ]] || return 1
+	local value
+	value=$(sed -n "s/^${key}=//p" "${file}" | head -n1)
+	[[ -n ${value} ]] || return 1
+	printf '%s\n' "${value}"
+}
+
+# Taille apparente (les blocs partagés ne sont comptés qu'une fois par appel).
+snap_size_bytes() {
+	local id=$1 bytes
+	bytes=$(du -s -B1 -- "$(snap_dir "${id}")" 2>/dev/null | awk '{ print $1 }') || return 1
+	[[ ${bytes} =~ ^[0-9]+$ ]] || return 1
+	printf '%s\n' "${bytes}"
+}
+
+# Écrit manifest.env + manifest.json dans le snapshot.
+# Arguments nommés : id, status, parts, started, duration, rsync_log.
+snap_write_manifest() {
+	local id=$1 status=$2 parts=$3 started=$4 duration=$5 size_bytes=$6
+	local dir
+	dir=$(snap_dir "${id}")
+	[[ -d ${dir} ]] || die "${EX_BACKUP}" "dossier de snapshot absent : ${dir}"
+
+	cat >"${dir}/manifest.env" <<EOF
+SCHEMA=${BSNG_SCHEMA}
+SNAPSHOT_ID=${id}
+TOOL=${BSNG_APP}
+VERSION=${BSNG_VERSION}
+HOSTNAME=${HOST_RAW}
+DESTINATION=${DEST_RAW}
+STARTED_UTC=${started}
+FINISHED_UTC=$(now_utc)
+DURATION_S=${duration}
+STATUS=${status}
+PARTS=${parts}
+SIZE_BYTES=${size_bytes}
+EOF
+
+	local parts_json="" part
+	local -a part_list=()
+	read -r -a part_list <<<"${parts//,/ }"
+	for part in "${part_list[@]}"; do
+		if [[ -z ${parts_json} ]]; then
+			parts_json="\"$(json_escape "${part}")\""
+		else
+			parts_json+=", \"$(json_escape "${part}")\""
+		fi
+	done
+	cat >"${dir}/manifest.json" <<EOF
+{
+  "schema": ${BSNG_SCHEMA},
+  "snapshot": "$(json_escape "${id}")",
+  "tool": "$(json_escape "${BSNG_APP}")",
+  "version": "$(json_escape "${BSNG_VERSION}")",
+  "hostname": "$(json_escape "${HOST_RAW}")",
+  "destination": "$(json_escape "${DEST_RAW}")",
+  "started_utc": "$(json_escape "${started}")",
+  "finished_utc": "$(now_utc)",
+  "duration_s": ${duration},
+  "status": "$(json_escape "${status}")",
+  "parts": [${parts_json}],
+  "size_bytes": ${size_bytes}
+}
+EOF
+	return 0
+}
+
+# Met à jour le lien latest de façon atomique.
+snap_set_latest() {
+	local id=$1
+	local tmp="${DEST_REPO}/.latest.$$"
+	ln -sfn -- "$(snap_dir "${id}")" "${tmp}"
+	mv -Tf -- "${tmp}" "${DEST_REPO}/latest"
+}
+
+# --- rétention -------------------------------------------------------------
+# Calcule la liste des snapshots à conserver, du plus récent au plus ancien.
+# Union de : les KEEP_LAST plus récents, un par jour (KEEP_DAILY), un par
+# semaine ISO (KEEP_WEEKLY), un par mois (KEEP_MONTHLY).
+snap_keep_set() {
+	local -i keep_last=${1:-3} keep_daily=${2:-7} keep_weekly=${3:-4} keep_monthly=${4:-6}
+	local -a all=()
+	mapfile -t all < <(snap_list | sort -r)
+	local -a keep=()
+	local id day week month
+	local -i i=0
+	local -A seen_day=() seen_week=() seen_month=()
+
+	for id in "${all[@]}"; do
+		keep+=("${id}")
+		i=$((i + 1))
+		if ((i >= keep_last)); then
+			break
+		fi
+	done
+
+	local -i n_day=0 n_week=0 n_month=0
+	for id in "${all[@]}"; do
+		day=$(snap_day "${id}")
+		week=$(iso_week "${day}")
+		month=$(snap_month "${id}")
+
+		if ((n_day < keep_daily)) && [[ -z ${seen_day[${day}]:-} ]]; then
+			seen_day[${day}]=1
+			keep+=("${id}")
+			n_day=$((n_day + 1))
+		fi
+		if ((n_week < keep_weekly)) && [[ -z ${seen_week[${week}]:-} ]]; then
+			seen_week[${week}]=1
+			keep+=("${id}")
+			n_week=$((n_week + 1))
+		fi
+		if ((n_month < keep_monthly)) && [[ -z ${seen_month[${month}]:-} ]]; then
+			seen_month[${month}]=1
+			keep+=("${id}")
+			n_month=$((n_month + 1))
+		fi
+	done
+
+	printf '%s\n' "${keep[@]}" | awk 'NF' | sort -u
+}
+
+# Snapshots à supprimer : tous ceux qui ne sont pas dans le plan de rétention.
+snap_prune_plan() {
+	local -i keep_last=${1:-3} keep_daily=${2:-7} keep_weekly=${3:-4} keep_monthly=${4:-6}
+	local -a keep=()
+	mapfile -t keep < <(snap_keep_set "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}")
+	local id
+	while IFS= read -r id; do
+		in_array "${id}" "${keep[@]}" || printf '%s\n' "${id}"
+	done < <(snap_list)
+}

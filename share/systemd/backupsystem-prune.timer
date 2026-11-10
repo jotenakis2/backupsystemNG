@@ -1,0 +1,11 @@
+[Unit]
+Description=backupsystemNG — élagage hebdomadaire
+
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00
+RandomizedDelaySec=30m
+Persistent=true
+Unit=backupsystem-prune.service
+
+[Install]
+WantedBy=timers.target

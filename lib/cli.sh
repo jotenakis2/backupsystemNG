@@ -1,0 +1,451 @@
+# shellcheck enable=all
+# shellcheck shell=bash
+#
+# Interface en ligne de commande : parsing, aide, dispatch.
+
+CMD=""
+declare -a ARGS=()
+
+# Extrait la valeur d'une option qui prend un argument.
+_need_value() {
+	local opt=$1 remaining=$2
+	if ((${remaining} < 2)); then
+		die "${EX_USAGE}" "l'option ${opt} attend un argument."
+	fi
+}
+
+parse_args() {
+	declare -a _only=()
+	OPT_HELP=0
+	OPT_VERSION=0
+	OPT_DRY_RUN=0
+	OPT_YES=0
+	OPT_QUIET=0
+	OPT_VERBOSE=0
+	OPT_JSON=0
+	OPT_NO_COLOR=0
+	OPT_PROGRESS=0
+	OPT_DELETE=0
+	OPT_FORCE=0
+	OPT_IN_PLACE=0
+	OPT_MKDIR=0
+	OPT_STRICT=0
+	OPT_CONFIG=""
+	OPT_TAG=""
+	OPT_SNAPSHOT="latest"
+	OPT_PART="all"
+	OPT_SOURCE=""
+	OPT_TO=""
+	OPT_ONLY=""
+	OPT_OUTPUT=""
+	OPT_ARCHIVE=""
+	OPT_REMOTE=""
+	OPT_KEEP_LAST=""
+	OPT_KEEP_DAILY=""
+	OPT_KEEP_WEEKLY=""
+	OPT_KEEP_MONTHLY=""
+	OPT_DESTINATION=""
+
+	local -a pos=()
+	local arg
+	while (($# > 0)); do
+		arg=$1
+		case ${arg} in
+		--)
+			shift
+			pos+=("$@")
+			break
+			;;
+		-h | --help)
+			OPT_HELP=1
+			shift
+			;;
+		-V | --version)
+			OPT_VERSION=1
+			shift
+			;;
+		-n | --dry-run)
+			OPT_DRY_RUN=1
+			shift
+			;;
+		-y | --yes)
+			OPT_YES=1
+			shift
+			;;
+		-q | --quiet)
+			OPT_QUIET=1
+			shift
+			;;
+		-v | --verbose)
+			OPT_VERBOSE=1
+			shift
+			;;
+		--json)
+			OPT_JSON=1
+			shift
+			;;
+		--no-color)
+			OPT_NO_COLOR=1
+			shift
+			;;
+		--progress)
+			OPT_PROGRESS=1
+			shift
+			;;
+		--delete)
+			OPT_DELETE=1
+			shift
+			;;
+		--force)
+			OPT_FORCE=1
+			shift
+			;;
+		--in-place)
+			OPT_IN_PLACE=1
+			shift
+			;;
+		--mkdir)
+			OPT_MKDIR=1
+			shift
+			;;
+		--strict)
+			OPT_STRICT=1
+			shift
+			;;
+		-c | --config)
+			_need_value "${arg}" "$#"
+			OPT_CONFIG=$2
+			shift 2
+			;;
+		--config=*)
+			OPT_CONFIG=${arg#*=}
+			shift
+			;;
+		--config-dir=*)
+			BSNG_CONFIG_DIR=${arg#*=}
+			BSNG_CONFIG_FILE=${BSNG_CONFIG_DIR}/backupsystemNG.conf
+			shift
+			;;
+		--config-dir)
+			_need_value "${arg}" "$#"
+			BSNG_CONFIG_DIR=$2
+			BSNG_CONFIG_FILE=${BSNG_CONFIG_DIR}/backupsystemNG.conf
+			shift 2
+			;;
+		--destination=*)
+			OPT_DESTINATION=${arg#*=}
+			shift
+			;;
+		--destination)
+			_need_value "${arg}" "$#"
+			OPT_DESTINATION=$2
+			shift 2
+			;;
+		--only=*)
+			_only+=("${arg#*=}")
+			shift
+			;;
+		--only)
+			_need_value "${arg}" "$#"
+			_only+=("$2")
+			shift 2
+			;;
+		--tag=*)
+			OPT_TAG=${arg#*=}
+			shift
+			;;
+		--tag)
+			_need_value "${arg}" "$#"
+			OPT_TAG=$2
+			shift 2
+			;;
+		--snapshot=*)
+			OPT_SNAPSHOT=${arg#*=}
+			shift
+			;;
+		--snapshot)
+			_need_value "${arg}" "$#"
+			OPT_SNAPSHOT=$2
+			shift 2
+			;;
+		--part=*)
+			OPT_PART=${arg#*=}
+			shift
+			;;
+		--part)
+			_need_value "${arg}" "$#"
+			OPT_PART=$2
+			shift 2
+			;;
+		--source=*)
+			OPT_SOURCE=${arg#*=}
+			shift
+			;;
+		--source)
+			_need_value "${arg}" "$#"
+			OPT_SOURCE=$2
+			shift 2
+			;;
+		--to=*)
+			OPT_TO=${arg#*=}
+			shift
+			;;
+		--to)
+			_need_value "${arg}" "$#"
+			OPT_TO=$2
+			shift 2
+			;;
+		--output=*)
+			OPT_OUTPUT=${arg#*=}
+			shift
+			;;
+		--output)
+			_need_value "${arg}" "$#"
+			OPT_OUTPUT=$2
+			shift 2
+			;;
+		--archive=*)
+			OPT_ARCHIVE=${arg#*=}
+			shift
+			;;
+		--archive)
+			_need_value "${arg}" "$#"
+			OPT_ARCHIVE=$2
+			shift 2
+			;;
+		--remote=*)
+			OPT_REMOTE=${arg#*=}
+			shift
+			;;
+		--remote)
+			_need_value "${arg}" "$#"
+			OPT_REMOTE=$2
+			shift 2
+			;;
+		--keep-last=*)
+			OPT_KEEP_LAST=${arg#*=}
+			shift
+			;;
+		--keep-last)
+			_need_value "${arg}" "$#"
+			OPT_KEEP_LAST=$2
+			shift 2
+			;;
+		--keep-daily=*)
+			OPT_KEEP_DAILY=${arg#*=}
+			shift
+			;;
+		--keep-daily)
+			_need_value "${arg}" "$#"
+			OPT_KEEP_DAILY=$2
+			shift 2
+			;;
+		--keep-weekly=*)
+			OPT_KEEP_WEEKLY=${arg#*=}
+			shift
+			;;
+		--keep-weekly)
+			_need_value "${arg}" "$#"
+			OPT_KEEP_WEEKLY=$2
+			shift 2
+			;;
+		--keep-monthly=*)
+			OPT_KEEP_MONTHLY=${arg#*=}
+			shift
+			;;
+		--keep-monthly)
+			_need_value "${arg}" "$#"
+			OPT_KEEP_MONTHLY=$2
+			shift 2
+			;;
+		-*)
+			die "${EX_USAGE}" "option inconnue : ${arg} (voir --help)"
+			;;
+		*)
+			pos+=("${arg}")
+			shift
+			;;
+		esac
+	done
+
+	CMD=${pos[0]:-help}
+	if ((${#pos[@]} > 1)); then
+		ARGS=("${pos[@]:1}")
+	else
+		ARGS=()
+	fi
+
+	if ((OPT_HELP != 0)); then
+		CMD=help
+	fi
+	if ((OPT_VERSION != 0)); then
+		CMD=version
+	fi
+
+	# --only : répétable, séparé par des virgules ou des espaces.
+	# - backup : liste des parties (full, specific, meta, all)
+	# - restore : un seul chemin relatif au snapshot
+	if ((${#_only[@]} > 0)); then
+		local raw
+		raw=$(printf '%s ' "${_only[@]}")
+		OPT_ONLY_RAW=${raw% }
+	else
+		OPT_ONLY_RAW=""
+	fi
+	OPT_PARTS=$(normalize_parts "full specific meta")
+	OPT_ONLY=""
+	case ${CMD} in
+	backup)
+		if [[ -n ${OPT_ONLY_RAW} ]]; then
+			OPT_PARTS=$(normalize_parts "${OPT_ONLY_RAW}")
+		fi
+		;;
+	restore)
+		OPT_ONLY=${OPT_ONLY_RAW}
+		;;
+	esac
+}
+
+# Normalise et valide la liste des parties.
+normalize_parts() {
+	local raw=$1
+	raw=${raw//,/ }
+	local -a items=()
+	read -r -a items <<<"${raw}"
+	local -a out=()
+	local item
+	for item in "${items[@]}"; do
+		case ${item} in
+		all) out+=(full specific meta) ;;
+		full | specific | meta) out+=("${item}") ;;
+		'') ;;
+		*) die "${EX_USAGE}" "partie inconnue : ${item} (attendu : full, specific, meta, all)" ;;
+		esac
+	done
+	# dédoublonne en conservant l'ordre
+	local -a uniq=()
+	for item in "${out[@]}"; do
+		in_array "${item}" "${uniq[@]}" || uniq+=("${item}")
+	done
+	printf '%s\n' "${uniq[*]}"
+}
+
+usage_full() {
+	cat <<EOF
+${BSNG_APP} ${BSNG_VERSION} — sauvegardes système par snapshots rsync
+
+USAGE
+  backupsystem <commande> [options]
+
+COMMANDES
+  init        initialise la configuration et la destination
+  backup      crée un snapshot (complet, spécifique, métadonnées)
+  restore     restaure un snapshot vers un dossier
+  list        liste les snapshots, parties ou fichiers
+  prune       applique la politique de rétention
+  archive     crée une archive tar.zst d'un snapshot
+  push        envoie une archive vers un remote rclone
+  delete      supprime sauvegardes, logs ou configuration
+  doctor      vérifie l'installation et la destination
+  config      affiche / vérifie / modifie la configuration
+  version     affiche la version
+  help        affiche cette aide
+
+OPTIONS GLOBALES
+  -c, --config FILE    fichier de configuration
+      --config-dir DIR répertoire de configuration (défaut /etc/backupsystemNG)
+  -n, --dry-run        n'exécute aucune modification
+  -y, --yes            répond oui aux confirmations
+  -q, --quiet          sortie minimale
+  -v, --verbose        sortie détaillée
+      --json           sortie JSON (list, doctor)
+      --no-color       désactive les couleurs
+      --progress       progression rsync (terminal uniquement)
+
+SAUVEGARDE
+  --only PARTS         parties à traiter : full, specific, meta, all
+  --tag NAME           suffixe lisible ajouté à l'identifiant du snapshot
+
+RESTAURATION
+  --snapshot REF       latest (défaut), identifiant exact ou préfixe unique
+  --part PART          full, specific, meta ou all
+  --source DIR         source précise pour --part specific
+  --to DIR             dossier de restauration
+  --only PATH          restaure un seul chemin
+  --delete             supprime les fichiers absents du snapshot
+  --mkdir              crée le dossier de restauration
+  --in-place           autorise --to /
+
+RÉTENTION
+  --keep-last N --keep-daily N --keep-weekly N --keep-monthly N
+
+ARCHIVE / CLOUD
+  --output DIR         dossier de sortie de l'archive
+  --archive FILE       archive à envoyer
+  --remote REMOTE      destination rclone (ex. PCloud:backups)
+
+ÉQUIVALENCES AVEC L'ANCIENNE VERSION
+  -D                  → delete backups
+  -k                  → delete specific
+  -K                  → delete full
+  -B                  → delete restore
+  -d                  → delete logs
+  -S                  → delete config
+  -E                  → delete all
+  -R                  → restore --part all
+  -C                  → backup --only specific,meta
+  -H                  → backup --only full,meta
+  -a                  → backup puis archive
+  -A                  → archive puis push
+  -W                  → supprimé volontairement (le script ne s'auto-détruit plus)
+
+Codes de sortie : 0 ok, 2 usage, 3 config, 4 préflight, 5 sauvegarde,
+6 restauration, 7 cloud, 8 verrou occupé, 9 annulé.
+
+Centre de configuration : ${BSNG_CONFIG_DIR}
+EOF
+}
+
+main() {
+	ui_init_early
+	core_trap_err
+	parse_args "$@"
+	ui_init
+
+	if ((${OPT_VERBOSE:-0} != 0)); then
+		BSNG_LOG_LEVEL=3
+	else
+		BSNG_LOG_LEVEL=2
+	fi
+
+	case ${CMD} in
+	help)
+		usage_full
+		return "${EX_OK}"
+		;;
+	version)
+		printf '%s %s\n' "${BSNG_APP}" "${BSNG_VERSION}"
+		return "${EX_OK}"
+		;;
+	init | backup | restore | list | prune | archive | push | delete | doctor | config | tui) ;;
+	*)
+		ui_err "commande inconnue : ${CMD}"
+		usage_full
+		return "${EX_USAGE}"
+		;;
+	esac
+
+	case ${CMD} in
+	init) cmd_init ;;
+	backup) cmd_backup ;;
+	restore) cmd_restore ;;
+	list) cmd_list ;;
+	prune) cmd_prune ;;
+	archive) cmd_archive ;;
+	push) cmd_push ;;
+	delete) cmd_delete ;;
+	doctor) cmd_doctor ;;
+	config) cmd_config ;;
+	*) die "${EX_USAGE}" "commande non implémentée : ${CMD}" ;;
+	esac
+}

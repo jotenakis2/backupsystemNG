@@ -1,0 +1,17 @@
+# Exclusions de la partie SPÉCIFIQUE (dossiers listés dans SOURCES).
+# Une entrée par ligne, syntaxe des motifs rsync.
+
+# Caches et corbeilles (sans "/" initial : à toute profondeur)
+.cache/
+.local/share/Trash/
+.thumbnails/
+.gvfs/
+node_modules/
+.steam/steam/steamapps/
+
+# Divers
+lost+found/
+*.tmp
+*.iso
+*.img
+*.qcow2

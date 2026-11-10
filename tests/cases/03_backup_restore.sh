@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# shellcheck enable=all
+# shellcheck shell=bash
+# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans les conditions
+# shellcheck source=../lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
+
+sandbox_init
+
+# --- premier snapshot -----------------------------------------------------
+run_capture bsng backup --only full,specific
+assert_eq "0" "${RC}" "premier backup"
+assert_contains "snapshot" "${OUTPUT}" "message final"
+
+id1=$(latest_id)
+assert_exists "${SNAPS}/${id1}/full/etc/motd"
+assert_exists "${SNAPS}/${id1}/full/var/log/syslog"
+assert_exists "${SNAPS}/${id1}/specific${HOME_SRC}/alice/notes.txt"
+assert_exists "${SNAPS}/${id1}/manifest.env"
+assert_missing "${SNAPS}/${id1}/specific${HOME_SRC}/alice/.cache/junk.bin"
+assert_eq "success" "$(sed -n 's/^STATUS=//p' "${SNAPS}/${id1}/manifest.env")" "statut du manifeste"
+
+# --- second snapshot : déduplication par hardlinks ------------------------
+sleep 1
+run_capture bsng backup --only full,specific
+assert_eq "0" "${RC}" "second backup"
+id2=$(latest_id)
+[[ ${id1} != "${id2}" ]] || fail "deux snapshots distincts attendus"
+
+inode1=$(stat -c '%i' -- "${SNAPS}/${id1}/full/etc/motd")
+inode2=$(stat -c '%i' -- "${SNAPS}/${id2}/full/etc/motd")
+assert_eq "${inode1}" "${inode2}" "fichier inchangé = même inode (hardlink)"
+
+# --- l'historique survit à une suppression -------------------------------
+rm -f -- "${HOME_SRC}/alice/notes.txt"
+sleep 1
+run_capture bsng backup --only full,specific
+assert_eq "0" "${RC}" "troisième backup"
+id3=$(latest_id)
+assert_exists "${SNAPS}/${id3}/specific${HOME_SRC}/alice/docs/a.txt"
+assert_missing "${SNAPS}/${id3}/specific${HOME_SRC}/alice/notes.txt"
+assert_exists "${SNAPS}/${id1}/specific${HOME_SRC}/alice/notes.txt"
+assert_exists "${SNAPS}/${id2}/specific${HOME_SRC}/alice/notes.txt"
+
+# --- restauration complète ----------------------------------------------
+mkdir -p -- "${TS}/restore-full"
+run_capture bsng restore --snapshot "${id1}" --part full --to "${TS}/restore-full"
+assert_eq "0" "${RC}" "restauration full"
+assert_eq "bienvenue" "$(cat "${TS}/restore-full/etc/motd")" "contenu restauré"
+assert_exists "${TS}/restore-full/var/log/syslog"
+
+# --- restauration spécifique ---------------------------------------------
+mkdir -p -- "${TS}/restore-home"
+run_capture bsng restore --snapshot "${id1}" --part specific --to "${TS}/restore-home"
+assert_eq "0" "${RC}" "restauration specific"
+assert_eq "notes" "$(cat "${TS}/restore-home/alice/notes.txt")" "note restaurée"
+assert_eq "doc" "$(cat "${TS}/restore-home/alice/docs/a.txt")" "doc restaurée"
+
+# --- restauration ciblée -------------------------------------------------
+mkdir -p -- "${TS}/restore-one"
+run_capture bsng restore --snapshot "${id1}" --part full --only /etc/motd --to "${TS}/restore-one"
+assert_eq "0" "${RC}" "restauration ciblée"
+assert_exists "${TS}/restore-one/etc/motd"
+
+# --- cible relative refusée ----------------------------------------------
+run_capture bsng restore --snapshot "${id1}" --part full --to relatif
+assert_eq "2" "${RC}" "cible relative => code usage"
+assert_contains "doit être absolu" "${OUTPUT}" "message de cible relative"
+
+# --- list ----------------------------------------------------------------
+run_capture bsng list snapshots
+assert_eq "0" "${RC}" "list snapshots"
+assert_contains "${id3}" "${OUTPUT}" "dernier snapshot listé"
+
+run_capture bsng list snapshots --json
+assert_eq "0" "${RC}" "list --json"
+assert_contains '"snapshots"' "${OUTPUT}" "structure JSON"
+assert_contains '"latest":true' "${OUTPUT}" "drapeau latest"
+
+printf 'backup/restore : ok\n'

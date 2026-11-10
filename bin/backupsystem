@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# shellcheck enable=all
+# shellcheck shell=bash
+#
+# backupsystemNG — sauvegardes système par snapshots rsync.
+# Point d'entrée : localise les modules puis délègue à lib/cli.sh.
+set -Eeuo pipefail
+
+BSNG_APP="backupsystemNG"
+BSNG_VERSION="2.0.0-dev"
+BSNG_SCHEMA="1"
+
+# --- localisation des modules ---------------------------------------------
+_self=${BASH_SOURCE[0]}
+if [[ -L ${_self} ]]; then
+	_self=$(readlink -f -- "${_self}") || {
+		printf '%s: lien symbolique illisible\n' "${BSNG_APP}" >&2
+		exit 1
+	}
+fi
+_self_dir=$(dirname -- "${_self}")
+BSNG_BIN_DIR=$(cd -- "${_self_dir}" && pwd -P)
+unset _self _self_dir
+
+BSNG_LIB_DIR=""
+_candidates=(
+	"${BSNG_BIN_DIR}/../lib"
+	"/usr/local/lib/backupsystemNG"
+	"/usr/lib/backupsystemNG"
+)
+for _candidate in "${_candidates[@]}"; do
+	if [[ -f ${_candidate}/cli.sh ]]; then
+		BSNG_LIB_DIR=$(cd -- "${_candidate}" && pwd -P)
+		break
+	fi
+done
+unset _candidates _candidate
+
+if [[ -z ${BSNG_LIB_DIR} ]]; then
+	printf '%s: modules introuvables (lib/cli.sh)\n' "${BSNG_APP}" >&2
+	exit 1
+fi
+
+BSNG_SHARE_DIR=""
+for _candidate in "${BSNG_LIB_DIR}/../share/backupsystemNG" "${BSNG_LIB_DIR}/../share" "/usr/local/share/backupsystemNG" "/usr/share/backupsystemNG"; do
+	if [[ -d ${_candidate}/templates ]]; then
+		BSNG_SHARE_DIR=$(cd -- "${_candidate}/templates" && pwd -P)
+		break
+	fi
+done
+unset _candidate
+
+# shellcheck source=../lib/util.sh
+source "${BSNG_LIB_DIR}/util.sh"
+# shellcheck source=../lib/ui.sh
+source "${BSNG_LIB_DIR}/ui.sh"
+# shellcheck source=../lib/core.sh
+source "${BSNG_LIB_DIR}/core.sh"
+# shellcheck source=../lib/config.sh
+source "${BSNG_LIB_DIR}/config.sh"
+# shellcheck source=../lib/dest.sh
+source "${BSNG_LIB_DIR}/dest.sh"
+# shellcheck source=../lib/snapshot.sh
+source "${BSNG_LIB_DIR}/snapshot.sh"
+# shellcheck source=../lib/cli.sh
+source "${BSNG_LIB_DIR}/cli.sh"
+# shellcheck source=../lib/cmd_init.sh
+source "${BSNG_LIB_DIR}/cmd_init.sh"
+# shellcheck source=../lib/cmd_backup.sh
+source "${BSNG_LIB_DIR}/cmd_backup.sh"
+# shellcheck source=../lib/cmd_restore.sh
+source "${BSNG_LIB_DIR}/cmd_restore.sh"
+# shellcheck source=../lib/cmd_list.sh
+source "${BSNG_LIB_DIR}/cmd_list.sh"
+# shellcheck source=../lib/cmd_prune.sh
+source "${BSNG_LIB_DIR}/cmd_prune.sh"
+# shellcheck source=../lib/cmd_archive.sh
+source "${BSNG_LIB_DIR}/cmd_archive.sh"
+# shellcheck source=../lib/cmd_delete.sh
+source "${BSNG_LIB_DIR}/cmd_delete.sh"
+# shellcheck source=../lib/cmd_doctor.sh
+source "${BSNG_LIB_DIR}/cmd_doctor.sh"
+# shellcheck source=../lib/cmd_config.sh
+source "${BSNG_LIB_DIR}/cmd_config.sh"
+
+main "$@"

@@ -1,0 +1,175 @@
+# backupsystemNG
+
+Sauvegardes système par **snapshots rsync**. Un seul outil, sans démon, sans
+base de données : les sauvegardes sont des arborescences de fichiers lisibles,
+restaurables avec `rsync` même si `backupsystemNG` n'existe plus.
+
+Réécriture de [backupsystem](https://codeberg.org/jotenakis/backupsystem) :
+mêmes fonctions (complet, spécifique, métadonnées, archive, cloud, restauration),
+mais avec un historique réel, des garde-fous et des tests.
+
+## Fonctionnalités
+
+- **Snapshots horodatés** avec `--link-dest` : chaque snapshot est complet et
+  navigable, les fichiers inchangés ne sont stockés qu'une fois (hardlinks).
+- **Sauvegarde complète** (`/` ou un système monté ailleurs), **spécifique**
+  (un ou plusieurs dossiers) et **additionnelle** (crontabs, paquets, services
+  systemd, processus, disques, empreinte du run).
+- **Rétention** : `--keep-last`, `--keep-daily`, `--keep-weekly`, `--keep-monthly`.
+- **Restauration** d'une partie, d'une source ou d'un chemin précis.
+- **Archive** `tar.zst` + empreinte SHA-256, **envoi rclone** optionnel.
+- **Garde-fous** : identité du dépôt, verrou, contrôle d'espace libre, refus des
+  cibles dangereuses, `--dry-run`, codes de sortie exploitables.
+- **Journalisation** dans le dépôt, `--json`, `doctor`, courriel optionnel.
+- Config `KEY=VALUE` **parsée sans eval**.
+
+## Installation
+
+```bash
+git clone <dépôt> backupsystemNG
+cd backupsystemNG
+sudo make install          # /usr/local/{bin,lib,share}
+```
+
+Dépendances : bash ≥ 5, rsync, tar, zstd, flock, findmnt, coreutils.
+Optionnel : rclone (push), un MTA (courriel), `systemctl` (métadonnées).
+
+## Démarrage rapide
+
+```bash
+sudo backupsystem init --destination /mnt/backup
+sudo backupsystem config edit          # sources, exclusions, rétention
+sudo backupsystem doctor
+sudo backupsystem backup --dry-run
+sudo backupsystem backup
+sudo backupsystem list
+sudo backupsystem restore --snapshot latest --part full --to /mnt/restore
+```
+
+## Commandes
+
+| Commande | Rôle |
+|---|---|
+| `init` | crée la configuration, les exclusions et l'identité de la destination |
+| `backup` | crée un snapshot (`--only full,specific,meta`) |
+| `restore` | restaure un snapshot, une partie ou un chemin |
+| `list` | snapshots, parties, fichiers (`--json`) |
+| `prune` | applique la politique de rétention |
+| `archive` | `tar.zst` + `.sha256` d'un snapshot |
+| `push` | envoie l'archive vers un remote rclone |
+| `delete` | supprime sauvegardes, logs, restauration ou configuration |
+| `doctor` | diagnostic complet (`--json`, `--strict`) |
+| `config` | `path`, `show`, `check`, `get`, `set`, `edit` |
+| `version`, `help` | version, aide |
+
+Options globales : `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
+`--verbose`, `--json`, `--no-color`, `--progress`.
+
+## Arborescence du dépôt
+
+```
+/mnt/backup/
+├── .backupsystem/
+│   ├── identity.json       # identité du dépôt (uuid, schéma)
+│   ├── lock                # verrou flock
+│   └── logs/               # journaux des runs
+└── <hôte>/
+    ├── latest -> snapshots/2026-11-10T02-00-00Z
+    └── snapshots/
+        └── 2026-11-10T02-00-00Z/
+            ├── full/                 # racine complète
+            ├── specific/home/        # un dossier par source
+            ├── meta/                 # crontabs, paquets, services…
+            ├── logs/
+            └── manifest.env|json
+```
+
+Une sauvegarde est donc consultable et restaurable avec de simples `ls` et
+`rsync -a snapshot/full/ /cible/`.
+
+## Configuration
+
+`/etc/backupsystemNG/backupsystemNG.conf`, format `CLE="valeur"`, jamais évalué
+comme du shell. Voir `share/templates/backupsystemNG.conf` pour le détail.
+
+Points importants :
+
+- `DESTINATION` : peut être un montage (NAS) **ou** un dossier local.
+- `REQUIRE_MOUNTPOINT="true"` : refuse d'écrire si la destination n'est pas sur
+  un système de fichiers monté. À laisser à `false` pour une sauvegarde locale.
+- `MIN_FREE` : espace libre minimal avant de démarrer, sinon abandon immédiat.
+- `FULL_SOURCE` : `/` en usage normal, un autre chemin pour sauvegarder un
+  système monté ailleurs.
+- `SOURCES` : un ou plusieurs dossiers, séparés par des espaces.
+
+## Sécurité et robustesse
+
+- Aucune suppression de sauvegarde n'est un effet de bord : si une source
+  disparaît, le run échoue et **rien n'est supprimé**.
+- `--delete` ne s'applique qu'au snapshot en cours : l'historique est intact.
+- Verrou `flock` : deux exécutions simultanées sont impossibles.
+- Destination non initialisée, montage absent, espace insuffisant, source dans
+  la destination : refus explicite avec code de sortie dédié.
+- En non interactif, toute confirmation sans `--yes` annule l'action (jamais de
+  boucle sur `stdin`).
+- `UMASK=0077` par défaut : les sauvegardes peuvent contenir des secrets.
+
+## Codes de sortie
+
+| Code | Signification |
+|---|---|
+| 0 | succès |
+| 2 | erreur d'usage |
+| 3 | configuration invalide |
+| 4 | préflight refusé (destination, montage, espace, source) |
+| 5 | sauvegarde en échec |
+| 6 | restauration en échec |
+| 7 | archive / cloud en échec |
+| 8 | verrou occupé |
+| 9 | action annulée |
+
+## Automatisation
+
+```bash
+sudo backupsystem backup --quiet
+sudo backupsystem prune --yes
+```
+
+Des unités systemd sont fournies dans `share/systemd/` (sauvegarde quotidienne,
+élagage hebdomadaire). `Persistent=true` rattrape un run manqué.
+
+## Migration depuis backupsystem 1.4.x
+
+| Ancienne option | Nouvelle commande |
+|---|---|
+| `-D` | `delete backups` |
+| `-k` | `delete specific` |
+| `-K` | `delete full` |
+| `-B` | `delete restore` |
+| `-d` | `delete logs` |
+| `-S` | `delete config` |
+| `-E` | `delete all` |
+| `-R` | `restore --part all` |
+| `-C` | `backup --only specific,meta` |
+| `-H` | `backup --only full,meta` |
+| `-a` | `backup` puis `archive` |
+| `-A` | `archive` puis `push` |
+| `-W` | supprimé (le script ne s'auto-détruit plus) |
+
+La configuration 1.4 n'est pas reprise automatiquement : `init` génère un
+nouveau modèle, les snapshots sont refaits (aucune migration binaire).
+
+## Développement
+
+```bash
+./check.sh     # shellcheck --enable=all (zéro remontée) + tests
+make test
+```
+
+Les tests créent un bac à sable complet (source factice, destination, config)
+et vérifient sauvegarde, déduplication par hardlinks, restauration, garde-fous,
+rétention, archive et suppressions — sans root (`BSNG_TESTING=1`).
+
+## Licence
+
+GPL-3.0-or-later. Voir `LICENSE`.

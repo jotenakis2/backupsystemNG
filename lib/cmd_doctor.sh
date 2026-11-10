@@ -1,0 +1,202 @@
+# shellcheck enable=all
+# shellcheck shell=bash
+#
+# doctor : diagnostic sans effet de bord. Sortie lisible ou JSON.
+# Code 0 si tout est vert, EX_PREFLIGHT si au moins un contrôle échoue.
+
+DOC_FAILS=0
+DOC_WARNS=0
+DOC_ROWS=()
+
+_doc_row() {
+	local level=$1 label=$2 detail=$3
+	DOC_ROWS+=("${level}|${label}|${detail}")
+	case ${level} in
+	FAIL) DOC_FAILS=$((DOC_FAILS + 1)) ;;
+	WARN) DOC_WARNS=$((DOC_WARNS + 1)) ;;
+	esac
+}
+
+_doc_print() {
+	local level=$1 label=$2 detail=$3
+	case ${level} in
+	OK) printf '%s[ OK ]%s %-28s %s\n' "${C_GREEN}" "${C_RESET}" "${label}" "${detail}" ;;
+	WARN) printf '%s[WARN]%s %-28s %s\n' "${C_YELLOW}" "${C_RESET}" "${label}" "${detail}" ;;
+	FAIL) printf '%s[FAIL]%s %-28s %s\n' "${C_RED}" "${C_RESET}" "${label}" "${detail}" ;;
+	esac
+}
+
+cmd_doctor() {
+	local -a required=(rsync tar zstd flock findmnt df awk sed grep find date cut sort cp mv rm mkdir install)
+	local -a missing=()
+	local cmd
+	for cmd in "${required[@]}"; do
+		have_cmd "${cmd}" || missing+=("${cmd}")
+	done
+	if ((${#missing[@]} > 0)); then
+		_doc_row FAIL "dépendances" "manquantes : ${missing[*]}"
+	else
+		_doc_row OK "dépendances" "${#required[@]} commandes présentes"
+	fi
+
+	if ((${BASH_VERSINFO[0]} >= 5)); then
+		_doc_row OK "bash" "${BASH_VERSION}"
+	else
+		_doc_row FAIL "bash" "${BASH_VERSION} : version 5 minimum requise"
+	fi
+
+	if [[ -f $(config_file_path) ]]; then
+		_doc_row OK "configuration" "$(config_file_path)"
+		local mode
+		mode=$(stat -c '%a' -- "$(config_file_path)")
+		# seuls les bits d'écriture groupe/autres sont dangereux
+		local others=${mode: -1}
+		local group=${mode: -2:1}
+		if [[ ${others} =~ [2367] || ${group} =~ [2367] ]]; then
+			_doc_row WARN "permissions" "$(config_file_path) est modifiable par le groupe/autres (${mode})"
+		else
+			_doc_row OK "permissions" "${mode}"
+		fi
+		CONFIG_SOFT=1
+		local rc=0
+		config_load "$(config_file_path)" || rc=$?
+		CONFIG_SOFT=0
+		if ((rc == 0)); then
+			_doc_row OK "configuration lisible" "${#CFG[@]} clés"
+			if config_validate relaxed >/dev/null; then
+				_doc_row OK "configuration valide" ""
+			else
+				_doc_row FAIL "configuration invalide" "lancer 'backupsystem config check'"
+			fi
+		else
+			_doc_row FAIL "configuration illisible" "$(config_file_path)"
+		fi
+	else
+		_doc_row FAIL "configuration" "absente : lancer 'backupsystem init'"
+	fi
+
+	if [[ -n ${CFG[DESTINATION]:-} ]]; then
+		ctx_load
+		local dest=${DEST_RAW}
+		if [[ -d ${dest} ]]; then
+			_doc_row OK "destination" "${dest}"
+		else
+			_doc_row FAIL "destination" "absente : ${dest}"
+		fi
+		if is_true "${CFG[REQUIRE_MOUNTPOINT]}"; then
+			local target
+			if target=$(dest_mount_target "${dest}"); then
+				if [[ ${target} == "/" ]]; then
+					_doc_row FAIL "montage" "REQUIRE_MOUNTPOINT=true mais ${dest} est sur /"
+				else
+					_doc_row OK "montage" "cible ${target}"
+				fi
+			else
+				_doc_row FAIL "montage" "indéterminable"
+			fi
+		else
+			_doc_row OK "montage" "non requis (REQUIRE_MOUNTPOINT=false)"
+		fi
+		if dest_is_initialized; then
+			_doc_row OK "identité" "$(dest_identity_value uuid || printf '?')"
+		else
+			_doc_row FAIL "identité" "destination non initialisée"
+		fi
+		local free
+		if free=$(dest_free_bytes "${dest}"); then
+			_doc_row OK "espace libre" "$(fmt_bytes "${free}")"
+		else
+			_doc_row WARN "espace libre" "illisible"
+		fi
+		[[ -f ${CFG[EXCLUDE_FULL]} ]] && _doc_row OK "exclusions full" "${CFG[EXCLUDE_FULL]}" || _doc_row WARN "exclusions full" "absentes : ${CFG[EXCLUDE_FULL]}"
+		[[ -f ${CFG[EXCLUDE_HOME]} ]] && _doc_row OK "exclusions specific" "${CFG[EXCLUDE_HOME]}" || _doc_row WARN "exclusions specific" "absentes : ${CFG[EXCLUDE_HOME]}"
+
+		local -a srcs=()
+		mapfile -t srcs < <(config_sources)
+		local src
+		for src in "${srcs[@]}"; do
+			if [[ -d ${src} ]]; then
+				_doc_row OK "source" "${src}"
+			else
+				_doc_row FAIL "source" "absente : ${src}"
+			fi
+		done
+
+		# cohérence : /home exclu du full mais absent des sources spécifiques
+		if [[ ${CFG[FULL_SOURCE]} == "/" ]] && is_true "${CFG[BACKUP_FULL]}" && [[ -f ${CFG[EXCLUDE_FULL]} ]] && grep -qxF '/home/*' "${CFG[EXCLUDE_FULL]}"; then
+			local -i has_home=0
+			for src in "${srcs[@]}"; do
+				if [[ ${src} == "/home" ]]; then
+					has_home=1
+				fi
+			done
+			if ((has_home == 0)); then
+				_doc_row WARN "couverture /home" "/home est exclu du full et absent de SOURCES : rien ne couvre /home"
+			fi
+		fi
+
+		if dest_is_initialized; then
+			local id latest
+			id=$(snap_latest) || id=""
+			if [[ -n ${id} ]]; then
+				_doc_row OK "dernier snapshot" "${id}"
+				local status
+				status=$(snap_manifest_get "${id}" STATUS) || status="?"
+				if [[ ${status} == "success" ]]; then
+					_doc_row OK "statut dernier" "${status}"
+				else
+					_doc_row WARN "statut dernier" "${status}"
+				fi
+			else
+				_doc_row WARN "dernier snapshot" "aucun"
+			fi
+		fi
+
+		if [[ -n ${CFG[RCLONE_REMOTE]:-} ]]; then
+			if have_cmd rclone; then
+				_doc_row OK "rclone" "${CFG[RCLONE_REMOTE]}"
+			else
+				_doc_row WARN "rclone" "configuré mais absent"
+			fi
+		fi
+		if [[ -n ${CFG[EMAIL]:-} ]]; then
+			if have_cmd "${CFG[MAIL_COMMAND]:-mail}"; then
+				_doc_row OK "courriel" "${CFG[EMAIL]}"
+			else
+				_doc_row WARN "courriel" "configuré mais ${CFG[MAIL_COMMAND]:-mail} absent"
+			fi
+		fi
+	fi
+
+	if ((${OPT_JSON:-0} != 0)); then
+		printf '{"fails":%s,"warns":%s,"checks":[' "${DOC_FAILS}" "${DOC_WARNS}"
+		local first=1 row level label detail
+		for row in "${DOC_ROWS[@]}"; do
+			IFS='|' read -r level label detail <<<"${row}"
+			((first == 1)) || printf ','
+			first=0
+			printf '{"level":"%s","check":"%s","detail":"%s"}' \
+				"$(_doc_json "${level}")" "$(_doc_json "${label}")" "$(_doc_json "${detail}")"
+		done
+		printf ']}\n'
+	else
+		local row
+		for row in "${DOC_ROWS[@]}"; do
+			IFS='|' read -r level label detail <<<"${row}"
+			_doc_print "${level}" "${label}" "${detail}"
+		done
+		printf '\n%s contrôle(s) en échec, %s avertissement(s).\n' "${DOC_FAILS}" "${DOC_WARNS}"
+	fi
+
+	if ((DOC_FAILS > 0)); then
+		return "${EX_PREFLIGHT}"
+	fi
+	if ((${OPT_STRICT:-0} != 0 && DOC_WARNS > 0)); then
+		return "${EX_PREFLIGHT}"
+	fi
+	return "${EX_OK}"
+}
+
+_doc_json() {
+	json_escape "$1"
+}

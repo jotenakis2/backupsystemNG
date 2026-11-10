@@ -1,0 +1,46 @@
+# Exclusions de la partie COMPLÈTE (racine du système).
+# Une entrée par ligne, syntaxe des motifs rsync.
+# Motif avec un "/" initial : ancré à la racine du transfert.
+# Motif sans "/" initial : correspond à la fin du chemin, à toute profondeur.
+
+# Systèmes de fichiers virtuels
+/dev/*
+/proc/*
+/sys/*
+/run/*
+/tmp/*
+/var/tmp/*
+
+# Points de montage : jamais sauvegardés, et surtout pas la destination
+/mnt/*
+/media/*
+/lost+found
+
+# /home est couvert par la partie "specific" : sans cette exclusion, chaque
+# fichier serait stocké deux fois. Si vous désactivez la partie specific,
+# retirez cette ligne.
+/home/*
+
+# Caches et données reconstructibles
+/var/cache/*
+/var/log/journal/*
+/var/lib/systemd/coredump/*
+/var/lib/docker/*
+/var/lib/containers/*
+/var/lib/libvirt/images/*
+
+# Fichiers d'échange et images disque
+swapfile
+/swapfile
+*.tmp
+*.iso
+*.img
+*.qcow2
+
+# Caches, corbeilles et dépendances (motif sans "/" : à toute profondeur)
+.cache/
+.local/share/Trash/
+.thumbnails/
+.gvfs/
+node_modules/
+.steam/steam/steamapps/

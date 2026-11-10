@@ -1,0 +1,142 @@
+# shellcheck enable=all
+# shellcheck shell=bash
+#
+# delete : suppressions explicites, toujours confirmées, toujours cantonnées
+# à leur racine. Aucune suppression n'est un effet de bord d'une sauvegarde.
+
+_delete_entries() {
+	local dir=$1
+	[[ -d ${dir} ]] || return 0
+	local entry
+	while IFS= read -r entry; do
+		[[ -n ${entry} ]] || continue
+		_safe_rm_tree "${entry}" "${dir}"
+	done < <(find "${dir}" -mindepth 1 -maxdepth 1)
+}
+
+delete_backups() {
+	ui_info "suppression de tous les snapshots de ${DEST_REPO}"
+	ui_confirm "Supprimer ${DEST_REPO} ?" || die "${EX_CANCELLED}" "suppression annulée."
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		ui_dry "rm -rf ${DEST_REPO}"
+		return 0
+	fi
+	_safe_rm_tree "${DEST_REPO}" "${DEST_RAW}"
+	log_ok "snapshots supprimés : ${DEST_REPO}"
+}
+
+delete_part() {
+	local part=$1
+	local -a ids=()
+	mapfile -t ids < <(snap_list)
+	if ((${#ids[@]} == 0)); then
+		ui_info "aucun snapshot"
+		return 0
+	fi
+	ui_info "suppression de la partie '${part}' dans ${#ids[@]} snapshot(s)"
+	ui_confirm "Supprimer la partie '${part}' de tous les snapshots ?" || die "${EX_CANCELLED}" "suppression annulée."
+	local id
+	for id in "${ids[@]}"; do
+		local target
+		target=$(snap_dir "${id}")/${part}
+		if [[ -d ${target} ]]; then
+			if ((${OPT_DRY_RUN:-0} != 0)); then
+				ui_dry "rm -rf ${target}"
+			else
+				_safe_rm_tree "${target}" "${SNAP_ROOT}"
+			fi
+		fi
+	done
+	log_ok "partie '${part}' supprimée"
+}
+
+delete_restore() {
+	local -a dirs=("${CFG[RESTORE_DIR_ROOT]}" "${CFG[RESTORE_DIR_SPECIFIC]}")
+	local dir
+	for dir in "${dirs[@]}"; do
+		[[ -d ${dir} ]] || continue
+		if [[ ${dir} == "/" || -z ${dir} ]]; then
+			die "${EX_PREFLIGHT}" "dossier de restauration dangereux : '${dir}'"
+		fi
+	done
+	ui_info "suppression du contenu des dossiers de restauration"
+	for dir in "${dirs[@]}"; do
+		[[ -d ${dir} ]] && ui_say "  ${dir}"
+	done
+	ui_confirm "Vider ces dossiers ?" || die "${EX_CANCELLED}" "suppression annulée."
+	for dir in "${dirs[@]}"; do
+		[[ -d ${dir} ]] || continue
+		if ((${OPT_DRY_RUN:-0} != 0)); then
+			ui_dry "vider ${dir}"
+			continue
+		fi
+		_delete_entries "${dir}"
+	done
+	log_ok "dossiers de restauration vidés"
+}
+
+delete_logs() {
+	[[ -d ${LOG_DIR} ]] || {
+		ui_info "aucun log"
+		return 0
+	}
+	ui_info "suppression des logs dans ${LOG_DIR}"
+	ui_confirm "Supprimer tous les logs ?" || die "${EX_CANCELLED}" "suppression annulée."
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		ui_dry "vider ${LOG_DIR}"
+		return 0
+	fi
+	_delete_entries "${LOG_DIR}"
+	log_ok "logs supprimés"
+}
+
+delete_config() {
+	local dir
+	dir=$(dirname -- "$(config_file_path)")
+	[[ -d ${dir} ]] || {
+		ui_info "aucune configuration"
+		return 0
+	}
+	ui_info "suppression des fichiers de configuration dans ${dir}"
+	ui_confirm "Supprimer la configuration de ${BSNG_APP} ?" || die "${EX_CANCELLED}" "suppression annulée."
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		ui_dry "vider ${dir}"
+		return 0
+	fi
+	_delete_entries "${dir}"
+	log_ok "configuration supprimée"
+}
+
+cmd_delete() {
+	require_root
+	local what=${ARGS[0]:-}
+	if [[ -z ${what} ]]; then
+		die "${EX_USAGE}" "cible manquante : backups, specific, full, meta, restore, logs, config, all"
+	fi
+
+	# 'all' et les cibles de sauvegarde ont besoin du contexte de destination
+	case ${what} in
+	backups | specific | full | meta | all)
+		ctx_load
+		dest_verify_identity
+		;;
+	restore | logs | config) ctx_load ;;
+	*) die "${EX_USAGE}" "cible inconnue : ${what}" ;;
+	esac
+
+	case ${what} in
+	backups) delete_backups ;;
+	specific) delete_part specific ;;
+	full) delete_part full ;;
+	meta) delete_part meta ;;
+	restore) delete_restore ;;
+	logs) delete_logs ;;
+	config) delete_config ;;
+	all)
+		delete_backups
+		delete_logs
+		delete_config
+		;;
+	esac
+	return "${EX_OK}"
+}

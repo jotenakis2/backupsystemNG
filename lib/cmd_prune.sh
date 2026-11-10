@@ -1,0 +1,89 @@
+# shellcheck enable=all
+# shellcheck shell=bash
+#
+# prune : applique la politique de rétention. Les snapshots à supprimer sont
+# calculés d'abord, affichés, confirmés, puis supprimés un par un.
+
+_safe_rm_tree() {
+	local path=$1 root=$2
+	local rp rr
+	rp=$(realpath -m -- "${path}") || die "${EX_FAIL}" "chemin invalide : ${path}"
+	rr=$(realpath -m -- "${root}") || die "${EX_FAIL}" "racine invalide : ${root}"
+	if [[ -z ${rp} || ${rp} == "/" ]]; then
+		die "${EX_FAIL}" "refus de supprimer ${path}"
+	fi
+	if [[ ${rp} != "${rr}/"* ]]; then
+		die "${EX_FAIL}" "refus de supprimer ${rp} : hors de ${rr}"
+	fi
+	if [[ -L ${rp} ]]; then
+		rm -f -- "${rp}"
+		return 0
+	fi
+	rm -rf -- "${rp}"
+}
+
+cmd_prune() {
+	ctx_load
+	dest_verify_identity
+
+	local -i keep_last=${OPT_KEEP_LAST:-${CFG[KEEP_LAST]}}
+	local -i keep_daily=${OPT_KEEP_DAILY:-${CFG[KEEP_DAILY]}}
+	local -i keep_weekly=${OPT_KEEP_WEEKLY:-${CFG[KEEP_WEEKLY]}}
+	local -i keep_monthly=${OPT_KEEP_MONTHLY:-${CFG[KEEP_MONTHLY]}}
+
+	if ((keep_last + keep_daily + keep_weekly + keep_monthly == 0)); then
+		die "${EX_USAGE}" "politique de rétention vide : au moins un --keep-* doit être supérieur à zéro."
+	fi
+
+	local -a doomed=()
+	mapfile -t doomed < <(snap_prune_plan "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}")
+
+	if ((${#doomed[@]} == 0)); then
+		ui_ok "rien à élaguer (politique ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
+		return "${EX_OK}"
+	fi
+
+	ui_info "politique : ${keep_last} derniers, ${keep_daily} jours, ${keep_weekly} semaines, ${keep_monthly} mois"
+	local id
+	for id in "${doomed[@]}"; do
+		is_snap_id "${id}" || die "${EX_FAIL}" "identifiant de snapshot invalide : ${id}"
+		ui_say "  à supprimer : ${id}"
+	done
+
+	if ! ui_confirm "Supprimer ${#doomed[@]} snapshot(s) de ${SNAP_ROOT} ?"; then
+		die "${EX_CANCELLED}" "élagage annulé."
+	fi
+
+	local -i freed=0 size=0
+	for id in "${doomed[@]}"; do
+		size=$(snap_size_bytes "${id}") || size=0
+		freed=$((freed + size))
+		log_info "suppression du snapshot ${id}"
+		if ((${OPT_DRY_RUN:-0} != 0)); then
+			ui_dry "suppression ${id}"
+			continue
+		fi
+		_safe_rm_tree "$(snap_dir "${id}")" "${SNAP_ROOT}"
+	done
+
+	# un lien latest cassé est réparé vers le snapshot le plus récent restant
+	local latest_target=""
+	latest_target=$(readlink -f -- "${DEST_REPO}/latest" 2>/dev/null) || latest_target=""
+	if [[ -n ${latest_target} && ! -d ${latest_target} ]]; then
+		local newest=""
+		newest=$(snap_list | tail -n1) || newest=""
+		if [[ -n ${newest} ]]; then
+			snap_set_latest "${newest}"
+			log_info "lien latest repointé vers ${newest}"
+		else
+			rm -f -- "${DEST_REPO}/latest"
+		fi
+	fi
+
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		log_ok "simulation : ${#doomed[@]} snapshot(s) seraient supprimés ($(fmt_bytes "${freed}"))"
+		return "${EX_OK}"
+	fi
+	log_ok "élagage terminé : ${#doomed[@]} snapshot(s), $(fmt_bytes "${freed}") récupérés"
+	return "${EX_OK}"
+}
