@@ -22,6 +22,7 @@ mais avec un historique réel, des garde-fous et des tests.
 - **Garde-fous** : identité du dépôt, verrou, contrôle d'espace libre, refus des
   cibles dangereuses, `--dry-run`, codes de sortie exploitables.
 - **Journalisation** dans le dépôt, `--json`, `doctor`, courriel optionnel.
+- **TUI Gum** avec glyphes Nerd Font (`backupsystem tui`), repli ASCII.
 - Config `KEY=VALUE` **parsée sans eval**.
 
 ## Installation
@@ -69,6 +70,7 @@ sudo backupsystem init --destination /var/backups --allow-local
 | `schedule` | génère et installe les timers systemd (système, root) |
 | `doctor` | diagnostic complet (`--json`, `--strict`) |
 | `config` | `path`, `show`, `check`, `get`, `set`, `edit` |
+| `tui` | interface interactive Gum (menus, actions, planification) |
 | `version`, `help` | version, aide |
 
 Options globales : `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
@@ -162,6 +164,44 @@ montage.
 | 8 | verrou occupé |
 | 9 | action annulée |
 | 10 | vérification d'intégrité en échec |
+
+## Interface interactive (TUI)
+
+```bash
+sudo backupsystem tui            # ou simplement `backupsystem tui` : relance via pkexec
+sudo backupsystem tui --ascii    # sans police Nerd Font
+```
+
+Menus Gum avec glyphes Nerd Font, mêmes actions que la CLI (aucune logique
+dupliquée : chaque choix appelle la commande correspondante) :
+
+```
+󰒓  backupsystemNG 2.0.0 — machine
+╭──────────────────────────────────────╮
+│   Sauvegarder                        │  choix des parties, tag, empreintes, dry-run
+│   Restaurer                          │  snapshot, partie, source, cible, --delete
+│   Snapshots                          │  tableau : id, statut, taille, fichiers, latest
+│   Vérifier                           │  structure, empreintes complètes ou échantillon
+│   Élaguer                            │  politique modifiable + aperçu avant suppression
+│   Archiver                           │  tar.zst + SHA-256
+│   Envoyer vers le cloud              │  rclone
+│   Planification                      │  état, aperçu, installer, supprimer les timers
+│   Configuration                      │  afficher, vérifier, éditer
+│   Diagnostic                         │  doctor
+│   Quitter                            │
+╰──────────────────────────────────────╯
+```
+
+Détails :
+
+- **Élévation** : lancée sans root, la TUI se ré-exécute une fois via `pkexec`
+  (agent polkit d'Omarchy, empreinte) en conservant `--config`/`--config-dir`.
+- **Nerd Font** : les glyphes sont des icônes Font Awesome de la plage PUA,
+  stables dans Nerd Fonts v3. `--ascii` ou `BSNG_TUI_PLAIN=1` les remplace par
+  des repères texte.
+- **Annulation** : `Esc` à chaque étape ramène au menu, sans rien exécuter.
+- **Sorties longues** (`list`, `doctor`, `schedule show`, aperçu d'élagage) dans
+  le pager de Gum.
 
 ## Vérification
 

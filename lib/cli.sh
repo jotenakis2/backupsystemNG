@@ -58,6 +58,7 @@ parse_args() {
 	OPT_UNIT_DIR=${BSNG_UNIT_DIR:-/etc/systemd/system}
 	OPT_CHECKSUMS=0
 	OPT_SAMPLE_ARG=""
+	OPT_ASCII=0
 
 	local -a pos=()
 	local arg
@@ -99,6 +100,10 @@ parse_args() {
 			;;
 		--no-color)
 			OPT_NO_COLOR=1
+			shift
+			;;
+		--ascii)
+			OPT_ASCII=1
 			shift
 			;;
 		--progress)
@@ -450,6 +455,7 @@ COMMANDES
   schedule    génère et installe les timers systemd (système, root)
   doctor      vérifie l'installation et la destination
   config      affiche / vérifie / modifie la configuration
+  tui         interface interactive (Gum, glyphes Nerd Font)
   version     affiche la version
   help        affiche cette aide
 
@@ -462,6 +468,7 @@ OPTIONS GLOBALES
   -v, --verbose        sortie détaillée
       --json           sortie JSON (list, doctor)
       --no-color       désactive les couleurs
+      --ascii          icônes ASCII au lieu des glyphes Nerd Font (TUI)
       --progress       progression rsync (terminal uniquement)
 
 SAUVEGARDE
@@ -572,6 +579,7 @@ main() {
 	config) cmd_config ;;
 	schedule) cmd_schedule ;;
 	verify) cmd_verify ;;
+	tui) cmd_tui ;;
 	*) die "${EX_USAGE}" "commande non implémentée : ${CMD}" ;;
 	esac
 }

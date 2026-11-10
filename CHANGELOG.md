@@ -15,6 +15,7 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
   `push`, `delete`, `doctor`, `config`).
 - Planification par **timers systemd générés** (`schedule`), en system-level
   root : plus de crontab à maintenir ni de fichier d'unité à recopier.
+- TUI Gum (`tui`) avec glyphes Nerd Font et menu Planification, repli ASCII.
 
 ### Robustesse
 
@@ -53,6 +54,5 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### À venir
 
-- TUI basée sur Gum (`backupsystem tui`), avec un menu Planification.
 - Restauration d'échantillon automatique après `verify`.
 - Man page et PKGBUILD.
