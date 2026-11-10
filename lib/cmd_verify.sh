@@ -13,6 +13,10 @@ cmd_verify() {
 	dest_verify_identity
 	need_cmd sha256sum
 
+	if [[ -n ${OPT_SAMPLE_ARG:-} && ! ${OPT_SAMPLE_ARG} =~ ^[0-9]+$ ]]; then
+		die "${EX_USAGE}" "--sample attend un entier positif (0 = tout) : '${OPT_SAMPLE_ARG}'."
+	fi
+
 	snap_resolve "${OPT_SNAPSHOT}"
 	local id=${SNAP_ID}
 	local dir
@@ -59,7 +63,7 @@ cmd_verify() {
 
 		local list=${sumfile}
 		local tmp=""
-		if [[ -n ${OPT_SAMPLE_ARG:-} ]]; then
+		if [[ -n ${OPT_SAMPLE_ARG:-} && ${OPT_SAMPLE_ARG} != "0" ]]; then
 			tmp=$(mktemp)
 			shuf -n "${OPT_SAMPLE_ARG}" -- "${sumfile}" >"${tmp}"
 			list=${tmp}

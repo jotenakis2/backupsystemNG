@@ -11,7 +11,7 @@ _rsync_part() {
 	local desc=$1
 	shift
 	local rc=0
-	run_cmd "${RSYNC_LOG}" "${desc}" "$@" || rc=$?
+	RUN_CMD_EXPECTED_RC=24 run_cmd "${RSYNC_LOG}" "${desc}" "$@" || rc=$?
 	if ((rc == 24)); then
 		log_warn "${desc} : fichiers modifiés pendant la copie (code 24), snapshot cohérent au mieux."
 		return 0
@@ -31,6 +31,9 @@ backup_full() {
 	read -r -a extra <<<"${CFG[RSYNC_ARGS_FULL]}"
 	args+=("${extra[@]}")
 	args+=("--exclude-from=${CFG[EXCLUDE_FULL]}")
+	if ((${OPT_PROGRESS:-0} != 0)); then
+		args+=(--info=progress2)
+	fi
 	# la destination ne doit jamais être incluse dans son propre snapshot
 	args+=("--exclude=${DEST_RAW}")
 	if [[ -n ${prev} ]]; then
@@ -62,6 +65,9 @@ backup_specific() {
 		local -a extra=()
 		read -r -a extra <<<"${CFG[RSYNC_ARGS_SPECIFIC]}"
 		args+=("${extra[@]}")
+		if ((${OPT_PROGRESS:-0} != 0)); then
+			args+=(--info=progress2)
+		fi
 		if [[ -f ${CFG[EXCLUDE_HOME]} ]]; then
 			args+=("--exclude-from=${CFG[EXCLUDE_HOME]}")
 		else
@@ -258,6 +264,7 @@ cmd_backup() {
 
 	if ((dry == 0)); then
 		mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
+		chmod 700 -- "${DEST_META}" "${LOG_DIR}" "${DEST_REPO}" "${SNAP_ROOT}" 2>/dev/null || true
 		log_open "${LOG_DIR}/${id}.log"
 	fi
 	log_info "${BSNG_APP} ${BSNG_VERSION} — démarrage ${started}"
@@ -269,6 +276,7 @@ cmd_backup() {
 
 	if ((dry == 0)); then
 		dest_lock
+		snap_clean_incomplete
 	fi
 
 	if [[ -e ${dir} ]]; then

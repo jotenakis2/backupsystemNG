@@ -58,6 +58,9 @@ ui_tagged() {
 }
 
 ui_say() {
+	if ((${OPT_QUIET:-0} != 0)); then
+		return 0
+	fi
 	printf '%s\n' "$*"
 }
 
@@ -74,7 +77,7 @@ ui_warn() {
 }
 
 ui_err() {
-	ui_tagged "${C_RED}" "[ERR ]" "$@"
+	ui_tagged "${C_RED}" "[ERR ]" "$@" >&2
 }
 
 ui_step() {
@@ -119,6 +122,9 @@ ui_confirm() {
 
 # Aligne deux colonnes grossièrement, sans dépendance externe.
 ui_kv() {
+	if ((${OPT_QUIET:-0} != 0)); then
+		return 0
+	fi
 	local key=$1 value=$2
 	printf '  %-22s %s\n' "${key}" "${value}"
 }

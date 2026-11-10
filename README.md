@@ -103,13 +103,24 @@ Une sauvegarde est donc consultable et restaurable avec de simples `ls` et
 `/etc/backupsystemNG/backupsystemNG.conf`, format `CLE="valeur"`, jamais évalué
 comme du shell. Voir `share/templates/backupsystemNG.conf` pour le détail.
 
+Le parseur accepte un commentaire en fin de ligne (`DESTINATION="/mnt/nas" # NAS`),
+conserve les `#` entre guillemets, et ne fait **jamais** d'`eval` : une valeur
+reste une donnée, même si elle contient `$(…)` ou des points-virgules.
+
 Points importants :
 
-- `DESTINATION` : peut être un montage (NAS) **ou** un dossier local.
+- `DESTINATION` : peut être un montage (NAS) **ou** un dossier local. Les
+  espaces sont acceptés dans le chemin.
 - `MIN_FREE` : espace libre minimal avant de démarrer, sinon abandon immédiat.
 - `FULL_SOURCE` : `/` en usage normal, un autre chemin pour sauvegarder un
   système monté ailleurs.
-- `SOURCES` : un ou plusieurs dossiers, séparés par des espaces.
+- `SOURCES` : un ou plusieurs dossiers, séparés par des espaces (un chemin
+  contenant des espaces n'est pas exprimable ici ; utiliser un montage ou un
+  lien symbolique).
+- `SOURCES` : les doublons sont ignorés, les sources imbriquées sont signalées
+  (stockage redondant).
+- `ARCHIVE_COMPRESS` : doit commencer par un compresseur connu (`zstd`, `gzip`,
+  `xz`, `lz4`, `bzip2`) — la valeur est exécutée par `tar -I`.
 
 ### Destination : l'empreinte du système de fichiers
 
@@ -148,6 +159,12 @@ montage.
   la destination : refus explicite avec code de sortie dédié.
 - En non interactif, toute confirmation sans `--yes` annule l'action (jamais de
   boucle sur `stdin`).
+- Un snapshot interrompu (crash, coupure) n'a pas de manifeste : il est ignoré
+  par `list`/`restore` et nettoyé au démarrage du prochain backup, verrou tenu.
+- `--quiet` ne produit aucune sortie sur stdout (utilisable tel quel en cron ou
+  dans une unité systemd).
+- Les erreurs vont sur **stderr**, les sorties machine (`--json`) restent pures
+  sur stdout.
 - `UMASK=0077` par défaut : les sauvegardes peuvent contenir des secrets.
 
 ## Codes de sortie
@@ -277,6 +294,16 @@ La TUI (`backupsystem tui`, à venir) exposera ces mêmes actions dans un menu
 
 La configuration 1.4 n'est pas reprise automatiquement : `init` génère un
 nouveau modèle, les snapshots sont refaits (aucune migration binaire).
+
+## Limites connues
+
+- Les chemins **source** contenant des espaces ne sont pas exprimables dans
+  `SOURCES` (séparateur = espace). La destination, elle, peut en contenir.
+- Pas de démon rsync : monter le NAS (NFS/SMB/SSHFS) ou passer par `archive` +
+  `push`.
+- `--checksums` relit tout le snapshot à chaque sauvegarde : à réserver aux
+  systèmes dont la taille le permet, ou à lancer ponctuellement.
+- La TUI exige `gum` et une police Nerd Font ; `--ascii` s'en passe.
 
 ## Développement
 

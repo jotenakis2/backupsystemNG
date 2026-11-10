@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # backupsystemNG — sauvegardes système par snapshots rsync.
 # Point d'entrée : localise les modules puis délègue à lib/cli.sh.

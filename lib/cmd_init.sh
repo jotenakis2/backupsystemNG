@@ -4,6 +4,17 @@
 # init : crée la configuration, les listes d'exclusion et l'identité de la
 # destination. Idempotent : ne remplace jamais un fichier existant sans --force.
 
+# Exécute une action d'initialisation, ou l'annonce en --dry-run.
+_init_do() {
+	local description=$1
+	shift
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		ui_dry "${description}"
+		return 0
+	fi
+	"$@"
+}
+
 cmd_init() {
 	require_root
 	need_cmd rsync
@@ -12,13 +23,16 @@ cmd_init() {
 
 	local conf_dir=${BSNG_CONFIG_DIR}
 	local conf_file=${OPT_CONFIG:-${BSNG_CONFIG_FILE}}
+	local -i dry=${OPT_DRY_RUN:-0}
 
 	ui_step "initialisation de ${BSNG_APP}"
 
 	if [[ ! -d ${conf_dir} ]]; then
-		mkdir -p -- "${conf_dir}"
-		chmod 750 -- "${conf_dir}"
-		log_info "répertoire de configuration créé : ${conf_dir}"
+		if ((dry == 0)); then
+			mkdir -p -- "${conf_dir}"
+			chmod 750 -- "${conf_dir}"
+		fi
+		log_info "répertoire de configuration à créer : ${conf_dir}"
 	fi
 
 	# --- fichiers de configuration -------------------------------------
@@ -41,10 +55,22 @@ cmd_init() {
 			log_info "conserve l'existant : ${dst}"
 			continue
 		fi
+		if ((dry != 0)); then
+			ui_dry "création de ${dst}"
+			continue
+		fi
 		install -m 644 -- "${src}" "${dst}"
 		log_info "fichier créé : ${dst}"
 	done
-	chmod 600 -- "${conf_file}" 2>/dev/null || true
+	if ((dry == 0)); then
+		chmod 600 -- "${conf_file}" 2>/dev/null || true
+	fi
+
+	if ((dry != 0)) && [[ ! -f ${conf_file} ]]; then
+		ui_dry "lecture de ${conf_file} (inexistant en simulation)"
+		log_ok "simulation terminée : aucun fichier écrit"
+		return "${EX_OK}"
+	fi
 
 	# --- destination ---------------------------------------------------
 	config_load "${conf_file}"
@@ -60,16 +86,22 @@ cmd_init() {
 		EXCLUDE_HOME) wanted=${conf_dir}/exclude-home.txt ;;
 		esac
 		if [[ ! -f ${current} && -f ${wanted} ]]; then
-			config_set "${exfile}" "${wanted}" "${conf_file}"
+			_init_do "configuration de ${exfile} vers ${wanted}" config_set "${exfile}" "${wanted}" "${conf_file}"
 			log_info "${exfile} pointe vers ${wanted}"
 		fi
 	done
-	config_load "${conf_file}"
+	if ((dry == 0)); then
+		config_load "${conf_file}"
+	fi
 
 	if [[ -n ${OPT_DESTINATION:-} ]]; then
-		config_set DESTINATION "${OPT_DESTINATION}" "${conf_file}"
-		config_load "${conf_file}"
-		config_validate
+		_init_do "destination configurée : ${OPT_DESTINATION}" config_set DESTINATION "${OPT_DESTINATION}" "${conf_file}"
+		if ((dry == 0)); then
+			config_load "${conf_file}"
+			config_validate
+		else
+			CFG[DESTINATION]="${OPT_DESTINATION}"
+		fi
 	fi
 
 	DEST_RAW=${CFG[DESTINATION]}
@@ -83,19 +115,25 @@ cmd_init() {
 
 	if [[ ! -d ${DEST_RAW} ]]; then
 		if [[ -n ${OPT_DESTINATION:-} || ${OPT_FORCE:-0} -ne 0 ]]; then
-			mkdir -p -- "${DEST_RAW}" || die "${EX_PREFLIGHT}" "impossible de créer ${DEST_RAW}"
+			_init_do "création de ${DEST_RAW}" mkdir -p -- "${DEST_RAW}"
 		else
 			die "${EX_PREFLIGHT}" "destination absente : ${DEST_RAW}. Monter le volume, ou relancer avec --destination pour la créer."
 		fi
 	fi
-	if [[ ! -w ${DEST_RAW} ]]; then
+	if [[ -d ${DEST_RAW} && ! -w ${DEST_RAW} ]]; then
 		die "${EX_PREFLIGHT}" "destination non inscriptible : ${DEST_RAW}"
 	fi
 
 	# --- empreinte du système de fichiers ---------------------------------
-	dest_fs_read "${DEST_RAW}" || die "${EX_PREFLIGHT}" "impossible de déterminer le système de fichiers de ${DEST_RAW}."
+	local fs_mount="" fs_uuid="" fs_device=""
+	if [[ -d ${DEST_RAW} ]]; then
+		dest_fs_read "${DEST_RAW}" || die "${EX_PREFLIGHT}" "impossible de déterminer le système de fichiers de ${DEST_RAW}."
+		fs_mount=${DEST_FS_MOUNT}
+		fs_uuid=${DEST_FS_UUID}
+		fs_device=${DEST_FS_DEVICE}
+	fi
 	local kind="mounted"
-	if [[ ${DEST_FS_MOUNT} == "/" ]]; then
+	if [[ ${fs_mount} == "/" ]]; then
 		if ((${OPT_ALLOW_LOCAL:-0} == 0)); then
 			die "${EX_PREFLIGHT}" "destination sur le système de fichiers racine (${DEST_RAW} → /). Monter le volume attendu, ou assumer explicitement une sauvegarde locale avec --allow-local."
 		fi
@@ -111,13 +149,23 @@ cmd_init() {
 		if dest_is_initialized; then
 			force=1
 		fi
-		dest_write_identity "${DEST_META}" "${kind}" "${force}"
+		if ((dry != 0)); then
+			ui_dry "écriture de l'identité (${kind}, uuid ${fs_uuid:-aucun}, ${fs_device:-?} sur ${fs_mount:-?})"
+		else
+			dest_write_identity "${DEST_META}" "${kind}" "${force}"
+		fi
 	fi
 
-	mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
-	chmod 700 -- "${DEST_META}" "${LOG_DIR}" 2>/dev/null || true
+	if ((dry == 0)); then
+		mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
+		chmod 700 -- "${DEST_META}" "${LOG_DIR}" "${DEST_REPO}" "${SNAP_ROOT}" 2>/dev/null || true
+	fi
 
 	# --- récapitulatif -------------------------------------------------
+	if ((dry != 0)); then
+		log_ok "simulation terminée : aucun fichier écrit"
+		return "${EX_OK}"
+	fi
 	ui_ok "initialisation terminée"
 	ui_kv "configuration" "${conf_file}"
 	ui_kv "destination" "${DEST_RAW}"

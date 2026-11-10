@@ -4,6 +4,23 @@
 # delete : suppressions explicites, toujours confirmées, toujours cantonnées
 # à leur racine. Aucune suppression n'est un effet de bord d'une sauvegarde.
 
+# Refuse les chemins système comme cible de vidage (RESTORE_DIR_*).
+_delete_critical_path() {
+	local path
+	path=$(realpath -m -- "$1")
+	case ${path} in
+	/ | /bin | /boot | /dev | /etc | /home | /lib | /lib64 | /opt | /proc | /root | /run | /sbin | /srv | /sys | /usr | /var) return 0 ;;
+	esac
+	# refuser aussi tout parent direct d'un répertoire système
+	local critical
+	for critical in /etc /home /root /usr /var /boot /dev /proc /sys /run; do
+		if [[ ${critical} == "${path}/"* ]]; then
+			return 0
+		fi
+	done
+	return 1
+}
+
 _delete_entries() {
 	local dir=$1
 	[[ -d ${dir} ]] || return 0
@@ -55,8 +72,8 @@ delete_restore() {
 	local dir
 	for dir in "${dirs[@]}"; do
 		[[ -d ${dir} ]] || continue
-		if [[ ${dir} == "/" || -z ${dir} ]]; then
-			die "${EX_PREFLIGHT}" "dossier de restauration dangereux : '${dir}'"
+		if _delete_critical_path "${dir}"; then
+			die "${EX_PREFLIGHT}" "dossier de restauration refusé (chemin système) : '${dir}'. Corriger RESTORE_DIR_* dans la configuration."
 		fi
 	done
 	ui_info "suppression du contenu des dossiers de restauration"
@@ -114,13 +131,15 @@ cmd_delete() {
 		die "${EX_USAGE}" "cible manquante : backups, specific, full, meta, restore, logs, config, all"
 	fi
 
-	# 'all' et les cibles de sauvegarde ont besoin du contexte de destination
+	# 'config' ne charge pas la configuration : elle peut être justement
+	# cassée, et c'est le cas où l'on veut pouvoir la supprimer.
 	case ${what} in
 	backups | specific | full | meta | all)
 		ctx_load
 		dest_verify_identity
 		;;
-	restore | logs | config) ctx_load ;;
+	restore | logs) ctx_load ;;
+	config) ;;
 	*) die "${EX_USAGE}" "cible inconnue : ${what}" ;;
 	esac
 

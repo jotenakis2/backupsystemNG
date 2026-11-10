@@ -155,7 +155,9 @@ schedule_systemctl() {
 
 schedule_install() {
 	schedule_calendar
-	schedule_check_calendar "${OPT_PRUNE_CALENDAR}" "--prune-calendar"
+	if ((${OPT_NO_PRUNE:-0} == 0)); then
+		schedule_check_calendar "${OPT_PRUNE_CALENDAR}" "--prune-calendar"
+	fi
 	schedule_check_span "${OPT_RANDOM_DELAY}"
 
 	local unit_dir=${OPT_UNIT_DIR}
@@ -204,11 +206,17 @@ schedule_install() {
 		if ! schedule_systemd_available; then
 			die "${EX_PREFLIGHT}" "systemd n'est pas actif (${unit_dir}) : unités écrites mais non activées."
 		fi
-		schedule_systemctl "rechargement de systemd" daemon-reload
+		if ! schedule_systemctl "rechargement de systemd" daemon-reload; then
+			die "${EX_PREFLIGHT}" "systemctl daemon-reload a échoué."
+		fi
 		if ((${OPT_NO_ENABLE:-0} == 0)); then
-			schedule_systemctl "activation du timer de sauvegarde" enable --now "${SCHEDULE_UNIT_BACKUP}.timer"
+			if ! schedule_systemctl "activation du timer de sauvegarde" enable --now "${SCHEDULE_UNIT_BACKUP}.timer"; then
+				die "${EX_PREFLIGHT}" "systemctl enable a échoué pour ${SCHEDULE_UNIT_BACKUP}.timer (répertoire d'unités hors du chemin systemd ?)."
+			fi
 			if ((${OPT_NO_PRUNE:-0} == 0)); then
-				schedule_systemctl "activation du timer d'élagage" enable --now "${SCHEDULE_UNIT_PRUNE}.timer"
+				if ! schedule_systemctl "activation du timer d'élagage" enable --now "${SCHEDULE_UNIT_PRUNE}.timer"; then
+					die "${EX_PREFLIGHT}" "systemctl enable a échoué pour ${SCHEDULE_UNIT_PRUNE}.timer."
+				fi
 			fi
 		else
 			log_info "timers non activés (--no-enable)"
@@ -257,7 +265,9 @@ schedule_remove() {
 
 schedule_show() {
 	schedule_calendar
-	schedule_check_calendar "${OPT_PRUNE_CALENDAR}" "--prune-calendar"
+	if ((${OPT_NO_PRUNE:-0} == 0)); then
+		schedule_check_calendar "${OPT_PRUNE_CALENDAR}" "--prune-calendar"
+	fi
 	schedule_check_span "${OPT_RANDOM_DELAY}"
 
 	local unit_dir=${OPT_UNIT_DIR}

@@ -10,7 +10,7 @@ DOC_ROWS=()
 
 _doc_row() {
 	local level=$1 label=$2 detail=$3
-	DOC_ROWS+=("${level}|${label}|${detail}")
+	DOC_ROWS+=("${level}"$'\x1f'"${label}"$'\x1f'"${detail}")
 	case ${level} in
 	FAIL) DOC_FAILS=$((DOC_FAILS + 1)) ;;
 	WARN) DOC_WARNS=$((DOC_WARNS + 1)) ;;
@@ -27,7 +27,7 @@ _doc_print() {
 }
 
 cmd_doctor() {
-	local -a required=(rsync tar zstd flock findmnt df awk sed grep find date cut sort cp mv rm mkdir install)
+	local -a required=(rsync tar zstd flock findmnt df awk sed grep find date cut sort cp mv rm mkdir install sha256sum mktemp realpath shuf xargs)
 	local -a missing=()
 	local cmd
 	for cmd in "${required[@]}"; do
@@ -183,7 +183,7 @@ cmd_doctor() {
 		printf '{"fails":%s,"warns":%s,"checks":[' "${DOC_FAILS}" "${DOC_WARNS}"
 		local first=1 row level label detail
 		for row in "${DOC_ROWS[@]}"; do
-			IFS='|' read -r level label detail <<<"${row}"
+			IFS=$'\x1f' read -r level label detail <<<"${row}"
 			((first == 1)) || printf ','
 			first=0
 			printf '{"level":"%s","check":"%s","detail":"%s"}' \
@@ -193,17 +193,18 @@ cmd_doctor() {
 	else
 		local row
 		for row in "${DOC_ROWS[@]}"; do
-			IFS='|' read -r level label detail <<<"${row}"
+			IFS=$'\x1f' read -r level label detail <<<"${row}"
 			_doc_print "${level}" "${label}" "${detail}"
 		done
 		printf '\n%s contrôle(s) en échec, %s avertissement(s).\n' "${DOC_FAILS}" "${DOC_WARNS}"
 	fi
 
 	if ((DOC_FAILS > 0)); then
-		return "${EX_PREFLIGHT}"
+		# sortie directe : un 'return' non nul déclencherait le piège ERR
+		exit "${EX_PREFLIGHT}"
 	fi
 	if ((${OPT_STRICT:-0} != 0 && DOC_WARNS > 0)); then
-		return "${EX_PREFLIGHT}"
+		exit "${EX_PREFLIGHT}"
 	fi
 	return "${EX_OK}"
 }

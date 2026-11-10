@@ -52,13 +52,16 @@ _config_fail() {
 }
 
 config_is_known() {
-	local key=$1 known
-	while IFS= read -r known; do
-		if [[ ${known} == "${key}" ]]; then
-			return 0
-		fi
-	done < <(config_known_keys)
-	return 1
+	_config_known_init
+	in_array "$1" "${CONFIG_KNOWN[@]}"
+}
+
+# Cache de la liste des clés (évite un sous-shell par ligne de config).
+declare -ga CONFIG_KNOWN=()
+_config_known_init() {
+	if ((${#CONFIG_KNOWN[@]} == 0)); then
+		mapfile -t CONFIG_KNOWN < <(config_known_keys)
+	fi
 }
 
 config_defaults() {
@@ -89,8 +92,10 @@ config_defaults() {
 	CFG[UMASK]="0077"
 }
 
-# Découpe KEY=VALUE sans exécution. Retire les espaces et les guillemets
-# englobants. Les guillemets internes sont conservés tels quels.
+# Découpe KEY=VALUE sans exécution.
+# - retire un commentaire en fin de ligne (un '#' précédé d'un espace, hors
+#   guillemets) : `DESTINATION="/x" # NAS` est accepté ;
+# - retire les guillemets englobants.
 config_split_line() {
 	local line=$1
 	local key value
@@ -98,8 +103,7 @@ config_split_line() {
 		return 1
 	fi
 	key=${BASH_REMATCH[1]}
-	value=${BASH_REMATCH[2]}
-	value=$(trim "${value}")
+	value=$(config_strip_comment "${BASH_REMATCH[2]}")
 	value=${value%$'\r'}
 	if [[ ${#value} -ge 2 ]]; then
 		local first=${value:0:1}
@@ -113,6 +117,40 @@ config_split_line() {
 	printf '%s\n%s\n' "${key}" "${value}"
 }
 
+# Supprime un commentaire de fin de ligne sans casser les '#' entre guillemets.
+config_strip_comment() {
+	local s=$1
+	local out=""
+	local ch=""
+	local quote=""
+	local -i i=0
+	for ((i = 0; i < ${#s}; i++)); do
+		ch=${s:i:1}
+		if [[ -n ${quote} ]]; then
+			out+="${ch}"
+			if [[ ${ch} == "${quote}" ]]; then
+				quote=""
+			fi
+			continue
+		fi
+		case ${ch} in
+		'"' | "'")
+			quote=${ch}
+			out+="${ch}"
+			;;
+		'#')
+			# commentaire seulement en début de valeur ou après un espace
+			if [[ -z ${out} || ${out} == *[[:space:]] ]]; then
+				break
+			fi
+			out+="${ch}"
+			;;
+		*) out+="${ch}" ;;
+		esac
+	done
+	trim "${out}"
+}
+
 # Chemin effectif du fichier de configuration (--config prioritaire).
 config_file_path() {
 	if [[ -n ${OPT_CONFIG:-} ]]; then
@@ -124,7 +162,7 @@ config_file_path() {
 
 config_load() {
 	local file=${1:-$(config_file_path)}
-	local line lineno=0 rc=0
+	local line lineno=0
 	CONFIG_ERRORS=()
 	config_defaults
 
@@ -141,8 +179,7 @@ config_load() {
 		line=${line%$'\r'}
 		[[ ${line} =~ ^[[:space:]]*(#|$) ]] && continue
 		mapfile -t keyval < <(config_split_line "${line}")
-		rc=$?
-		if ((rc != 0)) || ((${#keyval[@]} != 2)); then
+		if ((${#keyval[@]} != 2)); then
 			CONFIG_ERRORS+=("ligne ${lineno} : syntaxe invalide, attendu CLE=\"valeur\"")
 			continue
 		fi
@@ -172,7 +209,7 @@ config_load() {
 	# clé obsolète : acceptée pour ne pas casser une configuration existante
 	if [[ -n ${CFG[REQUIRE_MOUNTPOINT]:-} ]] && ((${_WARNED_DEPRECATED:-0} == 0)); then
 		_WARNED_DEPRECATED=1
-		ui_warn "REQUIRE_MOUNTPOINT est obsolète et ignoré : l'empreinte du système de fichiers enregistrée par 'init' la remplace."
+		log_warn "REQUIRE_MOUNTPOINT est obsolète et ignoré : l'empreinte du système de fichiers enregistrée par 'init' la remplace."
 	fi
 	return 0
 }
@@ -265,6 +302,14 @@ config_validate() {
 		errs+=("${key} ne doit pas contenir d'espace : ${value}")
 	fi
 
+	# ARCHIVE_COMPRESS est passée à 'tar -I', qui l'exécute via un shell :
+	# on n'accepte que des compresseurs connus.
+	key=ARCHIVE_COMPRESS
+	value=${CFG[${key}]:-}
+	if [[ ! ${value} =~ ^(zstd|zstdmt|gzip|pigz|xz|lz4|bzip2|pbzip2)([[:space:]]|$) ]]; then
+		errs+=("${key} doit commencer par zstd, gzip, xz, lz4 ou bzip2 : ${value}")
+	fi
+
 	if ((${#errs[@]} > 0)); then
 		if [[ ${mode} == "relaxed" ]]; then
 			printf '%s\n' "${errs[@]}"
@@ -284,13 +329,21 @@ config_set() {
 	local key=$1 value=$2
 	local file=${3:-$(config_file_path)}
 	config_is_known "${key}" || die "${EX_USAGE}" "clé inconnue : ${key}"
-	if [[ ! -f ${file} ]]; then
+	if [[ -f ${file} ]]; then
+		:
+	else
 		die "${EX_CONFIG}" "fichier de configuration absent : ${file}"
+	fi
+	# le format du fichier ne permet pas d'échapper ces caractères
+	if [[ ${value} == *'"'* || ${value} == *$'\n'* ]]; then
+		die "${EX_USAGE}" "valeur refusée (guillemet ou saut de ligne) : ${value}"
 	fi
 	local tmp
 	tmp=$(mktemp "${file}.XXXXXX")
-	awk -v k="${key}" -v v="${value}" '
-		BEGIN { replaced = 0 }
+	# la valeur passe par l'environnement : awk -v interpréterait les
+	# séquences comme \n ou \t, et corromprait le chemin.
+	V="${value}" awk -v k="${key}" '
+		BEGIN { replaced = 0; v = ENVIRON["V"] }
 		$0 ~ "^[[:space:]]*" k "=" { printf "%s=\"%s\"\n", k, v; replaced = 1; next }
 		{ print }
 		END { if (!replaced) printf "%s=\"%s\"\n", k, v }
@@ -300,9 +353,18 @@ config_set() {
 }
 
 config_sources() {
-	local -a srcs=()
+	local -a srcs=() uniq=()
 	mapfile -t srcs < <(split_list "${CFG[SOURCES]:-}")
-	printf '%s\n' "${srcs[@]}"
+	local src
+	for src in "${srcs[@]}"; do
+		[[ -n ${src} ]] || continue
+		# un chemin source ne garde pas de slash final (sauf la racine)
+		if [[ ${src} != "/" ]]; then
+			src=${src%/}
+		fi
+		in_array "${src}" "${uniq[@]}" || uniq+=("${src}")
+	done
+	printf '%s\n' "${uniq[@]}"
 }
 
 # Chemin de sauvegarde d'une source /srv/data -> specific/srv/data

@@ -321,10 +321,15 @@ dest_preflight() {
 		specific)
 			local -a srcs=()
 			mapfile -t srcs < <(config_sources)
-			local src
+			local src other
 			for src in "${srcs[@]}"; do
 				source_validate "${src}"
 				dest_warn_same_device "${src}"
+				for other in "${srcs[@]}"; do
+					if [[ ${src} != "${other}" && ${other} == "${src}/"* ]]; then
+						log_warn "sources imbriquées : '${src}' contient '${other}' (stockage redondant)."
+					fi
+				done
 			done
 			;;
 		meta) ;;

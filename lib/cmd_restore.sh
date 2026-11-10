@@ -22,8 +22,12 @@ restore_target() {
 	fi
 	if [[ ! -d ${to} ]]; then
 		if ((${OPT_MKDIR:-0} != 0)); then
-			mkdir -p -- "${to}"
-			log_info "dossier de restauration créé : ${to}"
+			if ((${OPT_DRY_RUN:-0} != 0)); then
+				ui_dry "création du dossier de restauration ${to}"
+			else
+				mkdir -p -- "${to}"
+				log_info "dossier de restauration créé : ${to}"
+			fi
 		else
 			die "${EX_PREFLIGHT}" "dossier de restauration absent : ${to} (utiliser --mkdir)."
 		fi
@@ -76,8 +80,9 @@ restore_one() {
 	if [[ ${rel} == /* ]]; then
 		rel=${rel#/}
 	fi
-	if [[ ${rel} == *..* ]]; then
-		die "${EX_USAGE}" "chemin refusé (..) : ${rel}"
+	# refuse uniquement un composant '..' (un fichier nommé 'a..b' reste valide)
+	if [[ /${rel}/ == */../* ]]; then
+		die "${EX_USAGE}" "chemin refusé (composant ..) : ${rel}"
 	fi
 	if [[ ! -e ${part_root}/${rel} ]]; then
 		die "${EX_PREFLIGHT}" "chemin absent du snapshot : ${rel}"
@@ -99,6 +104,13 @@ cmd_restore() {
 
 	ctx_load
 	dest_verify_identity
+
+	if [[ -n ${OPT_ONLY:-} && ${OPT_PART} != "full" ]]; then
+		die "${EX_USAGE}" "--only nécessite --part full (le chemin est relatif à la racine du snapshot complet)."
+	fi
+	if [[ -n ${OPT_SOURCE:-} && ${OPT_PART} != "specific" ]]; then
+		die "${EX_USAGE}" "--source ne s'applique qu'à --part specific."
+	fi
 
 	local id snap
 	snap_resolve "${OPT_SNAPSHOT}"
@@ -168,7 +180,19 @@ cmd_restore() {
 				if [[ ${#selected[@]} -eq 1 ]]; then
 					dest=${OPT_TO:-${CFG[RESTORE_DIR_SPECIFIC]}}
 				else
-					dest=${OPT_TO:-${CFG[RESTORE_DIR_SPECIFIC]}/$(basename -- "${src}")}
+					local base
+					base=$(basename -- "${src}")
+					# deux sources de même nom écraseraient la même cible
+					local other count=0
+					for other in "${selected[@]}"; do
+						if [[ $(basename -- "${other}") == "${base}" ]]; then
+							count=$((count + 1))
+						fi
+					done
+					if ((count > 1)); then
+						die "${EX_USAGE}" "sources de même nom '${base}' : restaurer une par une avec --source et --to."
+					fi
+					dest=${OPT_TO:-${CFG[RESTORE_DIR_SPECIFIC]}/${base}}
 				fi
 				restore_target "${dest}" "${OPT_IN_PLACE:-0}"
 				dest=${RESTORE_TARGET}

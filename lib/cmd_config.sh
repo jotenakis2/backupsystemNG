@@ -34,7 +34,8 @@ cmd_config() {
 		fi
 		ui_err "configuration invalide : $(config_file_path)"
 		config_validate relaxed || true
-		return "${EX_CONFIG}"
+		# sortie directe : un 'return' non nul déclencherait le piège ERR
+		exit "${EX_CONFIG}"
 		;;
 	get)
 		local key=${ARGS[1]:-}
@@ -50,6 +51,10 @@ cmd_config() {
 		[[ -n ${key} ]] || die "${EX_USAGE}" "clé manquante (config set CLE VALEUR)"
 		require_root
 		config_is_known "${key}" || die "${EX_USAGE}" "clé inconnue : ${key}"
+		if ((${OPT_DRY_RUN:-0} != 0)); then
+			ui_dry "${key}=\"${value}\" dans $(config_file_path)"
+			return "${EX_OK}"
+		fi
 		config_set "${key}" "${value}"
 		ui_ok "${key} mis à jour dans $(config_file_path)"
 		return "${EX_OK}"

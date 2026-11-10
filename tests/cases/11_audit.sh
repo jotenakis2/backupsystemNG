@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# shellcheck enable=all
+# shellcheck shell=bash
+# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans les conditions
+# shellcheck source=../lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
+
+sandbox_init
+
+# --- commentaire en fin de ligne -----------------------------------------
+printf 'KEEP_LAST="2"   # deux snapshots\n' >>"${CONF}"
+run_capture bsng config get KEEP_LAST
+assert_eq "2" "${OUTPUT}" "commentaire de fin de ligne accepté"
+sed -i '/^KEEP_LAST="2"/d' "${CONF}"
+
+# un '#' sans espace ne coupe pas la valeur
+printf 'EMAIL="a#b@example.com"\n' >>"${CONF}"
+run_capture bsng config get EMAIL
+assert_eq "a#b@example.com" "${OUTPUT}" "'#' collé conservé"
+sed -i '/^EMAIL="a#b@example.com"/d' "${CONF}"
+
+# --- config set : antislash préservé, guillemet refusé -------------------
+bsng config set EMAIL 'a\b@example.com' >/dev/null
+run_capture bsng config get EMAIL
+assert_eq 'a\b@example.com' "${OUTPUT}" "antislash préservé"
+run_capture bsng config set EMAIL 'a"b'
+assert_eq "2" "${RC}" "guillemet refusé"
+bsng config set EMAIL "" >/dev/null
+
+# --- --only vide ----------------------------------------------------------
+run_capture bsng backup --only ""
+assert_eq "2" "${RC}" "--only vide => code usage"
+
+# --- restaurations incohérentes ------------------------------------------
+run_capture bsng backup --only full
+assert_eq "0" "${RC}" "backup de référence"
+run_capture bsng restore --part meta --only /etc/motd --to "${TS}/r"
+assert_eq "2" "${RC}" "--only avec une partie non full => usage"
+mkdir -p -- "${TS}/r"
+run_capture bsng restore --part full --only /etc/../etc/motd --to "${TS}/r"
+assert_eq "2" "${RC}" "composant .. refusé"
+
+# --- rétention non numérique ---------------------------------------------
+run_capture bsng prune --keep-last abc --yes
+assert_eq "2" "${RC}" "keep-last non numérique => usage"
+
+# --- archive dans l'arborescence des snapshots ---------------------------
+run_capture bsng archive --output "${SNAPS}"
+assert_eq "2" "${RC}" "archive dans les snapshots => refus"
+
+# --- sorties JSON valides ------------------------------------------------
+if command -v jq >/dev/null 2>&1; then
+	run_capture bsng list snapshots --json
+	assert_eq "0" "${RC}" "list --json"
+	printf '%s' "${OUTPUT}" | jq -e . >/dev/null || fail "list --json n'est pas du JSON valide"
+
+	run_capture bsng verify --json
+	assert_eq "0" "${RC}" "verify --json"
+	printf '%s' "${OUTPUT}" | jq -e . >/dev/null || fail "verify --json n'est pas du JSON valide"
+
+	run_capture bsng doctor --json
+	if [[ ${RC} != 0 && ${RC} != 4 ]]; then
+		fail "doctor --json : code inattendu ${RC}"
+	fi
+	printf '%s' "${OUTPUT}" | jq -e . >/dev/null || fail "doctor --json n'est pas du JSON valide"
+fi
+
+# --- --quiet : aucune sortie sur stdout ----------------------------------
+run_capture bsng backup --only full --quiet
+assert_eq "0" "${RC}" "backup --quiet"
+assert_eq "" "${OUTPUT}" "sortie vide en mode quiet"
+
+# --- init --dry-run n'écrit rien -----------------------------------------
+run_capture bsng init --config-dir "${TS}/etc-dry" --destination "${TS}/dest-dry" --dry-run
+assert_eq "0" "${RC}" "init --dry-run"
+assert_missing "${TS}/etc-dry/backupsystemNG.conf"
+assert_missing "${TS}/dest-dry"
+
+# --- delete config fonctionne même si la configuration est cassée ---------
+printf 'ligne totalement invalide\n' >>"${CONF}"
+run_capture bsng delete config --yes
+assert_eq "0" "${RC}" "delete config avec configuration cassée"
+assert_missing "${CONF}"
+
+printf 'audit : ok\n'

@@ -52,6 +52,26 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 - Mode démon rsyncd (incomplet ; préférer un montage ou SSH).
 - Fichiers temporaires dans `/tmp`.
 
+### Audit interne (avant première utilisation)
+
+- configuration : commentaires en fin de ligne acceptés, `#` entre guillemets
+  conservé, `config set` ne corrompt plus les antislashs et refuse les
+  guillemets, doublons et slashs finaux normalisés dans `SOURCES` ;
+- validateurs : débordement de taille (`999999E`), `--keep-*`/`--sample` non
+  numériques, `--only` vide, compresseur d'archive limité à une liste connue ;
+- restauration : `--only` réservé à `--part full`, `--source` à `specific`,
+  composants `..` refusés sans bloquer `a..b`, collisions de noms de sources
+  détectées, `--mkdir` inactif en `--dry-run` ;
+- archives : sortie interdite dans l'arborescence des snapshots (réalpath) ;
+- snapshots interrompus : non listés et nettoyés au backup suivant, verrou tenu ;
+- permissions : dépôt, snapshots et logs en 700 ;
+- `delete restore` refuse les chemins système, `delete config` fonctionne même
+  avec une configuration cassée ;
+- sorties : erreurs sur stderr, `--json` pur sur stdout, `--quiet` silencieux ;
+- codes de sortie : `config check` (3) et `doctor` (4) n'étaient plus écrasés
+  en 1 par le piège ERR ; cas de test ajoutés ;
+- `--progress` transmet la progression à rsync en sauvegarde.
+
 ### À venir
 
 - Restauration d'échantillon automatique après `verify`.

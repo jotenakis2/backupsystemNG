@@ -30,7 +30,29 @@ snap_new_id() {
 
 snap_list() {
 	[[ -d ${SNAP_ROOT} ]] || return 0
-	find "${SNAP_ROOT}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort
+	# un snapshot n'est valide que si son manifeste a été écrit : un run
+	# interrompu (crash, SIGKILL) laisse un dossier sans manifeste, ignoré ici
+	# et nettoyé au prochain backup (verrou tenu).
+	local dir
+	while IFS= read -r dir; do
+		if [[ -f ${dir}/manifest.env ]]; then
+			basename -- "${dir}"
+		fi
+	done < <(find "${SNAP_ROOT}" -mindepth 1 -maxdepth 1 -type d | sort)
+}
+
+# Supprime les dossiers de snapshots incomplets (sans manifeste).
+# À appeler verrou tenu : aucun autre run ne peut être en cours.
+snap_clean_incomplete() {
+	[[ -d ${SNAP_ROOT} ]] || return 0
+	local dir
+	while IFS= read -r dir; do
+		if [[ ! -f ${dir}/manifest.env ]]; then
+			log_warn "snapshot interrompu supprimé : ${dir}"
+			rm -rf -- "${dir}"
+		fi
+	done < <(find "${SNAP_ROOT}" -mindepth 1 -maxdepth 1 -type d)
+	return 0
 }
 
 snap_latest() {

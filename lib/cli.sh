@@ -16,6 +16,7 @@ _need_value() {
 
 parse_args() {
 	declare -a _only=()
+	local _only_given=0
 	OPT_HELP=0
 	OPT_VERSION=0
 	OPT_DRY_RUN=0
@@ -241,11 +242,13 @@ parse_args() {
 			;;
 		--only=*)
 			_only+=("${arg#*=}")
+			_only_given=1
 			shift
 			;;
 		--only)
 			_need_value "${arg}" "$#"
 			_only+=("$2")
+			_only_given=1
 			shift 2
 			;;
 		--tag=*)
@@ -397,6 +400,9 @@ parse_args() {
 	else
 		OPT_ONLY_RAW=""
 	fi
+	if ((_only_given != 0)) && [[ -z ${OPT_ONLY_RAW} ]]; then
+		die "${EX_USAGE}" "--only attend au moins une partie (full, specific, meta, all)."
+	fi
 	OPT_PARTS=$(normalize_parts "full specific meta")
 	OPT_ONLY=""
 	case ${CMD} in
@@ -432,6 +438,9 @@ normalize_parts() {
 	for item in "${out[@]}"; do
 		in_array "${item}" "${uniq[@]}" || uniq+=("${item}")
 	done
+	if ((${#uniq[@]} == 0)); then
+		die "${EX_USAGE}" "aucune partie sélectionnée (attendu : full, specific, meta, all)."
+	fi
 	printf '%s\n' "${uniq[*]}"
 }
 
@@ -530,8 +539,9 @@ ARCHIVE / CLOUD
   -A                  → archive puis push
   -W                  → supprimé volontairement (le script ne s'auto-détruit plus)
 
-Codes de sortie : 0 ok, 2 usage, 3 config, 4 préflight, 5 sauvegarde,
-6 restauration, 7 cloud, 8 verrou occupé, 9 annulé.
+Codes de sortie : 0 ok, 1 échec inattendu, 2 usage, 3 config, 4 préflight,
+5 sauvegarde, 6 restauration, 7 archive/cloud, 8 verrou occupé, 9 annulé,
+10 vérification en échec.
 
 Centre de configuration : ${BSNG_CONFIG_DIR}
 EOF

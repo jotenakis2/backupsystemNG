@@ -54,7 +54,7 @@ list_snapshots() {
 	fi
 
 	local id
-	printf '%-24s %-10s %-12s %-10s %s\n' "SNAPSHOT" "STATUT" "TAILLE" "PARTIES" ""
+	printf '%-24s %-10s %-12s %-20s %s\n' "SNAPSHOT" "STATUT" "TAILLE" "PARTIES" "MARQUEUR"
 	for id in "${ids[@]}"; do
 		local size status parts mark=""
 		size=$(snap_size_bytes "${id}") || size=0
@@ -63,7 +63,7 @@ list_snapshots() {
 		if [[ ${id} == "${latest}" ]]; then
 			mark="← latest"
 		fi
-		printf '%-24s %-10s %-12s %-10s %s\n' "${id}" "${status}" "$(fmt_bytes "${size}")" "${parts}" "${mark}"
+		printf '%-24s %-10s %-12s %-20s %s\n' "${id}" "${status}" "$(fmt_bytes "${size}")" "${parts}" "${mark}"
 	done
 	return "${EX_OK}"
 }

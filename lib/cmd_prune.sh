@@ -26,11 +26,20 @@ cmd_prune() {
 	ctx_load
 	dest_verify_identity
 
-	local -i keep_last=${OPT_KEEP_LAST:-${CFG[KEEP_LAST]}}
-	local -i keep_daily=${OPT_KEEP_DAILY:-${CFG[KEEP_DAILY]}}
-	local -i keep_weekly=${OPT_KEEP_WEEKLY:-${CFG[KEEP_WEEKLY]}}
-	local -i keep_monthly=${OPT_KEEP_MONTHLY:-${CFG[KEEP_MONTHLY]}}
-
+	local last_raw=${OPT_KEEP_LAST:-${CFG[KEEP_LAST]}}
+	local daily_raw=${OPT_KEEP_DAILY:-${CFG[KEEP_DAILY]}}
+	local weekly_raw=${OPT_KEEP_WEEKLY:-${CFG[KEEP_WEEKLY]}}
+	local monthly_raw=${OPT_KEEP_MONTHLY:-${CFG[KEEP_MONTHLY]}}
+	local raw
+	for raw in "${last_raw}" "${daily_raw}" "${weekly_raw}" "${monthly_raw}"; do
+		if [[ ! ${raw} =~ ^[0-9]+$ ]]; then
+			die "${EX_USAGE}" "valeur de rétention invalide : '${raw}' (entier positif attendu)."
+		fi
+	done
+	local -i keep_last=${last_raw}
+	local -i keep_daily=${daily_raw}
+	local -i keep_weekly=${weekly_raw}
+	local -i keep_monthly=${monthly_raw}
 	if ((keep_last + keep_daily + keep_weekly + keep_monthly == 0)); then
 		die "${EX_USAGE}" "politique de rétention vide : au moins un --keep-* doit être supérieur à zéro."
 	fi

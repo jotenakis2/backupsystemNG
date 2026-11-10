@@ -27,6 +27,13 @@ cmd_archive() {
 	if [[ ! -d ${out} ]]; then
 		die "${EX_PREFLIGHT}" "dossier de sortie absent : ${out}"
 	fi
+	# l'archive ne doit pas entrer dans l'arborescence qu'elle archive
+	local out_real snap_real
+	out_real=$(realpath -m -- "${out}")
+	snap_real=$(realpath -m -- "${SNAP_ROOT}")
+	if [[ ${out_real} == "${snap_real}" || ${out_real} == "${snap_real}/"* ]]; then
+		die "${EX_USAGE}" "le dossier de sortie ne peut pas être dans ${SNAP_ROOT}."
+	fi
 
 	file=${out}/${HOST_SAFE}-${id}.tar.zst
 	if [[ -e ${file} ]] && ((${OPT_FORCE:-0} == 0)); then
@@ -34,6 +41,9 @@ cmd_archive() {
 	fi
 
 	local compressor=${CFG[ARCHIVE_COMPRESS]:-zstd -T0 -10}
+	local -a compressor_words=()
+	read -r -a compressor_words <<<"${compressor}"
+	need_cmd "${compressor_words[0]}"
 	log_info "création de l'archive ${file}"
 	local rc=0
 	run_cmd "" "tar ${id}" tar -C "${SNAP_ROOT}" -I "${compressor}" -cf "${file}" "${id}" || rc=$?

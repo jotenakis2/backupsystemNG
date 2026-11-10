@@ -43,28 +43,28 @@ _log_file() {
 
 log_debug() {
 	_log_file DEBUG "$@"
-	if ((${OPT_QUIET:-0} == 0)); then
+	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
 		ui_debug "$@"
 	fi
 }
 
 log_info() {
 	_log_file INFO "$@"
-	if ((${OPT_QUIET:-0} == 0)); then
+	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
 		ui_info "$@"
 	fi
 }
 
 log_ok() {
 	_log_file OK "$@"
-	if ((${OPT_QUIET:-0} == 0)); then
+	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
 		ui_ok "$@"
 	fi
 }
 
 log_warn() {
 	_log_file WARN "$@"
-	if ((${OPT_QUIET:-0} == 0)); then
+	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
 		ui_warn "$@"
 	fi
 }
@@ -142,7 +142,11 @@ run_cmd() {
 	fi
 	set -e
 	if ((rc != 0)); then
-		log_error "${desc} a échoué (code ${rc})"
+		if [[ ${RUN_CMD_EXPECTED_RC:-} == "${rc}" ]]; then
+			log_warn "${desc} : code ${rc} attendu (non bloquant)"
+		else
+			log_error "${desc} a échoué (code ${rc})"
+		fi
 	fi
 	return "${rc}"
 }

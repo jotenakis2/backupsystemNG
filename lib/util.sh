@@ -58,7 +58,12 @@ parse_bytes() {
 	P) mult=1125899906842624 ;;
 	E) mult=1152921504606846976 ;;
 	esac
-	printf '%s\n' "$((num * mult))"
+	local -i result=$((num * mult))
+	# débordement 64 bits : une valeur absurde ne doit pas désactiver le contrôle
+	if ((num > 0 && result <= 0)); then
+		return 1
+	fi
+	printf '%s\n' "${result}"
 }
 
 # Octets -> "1.2 GiB" (une décimale, sans dépendance awk).
