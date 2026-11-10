@@ -151,12 +151,19 @@ cmd_doctor() {
 			id=$(snap_latest) || id=""
 			if [[ -n ${id} ]]; then
 				_doc_row OK "dernier snapshot" "${id}"
-				local status
+				local status display_status wcodes
 				status=$(snap_manifest_get "${id}" STATUS) || status="?"
-				if [[ ${status} == "success" ]]; then
-					_doc_row OK "statut dernier" "${status}"
+				display_status=${status}
+				if [[ ${status} == "success_warnings" ]]; then
+					wcodes=$(snap_manifest_get "${id}" WARNING_CODES) || wcodes=""
+					if [[ -n ${wcodes} ]]; then
+						display_status="success_warnings (${wcodes})"
+					fi
+					_doc_row WARN "statut dernier" "${display_status}"
+				elif [[ ${status} == "success" ]]; then
+					_doc_row OK "statut dernier" "${display_status}"
 				else
-					_doc_row WARN "statut dernier" "${status}"
+					_doc_row WARN "statut dernier" "${display_status}"
 				fi
 			else
 				_doc_row WARN "dernier snapshot" "aucun"

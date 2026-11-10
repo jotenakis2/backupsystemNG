@@ -5,18 +5,45 @@
 # fichiers inchangés du snapshot précédent via --link-dest (déduplication).
 
 RSYNC_LOG=""
+BACKUP_WARNING_CODES=""
+declare -a BACKUP_WARNING_MSGS=()
 
-# rsync avec acceptation du code 24 (fichiers disparus en cours de copie).
+_backup_add_warning() {
+	local code=$1 desc=$2 msg=$3
+	BACKUP_WARNING_MSGS+=("${msg}")
+	case ",${BACKUP_WARNING_CODES}," in
+	*",${code},"*) ;;
+	*)
+		if [[ -z ${BACKUP_WARNING_CODES} ]]; then
+			BACKUP_WARNING_CODES="${code}"
+		else
+			BACKUP_WARNING_CODES+=",${code}"
+		fi
+		;;
+	esac
+	log_warn "${desc} : ${msg}"
+}
+
+# rsync avec acceptation des codes 23 et 24 (avertissements non bloquants).
 _rsync_part() {
 	local desc=$1
 	shift
 	local rc=0
-	RUN_CMD_EXPECTED_RC=24 run_cmd "${RSYNC_LOG}" "${desc}" "$@" || rc=$?
-	if ((rc == 24)); then
-		log_warn "${desc} : fichiers modifiés pendant la copie (code 24), snapshot cohérent au mieux."
+	RUN_CMD_EXPECTED_RC="" run_cmd "${RSYNC_LOG}" "${desc}" "$@" || rc=$?
+	case ${rc} in
+	0) return 0 ;;
+	23)
+		_backup_add_warning "23" "${desc}" "transfert partiel (code 23 : attributs étendus ou ACL refusés, ou fichiers illisibles), snapshot cohérent au mieux."
 		return 0
-	fi
-	return "${rc}"
+		;;
+	24)
+		_backup_add_warning "24" "${desc}" "transfert partiel (code 24 : fichiers modifiés pendant la copie), snapshot cohérent au mieux."
+		return 0
+		;;
+	*)
+		return "${rc}"
+		;;
+	esac
 }
 
 backup_full() {
@@ -294,6 +321,9 @@ cmd_backup() {
 		log_info "aucun snapshot antérieur : copie complète"
 	fi
 
+	BACKUP_WARNING_CODES=""
+	BACKUP_WARNING_MSGS=()
+
 	local rc=0
 	local -a done_parts=()
 	local -a parts=()
@@ -348,20 +378,35 @@ cmd_backup() {
 	if ((rc != 0)); then
 		local size=0
 		size=$(snap_size_bytes "${id}") || size=0
-		snap_write_manifest "${id}" "failed" "${parts_str}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" || true
+		snap_write_manifest "${id}" "failed" "${parts_str}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" "" "" || true
 		backup_cleanup_failed "${id}"
 		die "${EX_BACKUP}" "sauvegarde interrompue : ${LOG_DIR}/${id}.log"
 	fi
 
 	local size
 	size=$(snap_size_bytes "${id}") || size=0
-	snap_write_manifest "${id}" "success" "${parts_str}" "${started}" "${duration}" "${size}" "${files}" "${checksums}"
+	local status="success"
+	local warnings_flag="" warning_codes=""
+	if [[ -n ${BACKUP_WARNING_CODES} ]]; then
+		status="success_warnings"
+		warnings_flag="1"
+		warning_codes=${BACKUP_WARNING_CODES}
+	fi
+	snap_write_manifest "${id}" "${status}" "${parts_str}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" "${warnings_flag}" "${warning_codes}"
 	snap_set_latest "${id}"
 
 	log_ok "snapshot ${id} créé"
 	ui_kv "durée" "${duration}s"
 	ui_kv "fichiers" "${files}"
 	ui_kv "taille apparente" "$(fmt_bytes "${size}")"
+	if [[ ${status} == "success_warnings" ]]; then
+		ui_kv "statut" "success_warnings"
+		ui_kv "avertissements" "${warning_codes}"
+		local wmsg
+		for wmsg in "${BACKUP_WARNING_MSGS[@]}"; do
+			ui_warn "${wmsg}"
+		done
+	fi
 	if [[ ${checksums} == "yes" ]]; then
 		ui_kv "empreintes" "SHA-256 enregistrées"
 	fi

@@ -138,12 +138,13 @@ snap_size_bytes() {
 # Arguments nommés : id, status, parts, started, duration, rsync_log.
 snap_write_manifest() {
 	local id=$1 status=$2 parts=$3 started=$4 duration=$5 size_bytes=$6
-	local files=${7:-0} checksums=${8:-no}
+	local files=${7:-0} checksums=${8:-no} warnings=${9:-} warning_codes=${10:-}
 	local dir
 	dir=$(snap_dir "${id}")
 	[[ -d ${dir} ]] || die "${EX_BACKUP}" "dossier de snapshot absent : ${dir}"
 
-	cat >"${dir}/manifest.env" <<EOF
+	{
+		cat <<EOF
 SCHEMA=${BSNG_SCHEMA}
 SNAPSHOT_ID=${id}
 TOOL=${BSNG_APP}
@@ -159,6 +160,13 @@ SIZE_BYTES=${size_bytes}
 FILES=${files}
 CHECKSUMS=${checksums}
 EOF
+		if [[ -n ${warnings} ]]; then
+			printf 'WARNINGS=%s\n' "${warnings}"
+		fi
+		if [[ -n ${warning_codes} ]]; then
+			printf 'WARNING_CODES=%s\n' "${warning_codes}"
+		fi
+	} >"${dir}/manifest.env"
 
 	local parts_json="" part
 	local -a part_list=()
@@ -170,6 +178,13 @@ EOF
 			parts_json+=", \"$(json_escape "${part}")\""
 		fi
 	done
+	local warning_fields=""
+	if [[ -n ${warnings} ]]; then
+		warning_fields+=",\n  \"warnings\": ${warnings}"
+	fi
+	if [[ -n ${warning_codes} ]]; then
+		warning_fields+=",\n  \"warning_codes\": \"$(json_escape "${warning_codes}")\""
+	fi
 	cat >"${dir}/manifest.json" <<EOF
 {
   "schema": ${BSNG_SCHEMA},
@@ -185,7 +200,7 @@ EOF
   "parts": [${parts_json}],
   "size_bytes": ${size_bytes},
   "files": ${files},
-  "checksums": "${checksums}"
+  "checksums": "${checksums}"$(printf '%b' "${warning_fields}")
 }
 EOF
 	return 0
@@ -199,20 +214,34 @@ snap_set_latest() {
 	mv -Tf -- "${tmp}" "${DEST_REPO}/latest"
 }
 
+snap_is_healthy() {
+	local id=$1 status
+	status=$(snap_manifest_get "${id}" STATUS) || status=""
+	[[ ${status} == "success" || ${status} == "success_warnings" ]]
+}
+
 # --- rétention -------------------------------------------------------------
-# Calcule la liste des snapshots à conserver, du plus récent au plus ancien.
+# Calcule la liste des snapshots sains à conserver, du plus récent au plus ancien.
 # Union de : les KEEP_LAST plus récents, un par jour (KEEP_DAILY), un par
-# semaine ISO (KEEP_WEEKLY), un par mois (KEEP_MONTHLY).
+# semaine ISO (KEEP_WEEKLY), un par mois (KEEP_MONTHLY). Seuls les snapshots
+# sains (success, success_warnings) sont pris en compte.
 snap_keep_set() {
 	local -i keep_last=${1:-3} keep_daily=${2:-7} keep_weekly=${3:-4} keep_monthly=${4:-6}
 	local -a all=()
 	mapfile -t all < <(snap_list | sort -r)
+	local -a healthy=()
+	local id
+	for id in "${all[@]}"; do
+		if snap_is_healthy "${id}"; then
+			healthy+=("${id}")
+		fi
+	done
 	local -a keep=()
-	local id day week month
+	local day week month
 	local -i i=0
 	local -A seen_day=() seen_week=() seen_month=()
 
-	for id in "${all[@]}"; do
+	for id in "${healthy[@]}"; do
 		keep+=("${id}")
 		i=$((i + 1))
 		if ((i >= keep_last)); then
@@ -221,7 +250,7 @@ snap_keep_set() {
 	done
 
 	local -i n_day=0 n_week=0 n_month=0
-	for id in "${all[@]}"; do
+	for id in "${healthy[@]}"; do
 		day=$(snap_day "${id}")
 		week=$(iso_week "${day}")
 		month=$(snap_month "${id}")

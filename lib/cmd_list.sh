@@ -33,16 +33,21 @@ list_snapshots() {
 		printf '{"hostname":"%s","snapshots":[' "$(_list_json_escape "${HOST_SAFE}")"
 		local first=1 id
 		for id in "${ids[@]}"; do
-			local size status parts
+			local size status parts wcodes
 			size=$(snap_size_bytes "${id}") || size=0
 			status=$(snap_manifest_get "${id}" STATUS) || status="unknown"
 			parts=$(snap_manifest_get "${id}" PARTS) || parts=""
+			wcodes=$(snap_manifest_get "${id}" WARNING_CODES) || wcodes=""
 			((first == 1)) || printf ','
 			first=0
-			printf '{"id":"%s","size_bytes":%s,"status":"%s","parts":"%s","latest":%s}' \
+			printf '{"id":"%s","size_bytes":%s,"status":"%s","parts":"%s","latest":%s' \
 				"$(_list_json_escape "${id}")" "${size}" \
 				"$(_list_json_escape "${status}")" "$(_list_json_escape "${parts}")" \
 				"$([[ ${id} == "${latest}" ]] && printf true || printf false)"
+			if [[ -n ${wcodes} ]]; then
+				printf ',"warning_codes":"%s"' "$(_list_json_escape "${wcodes}")"
+			fi
+			printf '}'
 		done
 		printf ']}\n'
 		return "${EX_OK}"
@@ -54,16 +59,23 @@ list_snapshots() {
 	fi
 
 	local id
-	printf '%-24s %-10s %-12s %-20s %s\n' "SNAPSHOT" "STATUT" "TAILLE" "PARTIES" "MARQUEUR"
+	printf '%-24s %-22s %-12s %-20s %s\n' "SNAPSHOT" "STATUT" "TAILLE" "PARTIES" "MARQUEUR"
 	for id in "${ids[@]}"; do
-		local size status parts mark=""
+		local size status parts mark="" display_status wcodes
 		size=$(snap_size_bytes "${id}") || size=0
 		status=$(snap_manifest_get "${id}" STATUS) || status="inconnu"
 		parts=$(snap_manifest_get "${id}" PARTS) || parts=""
+		display_status=${status}
+		if [[ ${status} == "success_warnings" ]]; then
+			wcodes=$(snap_manifest_get "${id}" WARNING_CODES) || wcodes=""
+			if [[ -n ${wcodes} ]]; then
+				display_status="success_warnings (${wcodes})"
+			fi
+		fi
 		if [[ ${id} == "${latest}" ]]; then
 			mark="← latest"
 		fi
-		printf '%-24s %-10s %-12s %-20s %s\n' "${id}" "${status}" "$(fmt_bytes "${size}")" "${parts}" "${mark}"
+		printf '%-24s %-22s %-12s %-20s %s\n' "${id}" "${display_status}" "$(fmt_bytes "${size}")" "${parts}" "${mark}"
 	done
 	return "${EX_OK}"
 }

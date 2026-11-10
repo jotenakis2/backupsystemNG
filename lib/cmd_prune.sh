@@ -44,8 +44,33 @@ cmd_prune() {
 		die "${EX_USAGE}" "politique de rétention vide : au moins un --keep-* doit être supérieur à zéro."
 	fi
 
-	local -a doomed=()
+	local -a keep=() doomed=() all=()
+	mapfile -t keep < <(snap_keep_set "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}")
 	mapfile -t doomed < <(snap_prune_plan "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}")
+	mapfile -t all < <(snap_list)
+
+	if ((${#all[@]} == 0)); then
+		ui_ok "rien à élaguer (aucun snapshot)"
+		return "${EX_OK}"
+	fi
+	if ((${#keep[@]} == 0)); then
+		die "${EX_PREFLIGHT}" "élagage refusé : aucun snapshot sain ne serait conservé."
+	fi
+
+	local -i kept_warnings=0 kept_ok=0
+	local id
+	for id in "${keep[@]}"; do
+		local st
+		st=$(snap_manifest_get "${id}" STATUS) || st=""
+		if [[ ${st} == "success_warnings" ]]; then
+			kept_warnings=$((kept_warnings + 1))
+		elif [[ ${st} == "success" ]]; then
+			kept_ok=$((kept_ok + 1))
+		fi
+	done
+	if ((kept_ok + kept_warnings == 0)); then
+		die "${EX_PREFLIGHT}" "élagage refusé : aucun snapshot sain ne serait conservé."
+	fi
 
 	if ((${#doomed[@]} == 0)); then
 		ui_ok "rien à élaguer (politique ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
@@ -53,6 +78,9 @@ cmd_prune() {
 	fi
 
 	ui_info "politique : ${keep_last} derniers, ${keep_daily} jours, ${keep_weekly} semaines, ${keep_monthly} mois"
+	if ((kept_ok == 0 && kept_warnings > 0)); then
+		log_warn "le plan de rétention ne conserve que des snapshots success_warnings."
+	fi
 	local id
 	for id in "${doomed[@]}"; do
 		is_snap_id "${id}" || die "${EX_FAIL}" "identifiant de snapshot invalide : ${id}"

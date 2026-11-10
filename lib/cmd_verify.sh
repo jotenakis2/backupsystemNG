@@ -34,7 +34,7 @@ cmd_verify() {
 	if [[ ! -f ${dir}/manifest.env ]]; then
 		problems+=("manifeste absent (${dir}/manifest.env)")
 	fi
-	if [[ ${status} != "success" ]]; then
+	if [[ ${status} != "success" && ${status} != "success_warnings" ]]; then
 		problems+=("statut du manifeste : ${status}")
 	fi
 	local part
