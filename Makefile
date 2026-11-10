@@ -23,8 +23,6 @@ install:
 	install -m 644 lib/*.sh $(DESTDIR)$(LIBDIR)/
 	install -d $(DESTDIR)$(SHAREDIR)/templates
 	install -m 644 share/templates/* $(DESTDIR)$(SHAREDIR)/templates/
-	install -d $(DESTDIR)$(SHAREDIR)/systemd
-	install -m 644 share/systemd/* $(DESTDIR)$(SHAREDIR)/systemd/
 	install -d $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG
 	install -m 644 README.md CHANGELOG.md $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG/
 

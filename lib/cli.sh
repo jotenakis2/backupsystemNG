@@ -48,6 +48,14 @@ parse_args() {
 	OPT_KEEP_WEEKLY=""
 	OPT_KEEP_MONTHLY=""
 	OPT_DESTINATION=""
+	OPT_DAILY="02:00"
+	OPT_CALENDAR=""
+	OPT_PRUNE_CALENDAR="Sun *-*-* 04:00:00"
+	OPT_RANDOM_DELAY="15m"
+	OPT_NO_PRUNE=0
+	OPT_NO_ENABLE=0
+	OPT_NO_SYSTEMCTL=0
+	OPT_UNIT_DIR=${BSNG_UNIT_DIR:-/etc/systemd/system}
 
 	local -a pos=()
 	local arg
@@ -122,6 +130,63 @@ parse_args() {
 		--reinit)
 			OPT_REINIT=1
 			shift
+			;;
+		--no-prune)
+			OPT_NO_PRUNE=1
+			shift
+			;;
+		--no-enable)
+			OPT_NO_ENABLE=1
+			shift
+			;;
+		--no-systemctl)
+			OPT_NO_SYSTEMCTL=1
+			shift
+			;;
+		--daily=*)
+			OPT_DAILY=${arg#*=}
+			shift
+			;;
+		--daily)
+			_need_value "${arg}" "$#"
+			OPT_DAILY=$2
+			shift 2
+			;;
+		--calendar=*)
+			OPT_CALENDAR=${arg#*=}
+			shift
+			;;
+		--calendar)
+			_need_value "${arg}" "$#"
+			OPT_CALENDAR=$2
+			shift 2
+			;;
+		--prune-calendar=*)
+			OPT_PRUNE_CALENDAR=${arg#*=}
+			shift
+			;;
+		--prune-calendar)
+			_need_value "${arg}" "$#"
+			OPT_PRUNE_CALENDAR=$2
+			shift 2
+			;;
+		--random-delay=*)
+			OPT_RANDOM_DELAY=${arg#*=}
+			shift
+			;;
+		--random-delay)
+			_need_value "${arg}" "$#"
+			OPT_RANDOM_DELAY=$2
+			shift 2
+			;;
+		--unit-dir=*)
+			OPT_UNIT_DIR=${arg#*=}
+			shift
+			;;
+		--unit-dir)
+			_need_value "${arg}" "$#"
+			OPT_UNIT_DIR=$2
+			shift 2
 			;;
 		-c | --config)
 			_need_value "${arg}" "$#"
@@ -366,6 +431,7 @@ COMMANDES
   archive     crée une archive tar.zst d'un snapshot
   push        envoie une archive vers un remote rclone
   delete      supprime sauvegardes, logs ou configuration
+  schedule    génère et installe les timers systemd (système, root)
   doctor      vérifie l'installation et la destination
   config      affiche / vérifie / modifie la configuration
   version     affiche la version
@@ -404,6 +470,16 @@ RESTAURATION
 
 RÉTENTION
   --keep-last N --keep-daily N --keep-weekly N --keep-monthly N
+
+PLANIFICATION (systemd système, pas de cron)
+  --daily HH:MM         heure du snapshot quotidien (défaut 02:00)
+  --calendar EXPR       expression OnCalendar complète (remplace --daily)
+  --prune-calendar EXPR élagage (défaut "Sun *-*-* 04:00:00")
+  --random-delay SPAN   délai aléatoire du timer (défaut 15m)
+  --no-prune            n'installe pas le timer d'élagage
+  --no-enable           écrit les unités sans activer les timers
+  --no-systemctl        n'appelle pas systemctl (tests, packaging)
+  --unit-dir DIR        répertoire des unités (défaut /etc/systemd/system)
 
 ARCHIVE / CLOUD
   --output DIR         dossier de sortie de l'archive
@@ -453,7 +529,7 @@ main() {
 		printf '%s %s\n' "${BSNG_APP}" "${BSNG_VERSION}"
 		return "${EX_OK}"
 		;;
-	init | backup | restore | list | prune | archive | push | delete | doctor | config | tui) ;;
+	init | backup | restore | list | prune | archive | push | delete | doctor | config | schedule | tui) ;;
 	*)
 		ui_err "commande inconnue : ${CMD}"
 		usage_full
@@ -472,6 +548,7 @@ main() {
 	delete) cmd_delete ;;
 	doctor) cmd_doctor ;;
 	config) cmd_config ;;
+	schedule) cmd_schedule ;;
 	*) die "${EX_USAGE}" "commande non implémentée : ${CMD}" ;;
 	esac
 }

@@ -64,6 +64,7 @@ sudo backupsystem init --destination /var/backups --allow-local
 | `archive` | `tar.zst` + `.sha256` d'un snapshot |
 | `push` | envoie l'archive vers un remote rclone |
 | `delete` | supprime sauvegardes, logs, restauration ou configuration |
+| `schedule` | génère et installe les timers systemd (système, root) |
 | `doctor` | diagnostic complet (`--json`, `--strict`) |
 | `config` | `path`, `show`, `check`, `get`, `set`, `edit` |
 | `version`, `help` | version, aide |
@@ -159,15 +160,32 @@ montage.
 | 8 | verrou occupé |
 | 9 | action annulée |
 
-## Automatisation
+## Automatisation : systemd, pas de cron
+
+Les unités sont **générées** par la CLI (une seule source de vérité) et
+installées en **system-level** dans `/etc/systemd/system` :
 
 ```bash
-sudo backupsystem backup --quiet
-sudo backupsystem prune --yes
+sudo backupsystem schedule install                     # quotidien à 02:00 + élagage dimanche 04:00
+sudo backupsystem schedule install --daily 03:30       # autre heure
+sudo backupsystem schedule install --calendar "Mon,Thu *-*-* 05:15"
+sudo backupsystem schedule install --no-prune          # snapshot seulement
+sudo backupsystem schedule show                        # aperçu des unités, sans rien écrire
+sudo backupsystem schedule status                      # état des timers
+sudo backupsystem schedule remove                      # désactive et supprime
 ```
 
-Des unités systemd sont fournies dans `share/systemd/` (sauvegarde quotidienne,
-élagage hebdomadaire). `Persistent=true` rattrape un run manqué.
+Ce qui est généré : `backupsystem-backup.{service,timer}` et
+`backupsystem-prune.{service,timer}`. `Persistent=true` rattrape un run manqué
+après extinction, `RandomizedDelaySec` évite que tout le parc démarre à la même
+seconde, `Nice`/`IOSchedulingClass=idle` limitent l'impact.
+
+Le service référence explicitement le binaire et le fichier de configuration
+utilisés au moment de l'installation. Pour un test sans toucher à systemd :
+`--unit-dir /tmp/units --no-systemctl`.
+
+La TUI (`backupsystem tui`, à venir) exposera ces mêmes actions dans un menu
+« Planification ».
 
 ## Migration depuis backupsystem 1.4.x
 

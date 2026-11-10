@@ -82,5 +82,7 @@ source "${BSNG_LIB_DIR}/cmd_delete.sh"
 source "${BSNG_LIB_DIR}/cmd_doctor.sh"
 # shellcheck source=../lib/cmd_config.sh
 source "${BSNG_LIB_DIR}/cmd_config.sh"
+# shellcheck source=../lib/cmd_schedule.sh
+source "${BSNG_LIB_DIR}/cmd_schedule.sh"
 
 main "$@"

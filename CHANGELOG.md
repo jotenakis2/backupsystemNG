@@ -13,6 +13,8 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 - Modules séparés (`lib/`), point d'entrée unique, installation `make install`.
 - Interface en sous-commandes (`backup`, `restore`, `list`, `prune`, `archive`,
   `push`, `delete`, `doctor`, `config`).
+- Planification par **timers systemd générés** (`schedule`), en system-level
+  root : plus de crontab à maintenir ni de fichier d'unité à recopier.
 
 ### Robustesse
 
@@ -49,6 +51,6 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### À venir
 
-- TUI basée sur Gum (`backupsystem tui`).
+- TUI basée sur Gum (`backupsystem tui`), avec un menu Planification.
 - Vérification d'intégrité (`verify`) et restauration d'échantillon.
 - Man page et PKGBUILD.
