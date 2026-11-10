@@ -13,7 +13,6 @@ CONFIG_ERRORS=()
 
 config_known_keys() {
 	cat <<'KEYS'
-ARCHIVE_COMPRESS
 ARCHIVE_DIR
 BACKUP_FULL
 BACKUP_METADATA
@@ -83,7 +82,6 @@ config_defaults() {
 	CFG[KEEP_WEEKLY]="4"
 	CFG[KEEP_MONTHLY]="6"
 	CFG[ARCHIVE_DIR]=""
-	CFG[ARCHIVE_COMPRESS]="zstd -T0 -10"
 	CFG[RCLONE_REMOTE]=""
 	CFG[RESTORE_DIR_ROOT]="/mnt/restore-root"
 	CFG[RESTORE_DIR_SPECIFIC]="/mnt/restore-home"
@@ -185,6 +183,10 @@ config_load() {
 		fi
 		local key=${keyval[0]}
 		local value=${keyval[1]}
+		if [[ ${key} == "ARCHIVE_COMPRESS" ]]; then
+			ui_warn "clé obsolète ignorée : ${key}"
+			continue
+		fi
 		if ! config_is_known "${key}"; then
 			CONFIG_ERRORS+=("ligne ${lineno} : clé inconnue '${key}'")
 			continue
@@ -300,14 +302,6 @@ config_validate() {
 	value=${CFG[${key}]:-}
 	if [[ ${value} == *' '* ]]; then
 		errs+=("${key} ne doit pas contenir d'espace : ${value}")
-	fi
-
-	# ARCHIVE_COMPRESS est passée à 'tar -I', qui l'exécute via un shell :
-	# on n'accepte que des compresseurs connus.
-	key=ARCHIVE_COMPRESS
-	value=${CFG[${key}]:-}
-	if [[ ! ${value} =~ ^(zstd|zstdmt|gzip|pigz|xz|lz4|bzip2|pbzip2)([[:space:]]|$) ]]; then
-		errs+=("${key} doit commencer par zstd, gzip, xz, lz4 ou bzip2 : ${value}")
 	fi
 
 	if ((${#errs[@]} > 0)); then

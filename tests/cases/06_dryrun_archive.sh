@@ -42,4 +42,19 @@ assert_eq "0" "${RC}" "archive existante avec --force"
 run_capture bsng push --archive "${TS}/out/${HOST_SAFE}-${id}.tar.zst" --remote "PCloud:backups"
 assert_eq "3" "${RC}" "rclone absent => code 3"
 
+# --- archiveur figé : clé obsolète ignorée, pas d'injection --------------
+pwned="${TS}/pwned"
+printf 'ARCHIVE_COMPRESS="zstd -T0 -10; touch %s"\n' "${pwned}" >>"${CONF}"
+run_capture bsng config check
+assert_eq "0" "${RC}" "config check avec ARCHIVE_COMPRESS obsolète"
+assert_contains "clé obsolète ignorée" "${OUTPUT}" "avertissement clé obsolète"
+rm -f -- "${pwned}" "${TS}/out/${HOST_SAFE}-${id}.tar.zst" "${TS}/out/${HOST_SAFE}-${id}.tar.zst.sha256"
+run_capture bsng archive --snapshot "${id}" --output "${TS}/out"
+assert_eq "0" "${RC}" "archive malgré ARCHIVE_COMPRESS piégé"
+assert_missing "${pwned}" "injection non exécutée"
+assert_exists "${TS}/out/${HOST_SAFE}-${id}.tar.zst"
+run_capture tar -tf "${TS}/out/${HOST_SAFE}-${id}.tar.zst"
+assert_eq "0" "${RC}" "archive valide"
+assert_contains "${id}/full/etc/motd" "${OUTPUT}" "contenu de l'archive"
+
 printf 'dry-run/archive : ok\n'

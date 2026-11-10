@@ -40,13 +40,10 @@ cmd_archive() {
 		die "${EX_PREFLIGHT}" "archive déjà présente : ${file} (utiliser --force)."
 	fi
 
-	local compressor=${CFG[ARCHIVE_COMPRESS]:-zstd -T0 -10}
-	local -a compressor_words=()
-	read -r -a compressor_words <<<"${compressor}"
-	need_cmd "${compressor_words[0]}"
+	need_cmd zstd
 	log_info "création de l'archive ${file}"
 	local rc=0
-	run_cmd "" "tar ${id}" tar -C "${SNAP_ROOT}" -I "${compressor}" -cf "${file}" "${id}" || rc=$?
+	run_cmd "" "tar ${id}" tar -C "${SNAP_ROOT}" -I 'zstd -T0 -10' -cf "${file}" "${id}" || rc=$?
 	if ((rc != 0)); then
 		die "${EX_CLOUD}" "échec de création de l'archive."
 	fi

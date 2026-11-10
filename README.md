@@ -119,8 +119,6 @@ Points importants :
   lien symbolique).
 - `SOURCES` : les doublons sont ignorés, les sources imbriquées sont signalées
   (stockage redondant).
-- `ARCHIVE_COMPRESS` : doit commencer par un compresseur connu (`zstd`, `gzip`,
-  `xz`, `lz4`, `bzip2`) — la valeur est exécutée par `tar -I`.
 
 ### Destination : l'empreinte du système de fichiers
 
