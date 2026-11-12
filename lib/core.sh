@@ -129,7 +129,6 @@ run_cmd() {
 	if [[ -n ${logfile} ]]; then
 		printf '\n# %s\n# %s\n' "${desc}" "${quoted}" >>"${logfile}"
 	fi
-	set +e
 	if [[ -n ${logfile} && -t 1 ]] && ((${OPT_PROGRESS:-0} != 0)); then
 		"$@" 2>&1 | tee -a "${logfile}"
 		rc=${PIPESTATUS[0]}
@@ -140,7 +139,6 @@ run_cmd() {
 		"$@"
 		rc=$?
 	fi
-	set -e
 	if ((rc != 0)); then
 		if [[ ${RUN_CMD_EXPECTED_RC:-} == "${rc}" ]]; then
 			log_warn "${desc} : code ${rc} attendu (non bloquant)"
