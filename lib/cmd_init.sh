@@ -95,10 +95,26 @@ cmd_init() {
 	fi
 
 	if [[ -n ${OPT_DESTINATION:-} ]]; then
-		_init_do "destination configurée : ${OPT_DESTINATION}" config_set DESTINATION "${OPT_DESTINATION}" "${conf_file}"
 		if ((dry == 0)); then
+			# Valider AVANT d'écrire : une destination refusée ne doit pas laisser
+			# la configuration dans un état invalide. Constaté en VM : `init
+			# --destination /` sortait en erreur mais avait déjà écrit
+			# DESTINATION="/", et tous les appels suivants échouaient ensuite.
+			local staged=${conf_file}.stage.$$
+			local errs=''
+			if ! cp -- "${conf_file}" "${staged}" 2>/dev/null; then
+				die "${EX_CONFIG}" "impossible de préparer une copie de travail : ${conf_file}"
+			fi
+			if ! errs=$( (config_set DESTINATION "${OPT_DESTINATION}" "${staged}" \
+				&& config_load "${staged}" && config_validate) 2>&1 ); then
+				rm -f -- "${staged}"
+				[[ -n ${errs} ]] && printf '%s\n' "${errs}" >&2
+				die "${EX_CONFIG}" "destination refusée : ${OPT_DESTINATION} (configuration inchangée)"
+			fi
+			cp -- "${staged}" "${conf_file}"
+			rm -f -- "${staged}"
 			config_load "${conf_file}"
-			config_validate
+			log_info "destination configurée : ${OPT_DESTINATION}"
 		else
 			CFG[DESTINATION]="${OPT_DESTINATION}"
 		fi
