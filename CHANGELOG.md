@@ -4,6 +4,19 @@
 
 Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
+### Corrections (campagne VM)
+
+- `init` valide désormais la destination **avant** d'écrire la configuration :
+  `init --destination /` sortait en code 3 mais avait déjà enregistré `DESTINATION="/"`,
+  et `doctor`, `list`, `backup` échouaient ensuite en `EX_CONFIG`, y compris après
+  redémarrage.
+- `init` refuse une destination posée sur un système de fichiers virtuel
+  (`proc`, `sysfs`, `devtmpfs`, `cgroup`, `debugfs`…) : `--destination /dev` était accepté
+  et rendait la configuration inutilisable.
+- `push` sans `rclone` rend le code **7** (archive/cloud) annoncé par l'aide, et non 3.
+- Harnais VM (`tests/vm/`) : campagne complète dans une Debian 13 arm64, deux
+  démarrages, marqueurs par commande.
+
 ### Conception
 
 - Sauvegardes par **snapshots** (`--link-dest`) au lieu d'un miroir écrasé :
