@@ -95,6 +95,19 @@ cmd_init() {
 	fi
 
 	if [[ -n ${OPT_DESTINATION:-} ]]; then
+		# Un système de fichiers virtuel (proc, sysfs, devtmpfs…) n'est pas un
+		# disque : y écrire des sauvegardes n'a aucun sens et pollue l'arbre
+		# système. Constaté en VM : `init --destination /dev` était accepté et
+		# réécrivait la configuration vers un dossier inutilisable.
+		if [[ -d ${OPT_DESTINATION} ]]; then
+			local fs_type=''
+			fs_type=$(findmnt -n -o FSTYPE -T "${OPT_DESTINATION}" 2>/dev/null) || fs_type=''
+			case ${fs_type} in
+				proc | sysfs | devtmpfs | devpts | cgroup | cgroup2 | tracefs | debugfs | securityfs | pstore | bpf | autofs | configfs | fusectl)
+					die "${EX_CONFIG}" "destination refusée : ${OPT_DESTINATION} est sur un système de fichiers virtuel (${fs_type})"
+					;;
+			esac
+		fi
 		if ((dry == 0)); then
 			# Valider AVANT d'écrire : une destination refusée ne doit pas laisser
 			# la configuration dans un état invalide. Constaté en VM : `init
