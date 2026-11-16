@@ -40,7 +40,7 @@ assert_eq "0" "${RC}" "archive existante avec --force"
 
 # --- push sans rclone -----------------------------------------------------
 run_capture bsng push --archive "${TS}/out/${HOST_SAFE}-${id}.tar.zst" --remote "PCloud:backups"
-assert_eq "3" "${RC}" "rclone absent => code 3"
+assert_eq "7" "${RC}" "rclone absent => code 7 (archive/cloud)"
 
 # --- archiveur figé : clé obsolète ignorée, pas d'injection --------------
 pwned="${TS}/pwned"

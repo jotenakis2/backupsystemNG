@@ -68,7 +68,11 @@ cmd_push() {
 	if [[ -z ${remote} ]]; then
 		die "${EX_CONFIG}" "aucun remote rclone : utiliser --remote ou RCLONE_REMOTE dans la configuration."
 	fi
-	need_cmd rclone
+	# une dépendance manquante pour l'envoi relève de la famille archive/cloud
+	# (code 7), pas de la configuration : l'aide le documente ainsi.
+	if ! command -v rclone >/dev/null 2>&1; then
+		die "${EX_CLOUD}" "commande manquante : rclone (envoi vers un remote rclone)"
+	fi
 
 	local file=${OPT_ARCHIVE:-}
 	if [[ -z ${file} ]]; then
