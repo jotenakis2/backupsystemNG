@@ -16,6 +16,23 @@ is_abs() {
 	[[ ${1} == /* ]]
 }
 
+# Chemin source prêt pour rsync : exactement un slash final, car rsync copie le
+# CONTENU d'un chemin terminé par "/" (sans lui il créerait un sous-dossier).
+# La racine reste "/" : "/" + "/" donnerait "//", que POSIX laisse à
+# l'interprétation du système (//hôte/partage ailleurs) et qui polluait le
+# journal rsync.
+src_trailing_slash() {
+	local p=$1
+	while [[ ${p} == ?*/ && ${p} != "/" ]]; do
+		p=${p%/}
+	done
+	if [[ ${p} == "/" ]]; then
+		printf '/\n'
+	else
+		printf '%s/\n' "${p}"
+	fi
+}
+
 # Chemin absolu normalisé, sans exiger que la cible existe.
 abspath() {
 	local path=$1

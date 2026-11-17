@@ -6,7 +6,11 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Corrections (campagne VM)
 
-
+- Le chemin source passé à rsync ne porte plus de slash doublé : `FULL_SOURCE="/"`
+  produisait `//` (visible dans le journal rsync de `--dry-run`). Sans effet sur
+  Linux, mais POSIX réserve `//` à une interprétation par le système, et le
+  journal devenait trompeur. Un `FULL_SOURCE` terminé par « / » était doublé de
+  la même façon.
 - `init` valide désormais la destination **avant** d'écrire la configuration :
   `init --destination /` sortait en code 3 mais avait déjà enregistré `DESTINATION="/"`,
   et `doctor`, `list`, `backup` échouaient ensuite en `EX_CONFIG`, y compris après

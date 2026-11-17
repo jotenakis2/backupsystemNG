@@ -51,6 +51,8 @@ backup_full() {
 	local dir
 	dir=$(snap_dir "${id}")
 	local src=${CFG[FULL_SOURCE]}
+	local src_arg
+	src_arg=$(src_trailing_slash "${src}")
 	log_info "sauvegarde complète de ${src} (destination ${dir}/full)"
 
 	local -a args=(--delete --numeric-ids --stats)
@@ -69,7 +71,7 @@ backup_full() {
 	if ((${OPT_DRY_RUN:-0} == 0)); then
 		mkdir -p -- "${dir}/full"
 	fi
-	_rsync_part "rsync ${src} → ${dir}/full" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${src}/" "${dir}/full/"
+	_rsync_part "rsync ${src} → ${dir}/full" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${src_arg}" "${dir}/full/"
 }
 
 # Répertoires de compilation marqués par leur propre outil (CACHEDIR.TAG, écrit
@@ -130,7 +132,7 @@ backup_specific() {
 		if ((${OPT_DRY_RUN:-0} == 0)); then
 			mkdir -p -- "${dest}"
 		fi
-		_rsync_part "rsync ${src} → ${dest}" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${src}/" "${dest}/"
+		_rsync_part "rsync ${src} → ${dest}" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "$(src_trailing_slash "${src}")" "${dest}/"
 	done
 }
 
