@@ -76,6 +76,15 @@ ui_warn() {
 	ui_tagged "${C_YELLOW}" "[WARN]" "$@"
 }
 
+# Avertissement destiné à la sortie d'erreur : un diagnostic qui accompagne
+# une sortie machine (--json) ne doit jamais la corrompre. Respecte --quiet.
+ui_warn_err() {
+	if ((${OPT_QUIET:-0} != 0)); then
+		return 0
+	fi
+	ui_tagged "${C_YELLOW}" "[WARN]" "$@" >&2
+}
+
 ui_err() {
 	ui_tagged "${C_RED}" "[ERR ]" "$@" >&2
 }

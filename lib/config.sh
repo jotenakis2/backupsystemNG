@@ -185,8 +185,14 @@ config_load() {
 		fi
 		local key=${keyval[0]}
 		local value=${keyval[1]}
+		# Clé obsolète : avertir une seule fois par exécution, et sur la sortie
+		# d'erreur — 'doctor' charge la configuration deux fois et '--json'
+		# exige une sortie machine intacte.
 		if [[ ${key} == "ARCHIVE_COMPRESS" ]]; then
-			ui_warn "clé obsolète ignorée : ${key}"
+			if ((${_WARNED_ARCHIVE_COMPRESS:-0} == 0)); then
+				_WARNED_ARCHIVE_COMPRESS=1
+				ui_warn_err "clé obsolète ignorée : ${key}"
+			fi
 			continue
 		fi
 		if ! config_is_known "${key}"; then

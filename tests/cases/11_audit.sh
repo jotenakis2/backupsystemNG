@@ -70,6 +70,35 @@ run_capture bsng backup --only full --quiet
 assert_eq "0" "${RC}" "backup --quiet"
 assert_eq "" "${OUTPUT}" "sortie vide en mode quiet"
 
+# --- clé obsolète : un seul avertissement, hors de la sortie machine ------
+printf 'ARCHIVE_COMPRESS="zstd -T0"\n' >>"${CONF}"
+run_capture bsng doctor
+warns=$(printf '%s\n' "${OUTPUT}" | grep -c -- "clé obsolète ignorée") || warns=0
+assert_eq "1" "${warns}" "clé obsolète : un seul avertissement malgré le double chargement"
+
+run_capture bsng config check
+assert_eq "0" "${RC}" "config check avec clé obsolète"
+assert_contains "clé obsolète ignorée" "${OUTPUT}" "avertissement conservé"
+
+if command -v jq >/dev/null 2>&1; then
+	# stdout seul : l'avertissement doit partir sur la sortie d'erreur
+	set +e
+	stdout_json=$(bsng doctor --json 2>"${TS}/doctor.err")
+	json_rc=$?
+	set -e
+	if [[ ${json_rc} != 0 && ${json_rc} != 4 ]]; then
+		fail "doctor --json avec clé obsolète : code inattendu ${json_rc}"
+	fi
+	printf '%s' "${stdout_json}" | jq -e . >/dev/null ||
+		fail "doctor --json pollué par l'avertissement de clé obsolète"
+fi
+
+run_capture bsng config check --quiet
+if [[ ${OUTPUT} == *"clé obsolète"* ]]; then
+	fail "clé obsolète : l'avertissement doit se taire en mode quiet"
+fi
+sed -i '/^ARCHIVE_COMPRESS=/d' "${CONF}"
+
 # --- init --dry-run n'écrit rien -----------------------------------------
 run_capture bsng init --config-dir "${TS}/etc-dry" --destination "${TS}/dest-dry" --dry-run
 assert_eq "0" "${RC}" "init --dry-run"

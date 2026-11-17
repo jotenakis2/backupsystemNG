@@ -15,7 +15,10 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
   (`proc`, `sysfs`, `devtmpfs`, `cgroup`, `debugfs`…) : `--destination /dev` était accepté
   et rendait la configuration inutilisable.
 - `push` sans `rclone` rend le code **7** (archive/cloud) annoncé par l'aide, et non 3.
-
+- Un avertissement de clé obsolète (`ARCHIVE_COMPRESS`) part sur la sortie d'erreur et
+  une seule fois par exécution : `doctor --json` et `list --json` sortaient auparavant un
+  préfixe `[WARN]` sur stdout (JSON invalide), et `doctor` — qui charge la configuration
+  deux fois — affichait le même avertissement en double.
 - Harnais VM (`tests/vm/`) : campagne complète dans une Debian 13 arm64, deux
   démarrages, marqueurs par commande.
 
