@@ -119,6 +119,33 @@ Points importants :
   lien symbolique).
 - `SOURCES` : les doublons sont ignorés, les sources imbriquées sont signalées
   (stockage redondant).
+- `EXCLUDE_FULL` / `EXCLUDE_HOME` : listes de motifs rsync, créées par `init`.
+  Les gabarits excluent d'office les caches reconstructibles : tout dossier dont
+  le nom finit par `cache`/`Cache` (`*[Cc]ache/` couvre `.cache`, `GPUCache`,
+  `Code Cache`, `ShaderCache`, `shadercache`, `startupCache`, `_cacache`,
+  `sccache`…), plus `*CACHE/`, `Cache_Data/`, `CacheStorage/`, `CachedData/`,
+  `[Cc]ache2/`, les vignettes et les corbeilles (`.local/share/Trash/`,
+  `.Trash-*/`), ainsi que les dépôts de dépendances recréables
+  (`.cargo/registry/`, `go/pkg/mod/`) — mais pas `~/.cargo/bin`, qui contient
+  des binaires installés. Les artefacts de compilation ne sont pas exclus par
+  leur nom (« target » est un mot courant, un dossier `target` contenant de
+  vraies données serait sauté) mais par leur **marqueur** : à chaque sauvegarde
+  de la partie spécifique, `backup` exclut les `target/` qui portent un
+  `CACHEDIR.TAG`, c'est-à-dire ceux que cargo a créés lui-même. Un `target/`
+  sans marqueur est sauvegardé normalement. Les runtimes installés
+  (`~/.rustup/toolchains/`, `~/.local/share/mise/installs/`) sont livrés
+  **commentés** : décommenter pour les exclure, au prix d'un
+  `rustup toolchain install` / `mise install` après restauration.
+  Les répertoires `.git` ne sont **jamais** exclus :
+  ils portent l'historique (branches locales, stash, commits non poussés) et
+  leurs objets immuables sont dédupliqués par hardlink d'un snapshot à l'autre.
+  `init` ne réécrit jamais un fichier déjà présent :
+  pour aligner une installation existante, repartir de
+  `share/templates/exclude-*.txt`.
+- `EXCLUDE_BUILD_DIRS` : `true` par défaut, exclut les `target/` marqués d'un
+  `CACHEDIR.TAG`. À `false`, plus aucune exclusion automatique : seules les
+  listes ci-dessus décident, et `target/` est sauvegardé. Une valeur non
+  booléenne est refusée (code 3) plutôt que d'éteindre le réglage en silence.
 
 ### Destination : l'empreinte du système de fichiers
 

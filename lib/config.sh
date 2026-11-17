@@ -19,6 +19,7 @@ BACKUP_METADATA
 CHECKSUMS
 DESTINATION
 EMAIL
+EXCLUDE_BUILD_DIRS
 EXCLUDE_FULL
 EXCLUDE_HOME
 FULL_SOURCE
@@ -71,6 +72,7 @@ config_defaults() {
 	CFG[SOURCES]="/home"
 	CFG[EXCLUDE_HOME]="${BSNG_CONFIG_DIR}/exclude-home.txt"
 	CFG[EXCLUDE_FULL]="${BSNG_CONFIG_DIR}/exclude-full.txt"
+	CFG[EXCLUDE_BUILD_DIRS]="true"
 	CFG[BACKUP_FULL]="true"
 	CFG[BACKUP_METADATA]="true"
 	CFG[CHECKSUMS]="false"
@@ -291,6 +293,14 @@ config_validate() {
 			errs+=("${key} doit être un chemin absolu : ${value}")
 		fi
 	done
+
+	# Un booléen mal orthographié « éteindrait » silencieusement un réglage.
+	key=EXCLUDE_BUILD_DIRS
+	value=${CFG[${key}]:-}
+	case ${value,,} in
+	1 | y | yes | oui | true | on | 0 | n | no | non | false | off) ;;
+	*) errs+=("${key} doit être un booléen (true/false) : ${value}") ;;
+	esac
 
 	key=RCLONE_REMOTE
 	value=${CFG[${key}]:-}

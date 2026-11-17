@@ -72,6 +72,22 @@ backup_full() {
 	_rsync_part "rsync ${src} → ${dir}/full" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${src}/" "${dir}/full/"
 }
 
+# Répertoires de compilation marqués par leur propre outil (CACHEDIR.TAG, écrit
+# par cargo dans target/). Les exclure est sûr : ils ne contiennent que du
+# dérivé. Une liste statique ne peut pas le dire — un motif "target/" exclurait
+# aussi un dossier nommé target qui contiendrait de vraies données. D'où ce
+# balayage borné, qui n'exclut que les répertoires réellement marqués et affiche
+# une option rsync par trouvaille (chemin ancré à la racine du transfert).
+_marked_build_excludes() {
+	local src=$1 depth=${2:-6}
+	local d rel
+	while IFS= read -r -d '' d; do
+		[[ -f ${d}/CACHEDIR.TAG ]] || continue
+		rel=${d#"${src}"}
+		printf -- '--exclude=/%s/\n' "${rel#/}"
+	done < <(find "${src}" -maxdepth "${depth}" -type d -name target -print0 2>/dev/null)
+}
+
 backup_specific() {
 	local id=$1 prev=$2
 	local dir
@@ -99,6 +115,14 @@ backup_specific() {
 			args+=("--exclude-from=${CFG[EXCLUDE_HOME]}")
 		else
 			log_warn "liste d'exclusion absente : ${CFG[EXCLUDE_HOME]}"
+		fi
+		local -a marked=()
+		if is_true "${CFG[EXCLUDE_BUILD_DIRS]:-true}"; then
+			mapfile -t marked < <(_marked_build_excludes "${src}")
+		fi
+		if ((${#marked[@]} > 0)); then
+			args+=("${marked[@]}")
+			log_info "artefacts de compilation exclus (CACHEDIR.TAG) : ${#marked[@]} répertoire(s)"
 		fi
 		if [[ -n ${prev} ]]; then
 			args+=("--link-dest=$(snap_dir "${prev}")/${rel}")

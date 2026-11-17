@@ -6,6 +6,7 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Corrections (campagne VM)
 
+
 - `init` valide désormais la destination **avant** d'écrire la configuration :
   `init --destination /` sortait en code 3 mais avait déjà enregistré `DESTINATION="/"`,
   et `doctor`, `list`, `backup` échouaient ensuite en `EX_CONFIG`, y compris après
@@ -14,11 +15,34 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
   (`proc`, `sysfs`, `devtmpfs`, `cgroup`, `debugfs`…) : `--destination /dev` était accepté
   et rendait la configuration inutilisable.
 - `push` sans `rclone` rend le code **7** (archive/cloud) annoncé par l'aide, et non 3.
+
 - Harnais VM (`tests/vm/`) : campagne complète dans une Debian 13 arm64, deux
   démarrages, marqueurs par commande.
 
 ### Conception
 
+- Exclusions par défaut élargies aux caches : les gabarits `exclude-full.txt` et
+  `exclude-home.txt` couvrent désormais tout dossier nommé `…cache`/`…Cache`/`…CACHE`
+  (`GPUCache`, `Code Cache`, `ShaderCache`, `shadercache`, `startupCache`, `_cacache`,
+  `sccache`…), les variantes accolées (`Cache_Data`, `CacheStorage`, `CachedData`,
+  `cache2`), les vignettes, les corbeilles (`.Trash-*`) et les dépôts de dépendances
+  recréables (`.cargo/registry/`, `go/pkg/mod/`), `~/.cargo/bin` restant
+  sauvegardé. Les artefacts de compilation sont exclus par **marqueur** et non
+  par nom : `backup` ne saute que les `target/` portant un `CACHEDIR.TAG` (ceux
+  que cargo crée), un `target/` quelconque reste sauvegardé. Les runtimes
+  installés (`~/.rustup/toolchains/`, `~/.local/share/mise/installs/`) sont
+  livrés en lignes commentées : exclure un runtime est un choix, pas une
+  évidence — une machine restaurée hors-ligne en a besoin. `init` ne réécrit pas
+  un fichier existant : une installation déjà en place doit reprendre les
+  gabarits.
+- Nouvelle clé `EXCLUDE_BUILD_DIRS` (défaut `true`) : elle commande l'exclusion
+  des répertoires de compilation marqués `CACHEDIR.TAG`. À `false`, la
+  sauvegarde n'exclut plus rien d'elle-même et reprend les `target/` ; une valeur
+  non booléenne sort en code 3 au lieu de désactiver le réglage en silence.
+- Couches d'images Podman/Buildah rootless (`~/.local/share/containers/storage/overlay/`)
+  exclues : re-téléchargeables par `podman pull`. `volumes/` (données) et
+  `db.sql` (leur index) restent sauvegardés — une exclusion en bloc aurait
+  silencieusement perdu les volumes du jour où il y en aurait.
 - Sauvegardes par **snapshots** (`--link-dest`) au lieu d'un miroir écrasé :
   historique conservé, suppression limitée au snapshot en cours lors de la
   sauvegarde.

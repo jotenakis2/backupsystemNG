@@ -1,15 +1,73 @@
 # Exclusions de la partie SPÉCIFIQUE (dossiers listés dans SOURCES).
 # Une entrée par ligne, syntaxe des motifs rsync.
+# Sans "/" initial, un motif porte sur le NOM du dossier, à toute profondeur.
 
-# Caches et corbeilles (sans "/" initial : à toute profondeur)
-.cache/
-.local/share/Trash/
+# --- Caches applicatifs : reconstructibles, jamais nécessaires -------------
+# Le joker final couvre d'un coup .cache, GPUCache, GpuCache, Code Cache,
+# ShaderCache, GrShaderCache, DawnCache, shadercache, startupCache, GLCache,
+# _cacache, sccache, ccache, mesa_shader_cache, gpu_cache, Cache, caches…
+*[Cc]ache/
+*[Cc]aches/
+*CACHE/
+# Variantes accolées qui ne finissent pas par "cache"
+Cache_Data/
+CacheStorage/
+CachedData/
+[Cc]ache2/
+# Vignettes et caches d'affichage
 .thumbnails/
+thumbnails/
+
+# --- Dépôts de dépendances : miroirs et sources extraites ------------------
+# Recréés par 'cargo fetch' / 'go mod download'. Cargo marque lui-même
+# ~/.cargo/registry d'un CACHEDIR.TAG. Les binaires installés (~/.cargo/bin)
+# restent sauvegardés : eux ne se re-téléchargent pas.
+.cargo/registry/
+go/pkg/mod/
+
+# --- Artefacts de compilation ---------------------------------------------
+# Aucun motif "target/" ici : "target" est un mot courant, et l'exclure par son
+# nom sauterait un dossier nommé target contenant de vraies données. backup
+# exclut à la place les répertoires target/ qui portent un CACHEDIR.TAG — ceux
+# que cargo a créés lui-même (Rust, Maven). Un target/ sans marqueur est
+# sauvegardé normalement. Réglage : EXCLUDE_BUILD_DIRS="false" dans
+# backupsystemNG.conf rétablit une sauvegarde intégrale, seules les lignes
+# ci-dessous décidant alors.
+
+# --- Podman / Buildah (rootless) ------------------------------------------
+# Les couches d'images se re-téléchargent ('podman pull'). En revanche
+# storage/volumes/ contient des DONNÉES et db.sql en est l'index : ni l'un ni
+# l'autre n'est exclu. Après restauration, les images privées de leurs couches
+# se remplacent par 'podman rmi -a' puis un re-pull.
+.local/share/containers/storage/overlay/
+
+# --- Outils installés : à toi de trancher ----------------------------------
+# Ces arbres ne sont PAS des caches : ce sont des runtimes installés. Laisser
+# les lignes commentées conserve la possibilité de restaurer une machine
+# hors-ligne. Décommenter allège la sauvegarde d'autant, au prix d'un
+# 'rustup toolchain install' / 'mise install' après restauration (les fichiers
+# de version — Cargo.toml, .tool-versions, ~/.config/mise — restent, eux,
+# sauvegardés). Mesuré : ~2,8 Go de toolchains rustup, ~3,9 Go de runtimes mise.
+#.rustup/toolchains/
+#.local/share/mise/installs/
+
+# --- Dépôts git : volontairement SAUVEGARDÉS -------------------------------
+# Un .git porte l'historique : branches locales, stash, commits non poussés.
+# Rien ne le reconstruit — contrairement à un cache. Ses objets sont immuables,
+# donc les snapshots suivants les dédupliquent par hardlink (--link-dest) et le
+# coût marginal devient quasi nul. Pour alléger une machine chargée, exclure
+# des chemins précis (plugins clonés, clones de tiers) plutôt que ".git".
+
+# --- Corbeilles ------------------------------------------------------------
+.local/share/Trash/
+.Trash-*/
+
+# --- Arborescences virtuelles et dépendances -------------------------------
 .gvfs/
 node_modules/
 .steam/steam/steamapps/
 
-# Divers
+# --- Divers ----------------------------------------------------------------
 lost+found/
 *.tmp
 *.iso

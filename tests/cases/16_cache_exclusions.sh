@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# shellcheck enable=all
+# shellcheck shell=bash
+# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans les conditions
+# shellcheck source=../lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
+
+sandbox_init
+
+# --- caches semés dans la partie complète ---------------------------------
+mkdir -p -- "${ROOT_SRC}/var/cache/pkg" "${ROOT_SRC}/opt/app/GPUCache" "${ROOT_SRC}/opt/app/Code Cache/js"
+printf 'cache\n' >"${ROOT_SRC}/var/cache/pkg/a"
+printf 'gpu\n' >"${ROOT_SRC}/opt/app/GPUCache/f"
+printf 'code\n' >"${ROOT_SRC}/opt/app/Code Cache/js/f"
+printf 'important\n' >"${ROOT_SRC}/opt/app/notes.txt"
+
+# --- caches semés dans la partie spécifique -------------------------------
+for d in GPUCache GpuCache "Code Cache" Cache Caches Cache_Data CacheStorage CachedData cache2 shadercache _cacache; do
+	mkdir -p -- "${HOME_SRC}/alice/app/${d}"
+	printf 'cache\n' >"${HOME_SRC}/alice/app/${d}/f"
+done
+mkdir -p -- "${HOME_SRC}/alice/projet/cache" "${HOME_SRC}/alice/.nv/GLCache"
+printf 'cache\n' >"${HOME_SRC}/alice/projet/cache/obj"
+printf 'cache\n' >"${HOME_SRC}/alice/.nv/GLCache/f"
+printf 'garde\n' >"${HOME_SRC}/alice/projet/main.c"
+mkdir -p -- "${HOME_SRC}/alice/.local/share/Trash/files" "${HOME_SRC}/alice/.Trash-1000/files"
+printf 'poubelle\n' >"${HOME_SRC}/alice/.local/share/Trash/files/x"
+printf 'poubelle\n' >"${HOME_SRC}/alice/.Trash-1000/files/y"
+
+# --- dépôts de dépendances semés dans la partie spécifique ----------------
+mkdir -p -- "${HOME_SRC}/alice/.cargo/registry/src" "${HOME_SRC}/alice/.cargo/bin" "${HOME_SRC}/alice/go/pkg/mod/github.com/pkg"
+printf 'crate\n' >"${HOME_SRC}/alice/.cargo/registry/src/lib.rs"
+printf 'tool\n' >"${HOME_SRC}/alice/.cargo/bin/cargo-nextest"
+printf 'mod\n' >"${HOME_SRC}/alice/go/pkg/mod/github.com/pkg/err.go"
+
+# --- artefacts de compilation et runtimes installés -----------------------
+mkdir -p -- "${HOME_SRC}/alice/code/app/target/debug/deps" "${HOME_SRC}/alice/Documents/target" "${HOME_SRC}/alice/.rustup/toolchains/1.99/bin" "${HOME_SRC}/alice/.local/share/mise/installs/node/24/bin"
+printf 'obj\n' >"${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
+printf 'Signature: 8a477f597d28d172789f06886806bc55\n' >"${HOME_SRC}/alice/code/app/target/CACHEDIR.TAG"
+# un dossier nommé target SANS marqueur : il doit être sauvegardé
+printf 'budget\n' >"${HOME_SRC}/alice/Documents/target/budget.txt"
+printf 'rustc\n' >"${HOME_SRC}/alice/.rustup/toolchains/1.99/bin/rustc"
+printf 'node\n' >"${HOME_SRC}/alice/.local/share/mise/installs/node/24/bin/node"
+
+# --- podman : couches exclues, volumes et index conservés -----------------
+mkdir -p -- "${HOME_SRC}/alice/.local/share/containers/storage/overlay/abc/diff" "${HOME_SRC}/alice/.local/share/containers/storage/volumes/searx/_data"
+printf 'layer\n' >"${HOME_SRC}/alice/.local/share/containers/storage/overlay/abc/diff/f"
+printf 'index\n' >"${HOME_SRC}/alice/.local/share/containers/storage/db.sql"
+printf 'donnees\n' >"${HOME_SRC}/alice/.local/share/containers/storage/volumes/searx/_data/index.db"
+
+run_capture bsng backup --only full,specific
+assert_eq "0" "${RC}" "backup avec caches"
+id=$(latest_id)
+FULL="${SNAPS}/${id}/full"
+SPEC="${SNAPS}/${id}/specific${HOME_SRC}"
+
+# --- les caches ne sont pas sauvegardés -----------------------------------
+assert_missing "${FULL}/var/cache/pkg/a"
+assert_missing "${FULL}/opt/app/GPUCache/f"
+assert_missing "${FULL}/opt/app/Code Cache/js/f"
+assert_exists "${FULL}/opt/app/notes.txt"
+
+for d in GPUCache GpuCache "Code Cache" Cache Caches Cache_Data CacheStorage CachedData cache2 shadercache _cacache; do
+	assert_missing "${SPEC}/alice/app/${d}/f"
+done
+assert_missing "${SPEC}/alice/projet/cache/obj"
+assert_missing "${SPEC}/alice/.nv/GLCache/f"
+assert_missing "${SPEC}/alice/.local/share/Trash/files/x"
+assert_missing "${SPEC}/alice/.Trash-1000/files/y"
+assert_missing "${SPEC}/alice/.cargo/registry/src/lib.rs"
+assert_missing "${SPEC}/alice/go/pkg/mod/github.com/pkg/err.go"
+assert_missing "${SPEC}/alice/code/app/target/debug/deps/app.o"
+assert_missing "${SPEC}/alice/code/app/target/CACHEDIR.TAG"
+# un target non marqué n'est PAS un artefact de compilation : il reste
+assert_exists "${SPEC}/alice/Documents/target/budget.txt"
+# podman : les couches d'images partent, les volumes et l'index restent
+assert_missing "${SPEC}/alice/.local/share/containers/storage/overlay/abc/diff/f"
+assert_exists "${SPEC}/alice/.local/share/containers/storage/db.sql"
+assert_exists "${SPEC}/alice/.local/share/containers/storage/volumes/searx/_data/index.db"
+
+# les runtimes installés restent sauvegardés (lignes commentées dans le gabarit)
+assert_exists "${SPEC}/alice/.rustup/toolchains/1.99/bin/rustc"
+assert_exists "${SPEC}/alice/.local/share/mise/installs/node/24/bin/node"
+
+# --- le reste est intact --------------------------------------------------
+assert_exists "${SPEC}/alice/.cargo/bin/cargo-nextest"
+assert_exists "${SPEC}/alice/projet/main.c"
+assert_exists "${SPEC}/alice/notes.txt"
+assert_exists "${SPEC}/alice/docs/a.txt"
+
+# --- réglage : rendre les target/ sauvegardés ------------------------------
+bsng config set EXCLUDE_BUILD_DIRS false >/dev/null
+run_capture bsng backup --only full,specific
+assert_eq "0" "${RC}" "backup avec EXCLUDE_BUILD_DIRS=false"
+id2=$(latest_id)
+assert_exists "${SNAPS}/${id2}/specific${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
+# les listes d'exclusion restent maîtresses
+assert_missing "${SNAPS}/${id2}/specific${HOME_SRC}/alice/app/GPUCache/f"
+assert_missing "${SNAPS}/${id2}/specific${HOME_SRC}/alice/.local/share/containers/storage/overlay/abc/diff/f"
+
+# une valeur douteuse ne doit pas « éteindre » le réglage en silence
+bsng config set EXCLUDE_BUILD_DIRS peut-etre >/dev/null
+run_capture bsng config check
+assert_eq "3" "${RC}" "EXCLUDE_BUILD_DIRS invalide => code 3"
+
+bsng config set EXCLUDE_BUILD_DIRS true >/dev/null
+run_capture bsng backup --only full,specific
+assert_eq "0" "${RC}" "backup avec EXCLUDE_BUILD_DIRS=true"
+id3=$(latest_id)
+assert_missing "${SNAPS}/${id3}/specific${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
+assert_exists "${SNAPS}/${id3}/specific${HOME_SRC}/alice/Documents/target/budget.txt"
+
+printf 'exclusions de caches : ok\n'
