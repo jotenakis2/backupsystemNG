@@ -295,6 +295,29 @@ backup_meta() {
 		flatpak list --columns=application,version,origin,size >"${meta}/packages/flatpak.list" 2>/dev/null || true
 	fi
 
+	# capacités de fichier (setcap) : NFS ne sait pas les stocker, l'archive les
+	# garde, et cette liste permet de les rejouer après restauration :
+	#   while read -r f c; do setcap "$c" "$f"; done < capabilities.txt
+	# Récursion bornée aux emplacements de binaires : 'getcap -r /' parcourrait
+	# tout le système (des millions de fichiers) à chaque sauvegarde.
+	if have_cmd getcap; then
+		local -a capdirs=()
+		local capdir
+		for capdir in /usr/bin /usr/sbin /usr/lib /usr/libexec /usr/local/bin /usr/local/sbin /bin /sbin /opt; do
+			if [[ -d ${capdir} ]]; then
+				capdirs+=("${capdir}")
+			fi
+		done
+		if ((${#capdirs[@]} > 0)); then
+			getcap -r "${capdirs[@]}" 2>/dev/null | sort -u >"${meta}/capabilities.txt" || true
+		fi
+		if [[ -s ${meta}/capabilities.txt ]]; then
+			log_info "capacités de fichier relevées : $(wc -l <"${meta}/capabilities.txt") binaire(s)"
+		else
+			rm -f -- "${meta}/capabilities.txt"
+		fi
+	fi
+
 	# services systemd
 	if have_cmd systemctl; then
 		mkdir -p -- "${meta}/systemd"

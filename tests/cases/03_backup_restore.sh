@@ -87,4 +87,15 @@ assert_eq "0" "${RC}" "list --json"
 assert_contains '"snapshots"' "${OUTPUT}" "structure JSON"
 assert_contains '"latest":true' "${OUTPUT}" "drapeau latest"
 
+# --- métadonnées : capacités de fichier relevées -------------------------
+# En dernier : ce snapshot ne contient que la partie meta, il ne doit donc pas
+# s'intercaler dans la chaîne de déduplication testée plus haut.
+run_capture bsng backup --only meta
+assert_eq "0" "${RC}" "backup --only meta"
+idm=$(latest_id)
+if command -v getcap >/dev/null 2>&1; then
+	assert_exists "${SNAPS}/${idm}/meta/capabilities.txt"
+	assert_contains "cap_" "$(cat "${SNAPS}/${idm}/meta/capabilities.txt")" "capacités listées"
+fi
+
 printf 'backup/restore : ok\n'

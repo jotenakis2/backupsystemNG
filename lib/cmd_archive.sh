@@ -43,7 +43,9 @@ cmd_archive() {
 	need_cmd zstd
 	log_info "création de l'archive ${file}"
 	local rc=0
-	run_cmd "" "tar ${id}" tar -C "${SNAP_ROOT}" -I 'zstd -T0 -10' -cf "${file}" "${id}" || rc=$?
+	# --acls/--xattrs : sans eux, capacités de fichier (security.capability) et
+	# attributs utilisateur disparaissent de l'archive — donc des copies cloud.
+	run_cmd "" "tar ${id}" tar -C "${SNAP_ROOT}" --acls --xattrs --xattrs-include='*' -I 'zstd -T0 -10' -cf "${file}" "${id}" || rc=$?
 	if ((rc != 0)); then
 		die "${EX_CLOUD}" "échec de création de l'archive."
 	fi

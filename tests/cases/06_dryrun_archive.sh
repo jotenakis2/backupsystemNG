@@ -32,6 +32,32 @@ run_capture tar -tf "${TS}/out/${HOST_SAFE}-${id}.tar.zst"
 assert_eq "0" "${RC}" "archive lisible"
 assert_contains "${id}/full/etc/motd" "${OUTPUT}" "contenu de l'archive"
 
+# --- les xattrs traversent l'archive -------------------------------------
+# Sans --xattrs, les capacités de fichier (security.capability) et les attributs
+# utilisateur disparaissent : l'archive ne sert alors plus à restaurer fidèlement.
+if command -v setfattr >/dev/null 2>&1 && command -v getfattr >/dev/null 2>&1; then
+	# la partie spécifique ne copie les xattrs que si -X est demandé : on l'active
+	# ici pour tester la fidélité de l'archive, pas le choix des options rsync.
+	# (par sed : 'config set' refuse une valeur commençant par « - »)
+	sed -i 's|^RSYNC_ARGS_SPECIFIC=.*|RSYNC_ARGS_SPECIFIC="-aHX"|' "${CONF}"
+	printf 'xattr\n' >"${HOME_SRC}/alice/avec-xattr.txt"
+	if setfattr -n user.backup -v "test-42" "${HOME_SRC}/alice/avec-xattr.txt" 2>/dev/null; then
+		run_capture bsng backup --only specific
+		assert_eq "0" "${RC}" "backup avec xattr"
+		id2=$(latest_id)
+		run_capture bsng archive --snapshot "${id2}" --output "${TS}/out"
+		assert_eq "0" "${RC}" "archive avec xattr"
+		mkdir -p -- "${TS}/xattr-out"
+		run_capture tar -C "${TS}/xattr-out" --xattrs --xattrs-include='*' -xf "${TS}/out/${HOST_SAFE}-${id2}.tar.zst"
+		assert_eq "0" "${RC}" "extraction de l'archive"
+		cible="${TS}/xattr-out/${id2}/specific${HOME_SRC}/alice/avec-xattr.txt"
+		assert_exists "${cible}"
+		run_capture getfattr -n user.backup --only-values "${cible}"
+		# getfattr préfixe parfois d'un avertissement sur les chemins absolus
+		assert_contains "test-42" "${OUTPUT}" "attribut utilisateur préservé dans l'archive"
+	fi
+fi
+
 # --- pas d'écrasement sans --force ---------------------------------------
 run_capture bsng archive --snapshot "${id}" --output "${TS}/out"
 assert_eq "4" "${RC}" "archive existante sans --force => code 4"
