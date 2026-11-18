@@ -115,7 +115,18 @@ _log_file() {
 	[[ -n ${BSNG_LOG_FILE} ]] || return 0
 	local ts
 	ts=$(now_local)
-	printf '%s [%s] %s\n' "${ts}" "${level}" "$*" >>"${BSNG_LOG_FILE}"
+	# Un journal qui ne peut plus s'écrire (dépôt démonté, disque plein) ne doit
+	# pas tuer la sauvegarde : sur un NAS Wi-Fi, perdre le montage pendant le
+	# transfert suffisait à faire échouer un run d'une heure et demie. On prévient
+	# une fois sur stderr, puis on continue sans fichier — journald garde la trace.
+	if ! printf '%s [%s] %s\n' "${ts}" "${level}" "$*" >>"${BSNG_LOG_FILE}" 2>/dev/null; then
+		if [[ -z ${_LOG_WRITE_FAILED:-} ]]; then
+			_LOG_WRITE_FAILED=1
+			printf '[WARN] journal inécrivable (%s) : la suite ne va que sur la sortie standard\n' \
+				"${BSNG_LOG_FILE}" >&2
+		fi
+		BSNG_LOG_FILE=""
+	fi
 }
 
 log_debug() {
@@ -167,7 +178,8 @@ _on_err() {
 	if [[ -n ${BSNG_LOG_FILE} ]]; then
 		local ts
 		ts=$(now_local)
-		printf '%s [ERROR] échec inattendu (code %s, ligne %s) : %s\n' "${ts}" "${rc}" "${line}" "${cmd}" >>"${BSNG_LOG_FILE}"
+		printf '%s [ERROR] échec inattendu (code %s, ligne %s) : %s\n' "${ts}" "${rc}" "${line}" "${cmd}" \
+			>>"${BSNG_LOG_FILE}" 2>/dev/null || true
 	fi
 	exit "${EX_FAIL}"
 }
@@ -188,6 +200,13 @@ core_untrap_err() {
 run_cmd() {
 	local logfile=$1
 	shift
+	# Un journal posé sur un dépôt qui vient de disparaître (NAS démonté au
+	# milieu d'un transfert) fait échouer la redirection, et le code retour
+	# devient celui de bash : on sonde l'écriture une fois, sinon sortie héritée.
+	if [[ -n ${logfile} ]] && ! : >>"${logfile}" 2>/dev/null; then
+		log_warn "journal inécrivable : ${logfile} (sortie renvoyée sur la sortie standard)"
+		logfile=""
+	fi
 	local desc=$1
 	shift
 	local quoted

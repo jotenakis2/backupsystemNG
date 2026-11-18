@@ -547,6 +547,11 @@ cmd_backup() {
 		fi
 	fi
 
+	# Le dépôt peut disparaître en cours de route : un NAS Wi-Fi démonté laisse
+	# rsync sortir en 23, ce qui passerait pour un succès avec avertissements
+	# alors que le snapshot est creux. On vérifie avant de signer le manifeste.
+	dest_assert_written "${dir}"
+
 	local size
 	size=$(snap_size_bytes "${id}") || size=0
 	local status="success"

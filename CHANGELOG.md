@@ -16,7 +16,19 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Corrections (campagne VM)
 
- : elles ne peuvent pas être stockées sur un
+- Un journal inécrivable ne tue plus la sauvegarde : le 18/11, une coupure Wi-Fi
+  a fait démonter le NAS pendant un run, le fichier `<id>.log` a disparu sous le
+  processus, l'append a renvoyé `ENOENT` et `set -e` a interrompu un transfert
+  de 1 h 35 (« échec inattendu, ligne 88 »). `log_*` prévient désormais une fois
+  sur stderr puis continue sans fichier (journald garde la trace), et `run_cmd`
+  sonde son journal avant de rediriger — sinon le code retour devenait celui de
+  bash au lieu de celui de la commande.
+- Un dépôt qui disparaît en cours de transfert est annoncé comme tel : rsync
+  sortant en 23, le run serait passé pour un succès avec avertissements sur un
+  snapshot creux. `dest_assert_written` vérifie le dossier avant d'écrire le
+  manifeste et sort en code 5 avec « le dépôt a disparu pendant la sauvegarde ».
+
+- Capacités de fichier (`setcap`) : elles ne peuvent pas être stockées sur un
   dépôt NFS (`security.capability` refusé, code 23), et l'archive les perdait
   aussi — `tar` était lancé sans `--xattrs`. Le bloc `meta` relève désormais la
   liste (`capabilities.txt`, parcours borné aux répertoires de binaires :

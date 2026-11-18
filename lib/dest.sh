@@ -135,6 +135,19 @@ dest_verify_fs() {
 	return 0
 }
 
+# Vérifie que le snapshot est bien arrivé sur le dépôt. Un dépôt qui disparaît en
+# cours de transfert (NAS démonté, export retiré) laisse rsync sortir en 23, ce
+# qui ressemble à un succès avec avertissements alors que le dossier est creux :
+# mieux vaut un échec net, qui n'écrit pas de manifeste et ne devient pas
+# « dernier snapshot ».
+dest_assert_written() {
+	local dir=$1
+	if [[ ! -d ${dir} ]]; then
+		die "${EX_BACKUP}" "le dépôt a disparu pendant la sauvegarde : ${dir} (montage perdu ?)"
+	fi
+	return 0
+}
+
 dest_verify_identity() {
 	if ! dest_is_initialized; then
 		die "${EX_PREFLIGHT}" "destination non initialisée : ${DEST_RAW}. Lancer 'backupsystem init --destination ${DEST_RAW}'."
