@@ -326,11 +326,11 @@ La TUI (`backupsystem tui`, à venir) exposera ces mêmes actions dans un menu
   systèmes dont la taille le permet, ou à lancer ponctuellement.
 - Les **capacités de fichier** (`setcap`) ne survivent pas sur un dépôt NFS :
   NFS refuse l'attribut `security.capability`, rsync sort alors en code 23
-  (avertissement, snapshot marqué `success_warnings`). Elles sont relevées dans
-  `meta/capabilities.txt` —
-  `while read -r f c; do setcap "$c" "$f"; done < capabilities.txt` — et
-  l'archive `tar.zst` les conserve (`--acls --xattrs`), donc le chemin
-  archive → restauration reste fidèle.
+  (avertissement, snapshot marqué `success_warnings`). La sauvegarde les relève
+  dans `meta/capabilities.txt` et la **restauration les repose elle-même**
+  (`setcap` sur l'arborescence restaurée, chemins préfixés par `--to`) ;
+  `--no-capabilities` saute cette étape. L'archive `tar.zst` les conserve de son
+  côté (`--acls --xattrs`), donc le chemin archive → restauration reste fidèle.
 - La partie **spécifique** ne copie pas les xattrs par défaut
   (`RSYNC_ARGS_SPECIFIC="-aH"`, contre `-aHAXS` pour la partie complète) : ajouter
   `X` (et `A` pour les ACL) si vous en dépendez. À noter, `config set` refuse

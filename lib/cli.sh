@@ -54,6 +54,7 @@ parse_args() {
 	OPT_PRUNE_CALENDAR="Sun *-*-* 04:00:00"
 	OPT_RANDOM_DELAY="15m"
 	OPT_NO_PRUNE=0
+	OPT_NO_CAPABILITIES=0
 	OPT_NO_ENABLE=0
 	OPT_NO_SYSTEMCTL=0
 	OPT_UNIT_DIR=${BSNG_UNIT_DIR:-/etc/systemd/system}
@@ -121,6 +122,10 @@ parse_args() {
 			;;
 		--in-place)
 			OPT_IN_PLACE=1
+			shift
+			;;
+		--no-capabilities)
+			OPT_NO_CAPABILITIES=1
 			shift
 			;;
 		--mkdir)
@@ -504,6 +509,8 @@ RESTAURATION
   --only PATH          restaure un seul chemin
   --mkdir              crée le dossier de restauration
   --in-place           autorise --to /
+  --no-capabilities    ne repose pas les capacités de fichier (setcap) après
+                       la restauration
 
 RÉTENTION
   --keep-last N --keep-daily N --keep-weekly N --keep-monthly N

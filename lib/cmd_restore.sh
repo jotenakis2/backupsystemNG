@@ -64,6 +64,57 @@ restore_tree() {
 	return "${rc}"
 }
 
+# Repose les capacités de fichier relevées par la sauvegarde. Un dépôt NFS
+# refuse security.capability, donc rsync les perd en chemin : sans cette étape,
+# newuidmap/newgidmap (conteneurs rootless), btop ou rcp reviennent amputés.
+# $1 racine du snapshot, $2 racine de restauration (préfixe des chemins absolus)
+restore_capabilities() {
+	local snap=$1 dest=$2
+	local caps=${snap}/meta/capabilities.txt
+	if [[ ! -f ${caps} ]]; then
+		return 0
+	fi
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		local -i planned=0
+		planned=$(grep -c '^/' "${caps}" 2>/dev/null || true)
+		ui_dry "repose des capacités de fichier (${planned} entrée(s) relevées)"
+		return 0
+	fi
+	if ! have_cmd setcap; then
+		log_warn "setcap absent : capacités de fichier non reposées (${caps})"
+		return 0
+	fi
+	local line path cap target
+	local -i applied=0 failed=0 missing=0
+	while IFS= read -r line; do
+		if [[ -z ${line} || ${line} != *" "* ]]; then
+			continue
+		fi
+		# getcap imprime « CHEMIN CAPS=ep » : les capacités sont le dernier champ
+		cap=${line##* }
+		path=${line% *}
+		target=${dest%/}${path}
+		if [[ ! -e ${target} ]]; then
+			missing=$((missing + 1))
+			continue
+		fi
+		if setcap "${cap}" "${target}" 2>/dev/null; then
+			applied=$((applied + 1))
+		else
+			failed=$((failed + 1))
+		fi
+	done <"${caps}"
+	if ((failed > 0)); then
+		log_warn "capacités de fichier : ${applied} reposée(s), ${failed} échec(s) (système de fichiers cible ?)"
+	elif ((applied > 0)); then
+		log_info "capacités de fichier reposées : ${applied}"
+	fi
+	if ((missing > 0)); then
+		log_info "capacités non reposées : ${missing} fichier(s) absent(s) de la restauration"
+	fi
+	return 0
+}
+
 # Restaure un seul chemin (relatif à la racine du snapshot).
 restore_one() {
 	local snap=$1
@@ -133,7 +184,7 @@ cmd_restore() {
 		die "${EX_USAGE}" "--to ne peut pas être utilisé avec --part all (full et spécifique vont dans des dossiers différents)."
 	fi
 
-	local part rc=0
+	local part rc=0 full_dest=""
 	for part in "${parts[@]}"; do
 		# en mode 'all', une partie absente du snapshot est signalée puis ignorée ;
 		# en mode explicite (--part X), son absence est une erreur.
@@ -145,6 +196,7 @@ cmd_restore() {
 		full)
 			restore_target "${OPT_TO:-${CFG[RESTORE_DIR_ROOT]}}" "${OPT_IN_PLACE:-0}"
 			local dest_root=${RESTORE_TARGET}
+			full_dest=${dest_root}
 			if [[ -n ${OPT_ONLY:-} ]]; then
 				restore_one "${snap}" "${snap}/full" "${OPT_ONLY}" "${dest_root}" || rc=$?
 			else
@@ -208,6 +260,12 @@ cmd_restore() {
 
 	if ((rc != 0)); then
 		die "${EX_RESTORE}" "restauration en échec (voir ${RESTORE_LOG})."
+	fi
+
+	# Les capacités ne traversent pas un dépôt NFS : on les repose nous-mêmes sur
+	# l'arborescence restaurée (préfixée par le dossier de restauration).
+	if ((${OPT_NO_CAPABILITIES:-0} == 0)) && [[ -n ${full_dest} ]]; then
+		restore_capabilities "${snap}" "${full_dest}"
 	fi
 
 	log_ok "restauration terminée (snapshot ${id})"

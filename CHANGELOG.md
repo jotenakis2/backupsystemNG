@@ -20,9 +20,18 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
   dépôt NFS (`security.capability` refusé, code 23), et l'archive les perdait
   aussi — `tar` était lancé sans `--xattrs`. Le bloc `meta` relève désormais la
   liste (`capabilities.txt`, parcours borné aux répertoires de binaires :
-  `getcap -r /` n'a pas terminé en 5 minutes, contre 0 s borné) pour pouvoir les
-  rejouer après restauration, et l'archive est créée avec `--acls --xattrs`.
- (`doctor`, `config show`) sont alignées sur le nombre
+  `getcap -r /` n'a pas terminé en 5 minutes, contre 0 s borné), `restore` la
+  rejoue automatiquement sur l'arborescence restaurée (`setcap`, chemins
+  préfixés par `--to`, `--no-capabilities` pour s'en passer), et l'archive est
+  créée avec `--acls --xattrs`.
+- Le code 23 de rsync s'annonce désormais comme ce qu'il est — un transfert
+  partiel — et plus comme un échec : `run_cmd` recevait la sortie en `[ERR ]`
+  avant que `_rsync_part` ne la requalifie en avertissement, d'où deux messages
+  contradictoires pour un même événement. `RUN_CMD_EXPECTED_RC` accepte une
+  liste de codes (`23,24`), et la sauvegarde ajoute une ligne de synthèse
+  (« capacités de fichier refusées par le dépôt : N fichier(s) ») au lieu de
+  laisser mille lignes de rsync dans le journal.
+- Les colonnes des tableaux (`doctor`, `config show`) sont alignées sur le nombre
   de **caractères**, plus sur les octets : `printf '%-28s'` remplit en octets,
   si bien qu'un libellé accentué (« dépendances ») décalait sa colonne d'un cran
   par accent. `display_width`/`ui_pad`/`ui_fit` remplacent ce remplissage, et le

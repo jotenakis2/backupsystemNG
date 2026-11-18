@@ -57,4 +57,55 @@ rc=$?
 assert_contains "attendu" "${out2}" "avertissement attendu pour code attendu"
 assert_contains "RC:7" "${out2}" "code 7 retourne malgre avertissement"
 
+# d) plusieurs codes attendus (rsync : 23 et 24) et un code hors liste reste une erreur
+out3=$(bash -c '
+	# shellcheck source=../../lib/util.sh
+	source "$1/util.sh"
+	# shellcheck source=../../lib/ui.sh
+	source "$1/ui.sh"
+	# shellcheck source=../../lib/core.sh
+	source "$1/core.sh"
+	RUN_CMD_EXPECTED_RC="23,24" run_cmd "" "code24" bash -c "exit 24" || rc=$?
+	echo "RC:${rc}"
+' _ "${BSNG_LIB_DIR}" 2>&1)
+assert_contains "attendu" "${out3}" "liste de codes : 24 attendu"
+assert_contains "RC:24" "${out3}" "liste de codes : code retourné"
+out4=$(bash -c '
+	# shellcheck source=../../lib/util.sh
+	source "$1/util.sh"
+	# shellcheck source=../../lib/ui.sh
+	source "$1/ui.sh"
+	# shellcheck source=../../lib/core.sh
+	source "$1/core.sh"
+	RUN_CMD_EXPECTED_RC="23,24" run_cmd "" "code1" bash -c "exit 1" || rc=$?
+	echo "RC:${rc}"
+' _ "${BSNG_LIB_DIR}" 2>&1)
+assert_contains "a échoué" "${out4}" "code hors liste : erreur signalée"
+if [[ ${out4} == *"attendu (non bloquant)"* ]]; then
+	fail "code hors liste ne doit pas être annoncé comme attendu"
+fi
+
+# e) _rsync_part : les codes 23/24 de rsync sont annoncés comme attendus (donc
+# en avertissement), plus comme un échec — c'est la ligne « [ERR ] rsync … a
+# échoué » que l'utilisateur voyait avant le message de transfert partiel.
+out5=$(bash -c '
+	# shellcheck source=../../lib/util.sh
+	source "$1/util.sh"
+	# shellcheck source=../../lib/ui.sh
+	source "$1/ui.sh"
+	# shellcheck source=../../lib/core.sh
+	source "$1/core.sh"
+	# shellcheck source=../../lib/cmd_backup.sh
+	source "$1/cmd_backup.sh"
+	RSYNC_LOG=""
+	rc=0
+	_rsync_part "faux rsync" "rsync bidon" bash -c "exit 23" || rc=$?
+	echo "RC:${rc}"
+' _ "${BSNG_LIB_DIR}" 2>&1)
+assert_contains "code 23 attendu (non bloquant)" "${out5}" "code 23 annoncé comme attendu"
+assert_contains "RC:0" "${out5}" "code 23 non bloquant pour la sauvegarde"
+if [[ ${out5} == *"a échoué"* ]]; then
+	fail "code 23 ne doit pas être annoncé comme un échec : ${out5}"
+fi
+
 printf 'run_cmd errexit : ok\n'

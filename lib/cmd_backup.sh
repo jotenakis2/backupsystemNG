@@ -32,7 +32,10 @@ _rsync_part() {
 	local label=$1 desc=$2
 	shift 2
 	local rc=0
-	ui_run_with_spinner "${label}" run_cmd "${RSYNC_LOG}" "${desc}" "$@" || rc=$?
+	# 23 : attributs refusés ou fichiers illisibles, 24 : fichiers modifiés en
+	# cours de copie — rsync les considère comme un transfert partiel, pas comme
+	# un échec : run_cmd doit le dire sur le même ton.
+	RUN_CMD_EXPECTED_RC="23,24" ui_run_with_spinner "${label}" run_cmd "${RSYNC_LOG}" "${desc}" "$@" || rc=$?
 	case ${rc} in
 	0) return 0 ;;
 	23)
@@ -297,8 +300,8 @@ backup_meta() {
 	fi
 
 	# capacités de fichier (setcap) : NFS ne sait pas les stocker, l'archive les
-	# garde, et cette liste permet de les rejouer après restauration :
-	#   while read -r f c; do setcap "$c" "$f"; done < capabilities.txt
+	# garde, et cette liste est rejouée par `restore` (restore_capabilities),
+	# qui préfixe les chemins par le dossier de restauration.
 	# Récursion bornée aux emplacements de binaires : 'getcap -r /' parcourrait
 	# tout le système (des millions de fichiers) à chaque sauvegarde.
 	if have_cmd getcap; then
@@ -531,6 +534,17 @@ cmd_backup() {
 		snap_write_manifest "${id}" "failed" "${parts_str}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" "" "" || true
 		backup_cleanup_failed "${id}"
 		die "${EX_BACKUP}" "sauvegarde interrompue : ${LOG_DIR}/${id}.log"
+	fi
+
+	# Le dépôt ne peut pas stocker security.capability : rsync écrit une ligne
+	# par fichier refusé, ce qui noie le journal. Une seule synthèse suffit, le
+	# détail étant relevé dans meta/capabilities.txt et reposé à la restauration.
+	if [[ -f ${RSYNC_LOG} ]]; then
+		local -i ncap=0
+		ncap=$(grep -c 'security\.capability' "${RSYNC_LOG}" 2>/dev/null || true)
+		if ((ncap > 0)); then
+			log_info "capacités de fichier refusées par le dépôt : ${ncap} fichier(s), reposées à la restauration"
+		fi
 	fi
 
 	local size

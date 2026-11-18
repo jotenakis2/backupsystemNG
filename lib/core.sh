@@ -217,7 +217,9 @@ run_cmd() {
 		rc=$?
 	fi
 	if ((rc != 0)); then
-		if [[ ${RUN_CMD_EXPECTED_RC:-} == "${rc}" ]]; then
+		# Codes attendus : liste séparée par des virgules (ex. « 23,24 » pour
+		# rsync, dont 23/24 signalent un transfert partiel, pas un échec).
+		if [[ ,${RUN_CMD_EXPECTED_RC:-}, == *,"${rc}",* ]]; then
 			log_warn "${desc} : code ${rc} attendu (non bloquant)"
 		else
 			log_error "${desc} a échoué (code ${rc})"
