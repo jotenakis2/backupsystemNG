@@ -99,6 +99,34 @@ if [[ ${OUTPUT} == *"clé obsolète"* ]]; then
 fi
 sed -i '/^ARCHIVE_COMPRESS=/d' "${CONF}"
 
+# --- doctor : tableau aligné malgré les accents ---------------------------
+# Le champ libellé doit occuper exactement 28 caractères visuels, suivi d'une
+# espace. Mesure en octets sous locale C : `printf '%-28s'` remplit sur les
+# octets, donc un libellé accentué décalait la colonne d'un cran par accent.
+_aligned() {
+	local line=$1
+	local LC_ALL=C
+	local -i i=7 vis=0 n=${#line} b
+	while ((i < n && vis < 28)); do
+		printf -v b '%d' "'${line:i:1}"
+		i=$((i + 1))
+		if ((b < 128 || b > 191)); then
+			vis=$((vis + 1))
+		fi
+	done
+	((vis == 28)) || return 1
+	[[ ${line:i:1} == " " ]]
+}
+
+run_capture bsng doctor
+while IFS= read -r line; do
+	case ${line} in
+	"[ OK ] "* | "[WARN] "* | "[FAIL] "*) ;;
+	*) continue ;;
+	esac
+	_aligned "${line}" || fail "ligne du tableau doctor mal alignée : ${line}"
+done < <(printf '%s\n' "${OUTPUT}")
+
 # --- init --dry-run n'écrit rien -----------------------------------------
 run_capture bsng init --config-dir "${TS}/etc-dry" --destination "${TS}/dest-dry" --dry-run
 assert_eq "0" "${RC}" "init --dry-run"

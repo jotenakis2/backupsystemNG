@@ -5,6 +5,8 @@
 # fichiers inchangés du snapshot précédent via --link-dest (déduplication).
 
 RSYNC_LOG=""
+PROGRESS_FILE=""
+EXCL_READ=0
 BACKUP_WARNING_CODES=""
 declare -a BACKUP_WARNING_MSGS=()
 
@@ -46,6 +48,62 @@ _rsync_part() {
 	esac
 }
 
+# Relevé de ce qui a été écarté. rsync, avec --debug=FILTER1, écrit une ligne
+# par entrée HIDDEN — et une seule par répertoire : un dossier exclu n'étant pas
+# parcouru, on ne paie pas une ligne par fichier. Mesuré sur un /home complet :
+# 137 lignes, ~5 s de balayage (celui du transfert, pas un surcoût).
+_backup_exclusions_report() {
+	local root=$1 label=$2 dir=$3
+	local raw=${RSYNC_LOG}
+	[[ -n ${raw} && -f ${raw} ]] || return 0
+	# Le journal rsync est commun aux parties : ne lire que les lignes écrites
+	# depuis le dernier relevé, sinon la partie spécifique réimprimerait les
+	# exclusions de la partie complète.
+	local total_lines
+	total_lines=$(wc -l <"${raw}" 2>/dev/null) || return 0
+	if ((total_lines <= EXCL_READ)); then
+		return 0
+	fi
+	local -a hidden=()
+	local line path
+	while IFS= read -r line; do
+		path=${line#*hiding directory }
+		if [[ ${path} == "${line}" ]]; then
+			path=${line#*hiding file }
+		fi
+		[[ ${path} == "${line}" ]] && continue
+		path=${path%% because of pattern*}
+		[[ -n ${path} ]] || continue
+		in_array "${path}" "${hidden[@]}" || hidden+=("${path}")
+	done < <(tail -n "+$((EXCL_READ + 1))" "${raw}" 2>/dev/null | grep -E '\[sender\] hiding (directory|file) ' || true)
+	EXCL_READ=${total_lines}
+	if ((${#hidden[@]} == 0)); then
+		return 0
+	fi
+	local out=${dir}/logs/exclusions.txt
+	if [[ ! -f ${out} ]]; then
+		{
+			printf '# Entrées écartées par les filtres rsync.\n'
+			printf '# Une ligne par entrée cachée (= un répertoire non parcouru, pas un fichier).\n'
+		} >"${out}" 2>/dev/null || return 0
+	fi
+	local sizes
+	sizes=$(cd "${root}" 2>/dev/null && du -sk -- "${hidden[@]}" 2>/dev/null | sort -rn) || sizes=""
+	{
+		printf '\n## %s — %s (%s entrée(s))\n' "${label}" "${root}" "${#hidden[@]}"
+		if [[ -n ${sizes} ]]; then
+			printf '%s\n' "${sizes}" | awk -F'	' '{ if ($1 >= 1024) printf "%10.1f MiB  %s\n", $1/1024, $2; else printf "%10d KiB  %s\n", $1, $2 }'
+		else
+			printf '%s\n' "${hidden[@]}"
+		fi
+	} >>"${out}" 2>/dev/null || true
+
+	local total_kib
+	total_kib=$(printf '%s\n' "${sizes}" | awk -F'	' '{s += $1} END {print s + 0}')
+	log_info "exclusions ${label} : ${#hidden[@]} entrée(s), $(fmt_bytes "$((total_kib * 1024))") écartés (détail : logs/exclusions.txt)"
+	return 0
+}
+
 backup_full() {
 	local id=$1 prev=$2
 	local dir
@@ -60,6 +118,10 @@ backup_full() {
 	read -r -a extra <<<"${CFG[RSYNC_ARGS_FULL]}"
 	args+=("${extra[@]}")
 	args+=("--exclude-from=${CFG[EXCLUDE_FULL]}")
+	if is_true "${CFG[LOG_EXCLUSIONS]:-true}"; then
+		# une ligne par entrée cachée, donc par répertoire élagué — pas par fichier
+		args+=(--debug=FILTER1)
+	fi
 	if ((${OPT_PROGRESS:-0} != 0)); then
 		args+=(--info=progress2)
 	fi
@@ -72,6 +134,9 @@ backup_full() {
 		mkdir -p -- "${dir}/full"
 	fi
 	_rsync_part "rsync ${src} → ${dir}/full" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${src_arg}" "${dir}/full/"
+	if ((dry == 0)); then
+		_backup_exclusions_report "${src}" "partie complète" "${dir}"
+	fi
 }
 
 # Répertoires de compilation marqués par leur propre outil (CACHEDIR.TAG, écrit
@@ -118,6 +183,9 @@ backup_specific() {
 		else
 			log_warn "liste d'exclusion absente : ${CFG[EXCLUDE_HOME]}"
 		fi
+		if is_true "${CFG[LOG_EXCLUSIONS]:-true}"; then
+			args+=(--debug=FILTER1)
+		fi
 		local -a marked=()
 		if is_true "${CFG[EXCLUDE_BUILD_DIRS]:-true}"; then
 			mapfile -t marked < <(_marked_build_excludes "${src}")
@@ -133,6 +201,9 @@ backup_specific() {
 			mkdir -p -- "${dest}"
 		fi
 		_rsync_part "rsync ${src} → ${dest}" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "$(src_trailing_slash "${src}")" "${dest}/"
+		if ((dry == 0)); then
+			_backup_exclusions_report "${src}" "partie spécifique" "${dir}"
+		fi
 	done
 }
 
@@ -388,6 +459,9 @@ cmd_backup() {
 		cp -a -- "${LOG_DIR}/${id}.log" "${dir}/logs/backup.log" 2>/dev/null || true
 		if [[ -n ${RSYNC_LOG} && -f ${RSYNC_LOG} ]]; then
 			cp -a -- "${RSYNC_LOG}" "${dir}/logs/rsync.log" 2>/dev/null || true
+		fi
+		if [[ -n ${PROGRESS_FILE} && -f ${PROGRESS_FILE} ]]; then
+			cp -a -- "${PROGRESS_FILE}" "${dir}/logs/progress.txt" 2>/dev/null || true
 		fi
 	fi
 

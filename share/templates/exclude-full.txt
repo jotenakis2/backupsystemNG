@@ -99,7 +99,16 @@ go/pkg/mod/
 .local/share/Trash/
 .Trash-*/
 
-# --- Arborescences virtuelles et dépendances -------------------------------
+# --- Instantanés du système (snapper, btrfs) ------------------------------
+# /.snapshots/<n>/snapshot est un instantané COMPLET de la racine : le copier
+# reviendrait à sauvegarder N copies du système (N = nombre d'instantanés), en
+# nombre de fichiers comme en octets. Un snapshot de sauvegarde contient déjà
+# l'état courant ; ses propres instantanés n'ont pas à être dupliqués.
+# Constaté en vrai : 5,6 Go copiés depuis /.snapshots/25/snapshot/usr/bin en
+# même temps que /usr/bin — le run aurait duré des jours.
+/.snapshots/*
+
+# --- Dépendances -----------------------------------------------------------
 .gvfs/
 node_modules/
 .steam/steam/steamapps/

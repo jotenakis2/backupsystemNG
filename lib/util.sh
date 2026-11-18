@@ -16,6 +16,27 @@ is_abs() {
 	[[ ${1} == /* ]]
 }
 
+# Nombre de caractères d'une chaîne, et non d'octets. `printf '%-Ns'` remplit
+# sur les OCTETS : un libellé accentué (« dépendances » = 11 caractères,
+# 12 octets) décalait la colonne du tableau de doctor d'un cran par accent.
+# Indépendant de la locale : on compte les octets de continuation UTF-8, que
+# le shell ne sait pas distinguer en locale C.
+display_width() {
+	local s=$1
+	local LC_ALL=C
+	local -i i n extra=0 b
+	n=${#s}
+	for ((i = 0; i < n; i++)); do
+		printf -v b '%d' "'${s:i:1}"
+		if ((b >= 128 && b <= 191)); then
+			extra=$((extra + 1))
+		fi
+	done
+	printf '%d\n' $((n - extra))
+}
+
+
+
 # Chemin source prêt pour rsync : exactement un slash final, car rsync copie le
 # CONTENU d'un chemin terminé par "/" (sans lui il créerait un sous-dossier).
 # La racine reste "/" : "/" + "/" donnerait "//", que POSIX laisse à

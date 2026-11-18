@@ -135,5 +135,32 @@ ui_kv() {
 		return 0
 	fi
 	local key=$1 value=$2
-	printf '  %-22s %s\n' "${key}" "${value}"
+	printf '  %s %s\n' "$(ui_pad "${key}" 22)" "${value}"
+}
+
+# Texte complété à droite jusqu'à `width` caractères visuels (et non octets :
+# voir display_width).
+ui_pad() {
+	local text=$1
+	local -i width=$2 pad
+	pad=$((width - $(display_width "${text}")))
+	if ((pad < 0)); then
+		pad=0
+	fi
+	printf '%s%*s' "${text}" "${pad}" ''
+}
+
+# Texte ramené à `width` caractères visuels, tronqué avec « … » s'il est plus
+# long, puis complété : les colonnes restent alignées quel que soit le chemin
+# affiché.
+ui_fit() {
+	local text=$1
+	local -i width=$2
+	local -i len
+	len=$(display_width "${text}")
+	if ((len > width)); then
+		text="${text:0:width-1}…"
+		len=${width}
+	fi
+	printf '%s%*s' "${text}" "$((width - len))" ''
 }

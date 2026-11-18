@@ -27,6 +27,7 @@ KEEP_DAILY
 KEEP_LAST
 KEEP_MONTHLY
 KEEP_WEEKLY
+LOG_EXCLUSIONS
 MAIL_COMMAND
 MIN_FREE
 NICENESS
@@ -73,6 +74,7 @@ config_defaults() {
 	CFG[EXCLUDE_HOME]="${BSNG_CONFIG_DIR}/exclude-home.txt"
 	CFG[EXCLUDE_FULL]="${BSNG_CONFIG_DIR}/exclude-full.txt"
 	CFG[EXCLUDE_BUILD_DIRS]="true"
+	CFG[LOG_EXCLUSIONS]="true"
 	CFG[BACKUP_FULL]="true"
 	CFG[BACKUP_METADATA]="true"
 	CFG[CHECKSUMS]="false"
@@ -301,12 +303,13 @@ config_validate() {
 	done
 
 	# Un booléen mal orthographié « éteindrait » silencieusement un réglage.
-	key=EXCLUDE_BUILD_DIRS
-	value=${CFG[${key}]:-}
-	case ${value,,} in
-	1 | y | yes | oui | true | on | 0 | n | no | non | false | off) ;;
-	*) errs+=("${key} doit être un booléen (true/false) : ${value}") ;;
-	esac
+	for key in EXCLUDE_BUILD_DIRS LOG_EXCLUSIONS; do
+		value=${CFG[${key}]:-}
+		case ${value,,} in
+		1 | y | yes | oui | true | on | 0 | n | no | non | false | off) ;;
+		*) errs+=("${key} doit être un booléen (true/false) : ${value}") ;;
+		esac
+	done
 
 	key=RCLONE_REMOTE
 	value=${CFG[${key}]:-}

@@ -82,6 +82,13 @@ assert_exists "${SPEC}/alice/.local/share/containers/storage/volumes/searx/_data
 assert_exists "${SPEC}/alice/.rustup/toolchains/1.99/bin/rustc"
 assert_exists "${SPEC}/alice/.local/share/mise/installs/node/24/bin/node"
 
+# --- le relevé des exclusions est écrit dans le snapshot ------------------
+assert_exists "${SNAPS}/${id}/logs/exclusions.txt"
+excl=$(cat "${SNAPS}/${id}/logs/exclusions.txt")
+assert_contains "alice/app/GPUCache" "${excl}" "répertoire exclu listé"
+assert_contains "partie spécifique" "${excl}" "section de la partie spécifique"
+assert_contains "exclusions partie spécifique" "$(cat "${SNAPS}/${id}/logs/backup.log")" "résumé chiffré dans le journal"
+
 # --- le reste est intact --------------------------------------------------
 assert_exists "${SPEC}/alice/.cargo/bin/cargo-nextest"
 assert_exists "${SPEC}/alice/projet/main.c"
@@ -109,5 +116,13 @@ assert_eq "0" "${RC}" "backup avec EXCLUDE_BUILD_DIRS=true"
 id3=$(latest_id)
 assert_missing "${SNAPS}/${id3}/specific${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
 assert_exists "${SNAPS}/${id3}/specific${HOME_SRC}/alice/Documents/target/budget.txt"
+
+# --- LOG_EXCLUSIONS=false : plus de relevé des exclusions -----------------
+bsng config set LOG_EXCLUSIONS false >/dev/null
+run_capture bsng backup --only full,specific
+assert_eq "0" "${RC}" "backup avec LOG_EXCLUSIONS=false"
+id4=$(latest_id)
+assert_missing "${SNAPS}/${id4}/logs/exclusions.txt"
+bsng config set LOG_EXCLUSIONS true >/dev/null
 
 printf 'exclusions de caches : ok\n'

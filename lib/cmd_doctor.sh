@@ -20,9 +20,9 @@ _doc_row() {
 _doc_print() {
 	local level=$1 label=$2 detail=$3
 	case ${level} in
-	OK) printf '%s[ OK ]%s %-28s %s\n' "${C_GREEN}" "${C_RESET}" "${label}" "${detail}" ;;
-	WARN) printf '%s[WARN]%s %-28s %s\n' "${C_YELLOW}" "${C_RESET}" "${label}" "${detail}" ;;
-	FAIL) printf '%s[FAIL]%s %-28s %s\n' "${C_RED}" "${C_RESET}" "${label}" "${detail}" ;;
+	OK) printf '%s[ OK ]%s %s %s\n' "${C_GREEN}" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
+	WARN) printf '%s[WARN]%s %s %s\n' "${C_YELLOW}" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
+	FAIL) printf '%s[FAIL]%s %s %s\n' "${C_RED}" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
 	esac
 }
 
@@ -96,7 +96,9 @@ cmd_doctor() {
 					fi
 				else
 					if [[ ${rec_dev} == "${cur_dev}" && ${rec_mount} == "${cur_mount}" ]]; then
-						_doc_row OK "système de fichiers" "${cur_dev} sur ${cur_mount} (sans uuid)"
+						# NFS, CIFS, tmpfs, exFAT : pas d'UUID de superbloc côté
+						# client, l'identité repose sur l'export et son montage
+						_doc_row OK "système de fichiers" "${cur_dev} sur ${cur_mount} (pas d'UUID : contrôlé par device + point de montage)"
 					else
 						_doc_row FAIL "système de fichiers" "enregistré ${rec_dev} sur ${rec_mount}, trouvé ${cur_dev} sur ${cur_mount}"
 					fi
@@ -119,7 +121,16 @@ cmd_doctor() {
 		else
 			_doc_row WARN "espace libre" "illisible"
 		fi
-		[[ -f ${CFG[EXCLUDE_FULL]} ]] && _doc_row OK "exclusions full" "${CFG[EXCLUDE_FULL]}" || _doc_row WARN "exclusions full" "absentes : ${CFG[EXCLUDE_FULL]}"
+		if [[ -f ${CFG[EXCLUDE_FULL]} ]]; then
+			_doc_row OK "exclusions full" "${CFG[EXCLUDE_FULL]}"
+			# /.snapshots copié, c'est N copies du système (snapper) : coût et
+			# durée multipliés sans le moindre avertissement.
+			if [[ -d /.snapshots ]] && ! grep -qE '^/\.snapshots' "${CFG[EXCLUDE_FULL]}"; then
+				_doc_row WARN "instantanés système" "/.snapshots existe et n'est pas exclu de EXCLUDE_FULL : chaque instantané serait copié"
+			fi
+		else
+			_doc_row WARN "exclusions full" "absentes : ${CFG[EXCLUDE_FULL]}"
+		fi
 		[[ -f ${CFG[EXCLUDE_HOME]} ]] && _doc_row OK "exclusions specific" "${CFG[EXCLUDE_HOME]}" || _doc_row WARN "exclusions specific" "absentes : ${CFG[EXCLUDE_HOME]}"
 
 		local -a srcs=()
