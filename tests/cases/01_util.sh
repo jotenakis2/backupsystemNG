@@ -21,6 +21,12 @@ assert_eq "1" "${RC}" "10XB doit être refusé"
 assert_eq "512 B" "$(fmt_bytes 512)" "octets"
 assert_eq "1.0 KiB" "$(fmt_bytes 1024)" "kio"
 assert_eq "2.0 MiB" "$(fmt_bytes 2097152)" "mio"
+# deux décimales : un compteur de progression doit bouger toutes les 5 s
+assert_eq "2.00 MiB" "$(fmt_bytes 2097152 2)" "mio, deux décimales"
+assert_eq "5.00 GiB" "$(fmt_bytes 5368709120 2)" "gio, deux décimales"
+assert_eq "5.04 GiB" "$(fmt_bytes 5422395392 2)" "gio, tronqué (pas arrondi)"
+assert_eq "2 MiB" "$(fmt_bytes 2097152 0)" "sans décimale"
+assert_eq "2.0 MiB" "$(fmt_bytes 2097152 9)" "précision aberrante ramenée à 1"
 
 # --- dates / identifiants -------------------------------------------------
 assert_eq "2026-11-10" "$(snap_day 2026-11-10T02-00-00Z)" "jour"

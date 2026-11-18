@@ -35,8 +35,6 @@ display_width() {
 	printf '%d\n' $((n - extra))
 }
 
-
-
 # Chemin source prêt pour rsync : exactement un slash final, car rsync copie le
 # CONTENU d'un chemin terminé par "/" (sans lui il créerait un sous-dossier).
 # La racine reste "/" : "/" + "/" donnerait "//", que POSIX laisse à
@@ -104,26 +102,61 @@ parse_bytes() {
 	printf '%s\n' "${result}"
 }
 
-# Octets -> "1.2 GiB" (une décimale, sans dépendance awk).
+# Octets -> "1.2 GiB". $2 = nombre de décimales (1 par défaut) : la progression
+# a besoin de deux décimales, sinon un compteur qui avance de 14 MiB toutes les
+# 5 s affiche la même valeur pendant deux minutes.
 fmt_bytes() {
-	local -i bytes=${1:-0}
+	local -i bytes=${1:-0} digits=${2:-1}
+	if ((digits < 0 || digits > 3)); then
+		digits=1
+	fi
 	if ((bytes < 1024)); then
 		printf '%s B\n' "${bytes}"
 		return 0
 	fi
 	local -a units=(KiB MiB GiB TiB PiB EiB)
-	local -i idx=0 div=1024
+	local -i idx=0 div=1024 scale=1 mult=1
 	while ((idx < 5 && bytes / div >= 1024)); do
 		div=$((div * 1024))
 		idx=$((idx + 1))
 	done
-	printf '%s.%s %s\n' "$((bytes / div))" "$(((bytes % div) * 10 / div))" "${units[idx]}"
+	for ((mult = 0; mult < digits; mult++)); do
+		scale=$((scale * 10))
+	done
+	if ((digits == 0)); then
+		printf '%s %s\n' "$((bytes / div))" "${units[idx]}"
+		return 0
+	fi
+	printf '%s.%0*d %s\n' "$((bytes / div))" "${digits}" "$(((bytes % div) * scale / div))" "${units[idx]}"
+}
+
+# Durée lisible : 42s, 02m14s, 1h02m.
+fmt_duration() {
+	local -i total=${1:-0}
+	if ((total < 60)); then
+		printf '%ds\n' "${total}"
+	elif ((total < 3600)); then
+		printf '%02dm%02ds\n' $((total / 60)) $((total % 60))
+	else
+		printf '%dh%02dm\n' $((total / 3600)) $((total % 3600 / 60))
+	fi
 }
 
 # Date UTC ISO 8601, seconde.
 now_utc() {
 	local ts
 	ts=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+	printf '%s\n' "${ts}"
+}
+
+# Horodatage lisible : heure locale AVEC son décalage (« 2026-11-18T02:37:21+01:00 »).
+# Pour les journaux et la progression — on lit ces lignes à l'œil, et une heure
+# UTC oblige à faire la conversion de tête. Le décalage garde l'information
+# complète. Les identifiants de snapshot et les champs de manifeste restent en
+# UTC (now_utc) : ce sont des données, pas de l'affichage.
+now_local() {
+	local ts
+	ts=$(date '+%Y-%m-%dT%H:%M:%S%:z')
 	printf '%s\n' "${ts}"
 }
 

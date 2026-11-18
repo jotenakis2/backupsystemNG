@@ -27,11 +27,12 @@ _backup_add_warning() {
 }
 
 # rsync avec acceptation des codes 23 et 24 (avertissements non bloquants).
+# $1 libellé court affiché pendant le transfert, $2 description journalisée.
 _rsync_part() {
-	local desc=$1
-	shift
+	local label=$1 desc=$2
+	shift 2
 	local rc=0
-	RUN_CMD_EXPECTED_RC="" run_cmd "${RSYNC_LOG}" "${desc}" "$@" || rc=$?
+	ui_run_with_spinner "${label}" run_cmd "${RSYNC_LOG}" "${desc}" "$@" || rc=$?
 	case ${rc} in
 	0) return 0 ;;
 	23)
@@ -133,7 +134,7 @@ backup_full() {
 	if ((${OPT_DRY_RUN:-0} == 0)); then
 		mkdir -p -- "${dir}/full"
 	fi
-	_rsync_part "rsync ${src} → ${dir}/full" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${src_arg}" "${dir}/full/"
+	_rsync_part "sauvegarde complète : ${src}" "rsync ${src} → ${dir}/full" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${src_arg}" "${dir}/full/"
 	if ((dry == 0)); then
 		_backup_exclusions_report "${src}" "partie complète" "${dir}"
 	fi
@@ -200,7 +201,7 @@ backup_specific() {
 		if ((${OPT_DRY_RUN:-0} == 0)); then
 			mkdir -p -- "${dest}"
 		fi
-		_rsync_part "rsync ${src} → ${dest}" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "$(src_trailing_slash "${src}")" "${dest}/"
+		_rsync_part "sauvegarde spécifique : ${src}" "rsync ${src} → ${dest}" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "$(src_trailing_slash "${src}")" "${dest}/"
 		if ((dry == 0)); then
 			_backup_exclusions_report "${src}" "partie spécifique" "${dir}"
 		fi
@@ -369,8 +370,9 @@ cmd_backup() {
 	fi
 
 	local -i dry=${OPT_DRY_RUN:-0}
-	local started
+	local started started_local
 	started=$(now_utc)
+	started_local=$(now_local)
 
 	local id base
 	base=$(snap_new_id "${OPT_TAG}")
@@ -386,12 +388,29 @@ cmd_backup() {
 	dir=$(snap_dir "${id}")
 	RSYNC_LOG=${LOG_DIR}/${id}.rsync.log
 
+	# Progression live : fichier volatile LOCAL, jamais sur le dépôt (sur un
+	# NAS, chaque ligne écrite pendant le transfert coûte une opération
+	# réseau). Il est recopié dans le snapshot à la fin, pour le post-mortem.
+	PROGRESS_FILE=""
+	if ((dry == 0)); then
+		local run_dir
+		run_dir=$(bsng_run_dir) || run_dir=""
+		if [[ -n ${run_dir} ]]; then
+			PROGRESS_FILE=${run_dir}/${id}.progress
+			: >"${PROGRESS_FILE}" 2>/dev/null || PROGRESS_FILE=""
+		fi
+	fi
+	if [[ -n ${PROGRESS_FILE} ]]; then
+		log_info "progression en direct : tail -f ${PROGRESS_FILE}"
+	fi
+
 	if ((dry == 0)); then
 		mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
 		chmod 700 -- "${DEST_META}" "${LOG_DIR}" "${DEST_REPO}" "${SNAP_ROOT}" 2>/dev/null || true
 		log_open "${LOG_DIR}/${id}.log"
 	fi
-	log_info "${BSNG_APP} ${BSNG_VERSION} — démarrage ${started}"
+	# heure locale pour l'humain ; le manifeste garde la valeur UTC
+	log_info "${BSNG_APP} ${BSNG_VERSION} — démarrage ${started_local}"
 	log_info "destination : ${DEST_RAW} / hôte : ${HOST_SAFE} / snapshot : ${id}"
 
 	trap 'dest_unlock' EXIT

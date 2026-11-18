@@ -32,12 +32,66 @@ log_close() {
 	BSNG_LOG_FILE=""
 }
 
+# Répertoire des fichiers volatils d'un run (progression live, sortie brute).
+# /tmp : effacé au redémarrage, donc rien ne traîne, et jamais le dépôt de
+# sauvegarde — sur un NAS, chaque ligne écrite pendant le transfert est une
+# opération réseau qui vole du débit. Les fichiers utiles sont recopiés dans le
+# snapshot à la fin.
+bsng_run_dir() {
+	local -a candidates=(/tmp/backupsystem)
+	# En test, les fichiers volatils vont dans TMPDIR : ils ne doivent pas
+	# apparaître à côté de ceux d'un vrai run root (/tmp/backupsystem), sinon
+	# « le plus récent » ne désigne plus le run en cours.
+	if [[ ${BSNG_TESTING:-0} == 1 ]]; then
+		candidates=("${TMPDIR:-/tmp}/backupsystem")
+	fi
+	local dir
+	for dir in "${candidates[@]}"; do
+		if mkdir -p -- "${dir}" 2>/dev/null; then
+			# les libellés contiennent des chemins : répertoire privé
+			chmod 700 -- "${dir}" 2>/dev/null || true
+			if [[ -w ${dir} ]]; then
+				printf '%s\n' "${dir}"
+				return 0
+			fi
+		fi
+	done
+	return 1
+}
+
+# Descendants d'un PID, à profondeur quelconque, via l'interface "children" de
+# /proc : aucun balayage de /proc, aucune commande externe.
+proc_descendants() {
+	local -a queue=("$1") out=()
+	local pid child
+	while ((${#queue[@]} > 0)); do
+		pid=${queue[0]}
+		queue=("${queue[@]:1}")
+		out+=("${pid}")
+		for child in $(cat "/proc/${pid}/task/${pid}/children" 2>/dev/null); do
+			queue+=("${child}")
+		done
+	done
+	printf '%s\n' "${out[@]}"
+}
+
+# Octets écrits cumulés par un processus et ses descendants. 0 si /proc est
+# illisible (processus terminé, noyau sans CONFIG_TASK_IO_ACCOUNTING).
+proc_write_bytes() {
+	local pid bytes total=0
+	for pid in $(proc_descendants "$1"); do
+		bytes=$(awk '/^write_bytes:/{print $2}' "/proc/${pid}/io" 2>/dev/null) || bytes=0
+		total=$((total + ${bytes:-0}))
+	done
+	printf '%s\n' "${total}"
+}
+
 _log_file() {
 	local level=$1
 	shift
 	[[ -n ${BSNG_LOG_FILE} ]] || return 0
 	local ts
-	ts=$(now_utc)
+	ts=$(now_local)
 	printf '%s [%s] %s\n' "${ts}" "${level}" "$*" >>"${BSNG_LOG_FILE}"
 }
 
@@ -89,7 +143,7 @@ _on_err() {
 	ui_err "échec inattendu (code ${rc}, ligne ${line}) : ${cmd}"
 	if [[ -n ${BSNG_LOG_FILE} ]]; then
 		local ts
-		ts=$(now_utc)
+		ts=$(now_local)
 		printf '%s [ERROR] échec inattendu (code %s, ligne %s) : %s\n' "${ts}" "${rc}" "${line}" "${cmd}" >>"${BSNG_LOG_FILE}"
 	fi
 	exit "${EX_FAIL}"
