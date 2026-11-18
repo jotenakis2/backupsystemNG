@@ -4,15 +4,25 @@
 
 Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
+### Ajouts
+
+- Clé `LOG_GROUP` : les journaux passent au groupe demandé en `640` et le
+  répertoire des journaux en `2750` (setgid, donc les fichiers créés ensuite
+  héritent du groupe), y compris les copies déposées dans le snapshot et le
+  fichier de progression. Les membres du groupe lisent un run sans être root.
+  Vide par défaut : rien ne change (`600`, propriétaire du run). Un groupe
+  inexistant est refusé à la validation (`config check` → 3) plutôt que de
+  produire un `chgrp` raté en silence.
+
 ### Corrections (campagne VM)
 
-- Capacités de fichier (`setcap`) : elles ne peuvent pas être stockées sur un
+ : elles ne peuvent pas être stockées sur un
   dépôt NFS (`security.capability` refusé, code 23), et l'archive les perdait
   aussi — `tar` était lancé sans `--xattrs`. Le bloc `meta` relève désormais la
   liste (`capabilities.txt`, parcours borné aux répertoires de binaires :
   `getcap -r /` n'a pas terminé en 5 minutes, contre 0 s borné) pour pouvoir les
   rejouer après restauration, et l'archive est créée avec `--acls --xattrs`.
-- Les colonnes des tableaux (`doctor`, `config show`) sont alignées sur le nombre
+ (`doctor`, `config show`) sont alignées sur le nombre
   de **caractères**, plus sur les octets : `printf '%-28s'` remplit en octets,
   si bien qu'un libellé accentué (« dépendances ») décalait sa colonne d'un cran
   par accent. `display_width`/`ui_pad`/`ui_fit` remplacent ce remplissage, et le

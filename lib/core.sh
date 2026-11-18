@@ -20,12 +20,35 @@ readonly EX_VERIFY=10
 BSNG_LOG_FILE=""
 BSNG_LOG_LEVEL=2 # 0 muet, 1 erreurs+warn, 2 info, 3 debug
 
+# Accès aux journaux : LOG_GROUP rend les fichiers lisibles par un groupe, pour
+# qu'un membre du groupe puisse lire un run sans être root.
+# Sans clé, rien n'est touché : les journaux restent root:root 600.
+# Le bit setgid sur le répertoire fait hériter le groupe aux fichiers créés
+# ensuite (rsync, copies, progression) sans les rattraper un par un.
+log_share() {
+	local group=${CFG[LOG_GROUP]:-}
+	[[ -n ${group} ]] || return 0
+	local path
+	for path in "$@"; do
+		[[ -e ${path} ]] || continue
+		chgrp -- "${group}" "${path}" 2>/dev/null || true
+		if [[ -d ${path} ]]; then
+			chmod 2750 -- "${path}" 2>/dev/null || true
+		else
+			chmod 640 -- "${path}" 2>/dev/null || true
+		fi
+	done
+	return 0
+}
+
 # Journalisation : console (sauf --quiet) + fichier (si ouvert).
 log_open() {
 	local file=$1
 	BSNG_LOG_FILE=${file}
-	mkdir -p -- "$(dirname -- "${file}")"
+	local dir=${file%/*}
+	mkdir -p -- "${dir}"
 	: >>"${file}"
+	log_share "${dir}" "${file}"
 }
 
 log_close() {
@@ -174,7 +197,7 @@ run_cmd() {
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		ui_dry "${desc} : ${quoted}"
 		if [[ -n ${logfile} ]]; then
-			printf '[DRY] %s\n' "${quoted}" >>"${logfile}"
+			printf '[DRY] %s\n' "${quoted}" >>"${logfile}" 2>/dev/null || true
 		fi
 		return 0
 	fi

@@ -188,6 +188,7 @@ cmd_init() {
 	if ((dry == 0)); then
 		mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
 		chmod 700 -- "${DEST_META}" "${LOG_DIR}" "${DEST_REPO}" "${SNAP_ROOT}" 2>/dev/null || true
+		log_share "${LOG_DIR}"
 	fi
 
 	# --- récapitulatif -------------------------------------------------

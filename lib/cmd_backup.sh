@@ -82,6 +82,7 @@ _backup_exclusions_report() {
 		return 0
 	fi
 	local out=${dir}/logs/exclusions.txt
+	log_share "$(dirname -- "${out}")"
 	if [[ ! -f ${out} ]]; then
 		{
 			printf '# Entrées écartées par les filtres rsync.\n'
@@ -421,6 +422,7 @@ cmd_backup() {
 		if [[ -n ${run_dir} ]]; then
 			PROGRESS_FILE=${run_dir}/${id}.progress
 			: >"${PROGRESS_FILE}" 2>/dev/null || PROGRESS_FILE=""
+			log_share "${run_dir}" "${PROGRESS_FILE}"
 		fi
 	fi
 	if [[ -n ${PROGRESS_FILE} ]]; then
@@ -430,6 +432,9 @@ cmd_backup() {
 	if ((dry == 0)); then
 		mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
 		chmod 700 -- "${DEST_META}" "${LOG_DIR}" "${DEST_REPO}" "${SNAP_ROOT}" 2>/dev/null || true
+		log_share "${LOG_DIR}"
+		: >>"${RSYNC_LOG}" 2>/dev/null || true
+		log_share "${RSYNC_LOG}"
 		log_open "${LOG_DIR}/${id}.log"
 	fi
 	# heure locale pour l'humain ; le manifeste garde la valeur UTC
@@ -499,11 +504,14 @@ cmd_backup() {
 	# logs du run copiés dans le snapshot (utile en cas de restauration)
 	if [[ -d ${dir}/logs ]]; then
 		cp -a -- "${LOG_DIR}/${id}.log" "${dir}/logs/backup.log" 2>/dev/null || true
+		log_share "${dir}/logs/backup.log"
 		if [[ -n ${RSYNC_LOG} && -f ${RSYNC_LOG} ]]; then
 			cp -a -- "${RSYNC_LOG}" "${dir}/logs/rsync.log" 2>/dev/null || true
+			log_share "${dir}/logs/rsync.log"
 		fi
 		if [[ -n ${PROGRESS_FILE} && -f ${PROGRESS_FILE} ]]; then
 			cp -a -- "${PROGRESS_FILE}" "${dir}/logs/progress.txt" 2>/dev/null || true
+			log_share "${dir}/logs/progress.txt"
 		fi
 	fi
 

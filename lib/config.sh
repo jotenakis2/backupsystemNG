@@ -28,6 +28,7 @@ KEEP_LAST
 KEEP_MONTHLY
 KEEP_WEEKLY
 LOG_EXCLUSIONS
+LOG_GROUP
 MAIL_COMMAND
 MIN_FREE
 NICENESS
@@ -74,6 +75,7 @@ config_defaults() {
 	CFG[EXCLUDE_HOME]="${BSNG_CONFIG_DIR}/exclude-home.txt"
 	CFG[EXCLUDE_FULL]="${BSNG_CONFIG_DIR}/exclude-full.txt"
 	CFG[EXCLUDE_BUILD_DIRS]="true"
+	CFG[LOG_GROUP]=""             # vide : journaux root:root 600
 	CFG[LOG_EXCLUSIONS]="true"
 	CFG[BACKUP_FULL]="true"
 	CFG[BACKUP_METADATA]="true"
@@ -259,6 +261,16 @@ config_validate() {
 	value=${CFG[${key}]:-}
 	if [[ ${value} != "auto" ]] && ! parse_bytes "${value}" >/dev/null; then
 		errs+=("${key} invalide (ex. 10GiB, 500M) : ${value}")
+	fi
+
+	key=LOG_GROUP
+	value=${CFG[${key}]:-}
+	if [[ -n ${value} ]]; then
+		# un groupe inexistant ferait un chgrp raté en silence : refuser la
+		# configuration plutôt que promettre un accès qui n'arrive pas
+		if ! getent group "${value}" >/dev/null 2>&1; then
+			errs+=("${key} désigne un groupe inconnu : ${value}")
+		fi
 	fi
 
 	key=NICENESS
