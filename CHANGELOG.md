@@ -6,6 +6,25 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Corrections (campagne VM)
 
+- Capacités de fichier (`setcap`) : elles ne peuvent pas être stockées sur un
+  dépôt NFS (`security.capability` refusé, code 23), et l'archive les perdait
+  aussi — `tar` était lancé sans `--xattrs`. Le bloc `meta` relève désormais la
+  liste (`capabilities.txt`, parcours borné aux répertoires de binaires :
+  `getcap -r /` n'a pas terminé en 5 minutes, contre 0 s borné) pour pouvoir les
+  rejouer après restauration, et l'archive est créée avec `--acls --xattrs`.
+- Les colonnes des tableaux (`doctor`, `config show`) sont alignées sur le nombre
+  de **caractères**, plus sur les octets : `printf '%-28s'` remplit en octets,
+  si bien qu'un libellé accentué (« dépendances ») décalait sa colonne d'un cran
+  par accent. `display_width`/`ui_pad`/`ui_fit` remplacent ce remplissage, et le
+  fichier de progression tronque proprement les libellés trop longs.
+- Les instantanés du système (`/.snapshots/<n>/snapshot`, snapper/btrfs) ne sont
+  plus sauvegardés : chacun est une copie complète de la racine, donc `backup`
+  copiait N fois le système — constaté en vrai sur un run de 5,6 Go pris dans
+  `/.snapshots/25/snapshot/usr/bin` en même temps que `/usr/bin`. Le gabarit
+  `exclude-full.txt` les exclut et `doctor` avertit si la ligne manque.
+- `prune` supprime les journaux orphelins (`<id>.log`, `<id>.rsync.log`) dont le
+  snapshot n'existe plus : ils s'accumulaient indéfiniment sur le disque de
+  sauvegarde, un fichier par run.
 - Le chemin source passé à rsync ne porte plus de slash doublé : `FULL_SOURCE="/"`
   produisait `//` (visible dans le journal rsync de `--dry-run`). Sans effet sur
   Linux, mais POSIX réserve `//` à une interprétation par le système, et le
@@ -28,6 +47,32 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Conception
 
+- Journaux et progression horodatés en **heure locale avec décalage**
+  (`2026-11-18T02:39:18+01:00`) : ces lignes se lisent à l'œil, une heure UTC
+  oblige à convertir de tête. Les identifiants de snapshot et les champs
+  `STARTED_UTC`/`FINISHED_UTC` du manifeste restent en UTC — ce sont des données,
+  et l'ordre lexicographique des identifiants en dépend.
+- Relevé des exclusions (`LOG_EXCLUSIONS`, défaut `true`) : `backup` passe
+  `--debug=FILTER1` à rsync et transforme ses lignes « hiding … » en un
+  `logs/exclusions.txt` dans le snapshot (taille de chaque entrée, triée) plus un
+  résumé chiffré dans le journal. Le coût est borné : rsync écrit une ligne par
+  entrée cachée, donc par répertoire élagué — mesuré sur un /home complet,
+  137 lignes — jamais une par fichier.
+- Fichier de progression (`/tmp/backupsystem/<id>.progress`, tmpfs, effacé au
+  redémarrage) écrit toutes les 5 s pendant chaque transfert : horodatage,
+  libellé, octets écrits (lus dans `/proc/<pid>/io` du sous-arbre rsync) et
+  débit instantané. Il vit hors du dépôt — sur un NAS chaque ligne écrite
+  pendant le transfert coûte une opération réseau — et n'est recopié dans le
+  snapshot (`logs/progress.txt`) qu'à la fin. Consultable au `tail -f`, y
+  compris pour un run de timer.
+- Indicateur d'activité pendant les transferts (`ui_run_with_spinner`) : frame
+  braille animée à 10 images/s (ASCII si la locale n'est pas UTF-8), puis volume
+  écrit, débit instantané et durée, en largeurs fixes pour que la ligne ne
+  tremble pas. Préfixé du tag `[INFO]` pour rester aligné avec les autres lignes
+  de sortie, et affiché à l'écran seulement.
+  Il s'efface en `--quiet`, `--json`, `--progress`, hors TTY (cron, systemd,
+  sortie redirigée) et sur `TERM=dumb` — un journal ou un pager ne doit jamais
+  recevoir de retour chariot.
 - Exclusions par défaut élargies aux caches : les gabarits `exclude-full.txt` et
   `exclude-home.txt` couvrent désormais tout dossier nommé `…cache`/`…Cache`/`…CACHE`
   (`GPUCache`, `Code Cache`, `ShaderCache`, `shadercache`, `startupCache`, `_cacache`,

@@ -22,6 +22,14 @@ mais avec un historique réel, des garde-fous et des tests.
 - **Garde-fous** : identité du dépôt, verrou, contrôle d'espace libre, refus des
   cibles dangereuses, `--dry-run`, codes de sortie exploitables.
 - **Journalisation** dans le dépôt, `--json`, `doctor`, courriel optionnel.
+- **Indicateur d'activité** pendant chaque transfert rsync : frame braille (ASCII
+  si la locale n'est pas UTF-8), volume écrit, débit instantané et durée sur une
+  seule ligne, préfixée du tag `[INFO]` pour rester alignée. Muet hors TTY
+  (cron, systemd), en `--quiet`, en `--json`, en `--progress` et sur `TERM=dumb`.
+- **Suivi en direct** : un fichier de progression local (`/tmp/backupsystem/`,
+  tmpfs : effacé au redémarrage), écrit toutes les 5 s avec le volume et le débit
+  réels, consultable au `tail -f` même pour un run lancé par un timer, puis
+  recopié dans le snapshot (`logs/progress.txt`).
 - **TUI Gum** avec glyphes Nerd Font (`backupsystem tui`), repli ASCII.
 - Config `KEY=VALUE` **parsée sans eval**.
 
@@ -127,7 +135,10 @@ Points importants :
   `[Cc]ache2/`, les vignettes et les corbeilles (`.local/share/Trash/`,
   `.Trash-*/`), ainsi que les dépôts de dépendances recréables
   (`.cargo/registry/`, `go/pkg/mod/`) — mais pas `~/.cargo/bin`, qui contient
-  des binaires installés. Les artefacts de compilation ne sont pas exclus par
+  des binaires installés. `/.snapshots/*` est exclu : ces instantanés du système
+  (snapper, btrfs) sont des copies complètes de la racine, les sauvegarder
+  multiplierait le coût par leur nombre. `doctor` le signale si l'exclusion
+  manque. Les artefacts de compilation ne sont pas exclus par
   leur nom (« target » est un mot courant, un dossier `target` contenant de
   vraies données serait sauté) mais par leur **marqueur** : à chaque sauvegarde
   de la partie spécifique, `backup` exclut les `target/` qui portent un
@@ -146,6 +157,12 @@ Points importants :
   `CACHEDIR.TAG`. À `false`, plus aucune exclusion automatique : seules les
   listes ci-dessus décident, et `target/` est sauvegardé. Une valeur non
   booléenne est refusée (code 3) plutôt que d'éteindre le réglage en silence.
+- `LOG_EXCLUSIONS` : `true` par défaut. Le run écrit dans le snapshot
+  `logs/exclusions.txt` la liste de ce qui a été écarté, avec sa taille, plus un
+  résumé chiffré dans le journal (« 137 entrées, 31 GiB écartés »). Coût réel :
+  une ligne par **répertoire** élagué — un dossier exclu n'étant pas parcouru, il
+  n'y a pas une ligne par fichier — et un `du` des seuls répertoires concernés.
+  À `false`, rsync tait ses exclusions comme avant.
 
 ### Destination : l'empreinte du système de fichiers
 
@@ -307,6 +324,17 @@ La TUI (`backupsystem tui`, à venir) exposera ces mêmes actions dans un menu
   `push`.
 - `--checksums` relit tout le snapshot à chaque sauvegarde : à réserver aux
   systèmes dont la taille le permet, ou à lancer ponctuellement.
+- Les **capacités de fichier** (`setcap`) ne survivent pas sur un dépôt NFS :
+  NFS refuse l'attribut `security.capability`, rsync sort alors en code 23
+  (avertissement, snapshot marqué `success_warnings`). Elles sont relevées dans
+  `meta/capabilities.txt` —
+  `while read -r f c; do setcap "$c" "$f"; done < capabilities.txt` — et
+  l'archive `tar.zst` les conserve (`--acls --xattrs`), donc le chemin
+  archive → restauration reste fidèle.
+- La partie **spécifique** ne copie pas les xattrs par défaut
+  (`RSYNC_ARGS_SPECIFIC="-aH"`, contre `-aHAXS` pour la partie complète) : ajouter
+  `X` (et `A` pour les ACL) si vous en dépendez. À noter, `config set` refuse
+  pour l'instant une valeur commençant par « - » : passer par `config edit`.
 - La TUI exige `gum` et une police Nerd Font ; `--ascii` s'en passe.
 
 ## Développement
