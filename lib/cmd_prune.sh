@@ -22,6 +22,32 @@ _safe_rm_tree() {
 	rm -rf -- "${rp}"
 }
 
+# Journaux du dépôt dont le snapshot n'existe plus : un fichier par run, jamais
+# purgé jusqu'ici. Sans cela ils s'accumulent indéfiniment sur le disque de
+# sauvegarde, à côté des snapshots.
+_prune_orphan_logs() {
+	local f base id n=0
+	for f in "${LOG_DIR}"/*.log; do
+		[[ -f ${f} ]] || continue
+		base=$(basename -- "${f}")
+		id=${base%.rsync.log}
+		id=${id%.log}
+		is_snap_id "${id}" || continue
+		[[ -d $(snap_dir "${id}") ]] && continue
+		if ((${OPT_DRY_RUN:-0} != 0)); then
+			ui_dry "suppression du journal orphelin ${base}"
+			continue
+		fi
+		if rm -f -- "${f}"; then
+			n=$((n + 1))
+		fi
+	done
+	if ((n > 0)); then
+		log_info "${n} journal(aux) orphelin(s) supprimé(s) dans ${LOG_DIR}"
+	fi
+	return 0
+}
+
 cmd_prune() {
 	ctx_load
 	dest_verify_identity
@@ -73,6 +99,9 @@ cmd_prune() {
 	fi
 
 	if ((${#doomed[@]} == 0)); then
+		# avant de dire « rien à élaguer », les journaux peuvent déjà être
+		# orphelins (runs échoués, snapshots supprimés à la main)
+		_prune_orphan_logs
 		ui_ok "rien à élaguer (politique ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
 		return "${EX_OK}"
 	fi
@@ -118,9 +147,11 @@ cmd_prune() {
 	fi
 
 	if ((${OPT_DRY_RUN:-0} != 0)); then
+		_prune_orphan_logs
 		log_ok "simulation : ${#doomed[@]} snapshot(s) seraient supprimés ($(fmt_bytes "${freed}"))"
 		return "${EX_OK}"
 	fi
+	_prune_orphan_logs
 	log_ok "élagage terminé : ${#doomed[@]} snapshot(s), $(fmt_bytes "${freed}") récupérés"
 	return "${EX_OK}"
 }
