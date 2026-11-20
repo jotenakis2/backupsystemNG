@@ -82,5 +82,6 @@ jobs:
         with:
           name: journaux-ci
           path: |
+            /tmp/bsng-ci/*.log
             /tmp/bsng-ci/**/*.log
           if-no-files-found: ignore

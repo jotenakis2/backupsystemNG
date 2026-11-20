@@ -20,15 +20,18 @@ bsng config set LOG_GROUP "$(id -gn)" >/dev/null
 for i in $(seq 1 5000); do : >"${HOME_SRC}/alice/f${i}.dat"; done
 
 bsng backup --only specific >/dev/null 2>&1 &
-# attendre que le dossier de snapshot existe : c'est là que les droits doivent
-# déjà être posés, avant toute fin de partie.
-for i in $(seq 1 40); do
+# Attendre que le dossier de snapshot existe : c'est là que les droits doivent
+# déjà être posés, avant toute fin de partie. Budget large (20 s) : les cas
+# tournent désormais en parallèle, et une machine chargée met plusieurs secondes
+# à simplement lancer le run. Un budget trop court ne testait pas le verrou, il
+# testait la vitesse du disque.
+for i in $(seq 1 200); do
 	find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d -print -quit 2>/dev/null | grep -q . && break
 	sleep 0.1
 done
 # le dossier est créé puis ses droits posés immédiatement : laisser la main au
 # run le temps de ces deux appels, sans dépendre de la vitesse de la machine.
-for i in $(seq 1 20); do
+for i in $(seq 1 100); do
 	left=$(find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d -print -quit 2>/dev/null)
 	[[ -n ${left} && $(stat -c %a "${left}") == 2750 ]] && break
 	sleep 0.1

@@ -77,6 +77,24 @@ for r in "${recipients[@]}"; do args+=("${r}"); done
 args+=(--subject "${subject}" --body-file "${body}" --config "${config}")
 [[ -n ${sender} ]] && args+=(--from-addr "${sender}")
 
-script=${BSNG_MAIL_SCRIPT:-/usr/local/lib/backupsystemNG/send_mailjet.py}
-[[ -r ${script} ]] || die "script d'envoi introuvable : ${script}"
+# Le module est cherché LÀ OÙ IL A ÉTÉ INSTALLÉ : le Makefile accepte
+# PREFIX=/usr, et un chemin codé en dur enverrait l'utilisateur vers un fichier
+# absent (échec à l'envoi, pas à l'installation).
+script=${BSNG_MAIL_SCRIPT:-}
+if [[ -z ${script} ]]; then
+	self_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
+	for candidate in \
+		"${self_dir}/../lib/backupsystemNG/send_mailjet.py" \
+		"${self_dir}/../share/backupsystemNG/send_mailjet.py" \
+		"${self_dir}/send_mailjet.py" \
+		/usr/local/lib/backupsystemNG/send_mailjet.py \
+		/usr/lib/backupsystemNG/send_mailjet.py; do
+		if [[ -r ${candidate} ]]; then
+			script=${candidate}
+			break
+		fi
+	done
+fi
+[[ -n ${script} && -r ${script} ]] ||
+	die "script d'envoi introuvable (cherché près de ${0}, puis /usr/local/lib et /usr/lib)"
 exec "${python}" "${script}" "${args[@]}"

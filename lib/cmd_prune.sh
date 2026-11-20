@@ -51,6 +51,37 @@ _prune_orphan_logs() {
 	return 0
 }
 
+# Répare un lien `latest` cassé. Appelé par prune dans deux cas : après une
+# suppression, et même quand il n'y a rien à élaguer — un lien mort ne se
+# répare pas tout seul, et `restore --snapshot latest` échouerait jusqu'au
+# prochain backup.
+_prune_repair_latest() {
+	local latest_target=""
+	latest_target=$(readlink -f -- "${DEST_REPO}/latest" 2>/dev/null) || latest_target=""
+	[[ -n ${latest_target} && ! -d ${latest_target} ]] || return 0
+	# snap_latest() rendrait ici l'id DISPARU (readlink -f résout le lien
+	# mort) : on ne répare pas en repointant vers la même cible. STARTED_UTC
+	# du manifeste fait foi, les ids « Z » et « +0100 » ne se comparant pas
+	# lexicographiquement.
+	local newest="" candidate start best_start=""
+	while IFS= read -r candidate; do
+		[[ -n ${candidate} ]] || continue
+		start=$(snap_manifest_get "${candidate}" STARTED_UTC 2>/dev/null) || start=""
+		[[ -n ${start} ]] || start=${candidate:0:19}
+		if [[ -z ${best_start} || ${start} > ${best_start} ]]; then
+			best_start=${start}
+			newest=${candidate}
+		fi
+	done < <(snap_list)
+	if [[ -n ${newest} ]]; then
+		snap_set_latest "${newest}"
+		log_info "lien latest repointé vers ${newest}"
+	else
+		rm -f -- "${DEST_REPO}/latest"
+	fi
+	return 0
+}
+
 cmd_prune() {
 	ctx_load
 	dest_verify_identity
@@ -103,8 +134,13 @@ cmd_prune() {
 
 	if ((${#doomed[@]} == 0)); then
 		# avant de dire « rien à élaguer », les journaux peuvent déjà être
-		# orphelins (runs échoués, snapshots supprimés à la main)
+		# orphelins (runs échoués, snapshots supprimés à la main) et `latest`
+		# peut désigner un dossier qui n'existe plus
 		_prune_orphan_logs
+		# un « a && b » qui échoue en (a) rendrait 1 et déclencherait le piège ERR
+		if ((${OPT_DRY_RUN:-0} == 0)); then
+			_prune_repair_latest
+		fi
 		ui_ok "rien à élaguer (politique ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
 		return "${EX_OK}"
 	fi
@@ -139,30 +175,9 @@ cmd_prune() {
 		((rrc == 0)) || log_warn "suppression incomplète : ${id} (code ${rrc})"
 	done
 
-	# un lien latest cassé est réparé vers le snapshot le plus récent restant
-	local latest_target=""
-	latest_target=$(readlink -f -- "${DEST_REPO}/latest" 2>/dev/null) || latest_target=""
-	if [[ -n ${latest_target} && ! -d ${latest_target} ]]; then
-		# snap_latest() rendrait ici l'id DISPARU (readlink -f résout le lien
-		# mort) : on ne répare pas en repointant vers la même cible. STARTED_UTC
-		# du manifeste fait foi, les ids « Z » et « +0100 » ne se comparant pas
-		# lexicographiquement.
-		local newest="" candidate start best_start=""
-		while IFS= read -r candidate; do
-			[[ -n ${candidate} ]] || continue
-			start=$(snap_manifest_get "${candidate}" STARTED_UTC 2>/dev/null) || start=""
-			[[ -n ${start} ]] || start=${candidate:0:19}
-			if [[ -z ${best_start} || ${start} > ${best_start} ]]; then
-				best_start=${start}
-				newest=${candidate}
-			fi
-		done < <(snap_list)
-		if [[ -n ${newest} ]]; then
-			snap_set_latest "${newest}"
-			log_info "lien latest repointé vers ${newest}"
-		else
-			rm -f -- "${DEST_REPO}/latest"
-		fi
+	# hors simulation : une réparation est une écriture
+	if ((${OPT_DRY_RUN:-0} == 0)); then
+		_prune_repair_latest
 	fi
 
 	if ((${OPT_DRY_RUN:-0} != 0)); then

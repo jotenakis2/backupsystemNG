@@ -5,15 +5,16 @@
 # check.sh — lint + tests. Aucune tolérance : shellcheck --enable=all doit
 # sortir sans aucune remontée, y compris les règles de style.
 #
+# Usage :
+#   ./check.sh            lint + tests
+#   ./check.sh --lint     lint seul (quelques secondes)
+#   ./check.sh --tests    tests seuls (variables de BSNG_JOBS)
+#
 # Jusqu'au 2026-11-19, la commande `shellcheck` de la machine était shuck en
 # mode compatibilité, qui n'émet pas les optionnels de style
 # (SC2248/2249/2250/2292/2312) et perd les erreurs de parsing. Le nom est
 # revenu au vrai ShellCheck ; le gate vérifie donc explicitement qu'il parle au
 # vrai binaire et échoue plutôt que de valider à vide.
-#
-# Le point d'entrée est linté avec -x : shellcheck suit les 'source' des
-# modules et voit ainsi les variables globales partagées. -P SCRIPTDIR
-# résout les directives 'source=' relativement au fichier, pas au CWD.
 #
 # Mesure (2026-11-20) : -x NE remonte PAS les diagnostics des fichiers sourcés,
 # seulement leurs définitions. ~7 400 lignes de lib/ échappaient donc au gate.
@@ -22,7 +23,8 @@
 #
 # 1. Artefacts du lint par module (indiscutables, un module seul ne peut pas les
 #    éviter) : SC2034 (variable posée ici, lue ailleurs), SC2154 (définie
-#    ailleurs), SC1091 (source d'un chemin dynamique).
+#    ailleurs), SC1091 (source d'un chemin dynamique), SC2329 (fonction jamais
+#    appelée : les doublures de test, chargées par PATH).
 # 2. Choix de style NON bloquants, mesurés : SC2312 (286), SC2249 (26), SC2016
 #    (2). Ce ne sont pas des faux positifs : la règle machine du dépôt les
 #    revendique pour le point d'entrée, qui les respecte. Ils sont tolérés pour
@@ -31,11 +33,21 @@
 #
 # Les scripts qui tournent en root sur le NAS (share/nas) sont lintés SANS
 # concession de style : une coquille y coûte l'accès au serveur.
+#
+# Performance : le point d'entrée n'est PAS linté avec -x. Il ne fait que
+# définir six variables et appeler main() ; -x y forçait le parse complet des
+# 14 modules (49 s) pour les relinter juste après (12 s). Sans -x, il coûte
+# 0,1 s, au prix de deux exclusions (SC1091, SC2034) qui sont exactement ce que
+# -x servait à éviter. Les cinq passes sont indépendantes : elles tournent en
+# parallèle et leurs codes se cumulent.
+LINT_ENTRY_EXCLUDES=(-e "SC1091,SC2034")
+LINT_TEST_EXCLUDES=(-e "SC1091,SC2034,SC2154,SC2329")
 LINT_MODULE_EXCLUDES=(-e "SC2034,SC2154,SC2312,SC2249,SC2016")
-# Scripts de VM (outils de développement, jamais installés) : mêmes exclusions,
-# plus SC2250 (accolades autour de toute variable) — purement cosmétique, et
-# 135 occurrences qui masqueraient le reste. Les « ls | grep » ont été corrigés
-# (SC2010/SC2012), eux pouvaient mentir sur un nom de fichier exotique.
+LINT_SHARE_EXCLUDES=(-e "SC2034,SC2154,SC1091")
+# Scripts de VM (outils de développement, jamais installés) : mêmes exclusions
+# que les modules, plus SC2250 (accolades autour de toute variable) — purement
+# cosmétique, et 135 occurrences qui masqueraient le reste. Les « ls | grep »
+# ont été corrigés (SC2010/SC2012), eux pouvaient mentir sur un nom exotique.
 LINT_VM_EXCLUDES=(-e "SC2034,SC2154,SC2312,SC2249,SC2016,SC2250")
 
 set -Eeuo pipefail
@@ -43,38 +55,82 @@ set -Eeuo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 cd -- "${here}"
 
+mode=all
+case ${1:-} in
+"") ;;
+--lint) mode=lint ;;
+--tests) mode=tests ;;
+-h | --help)
+	printf 'usage : %s [--lint|--tests]\n' "${0##*/}" >&2
+	exit 0
+	;;
+*)
+	printf 'argument inconnu : %s (attendu --lint ou --tests)\n' "$1" >&2
+	exit 2
+	;;
+esac
+
 status=0
 
-printf '== shellcheck ==\n'
-lint_bin=shellcheck
-if ! command -v "${lint_bin}" >/dev/null 2>&1; then
-	printf 'shellcheck absent : lint impossible\n' >&2
-	status=1
-elif ! "${lint_bin}" --version 2>/dev/null | grep -q 'shell script analysis tool'; then
-	printf 'shellcheck present but not the real ShellCheck (shuck compat mode): refusing to lint\n' >&2
-	status=1
-elif ! "${lint_bin}" -x -P SCRIPTDIR --enable=all \
-	bin/backupsystem \
-	check.sh \
-	tests/run.sh \
-	tests/lib.sh \
-	tests/cases/*.sh; then
-	status=1
-elif ! "${lint_bin}" -P SCRIPTDIR --enable=all "${LINT_MODULE_EXCLUDES[@]}" \
-	lib/*.sh; then
-	status=1
-elif ! "${lint_bin}" -P SCRIPTDIR --enable=all -e SC2034,SC2154,SC1091 \
-	share/bin/bsng-mail \
-	share/nas/*.sh; then
-	status=1
-elif ! "${lint_bin}" -P SCRIPTDIR --enable=all "${LINT_VM_EXCLUDES[@]}" \
-	tests/vm/*.sh; then
-	status=1
+# --- lint ---------------------------------------------------------------
+if [[ ${mode} != "tests" ]]; then
+	printf '== shellcheck ==\n'
+	lint_bin=shellcheck
+	if ! command -v "${lint_bin}" >/dev/null 2>&1; then
+		printf 'shellcheck absent : lint impossible\n' >&2
+		status=1
+	elif ! "${lint_bin}" --version 2>/dev/null | grep -q 'shell script analysis tool'; then
+		printf 'shellcheck present but not the real ShellCheck (shuck compat mode): refusing to lint\n' >&2
+		status=1
+	else
+		# Une passe par famille de fichiers, toutes en parallèle. Leurs sorties
+		# sont recopiées telles quelles (shellcheck écrit sur stdout et stderr),
+		# et le code agrégé décide.
+		tmp_lint=$(mktemp -d) || {
+			printf 'répertoire temporaire impossible\n' >&2
+			exit 1
+		}
+		trap 'rm -rf -- "${tmp_lint}"' EXIT
+
+		run_lint() {
+			local tag=$1
+			shift
+			"${lint_bin}" -P SCRIPTDIR --enable=all "$@" \
+				>"${tmp_lint}/${tag}.out" 2>&1 || echo "${tag}" >"${tmp_lint}/${tag}.rc"
+		}
+
+		pids=()
+		run_lint entry "${LINT_ENTRY_EXCLUDES[@]}" bin/backupsystem &
+		pids+=($!)
+		run_lint tests "${LINT_TEST_EXCLUDES[@]}" \
+			check.sh tests/run.sh tests/lib.sh tests/cases/*.sh &
+		pids+=($!)
+		run_lint modules "${LINT_MODULE_EXCLUDES[@]}" lib/*.sh &
+		pids+=($!)
+		run_lint share "${LINT_SHARE_EXCLUDES[@]}" share/bin/bsng-mail share/nas/*.sh &
+		pids+=($!)
+		run_lint vm "${LINT_VM_EXCLUDES[@]}" tests/vm/*.sh &
+		pids+=($!)
+		for pid in "${pids[@]}"; do
+			wait "${pid}" || true
+		done
+
+		# Réaffichage dans un ordre stable, indépendant de l'ordre d'arrivée.
+		for tag in entry tests modules share vm; do
+			cat -- "${tmp_lint}/${tag}.out"
+			if [[ -f ${tmp_lint}/${tag}.rc ]]; then
+				status=1
+			fi
+		done
+	fi
 fi
 
-printf '\n== tests ==\n'
-if ! bash tests/run.sh; then
-	status=1
+# --- tests --------------------------------------------------------------
+if [[ ${mode} != "lint" ]]; then
+	printf '\n== tests ==\n'
+	if ! bash tests/run.sh; then
+		status=1
+	fi
 fi
 
 if ((status == 0)); then
