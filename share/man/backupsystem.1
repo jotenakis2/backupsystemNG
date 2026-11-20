@@ -1,0 +1,250 @@
+.\" Man page for backupsystemNG
+.\" Généré à la main : garder la synchro avec `backupsystem --help`.
+.TH BACKUPSYSTEM 1 "2026-11-20" "backupsystemNG 2.0.0-dev" "Commandes utilisateur"
+.SH NAME
+backupsystem \- sauvegardes système par snapshots rsync
+.SH SYNOPSIS
+.B backupsystem
+.I commande
+.RI [ options ]
+.SH DESCRIPTION
+.B backupsystemNG
+crée des instantanés d'un système de fichiers à l'aide de
+.BR rsync (1),
+sous la forme d'une arborescence de snapshots successifs. Les fichiers
+inchangés sont partagés entre snapshots par liens durs
+.RB ( \-\-link\-dest ),
+si bien qu'un snapshot ne coûte que la différence avec le précédent.
+.PP
+Un snapshot se compose de trois parties indépendantes :
+.RS 4
+.TP
+.B full
+le système complet, hors arbres de
+.BR SOURCES .
+.TP
+.B specific
+les arbres listés dans
+.BR SOURCES
+(par défaut
+.IR /home ).
+.TP
+.B meta
+les métadonnées reconstructibles : paquets installés, capacités de fichier,
+état SELinux.
+.RE
+.PP
+Le dépôt vit dans
+.IR DESTINATION /\fIHOTE\fR/snapshots/\fIID\fR ,
+chaque snapshot portant un
+.B manifest.env
+et un
+.B manifest.json
+qui décrivent le run (parties, statut, avertissements, empreintes).
+.SH COMMANDES
+.TP
+.B init
+Initialise la configuration et la destination, enregistre l'empreinte du
+système de fichiers pour refuser plus tard un montage absent ou un disque
+différent.
+.TP
+.B backup
+Crée un snapshot. Options :
+.BR \-\-only
+.IR full , specific , meta
+ou
+.IR all ;
+.BR \-\-tag
+pour suffixer l'identifiant ;
+.B \-\-checksums
+pour calculer les empreintes SHA-256 (lecture complète du snapshot).
+.TP
+.B restore
+Restaure un snapshot vers un dossier.
+.TP
+.B list
+Liste snapshots, parties ou fichiers.
+.TP
+.B prune
+Applique la politique de rétention (union des règles
+.BR KEEP_LAST ,
+.BR KEEP_DAILY ,
+.BR KEEP_WEEKLY ,
+.BR KEEP_MONTHLY ).
+.TP
+.B archive
+Crée une archive
+.BR tar.zst
+d'un snapshot ; les ACL et xattrs sont conservés.
+.TP
+.B push
+Envoie une archive vers un remote
+.BR rclone .
+.TP
+.B delete
+Supprime sauvegardes, journaux ou configuration.
+.TP
+.B verify
+Contrôle l'intégrité d'un snapshot (échantillon ou empreintes enregistrées).
+.TP
+.B schedule
+Génère et installe les unités
+.BR systemd
+(portée système, exécution en root). Pas de cron.
+.TP
+.B doctor
+Vérifie l'installation, la destination, la chaîne de transport et les
+sous\-volumes btrfs. Sort en code 4 si un contrôle échoue.
+.TP
+.B config
+Affiche, valide ou modifie la configuration.
+.B config help
+.IR CLÉ
+donne le type, les valeurs admises, la valeur courante et la documentation
+de la clé.
+.TP
+.B tui
+Interface interactive.
+.SH OPTIONS GLOBALES
+.TP
+.BR \-c ", " \-\-config " " \fIFILE\fR
+Fichier de configuration (défaut
+.IR /etc/backupsystemNG/backupsystemNG.conf ).
+.TP
+.BR \-\-config\-dir " " \fIDIR\fR
+Répertoire de configuration.
+.TP
+.BR \-n ", " \-\-dry\-run
+N'exécute aucune modification.
+.TP
+.BR \-y ", " \-\-yes
+Répond oui aux confirmations (obligatoire hors terminal).
+.TP
+.BR \-q ", " \-\-quiet
+Sortie minimale ; n'émet rien sur la sortie standard.
+.TP
+.BR \-v ", " \-\-verbose
+Sortie détaillée.
+.TP
+.B \-\-json
+Sortie JSON pour
+.B list
+et
+.BR doctor .
+.TP
+.B \-\-no\-color
+Désactive les couleurs.
+.TP
+.B \-\-progress
+Progression rsync (terminal uniquement).
+.SH CONFIGURATION
+La configuration est un fichier
+.IR CLÉ="valeur" ,
+une par ligne, analysé et non évalué comme du shell. Une clé absente prend la
+valeur du code ; une clé présente mais vide vaut « désactivé ».
+.PP
+Les clés sont documentées dans le gabarit installé et consultables par
+.BR "backupsystem config help" .
+Les plus structurantes :
+.TP
+.B DESTINATION
+Racine du dépôt.
+.TP
+.B DEST_TRANSPORT
+.B local
+ou
+.BR ssh .
+.TP
+.B FULL_SOURCE ", " SOURCES
+Racine de la partie complète, arbres de la partie spécifique.
+.TP
+.B RSYNC_ARGS_FULL ", " RSYNC_ARGS_SPECIFIC
+Options rsync supplémentaires. Les options de base
+.RB ( \-a ", " \-\-delete ", " \-\-numeric\-ids ", " \-\-link\-dest )
+sont toujours passées.
+.TP
+.B LOG_GROUP
+Groupe autorisé à lire journaux et manifestes (jamais les données).
+.TP
+.B ATTR_FAILURES_FATAL
+Lorsque vrai, un refus de propriété par la destination fait échouer le run et
+supprimer le snapshot : un snapshot qui ne rend pas les droits ne restaure pas
+un système.
+.SH TRANSPORT
+En transport
+.BR local ,
+rsync écrit à travers
+.B DESTINATION
+depuis cette machine : chaque attribut est une requête au serveur, refusable
+sur un montage réseau.
+.PP
+En transport
+.BR ssh ,
+les données sont écrites par un rsync qui tourne sur le serveur
+.RB ( SSH_HOST ),
+avec des appels système locaux. Propriétaires, groupes, ACL et xattrs sont alors
+posés normalement, et le coût par fichier disparaît. Le serveur doit autoriser
+.B rsync
+en root sans mot de passe, et l'assistant
+.B bsng\-rmtree
+pour les suppressions.
+.PP
+.B DESTINATION
+reste nécessaire : manifestes, journaux, verrou et lien
+.B latest
+passent par le chemin local, et le préflight vérifie que les deux vues
+désignent la même arborescence (comparaison d'inodes).
+.SH EXIT STATUS
+.RS 4
+.nf
+0   succès
+1   échec inattendu
+2   usage
+3   configuration
+4   préflight (dont doctor en échec)
+5   sauvegarde
+6   restauration
+7   archive / cloud
+8   verrou occupé
+9   annulé
+10  vérification en échec
+.fi
+.RE
+.SH FILES
+.TP
+.I /etc/backupsystemNG/backupsystemNG.conf
+Configuration principale.
+.TP
+.I /etc/backupsystemNG/exclude\-full.txt ", " /etc/backupsystemNG/exclude\-specific.txt
+Listes d'exclusion rsync.
+.TP
+.IR DESTINATION /.backupsystem/
+Identité de la destination, journaux, verrou.
+.TP
+.I /tmp/backupsystem/
+Fichiers de progression des runs en cours (locaux, effaçables).
+.SH EXAMPLES
+Créer un snapshot complet :
+.PP
+.RS 4
+.B backupsystem backup
+.RE
+.PP
+Simuler puis appliquer une restauration :
+.PP
+.RS 4
+.nf
+backupsystem restore \-\-snapshot latest \-\-part specific \-\-to /mnt/restore \-\-dry\-run
+backupsystem restore \-\-snapshot latest \-\-part specific \-\-to /mnt/restore
+.fi
+.RE
+.PP
+Vérifier l'installation, le transport compris :
+.PP
+.RS 4
+.B backupsystem doctor
+.RE
+.SH SEE ALSO
+.BR rsync (1),
+.BR systemd.timer (5),
+.BR btrfs (8)

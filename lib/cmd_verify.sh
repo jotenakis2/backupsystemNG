@@ -81,12 +81,20 @@ cmd_verify() {
 		fi
 		if ((rc != 0)); then
 			local line
+			local -i seen=0
 			while IFS= read -r line; do
 				# seules les lignes de fichier sont retenues (pas le résumé)
 				[[ ${line} == *FAILED* ]] || continue
 				problems+=("empreinte : ${line}")
 				failed=$((failed + 1))
+				seen=1
 			done <<<"${out}"
+			# sha256sum peut échouer sans écrire « FAILED » (fichier de sommes
+			# malformé, disque illisible) : le code seul fait alors foi.
+			if ((seen == 0)); then
+				problems+=("empreintes : sha256sum a échoué (code ${rc})")
+				failed=$((failed + 1))
+			fi
 		fi
 		checked=${claimed}
 	else
@@ -133,9 +141,9 @@ cmd_verify() {
 		ui_kv "statut" "${status}"
 		ui_kv "fichiers (manifeste)" "${files}"
 		if ((used_checksums == 1)); then
-			ui_kv "contrôle" "${checked} empreinte(s) SHA-256"
+			ui_kv "contrôle" "$(plural "${checked}" empreinte) SHA-256"
 		else
-			ui_kv "contrôle" "${checked} fichier(s) lus (échantillon)"
+			ui_kv "contrôle" "$(plural "${checked}" "fichier lu" "fichiers lus") (échantillon)"
 		fi
 		ui_kv "échecs" "${failed}"
 		if ((${#problems[@]} > 0)); then
@@ -150,5 +158,5 @@ cmd_verify() {
 		log_ok "snapshot ${id} vérifié"
 		return "${EX_OK}"
 	fi
-	die "${EX_VERIFY}" "vérification du snapshot ${id} en échec (${#problems[@]} problème(s))."
+	die "${EX_VERIFY}" "vérification du snapshot ${id} en échec ($(plural "${#problems[@]}" problème))."
 }

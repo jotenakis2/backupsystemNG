@@ -59,7 +59,7 @@ list_snapshots() {
 	fi
 
 	local id
-	printf '%-24s %-22s %-12s %-20s %s\n' "SNAPSHOT" "STATUT" "TAILLE" "PARTIES" "MARQUEUR"
+	printf '%-28s %-22s %-12s %-20s %s\n' "SNAPSHOT" "STATUT" "TAILLE" "PARTIES" "MARQUEUR"
 	for id in "${ids[@]}"; do
 		local size status parts mark="" display_status wcodes
 		size=$(snap_size_bytes "${id}") || size=0
@@ -75,7 +75,11 @@ list_snapshots() {
 		if [[ ${id} == "${latest}" ]]; then
 			mark="← latest"
 		fi
-		printf '%-24s %-22s %-12s %-20s %s\n' "${id}" "${display_status}" "$(fmt_bytes "${size}")" "${parts}" "${mark}"
+		# ui_pad mesure des caractères visibles : `printf '%-22s'` compterait des
+		# octets, et un statut accentué (« réussi ») décalerait la colonne.
+		printf '%s %s %s %s %s\n' \
+			"$(ui_pad "${id}" 28)" "$(ui_pad "${display_status}" 22)" \
+			"$(ui_pad "$(fmt_bytes "${size}")" 12)" "$(ui_pad "${parts}" 20)" "${mark}"
 	done
 	return "${EX_OK}"
 }
@@ -103,7 +107,9 @@ list_parts() {
 	local part
 	while IFS= read -r part; do
 		local size
-		size=$(du -s -B1 -- "${snap}/${part}" 2>/dev/null | awk '{ print $1 }') || size=0
+		# même mesure que le bilan (rsync --stats côté serveur) : un du local
+		# relirait tout le snapshot par le montage, et serait faux en ssh.
+		size=$(snap_size_bytes "$(snap_dir "${id}")/${part}") || size=0
 		ui_kv "${part}" "$(fmt_bytes "${size}")"
 	done < <(snap_parts "${id}")
 

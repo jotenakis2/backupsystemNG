@@ -19,7 +19,10 @@ _safe_rm_tree() {
 		rm -f -- "${rp}"
 		return 0
 	fi
-	rm -rf -- "${rp}"
+	# Une suppression de snapshot peut durer : indicateur obligatoire.
+	local rc=0
+	ui_run_with_spinner "suppression de $(basename -- "${rp}")" dest_rm_tree "${rp}" || rc=$?
+	return "${rc}"
 }
 
 # Journaux du dépôt dont le snapshot n'existe plus : un fichier par run, jamais
@@ -43,7 +46,7 @@ _prune_orphan_logs() {
 		fi
 	done
 	if ((n > 0)); then
-		log_info "${n} journal(aux) orphelin(s) supprimé(s) dans ${LOG_DIR}"
+		log_info "$(plural "${n}" "journal orphelin supprimé" "journaux orphelins supprimés") dans ${LOG_DIR}"
 	fi
 	return 0
 }
@@ -116,7 +119,7 @@ cmd_prune() {
 		ui_say "  à supprimer : ${id}"
 	done
 
-	if ! ui_confirm "Supprimer ${#doomed[@]} snapshot(s) de ${SNAP_ROOT} ?"; then
+	if ! ui_confirm "Supprimer $(plural "${#doomed[@]}" snapshot) de ${SNAP_ROOT} ?"; then
 		die "${EX_CANCELLED}" "élagage annulé."
 	fi
 
@@ -129,7 +132,11 @@ cmd_prune() {
 			ui_dry "suppression ${id}"
 			continue
 		fi
-		_safe_rm_tree "$(snap_dir "${id}")" "${SNAP_ROOT}"
+		# une suppression qui échoue ne doit pas tuer l'élagage en cours :
+		# le code d'erreur est rendu par la commande, pas par le piège ERR
+		local rrc=0
+		_safe_rm_tree "$(snap_dir "${id}")" "${SNAP_ROOT}" || rrc=$?
+		((rrc == 0)) || log_warn "suppression incomplète : ${id} (code ${rrc})"
 	done
 
 	# un lien latest cassé est réparé vers le snapshot le plus récent restant
@@ -137,7 +144,9 @@ cmd_prune() {
 	latest_target=$(readlink -f -- "${DEST_REPO}/latest" 2>/dev/null) || latest_target=""
 	if [[ -n ${latest_target} && ! -d ${latest_target} ]]; then
 		local newest=""
-		newest=$(snap_list | tail -n1) || newest=""
+		# snap_list trie lexicographiquement : avec des ids « …Z » et « …+0100 »
+		# mêlés, le dernier n'est pas forcément le plus récent.
+		newest=$(snap_latest) || newest=""
 		if [[ -n ${newest} ]]; then
 			snap_set_latest "${newest}"
 			log_info "lien latest repointé vers ${newest}"
@@ -148,10 +157,10 @@ cmd_prune() {
 
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		_prune_orphan_logs
-		log_ok "simulation : ${#doomed[@]} snapshot(s) seraient supprimés ($(fmt_bytes "${freed}"))"
+		log_ok "simulation : $(plural "${#doomed[@]}" snapshot) seraient supprimés ($(fmt_bytes "${freed}"))"
 		return "${EX_OK}"
 	fi
 	_prune_orphan_logs
-	log_ok "élagage terminé : ${#doomed[@]} snapshot(s), $(fmt_bytes "${freed}") récupérés"
+	log_ok "élagage terminé : $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") récupérés"
 	return "${EX_OK}"
 }

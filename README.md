@@ -35,6 +35,11 @@ mais avec un historique réel, des garde-fous et des tests.
 
 ## Installation
 
+`make install` installe le binaire, les modules, le gabarit de configuration,
+les scripts du serveur (`prepare-nas.sh`, `bsng-rmtree`), la **page de man** et
+la complétion zsh. `man backupsystem` donne les commandes, les options, les
+codes de sortie et le détail du transport.
+
 ```bash
 git clone <dépôt> backupsystemNG
 cd backupsystemNG
@@ -93,9 +98,9 @@ Options globales : `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
 │   ├── lock                # verrou flock
 │   └── logs/               # journaux des runs
 └── <hôte>/
-    ├── latest -> snapshots/2026-11-10T02-00-00Z
+    ├── latest -> snapshots/2026-11-10T03-00-00+0100
     └── snapshots/
-        └── 2026-11-10T02-00-00Z/
+        └── 2026-11-10T03-00-00+0100/
             ├── full/                 # racine complète
             ├── specific/home/        # un dossier par source
             ├── meta/                 # crontabs, paquets, services…
@@ -127,7 +132,8 @@ Points importants :
   lien symbolique).
 - `SOURCES` : les doublons sont ignorés, les sources imbriquées sont signalées
   (stockage redondant).
-- `EXCLUDE_FULL` / `EXCLUDE_HOME` : listes de motifs rsync, créées par `init`.
+- `EXCLUDE_FULL` / `EXCLUDE_SPECIFIC` : listes de motifs rsync, créées par `init`.
+  L'ancienne clé `EXCLUDE_HOME` reste lue comme alias (migration silencieuse).
   Les gabarits excluent d'office les caches reconstructibles : tout dossier dont
   le nom finit par `cache`/`Cache` (`*[Cc]ache/` couvre `.cache`, `GPUCache`,
   `Code Cache`, `ShaderCache`, `shadercache`, `startupCache`, `_cacache`,
@@ -143,7 +149,10 @@ Points importants :
   vraies données serait sauté) mais par leur **marqueur** : à chaque sauvegarde
   de la partie spécifique, `backup` exclut les `target/` qui portent un
   `CACHEDIR.TAG`, c'est-à-dire ceux que cargo a créés lui-même. Un `target/`
-  sans marqueur est sauvegardé normalement. Les runtimes installés
+  sans marqueur est sauvegardé normalement. Chaque répertoire écarté est nommé
+  dans le journal (`artefacts de compilation exclus (CACHEDIR.TAG) : 2
+  répertoires — code/app/target, code/lib/target`), pas seulement compté. Les
+  runtimes installés
   (`~/.rustup/toolchains/`, `~/.local/share/mise/installs/`) sont livrés
   **commentés** : décommenter pour les exclure, au prix d'un
   `rustup toolchain install` / `mise install` après restauration.
@@ -203,17 +212,194 @@ montage.
   boucle sur `stdin`).
 - Un snapshot interrompu (crash, coupure) n'a pas de manifeste : il est ignoré
   par `list`/`restore` et nettoyé au démarrage du prochain backup, verrou tenu.
+- Toute suppression d'arborescence (snapshot interrompu, `prune`, `delete`)
+  passe par `rm_tree`, en **parallèle** (`xargs -0 -P 8`) : sur un dépôt réseau
+  chaque entrée coûte deux allers-retours et NFS ne supprime pas en lot, donc
+  100 000 fichiers prennent des minutes en séquentiel. Huit flux en vol
+  attaquent la latence au lieu de l'additionner ; `/` et le chemin vide sont
+  refusés, et un `xargs` absent fait retomber sur `rm -rf`.
 - `--quiet` ne produit aucune sortie sur stdout (utilisable tel quel en cron ou
   dans une unité systemd).
 - Les erreurs vont sur **stderr**, les sorties machine (`--json`) restent pures
   sur stdout.
 - `UMASK=0077` par défaut : les sauvegardes peuvent contenir des secrets.
 
+## Recouvrement des sources : le code l'exclut, pas vous
+
+Quand `SOURCES` tombe sous `FULL_SOURCE` — le cas courant, `/home` sous `/` — la
+partie complète exclut automatiquement ces arbres (`--exclude=/home/*`) : sans
+cela, chaque fichier du home serait stocké deux fois dans le même snapshot.
+
+L'exclusion est **calculée** à partir de la configuration, pas tenue à la main
+dans `exclude-full.txt`, et elle s'applique **toujours** : un snapshot complet ne
+contient jamais les arbres d'une partie spécifique, quelles que soient les
+parties demandées. Le contenu d'un snapshot reste ainsi prévisible.
+
+Corollaire assumé : `backup --only full` ne sauvegarde rien de `/home`. Le run
+le dit — avertissement dans la sortie et `WARNINGS=` dans le manifeste — plutôt
+que de produire une sauvegarde complète sans fichiers utilisateur sans un mot.
+
+Le manifeste l'inscrit (`FULL_EXCLUDES=specific`), et `restore --part full`
+avertit que la partie est alors complémentaire : restaurer `full` seul donne un
+système sans `/home`.
+
+## Transport : le montage, ou rsync sur le serveur
+
+`DEST_TRANSPORT` décide **qui écrit les données**.
+
+| | `local` (défaut) | `ssh` |
+|---|---|---|
+| qui écrit | rsync sur cette machine, à travers `DESTINATION` | rsync lancé **sur le serveur** (`SSH_HOST`) |
+| propriétaire / groupe | une requête NFS par entrée, refusable (`chown`/`chgrp` en `EINVAL`) | appels système locaux du serveur |
+| `-A` | dépend du type de FS du montage | ACL POSIX du FS du serveur |
+| `-X` | `user.*` seulement, et en NFS 4.2 | `user.*` et `security.*` (le rsync distant est root) |
+| coût par fichier | plusieurs allers-retours réseau | le serveur écrit en local, le réseau ne porte que le flux |
+
+Le gain n'est pas théorique : sur un dépôt de dizaines de milliers de petits
+fichiers, le transport `local` paie un aller-retour **par attribut et par
+fichier**, là où `ssh` n'en paie aucun.
+
+```ini
+DEST_TRANSPORT="ssh"
+SSH_HOST="olivier@192.168.50.85"
+SSH_RSYNC_PATH="sudo rsync"    # root côté serveur : sans ça, pas de chown
+SSH_OPTS=""                     # ex. "-i /root/.ssh/backup"
+```
+
+`DESTINATION` reste nécessaire : manifestes, journaux, verrou, lien `latest` et
+vérification passent toujours par le chemin local. Au démarrage, le code compare
+l'**inode** du chemin le plus profond existant des deux côtés ; s'ils diffèrent
+(export d'un sous-arbre, NFSv3 : le client fabrique ses numéros à partir des
+file handles), il écrit un **jeton** dans `DESTINATION` et le relit par ssh —
+seul le contenu tranche. Si les deux vues ne désignent pas la même
+arborescence, le run s'arrête (code 3) au lieu d'écrire ailleurs en silence.
+
+Côté serveur, **deux** règles `sudoers` sont nécessaires — `prepare-nas.sh` les
+installe et les valide :
+
+```
+olivier ALL=(root) NOPASSWD: /usr/bin/rsync
+olivier ALL=(root) NOPASSWD: /usr/local/sbin/bsng-rmtree
+```
+La seconde sert à `prune`, `delete` et au nettoyage des snapshots interrompus :
+une suppression par NFS coûte deux allers-retours par entrée.
+
+`dest_check_transport` vérifie aussi que ce rsync distant répond à `--version`
+— en `BatchMode`, donc un mot de passe manquant échoue immédiatement.
+
+## Attributs étendus et ACL : ce qui survit selon la destination
+
+`-X` recopie les xattrs, `-A` les ACL POSIX. Les deux coûtent au moins un
+aller-retour par fichier sur un dépôt réseau, et tout n'est pas stockable
+partout — d'où deux règles distinctes.
+
+### `-A` : dépend du type de système de fichiers, jamais de la version
+
+| Destination | ACL POSIX |
+|---|---|
+| ext2/3/4, xfs, btrfs, tmpfs, jfs, ocfs2, gfs2 | oui |
+| zfs (selon activation des ACL) | souvent |
+| NFS v2 / v3 | non — protocole sans ACL |
+| NFSv4 (4.0, 4.1, 4.2) | non — NFSv4 transporte **son** modèle d'ACL (celui de Windows), que le client Linux ne traduit pas depuis POSIX |
+| CIFS / SMB | non — ACL Windows, pas POSIX |
+| vfat, exfat, ntfs-3g, sshfs, rclone, la plupart des FUSE | non |
+
+Sur NFS, le refus est **structurel** : aucune montée de version ne le débloque.
+`rsync -aA` sort alors en **code 23** (`set_acl_file_at: Operation not
+supported`) après avoir payé un aller-retour par fichier pour un refus.
+
+`-A` n'est donc **pas demandé par défaut** (`RSYNC_ARGS_FULL="-HXS"`) : sur un
+poste de bureau il n'y a rien à copier — 0 entrée avec ACL mesurée sur
+`/home`, `/etc`, `/srv`, `/opt`, `/var` d'une installation Arch ordinaire. Qui a
+réellement des ACL POSIX et une destination locale peut l'ajouter ; le code le
+retire alors automatiquement si la destination est réseau (`nfs`, `nfs4`,
+`cifs`, `smb3`, `smbfs`, `fuse.sshfs`, `fuse.rclone`), et la décision est écrite
+dans le journal.
+
+### `-X` : dépend du type **et**, pour NFS, de la version négociée
+
+| Destination | xattrs `user.*` |
+|---|---|
+| ext2/3/4, xfs, btrfs, tmpfs | oui |
+| NFS v2 / v3 | non — aucun protocole d'attributs nommés |
+| NFSv4.0 / 4.1 | non — les attributs nommés n'existent qu'en 4.2 |
+| NFSv4.2 | oui, si le serveur implémente RFC 8276, client Linux ≥ 5.9, fichier régulier dont on est propriétaire |
+| CIFS / SMB | variable (EAs côté serveur), souvent non |
+| vfat, exfat, sshfs, rclone | non |
+
+La différence de nature avec `-A` : ici la version compte, et **la capacité du
+serveur ne se découvre qu'à l'exécution**. Un montage 4.2 négocié sur un serveur
+sans attributs nommés échoue quand même ; rsync sort en code 23, que
+backupsystemNG traite comme un avertissement non bloquant
+(`success_warnings`) — la sauvegarde reste restaurable.
+
+`-X` n'est donc demandé que là où il peut aboutir : il est **retiré
+automatiquement** quand la destination est un montage NFS antérieur à 4.2
+(`vers=` lu dans les options du montage), ou un système qui ne stocke pas
+d'attributs (vfat, exfat, sshfs, rclone). Sur v3 et v4.0/4.1, c'est un
+aller-retour par fichier pour un `EOPNOTSUPP` garanti. La décision est écrite
+dans le journal.
+
+### SELinux : recalculer plutôt qu'archiver
+
+Sur une distribution étiquetée (Fedora, RHEL, CentOS), perdre l'étiquette
+`security.selinux` d'un fichier ne dégrade pas les permissions : il casse le
+service qui s'en sert. Le client NFS ne transporte pas `security.*`, même en
+4.2 — une sauvegarde vers un NAS perd donc les étiquettes, quelle que soit la
+version négociée.
+
+Les étiquettes ne sont **pas** archivées fichier par fichier : ce serait des
+centaines de milliers de lignes, et la politique sait les recalculer. Ce qui est
+archivé, c'est ce qu'elle ne sait pas reconstruire :
+
+```
+meta/selinux/status.txt     mode (getenforce), version de politique, date
+meta/selinux/semanage.txt   règles locales — fcontext personnalisés, booléens,
+                            ports étiquetés (semanage export, quelques lignes)
+```
+
+À la restauration, si la machine cible est étiquetée, backupsystemNG rappelle
+la commande de relabeling ; avec `SELINUX_RELABEL="true"` il exécute lui-même
+`restorecon -R` sur l'arborescence restaurée. Les règles locales ne sont jamais
+importées d'office : `semanage import` modifie la politique du système entier,
+c'est une décision d'administrateur.
+
+Pour une restauration de la partie `full` dans une racine système, il y a mieux
+que `restorecon` : poser le fichier `.autorelabel` à la racine de la cible. Au
+démarrage suivant, l'unité `selinux-autorelabel.service` relabelle tout le
+système **avec la politique de la cible** et ses propres `file_contexts` — alors
+qu'un `restorecon -R` lancé depuis la machine vivante applique *sa* politique.
+backupsystemNG le pose donc, mais seulement quand les conditions sont réunies :
+
+```
+la source était étiquetée        meta/selinux/status.txt présent dans le snapshot
+la cible est une racine système  elle porte etc/ et usr/
+ce n'est pas le système courant  une restauration dans / exige un geste manuel
+la cible sait le lire            usr/lib/systemd/system/selinux-autorelabel.service
+```
+
+Sinon il le dit : un marqueur posé sur une cible qui ne porte pas `policycoreutils`
+ne servirait à rien. En `--dry-run`, le marqueur est annoncé mais pas écrit.
+
+### Ce qui est enregistré même quand la copie ne peut pas le porter
+
+Les capacités de fichier (`setcap`) ne traversent pas un dépôt NFS. Elles sont
+donc relevées à part dans `meta/capabilities.txt`. Le parcours est borné aux
+emplacements où un exécutable peut vivre — système, `~/.local/bin`, `~/bin` et
+répertoires visibles de chaque compte, plus `CAP_ROOTS` — et jamais à l'arbre
+entier : `getcap -r /` ne termine pas en deux minutes là où cette liste prend
+un dixième de seconde. Les couches d'images de conteneurs et les caches sont
+exclus. Bornes d'origine :
+`/usr/bin`, `/usr/sbin`, `/usr/lib`, `/usr/libexec`, `/usr/local/bin`,
+`/usr/local/sbin`, `/bin`, `/sbin`, `/opt`. Les capacités relevées sont
+**rejouées automatiquement** à la fin d'une restauration `full`. `--no-capabilities` s'en passe.
+
 ## Codes de sortie
 
 | Code | Signification |
 |---|---|
 | 0 | succès |
+| 1 | échec inattendu (erreur interne, journal ou dépôt volatil) |
 | 2 | erreur d'usage |
 | 3 | configuration invalide |
 | 4 | préflight refusé (destination, montage, espace, source) |
@@ -268,7 +454,7 @@ Détails :
 
 ```bash
 sudo backupsystem verify                              # structure + lecture d'un échantillon
-sudo backupsystem verify --snapshot 2026-11-09T02-00-00Z
+sudo backupsystem verify --snapshot 2026-11-09T03-00-00+0100
 sudo backupsystem verify --checksums                  # toutes les empreintes SHA-256
 sudo backupsystem verify --checksums --sample 200     # 200 empreintes au hasard
 sudo backupsystem verify --json
@@ -313,7 +499,7 @@ Le service référence explicitement le binaire et le fichier de configuration
 utilisés au moment de l'installation. Pour un test sans toucher à systemd :
 `--unit-dir /tmp/units --no-systemctl`.
 
-La TUI (`backupsystem tui`, à venir) exposera ces mêmes actions dans un menu
+La TUI (`backupsystem tui`) expose ces mêmes actions dans un menu
 « Planification ».
 
 ## Limites connues
@@ -331,11 +517,29 @@ La TUI (`backupsystem tui`, à venir) exposera ces mêmes actions dans un menu
   (`setcap` sur l'arborescence restaurée, chemins préfixés par `--to`) ;
   `--no-capabilities` saute cette étape. L'archive `tar.zst` les conserve de son
   côté (`--acls --xattrs`), donc le chemin archive → restauration reste fidèle.
-- La partie **spécifique** ne copie pas les xattrs par défaut
-  (`RSYNC_ARGS_SPECIFIC="-aH"`, contre `-aHAXS` pour la partie complète) : ajouter
-  `X` (et `A` pour les ACL) si vous en dépendez. À noter, `config set` refuse
-  pour l'instant une valeur commençant par « - » : passer par `config edit`.
+- `-a`, `--delete`, `--numeric-ids` et `--stats` sont posés **par le code** : les
+  clés `RSYNC_ARGS_*` ne portent que les options supplémentaires (`-H` par défaut,
+  `-HXS` pour la partie complète). Ne pas y remettre `-a` — sans effet, mais
+  trompeur. La partie **spécifique** ne copie pas les xattrs (`-H` contre `-HXS`) :
+  ajouter `X` (et `A` pour les ACL) si vous en dépendez. À noter, `config set`
+  refuse pour l'instant une valeur commençant par « - » : passer par `config edit`.
 - La TUI exige `gum` et une police Nerd Font ; `--ascii` s'en passe.
+
+## Règle d'interface : toute action longue s'annonce
+
+Une opération qui peut durer plus d'une seconde **doit** afficher un indicateur
+d'activité (`ui_run_with_spinner`). Un terminal figé sans explication est un
+défaut, pas un détail : l'utilisateur ne peut pas distinguer « ça travaille » de
+« c'est cassé », et il finit par tuer le processus — ce qui, sur une
+sauvegarde, coûte le run entier.
+
+Sont donc enveloppés, entre autres : les transferts rsync, le relevé des
+exclusions, le calcul des empreintes, le relevé des capacités, la suppression
+d'un snapshot, l'archivage et la restauration.
+
+Et l'indicateur ne doit jamais mentir : un transfert dédupliqué ne circule
+presque pas en octets, il affiche donc le nombre d'entrées traitées ; quand les
+octets restent à zéro, la colonne débit le dit explicitement (« liens »).
 
 ## Développement
 

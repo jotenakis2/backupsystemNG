@@ -7,6 +7,19 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
 
+# Écrit une clé directement dans le fichier : depuis que `config set` valide la
+# valeur avant de l'écrire, il refuse ce que ces cas veulent tester (le refus au
+# moment du run, sur un fichier déjà cassé).
+conf_put() {
+	local key=$1 value=$2
+	KEY="${key}" VAL="${value}" awk '
+		BEGIN { k = ENVIRON["KEY"]; v = ENVIRON["VAL"]; done = 0 }
+		$0 ~ "^[[:space:]]*" k "=" { printf "%s=\"%s\"\n", k, v; done = 1; next }
+		{ print }
+		END { if (!done) printf "%s=\"%s\"\n", k, v }
+	' "${CONF}" >"${CONF}.tmp" && mv -f -- "${CONF}.tmp" "${CONF}"
+}
+
 # --- caches semés dans la partie complète ---------------------------------
 mkdir -p -- "${ROOT_SRC}/var/cache/pkg" "${ROOT_SRC}/opt/app/GPUCache" "${ROOT_SRC}/opt/app/Code Cache/js"
 printf 'cache\n' >"${ROOT_SRC}/var/cache/pkg/a"
@@ -73,6 +86,11 @@ assert_missing "${SPEC}/alice/code/app/target/debug/deps/app.o"
 assert_missing "${SPEC}/alice/code/app/target/CACHEDIR.TAG"
 # un target non marqué n'est PAS un artefact de compilation : il reste
 assert_exists "${SPEC}/alice/Documents/target/budget.txt"
+# le message nomme ce qui est écarté : un compte seul ne dit pas quoi
+assert_contains "artefacts de compilation exclus (CACHEDIR.TAG) : 1 répertoire — alice/code/app/target" "${OUTPUT}" "répertoire écarté nommé dans le journal"
+if [[ ${OUTPUT} == *'(s)'* ]]; then
+	fail "un message contient encore « (s) » : ${OUTPUT}"
+fi
 # podman : les couches d'images partent, les volumes et l'index restent
 assert_missing "${SPEC}/alice/.local/share/containers/storage/overlay/abc/diff/f"
 assert_exists "${SPEC}/alice/.local/share/containers/storage/db.sql"
@@ -106,7 +124,7 @@ assert_missing "${SNAPS}/${id2}/specific${HOME_SRC}/alice/app/GPUCache/f"
 assert_missing "${SNAPS}/${id2}/specific${HOME_SRC}/alice/.local/share/containers/storage/overlay/abc/diff/f"
 
 # une valeur douteuse ne doit pas « éteindre » le réglage en silence
-bsng config set EXCLUDE_BUILD_DIRS peut-etre >/dev/null
+conf_put EXCLUDE_BUILD_DIRS "peut-etre"
 run_capture bsng config check
 assert_eq "3" "${RC}" "EXCLUDE_BUILD_DIRS invalide => code 3"
 

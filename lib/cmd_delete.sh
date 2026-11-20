@@ -27,7 +27,10 @@ _delete_entries() {
 	local entry
 	while IFS= read -r entry; do
 		[[ -n ${entry} ]] || continue
-		_safe_rm_tree "${entry}" "${dir}"
+		# un échec est rendu à l'appelant, il ne tue pas la boucle (piège ERR)
+		local rrc=0
+		_safe_rm_tree "${entry}" "${dir}" || rrc=$?
+		((rrc == 0)) || log_warn "suppression incomplète : ${entry} (code ${rrc})"
 	done < <(find "${dir}" -mindepth 1 -maxdepth 1)
 }
 
@@ -50,7 +53,7 @@ delete_part() {
 		ui_info "aucun snapshot"
 		return 0
 	fi
-	ui_info "suppression de la partie '${part}' dans ${#ids[@]} snapshot(s)"
+	ui_info "suppression de la partie '${part}' dans $(plural "${#ids[@]}" snapshot)"
 	ui_confirm "Supprimer la partie '${part}' de tous les snapshots ?" || die "${EX_CANCELLED}" "suppression annulée."
 	local id
 	for id in "${ids[@]}"; do
@@ -60,7 +63,9 @@ delete_part() {
 			if ((${OPT_DRY_RUN:-0} != 0)); then
 				ui_dry "rm -rf ${target}"
 			else
-				_safe_rm_tree "${target}" "${SNAP_ROOT}"
+				local rrc=0
+				_safe_rm_tree "${target}" "${SNAP_ROOT}" || rrc=$?
+				((rrc == 0)) || die "${EX_BACKUP}" "suppression impossible : ${target} (code ${rrc})"
 			fi
 		fi
 	done
@@ -114,13 +119,35 @@ delete_config() {
 		ui_info "aucune configuration"
 		return 0
 	}
-	ui_info "suppression des fichiers de configuration dans ${dir}"
-	ui_confirm "Supprimer la configuration de ${BSNG_APP} ?" || die "${EX_CANCELLED}" "suppression annulée."
-	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "vider ${dir}"
+	# On ne vide pas un répertoire : on retire les fichiers de l'outil. --config
+	# est global et libre ; « delete config » sur /etc/foo.conf vidait /etc.
+	if _delete_critical_path "${dir}"; then
+		die "${EX_USAGE}" "répertoire système, suppression refusée : ${dir}"
+	fi
+	local -a known=()
+	local name
+	for name in "$(basename -- "$(config_file_path)")" \
+		backupsystemNG.conf exclude-full.txt exclude-specific.txt exclude-home.txt mail.conf; do
+		[[ -f ${dir}/${name} ]] || continue
+		in_array "${name}" "${known[@]}" || known+=("${name}")
+	done
+	if ((${#known[@]} == 0)); then
+		ui_info "aucun fichier de ${BSNG_APP} dans ${dir}"
 		return 0
 	fi
-	_delete_entries "${dir}"
+	ui_info "suppression de $(plural "${#known[@]}" "fichier" "fichiers") de configuration dans ${dir}"
+	ui_confirm "Supprimer la configuration de ${BSNG_APP} ?" || die "${EX_CANCELLED}" "suppression annulée."
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		ui_dry "suppression de ${known[*]}"
+		return 0
+	fi
+	for name in "${known[@]}"; do
+		rc=0
+		_safe_rm_tree "${dir}/${name}" "${dir}" || rc=$?
+		((rc == 0)) || die "${EX_BACKUP}" "suppression impossible : ${dir}/${name}"
+	done
+	# le répertoire n'est retiré que s'il est vide (il peut contenir autre chose)
+	rmdir -- "${dir}" 2>/dev/null || true
 	log_ok "configuration supprimée"
 }
 

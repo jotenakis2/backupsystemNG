@@ -17,12 +17,173 @@ _doc_row() {
 	esac
 }
 
+# Un chemin est-il couvert par une des entrées d'une liste d'exclusion rsync ?
+# Les motifs sont évalués simplement : '*' ne traverse pas '/', '**' si. Un
+# motif non convertible est considéré comme excluant (prudence : on ne veut pas
+# alerter à tort sur un instantané que l'utilisateur a déjà écarté).
+_excl_match() {
+	local rel=$1 file=$2 line pat re
+	# on compare des chemins relatifs homogènes : sans « / » initial
+	rel=${rel#/}
+	[[ -r ${file} ]] || return 1
+	while IFS= read -r line; do
+		line=${line%%#*}
+		line=${line#"${line%%[![:space:]]*}"}
+		line=${line%"${line##*[![:space:]]}"}
+		[[ -n ${line} ]] || continue
+		# motif ancré : on compare au chemin relatif à la racine du transfert
+		pat=${line#/}
+		pat=${pat%/}
+		# « /.snapshots/* » écarte tout le contenu : le dossier lui-même n'est
+		# pas copié. Sans cette règle, doctor signalerait un instantané déjà exclu.
+		[[ ${pat} == "${rel}/*" || ${pat} == "${rel}/**" ]] && return 0
+		if [[ ${pat} == *"*"* ]]; then
+			re=${pat//./\\.}
+			re=${re//\*\*/.*}
+			re=${re//\*/[^/]*}
+			[[ ${rel} =~ ^${re}(/|$) ]] && return 0
+		else
+			[[ ${rel} == "${pat}" || ${rel} == "${pat}"/* ]] && return 0
+		fi
+	done <"${file}"
+	return 1
+}
+
+# Un chemin est-il l'une des sources (partie spécifique) ou sous l'une d'elles ?
+_is_source_tree() {
+	local abs=$1 src
+	for src in ${CFG[SOURCES]:-}; do
+		src=${src%/}
+		[[ ${abs} == "${src}" || ${abs} == "${src}"/* ]] && return 0
+	done
+	return 1
+}
+
+# Sous-volumes btrfs sous la source complète : les instantanés (snapper,
+# timeshift, création manuelle) sont des sous-volumes. Sauvegardés, ils coûtent
+# des heures et de l'espace ; il faut les exclure explicitement, et le dire.
+# Chaîne ssh complète, testée étape par étape. Un run qui échoue à
+# l'authentification, au sudo distant ou à la traduction de chemin ne doit pas
+# se découvrir au moment de la sauvegarde.
+_doc_ssh_chain() {
+	if [[ $(dest_transport) != ssh ]]; then
+	_doc_row OK "transport" "local (aucun ssh requis)"
+		return 0
+	fi
+	if ! have_cmd ssh; then
+		_doc_row FAIL "transport ssh" "commande ssh absente"
+		return 0
+	fi
+	local err out
+	err=$(mktemp)
+	if ! dest_rsh true 2>"${err}"; then
+		_doc_row FAIL "transport ssh" "connexion refusée : $(tr '\n' ' ' <"${err}" | cut -c1-120)"
+		rm -f -- "${err}"
+		return 0
+	fi
+	_doc_row OK "transport ssh · connexion" "${CFG[SSH_HOST]} joignable"
+
+	if ! dest_rsh "$(dest_rsync_path)" --version >/dev/null 2>&1; then
+		_doc_row FAIL "transport ssh · rsync" "refusé sur ${CFG[SSH_HOST]} (règle sudo NOPASSWD ?)"
+	else
+		_doc_row OK "transport ssh · rsync" "disponible en root"
+	fi
+
+	local remote l r
+	remote=$(dest_path "${DEST_REPO}")
+	if out=$(dest_rsh stat -c %i -- "${remote}" 2>"${err}"); then
+		r=$(printf '%s\n' "${out}" | awk 'NF { v = $1 } END { print v }')
+		l=$(stat -c %i -- "${DEST_REPO}" 2>/dev/null) || l=""
+		if [[ -n ${r} && -n ${l} && ${r} != "${l}" ]]; then
+			_doc_row FAIL "transport ssh · chemin" "${remote} (${r}) et ${DEST_REPO} (${l}) : pas la même arborescence"
+		elif [[ -z ${r} ]]; then
+			_doc_row FAIL "transport ssh · chemin" "${remote} invisible pour ${CFG[SSH_HOST]}"
+		else
+			_doc_row OK "transport ssh · chemin" "${remote} (inode ${r})"
+		fi
+	else
+		_doc_row FAIL "chemin distant" "${remote} inaccessible : $(tr '\n' ' ' <"${err}" | cut -c1-120)"
+	fi
+	rm -f -- "${err}"
+
+	# L'assistant de suppression : sans lui, une suppression de snapshot repasse
+	# par NFS et prend des heures. Il refuse un chemin vide (code 2) : c'est la
+	# réponse attendue, et la preuve que le sudo distant fonctionne.
+	if have_cmd ssh; then
+		if dest_rsh sudo -n /usr/local/sbin/bsng-rmtree >/dev/null 2>&1; then
+			_doc_row OK "suppression distante" "bsng-rmtree disponible en root"
+		else
+			local rc=0
+			dest_rsh sudo -n /usr/local/sbin/bsng-rmtree >/dev/null 2>&1 || rc=$?
+			if ((rc == 2)); then
+				_doc_row OK "transport ssh · suppression" "bsng-rmtree disponible"
+			else
+				_doc_row WARN "transport ssh · suppression" "bsng-rmtree absent ou non autorisé : les suppressions passeront par NFS"
+			fi
+		fi
+	fi
+	return 0
+}
+
+_doc_btrfs_snapshots() {
+	local src=${CFG[FULL_SOURCE]:-/}
+	[[ -n ${src} ]] || return 0
+	[[ $(stat -f -c %T -- "${src}" 2>/dev/null) == btrfs ]] || return 0
+	if ! have_cmd btrfs; then
+		_doc_row WARN "sous-volumes btrfs" "btrfs-progs absent : instantanés non listables"
+		return 0
+	fi
+	local mnt list
+	mnt=$(findmnt -n -o TARGET -T "${src}" 2>/dev/null) || mnt=""
+	[[ -n ${mnt} ]] || return 0
+	if ! list=$(btrfs subvolume list -- "${mnt}" 2>/dev/null); then
+		_doc_row WARN "sous-volumes btrfs" "liste illisible (droits root requis)"
+		return 0
+	fi
+	local -a pending=()
+	local path abs rel fsroot mntsrc
+	fsroot=$(findmnt -n -o FSROOT -T "${src}" 2>/dev/null) || fsroot=""
+	fsroot=${fsroot%/}
+	mntsrc=$(findmnt -n -o TARGET -T "${src}" 2>/dev/null) || mntsrc=""
+	while IFS= read -r path; do
+		[[ -n ${path} ]] || continue
+		# « btrfs subvolume list » donne des chemins depuis la RACINE du système
+		# de fichiers (« @ », « @home »), pas depuis le montage. Sans la
+		# traduction, /@home serait annoncé comme un instantané de /.
+		# findmnt donne « /@ » (avec la barre), btrfs liste « @home » (sans) :
+		# les deux formes doivent être ramenées à la même.
+		local pre=${fsroot#/}
+		if [[ -n ${pre} ]]; then
+			[[ ${path} == "${pre}" || ${path} == "${pre}"/* ]] || continue
+			rel=${path#"${pre}"}
+		else
+			rel="/${path#/}"
+		fi
+		[[ -z ${rel} || ${rel} == / ]] && continue
+		[[ ${rel} == /* ]] || rel="/${rel}"
+		abs="${src%/}${rel}"
+		# un sous-volume monté ailleurs n'est pas dans ce parcours
+		[[ -n ${mntsrc} && $(findmnt -n -o TARGET -T "${abs}" 2>/dev/null) == "${mntsrc}" ]] || continue
+		# hors du périmètre sauvegardé : rien à dire
+		[[ ${src} == / || ${abs} == "${src%/}"/* ]] || continue
+		_is_source_tree "${abs}" && continue
+		_excl_match "${abs#"${src%/}"}" "${CFG[EXCLUDE_FULL]:-}" && continue
+		pending+=("${abs}")
+	done < <(printf '%s\n' "${list}" | sed -n 's/.* path //p')
+	if ((${#pending[@]} == 0)); then
+		_doc_row OK "instantanés btrfs" "sous-volumes hors périmètre ou déjà exclus"
+	else
+		_doc_row WARN "instantanés btrfs" "$(plural "${#pending[@]}" "sous-volume non exclu") : ${pending[*]} — ajoutez-les à ${CFG[EXCLUDE_FULL]:-la liste de la configuration}, sinon ils sont sauvegardés en entier"
+	fi
+}
+
 _doc_print() {
 	local level=$1 label=$2 detail=$3
 	case ${level} in
-	OK) printf '%s[ OK ]%s %s %s\n' "${C_GREEN}" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
-	WARN) printf '%s[WARN]%s %s %s\n' "${C_YELLOW}" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
-	FAIL) printf '%s[FAIL]%s %s %s\n' "${C_RED}" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
+	# même étiquette que le reste de l'outil : la couleur verte porte le verdict
+	OK) printf '%s%s%s %s %s\n' "${C_GREEN}" "$(ui_tag_pad INFO)" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
+	WARN) printf '%s%s%s %s %s\n' "${C_YELLOW}" "$(ui_tag_pad WARN)" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
+	FAIL) printf '%s%s%s %s %s\n' "${C_RED}" "$(ui_tag_pad ERROR)" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
 	esac
 }
 
@@ -39,7 +200,7 @@ cmd_doctor() {
 		_doc_row OK "dépendances" "${#required[@]} commandes présentes"
 	fi
 
-	if ((${BASH_VERSINFO[0]} >= 5)); then
+	if ((BASH_VERSINFO[0] >= 5)); then
 		_doc_row OK "bash" "${BASH_VERSION}"
 	else
 		_doc_row FAIL "bash" "${BASH_VERSION} : version 5 minimum requise"
@@ -76,7 +237,7 @@ cmd_doctor() {
 	fi
 
 	if [[ -n ${CFG[DESTINATION]:-} ]]; then
-		ctx_load
+		ctx_load soft
 		local dest=${DEST_RAW}
 		if [[ -d ${dest} ]]; then
 			_doc_row OK "destination" "${dest}"
@@ -131,16 +292,26 @@ cmd_doctor() {
 		else
 			_doc_row WARN "exclusions full" "absentes : ${CFG[EXCLUDE_FULL]}"
 		fi
-		[[ -f ${CFG[EXCLUDE_HOME]} ]] && _doc_row OK "exclusions specific" "${CFG[EXCLUDE_HOME]}" || _doc_row WARN "exclusions specific" "absentes : ${CFG[EXCLUDE_HOME]}"
+		if [[ -f ${CFG[EXCLUDE_SPECIFIC]} ]]; then
+			_doc_row OK "exclusions specific" "${CFG[EXCLUDE_SPECIFIC]}"
+		else
+			_doc_row WARN "exclusions specific" "absentes : ${CFG[EXCLUDE_SPECIFIC]}"
+		fi
 
 		local -a srcs=()
 		mapfile -t srcs < <(config_sources)
-		local src
+		local src label
+		# une seule source = « source spécifique », plusieurs = « sources spécifiques »
+		if ((${#srcs[@]} > 1)); then
+			label="sources spécifiques"
+		else
+			label="source spécifique"
+		fi
 		for src in "${srcs[@]}"; do
 			if [[ -d ${src} ]]; then
-				_doc_row OK "source" "${src}"
+				_doc_row OK "${label}" "${src}"
 			else
-				_doc_row FAIL "source" "absente : ${src}"
+				_doc_row FAIL "${label}" "absente : ${src}"
 			fi
 		done
 
@@ -197,6 +368,9 @@ cmd_doctor() {
 		fi
 	fi
 
+	_doc_ssh_chain
+	_doc_btrfs_snapshots
+
 	if ((${OPT_JSON:-0} != 0)); then
 		printf '{"fails":%s,"warns":%s,"checks":[' "${DOC_FAILS}" "${DOC_WARNS}"
 		local first=1 row level label detail
@@ -214,7 +388,7 @@ cmd_doctor() {
 			IFS=$'\x1f' read -r level label detail <<<"${row}"
 			_doc_print "${level}" "${label}" "${detail}"
 		done
-		printf '\n%s contrôle(s) en échec, %s avertissement(s).\n' "${DOC_FAILS}" "${DOC_WARNS}"
+		printf '\n%s en échec, %s.\n' "$(plural "${DOC_FAILS}" contrôle)" "$(plural "${DOC_WARNS}" avertissement)"
 	fi
 
 	if ((DOC_FAILS > 0)); then

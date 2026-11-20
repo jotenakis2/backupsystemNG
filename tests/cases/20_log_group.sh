@@ -18,6 +18,19 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
 
+# Écrit une clé directement dans le fichier : depuis que `config set` valide la
+# valeur avant de l'écrire, il refuse ce que ces cas veulent tester (le refus au
+# moment du run, sur un fichier déjà cassé).
+conf_put() {
+	local key=$1 value=$2
+	KEY="${key}" VAL="${value}" awk '
+		BEGIN { k = ENVIRON["KEY"]; v = ENVIRON["VAL"]; done = 0 }
+		$0 ~ "^[[:space:]]*" k "=" { printf "%s=\"%s\"\n", k, v; done = 1; next }
+		{ print }
+		END { if (!done) printf "%s=\"%s\"\n", k, v }
+	' "${CONF}" >"${CONF}.tmp" && mv -f -- "${CONF}.tmp" "${CONF}"
+}
+
 # groupe secondaire si possible, sinon le groupe principal
 group=$(id -Gn | tr ' ' '\n' | sed -n '2p')
 [[ -n ${group} ]] || group=$(id -gn)
@@ -31,7 +44,7 @@ assert_exists "${plain}"
 assert_eq "600" "$(stat -c %a "${plain}")" "journal sans LOG_GROUP : mode 600 attendu"
 
 # --- 2. groupe inconnu : configuration refusée --------------------------------
-"${BSNG_BIN}" --no-color --config "${CONF}" config set LOG_GROUP "groupe-inexistant-xyz" >/dev/null
+conf_put LOG_GROUP "groupe-inexistant-xyz" >/dev/null
 run_capture "${BSNG_BIN}" --no-color --config "${CONF}" config check
 assert_eq "3" "${RC}" "groupe inconnu : code 3 attendu"
 assert_contains "groupe inconnu" "${OUTPUT}" "groupe inconnu : message attendu"
@@ -48,14 +61,27 @@ newlog=$(find "${LOG_DIR}" -name '*.log' -printf '%T@ %p\n' | sort -rn | head -1
 [[ ${newlog} != "${plain}" ]] || fail "second backup : aucun journal neuf"
 assert_eq "640" "$(stat -c %a "${newlog}")" "journal avec LOG_GROUP : mode 640 attendu"
 assert_eq "${group}" "$(stat -c %G "${newlog}")" "journal avec LOG_GROUP : groupe attendu"
+# la traversée compte autant que le fichier : .backupsystem en 700 root
+# bloquait la lecture même avec logs/ en 2750
+assert_eq "2750" "$(stat -c %a "${DEST}/.backupsystem")" ".backupsystem : 2750 attendu (traversée)"
+assert_eq "${group}" "$(stat -c %G "${DEST}/.backupsystem")" ".backupsystem : groupe attendu"
 assert_eq "2750" "$(stat -c %a "${LOG_DIR}")" "répertoire des journaux : 2750 attendu"
 assert_eq "${group}" "$(stat -c %G "${LOG_DIR}")" "répertoire des journaux : groupe attendu"
 
 snap=$(find "${DEST}" -mindepth 3 -maxdepth 3 -type d -path '*/snapshots/*' -printf '%T@ %p/\n' | sort -rn | head -1 | cut -d' ' -f2-)
+assert_eq "2750" "$(stat -c %a "${snap}")" "dossier du snapshot : 2750 attendu (traversée)"
 copy="${snap}logs/backup.log"
 assert_exists "${copy}"
 assert_eq "640" "$(stat -c %a "${copy}")" "copie dans le snapshot : mode 640 attendu"
 assert_eq "${group}" "$(stat -c %G "${copy}")" "copie dans le snapshot : groupe attendu"
+
+# les manifestes portent l'état du run : ils sont partagés comme les journaux,
+# sinon lire un snapshot exige sudo alors que son journal est lisible
+for m in manifest.env manifest.json; do
+	assert_exists "${snap}${m}"
+	assert_eq "640" "$(stat -c %a "${snap}${m}")" "${m} : mode 640 attendu"
+	assert_eq "${group}" "$(stat -c %G "${snap}${m}")" "${m} : groupe attendu"
+done
 
 # --- 4. retour à vide : les journaux suivants redeviennent privés -------------
 "${BSNG_BIN}" --no-color --config "${CONF}" config set LOG_GROUP "" >/dev/null

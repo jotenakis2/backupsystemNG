@@ -33,9 +33,32 @@ assert_eq "2026-11-10" "$(snap_day 2026-11-10T02-00-00Z)" "jour"
 assert_eq "2026-11" "$(snap_month 2026-11-10T02-00-00Z)" "mois"
 is_snap_id "2026-11-10T02-00-00Z" || fail "id standard refusé"
 is_snap_id "2026-11-10T02-00-00Z-tag" || fail "id avec tag refusé"
+# identifiants locaux (format courant) : heure locale + décalage compact
+is_snap_id "2026-11-10T03-00-00+0100" || fail "id local refusé"
+is_snap_id "2026-07-10T03-00-00+0200-tag" || fail "id local avec tag refusé"
+is_snap_id "2026-11-10T03-00-00+0100-2" || fail "id local avec suffixe anti-collision refusé"
+if is_snap_id "2026-11-10T02-00-00"; then
+	fail "un id sans fuseau ne doit pas être accepté"
+fi
+# snap_ts produit ce format local, décalage compris
+ts=$(snap_ts)
+case ${ts} in
+*[+-][0-9][0-9][0-9][0-9]) ;;
+*) fail "snap_ts sans décalage horaire : ${ts}" ;;
+esac
+is_snap_id "${ts}" || fail "snap_ts ne produit pas un id recevable : ${ts}"
 if is_snap_id "latest"; then
 	fail "latest ne doit pas être un id de snapshot"
 fi
+
+# --- accords : jamais « (s) » ---------------------------------------------
+assert_eq "0 répertoire" "$(plural 0 répertoire)" "zéro reste au singulier"
+assert_eq "1 répertoire" "$(plural 1 répertoire)" "un : singulier"
+assert_eq "2 répertoires" "$(plural 2 répertoire)" "deux : pluriel régulier"
+assert_eq "3 journaux" "$(plural 3 journal journaux)" "pluriel irrégulier"
+assert_eq "1 journal" "$(plural 1 journal journaux)" "irrégulier au singulier"
+assert_eq "2 entrées relevées" "$(plural 2 "entrée relevée" "entrées relevées")" "groupe accordé au pluriel"
+assert_eq "1 entrée relevée" "$(plural 1 "entrée relevée" "entrées relevées")" "groupe accordé au singulier"
 
 # --- chemins --------------------------------------------------------------
 assert_eq "/a/b" "$(abspath /a/./b)" "normalisation"

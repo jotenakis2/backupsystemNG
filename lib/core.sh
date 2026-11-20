@@ -44,10 +44,17 @@ log_share() {
 # Journalisation : console (sauf --quiet) + fichier (si ouvert).
 log_open() {
 	local file=$1
-	BSNG_LOG_FILE=${file}
 	local dir=${file%/*}
-	mkdir -p -- "${dir}"
-	: >>"${file}"
+	# Même règle que _log_file : un journal qu'on ne peut pas créer (dépôt
+	# démonté, droits) ne doit pas tuer le run — sinon la sauvegarde meurt sur
+	# EX_FAIL au lieu du code documenté.
+	if ! { mkdir -p -- "${dir}" 2>/dev/null && : >>"${file}" 2>/dev/null; }; then
+		printf '[WARN] journal inécrivable : %s — la suite ne va que sur la sortie standard\n' \
+			"${file}" >&2
+		BSNG_LOG_FILE=""
+		return 0
+	fi
+	BSNG_LOG_FILE=${file}
 	log_share "${dir}" "${file}"
 }
 
@@ -62,18 +69,32 @@ log_close() {
 # snapshot à la fin.
 bsng_run_dir() {
 	local -a candidates=(/tmp/backupsystem)
-	# En test, les fichiers volatils vont dans TMPDIR : ils ne doivent pas
-	# apparaître à côté de ceux d'un vrai run root (/tmp/backupsystem), sinon
-	# « le plus récent » ne désigne plus le run en cours.
+	# En test, un répertoire distinct : /tmp/backupsystem appartient au run réel
+	# (root:logbkp 2710) et un test non privilégié n'y écrit pas. Il y écrivait
+	# pourtant — TMPDIR valant /tmp — et 18_spinner échouait dès qu'un vrai run
+	# avait laissé ce répertoire derrière lui.
 	if [[ ${BSNG_TESTING:-0} == 1 ]]; then
-		candidates=("${TMPDIR:-/tmp}/backupsystem")
+		candidates=("${TMPDIR:-/tmp}/backupsystem-test" "/tmp/backupsystem-test-${UID}")
 	fi
-	local dir
+	local dir owner
 	for dir in "${candidates[@]}"; do
+		# Un répertoire prévisible en /tmp, écrit par root : si un autre compte l'a
+		# créé, il peut y placer des liens symboliques dont le nom est l'identifiant
+		# du run (prévisible à la seconde) et faire tronquer un fichier par root.
+		# On refuse donc un répertoire qui n'est pas le nôtre, ou un lien.
+		if [[ -L ${dir} ]]; then
+			continue
+		fi
+		if [[ -d ${dir} ]]; then
+			owner=$(stat -c %u -- "${dir}" 2>/dev/null) || owner=""
+			if [[ ${owner} != "${EUID}" ]]; then
+				continue
+			fi
+		fi
 		if mkdir -p -- "${dir}" 2>/dev/null; then
 			# les libellés contiennent des chemins : répertoire privé
 			chmod 700 -- "${dir}" 2>/dev/null || true
-			if [[ -w ${dir} ]]; then
+			if [[ -w ${dir} && ! -L ${dir} ]]; then
 				printf '%s\n' "${dir}"
 				return 0
 			fi
@@ -91,9 +112,13 @@ proc_descendants() {
 		pid=${queue[0]}
 		queue=("${queue[@]:1}")
 		out+=("${pid}")
-		for child in $(cat "/proc/${pid}/task/${pid}/children" 2>/dev/null); do
+		local child
+		while read -r child; do
+			[[ -n ${child} ]] || continue
 			queue+=("${child}")
-		done
+		# « cat » d'abord : une redirection directe sur un /proc disparu écrit une
+		# erreur que l'on ne peut pas rediriger (elle précède la commande)
+		done < <(cat -- "/proc/${pid}/task/${pid}/children" 2>/dev/null | tr ' ' '\n')
 	done
 	printf '%s\n' "${out[@]}"
 }
@@ -140,6 +165,15 @@ log_info() {
 	_log_file INFO "$@"
 	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
 		ui_info "$@"
+	fi
+}
+
+# Titre : pas d'étiquette, il ouvre un bloc de contexte (démarrage d'un run,
+# début d'un récapitulatif). Il reste journalisé, avec le niveau TITLE.
+log_title() {
+	_log_file TITLE "$@"
+	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
+		ui_say "$*"
 	fi
 }
 
@@ -239,7 +273,11 @@ run_cmd() {
 		# Codes attendus : liste séparée par des virgules (ex. « 23,24 » pour
 		# rsync, dont 23/24 signalent un transfert partiel, pas un échec).
 		if [[ ,${RUN_CMD_EXPECTED_RC:-}, == *,"${rc}",* ]]; then
-			log_warn "${desc} : code ${rc} attendu (non bloquant)"
+			# Certains appelants (rsync) tirent de ce code un message précis avec
+			# le détail qui compte ; l'annoncer ici doublerait la même information.
+			if [[ ${RUN_CMD_QUIET_EXPECTED:-0} != 1 ]]; then
+				log_warn "${desc} : code ${rc} attendu (non bloquant)"
+			fi
 		else
 			log_error "${desc} a échoué (code ${rc})"
 		fi

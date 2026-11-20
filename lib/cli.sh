@@ -9,7 +9,7 @@ declare -a ARGS=()
 # Extrait la valeur d'une option qui prend un argument.
 _need_value() {
 	local opt=$1 remaining=$2
-	if ((${remaining} < 2)); then
+	if ((remaining < 2)); then
 		die "${EX_USAGE}" "l'option ${opt} attend un argument."
 	fi
 }
@@ -365,6 +365,11 @@ parse_args() {
 			shift 2
 			;;
 		-*)
+			# Cas fréquent et muet : une VALEUR qui commence par '-', comme des
+			# options rsync. Le message doit dire la sortie, pas seulement l'erreur.
+			if ((${#pos[@]} >= 3)) && [[ ${pos[0]} == config && ${pos[1]} == set ]]; then
+				die "${EX_USAGE}" "valeur de ${pos[2]} refusée : elle commence par '-'. Placez -- avant elle : ${BSNG_APP} config set -- ${pos[2]} \"…\""
+			fi
 			die "${EX_USAGE}" "option inconnue : ${arg} (voir --help ; les options de l'ancienne CLI ont été retirées, migrer vers les commandes modernes)"
 			;;
 		*)
@@ -468,7 +473,7 @@ COMMANDES
   verify      contrôle l'intégrité d'un snapshot
   schedule    génère et installe les timers systemd (système, root)
   doctor      vérifie l'installation et la destination
-  config      affiche / vérifie / modifie la configuration
+  config      affiche / vérifie / modifie la configuration (help <clé> : type et valeurs)
   tui         interface interactive (Gum, glyphes Nerd Font)
   version     affiche la version
   help        affiche cette aide

@@ -20,11 +20,21 @@ assert_contains "|" "${OUTPUT}" "frame ASCII en locale C"
 # de caractères dans un glob, donc à quoter), UNE frame quelconque (braille en
 # UTF-8, ASCII sinon), puis le libellé. La simple présence du libellé ne prouve
 # rien : le message de journal le contient aussi, sans frame.
+# ESC[K termine chaque ligne d'avancement : c'est ce qui distingue le rendu
+# terminal du rendu muet, sans dépendre des chemins affichés.
+ESC_K=$(printf '\033')[K
+
 spinner_seen() {
-	local out=$1
-	# crochets échappés : dans un glob, « [INFO] » serait une classe de caractères
-	local pat='\[INFO\] ? sauvegarde spécifique'
-	[[ ${out} == *${pat}* ]]
+	local out=$1 esc f
+	# ESC construit par printf : aucune séquence d échappement à écrire en
+	# dur dans le fichier (deux niveaux de citation s y perdent).
+	esc=$(printf '\033')'[K'
+	# braille (UTF-8) et les trois frames ASCII sans ambiguïté ; la barre
+	# oblique inversée n est pas listée, elle ferme la liste de frames.
+	for f in ⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏ "|" "/" "-"; do
+		[[ ${out} == *"${f}${esc}"* ]] && return 0
+	done
+	return 1
 }
 
 # --- hors terminal : aucune décoration ------------------------------------
@@ -70,9 +80,15 @@ assert_eq "0" "${RC}" "backup sous LC_ALL=C"
 if ! spinner_seen "${OUTPUT}"; then
 	fail "spinner absent en locale C"
 fi
+# L'indicateur ferme la ligne : en locale C ce sont les frames ASCII, et
+# aucune frame braille ne doit apparaître.
 case ${OUTPUT} in
-*"[INFO] |"* | *"[INFO] /"* | *"[INFO] -"* | *"[INFO] \\"*) ;;
+*"|"${ESC_K}* | *"/"${ESC_K}* | *"-"${ESC_K}*) ;;
 *) fail "en locale C, les frames doivent rester ASCII" ;;
+esac
+case ${OUTPUT} in
+*"⠋"* | *"⠙"* | *"⠹"*) fail "frame braille en locale C" ;;
+*) ;;
 esac
 
 # --- terminal muet (TERM=dumb) : pas de spinner --------------------------
@@ -119,11 +135,13 @@ case ${progress} in
 *[+-][0-9][0-9]:[0-9][0-9]*) ;;
 *) fail "horodatage de progression sans décalage horaire : ${progress}" ;;
 esac
-# l'identifiant du snapshot, lui, reste en UTC (il est dans des chemins et trié)
-case ${id} in
-*Z | *Z-*) ;;
-*) fail "identifiant de snapshot non UTC : ${id}" ;;
-esac
+# l'identifiant du snapshot porte l'heure locale et son décalage : il nomme des
+# dossiers, donc on doit pouvoir le lire sans convertir de tête. Le décalage est
+# à position fixe (après les 19 caractères de date-heure), un éventuel suffixe
+# anti-collision « -2 » venant après.
+if [[ ! ${id:19:5} =~ ^[+-][0-9]{4}$ ]]; then
+	fail "identifiant de snapshot sans décalage horaire : ${id}"
+fi
 # rien de volatile n'est écrit dans le dépôt lui-même
 assert_missing "${DEST}/.backupsystem/logs/${id}.progress"
 

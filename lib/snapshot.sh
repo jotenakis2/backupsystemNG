@@ -48,8 +48,19 @@ snap_clean_incomplete() {
 	local dir
 	while IFS= read -r dir; do
 		if [[ ! -f ${dir}/manifest.env ]]; then
-			log_warn "snapshot interrompu supprimé : ${dir}"
-			rm -rf -- "${dir}"
+			# La suppression d'un snapshot complet dure : sans indicateur, le
+			# terminal paraît figé. Dire après, pas avant : le message décrit ce
+			# qui a eu lieu.
+			local rc=0
+			ui_run_with_spinner "suppression du snapshot interrompu $(basename -- "${dir}")" \
+				dest_rm_tree "${dir}" || rc=$?
+			if ((rc != 0)); then
+				# un snapshot sans manifeste est ignoré par list/prune : ne pas
+				# empêcher la sauvegarde du jour à cause d'un reste de la veille
+				log_warn "snapshot interrompu non supprimé (${dir}) : il sera repris au prochain run"
+			else
+				log_warn "snapshot interrompu supprimé : ${dir}"
+			fi
 		fi
 	done < <(find "${SNAP_ROOT}" -mindepth 1 -maxdepth 1 -type d)
 	return 0
@@ -74,6 +85,11 @@ snap_resolve() {
 		id=$(snap_latest) || die "${EX_PREFLIGHT}" "aucun snapshot 'latest' dans ${DEST_REPO}."
 		SNAP_ID=${id}
 		return 0
+	fi
+	# « --snapshot ../../.. » désignait n'importe quel dossier existant : la
+	# forme est vérifiée avant, comme partout ailleurs.
+	if ! is_snap_id "${ref}"; then
+		die "${EX_USAGE}" "identifiant de snapshot invalide : ${ref}"
 	fi
 	if snap_exists "${ref}"; then
 		SNAP_ID=${ref}
@@ -106,6 +122,28 @@ snap_previous() {
 	printf '%s\n' "${earlier[-1]}"
 }
 
+# Snapshot précédent utile pour --link-dest d'une partie donnée : le plus récent
+# qui CONTIENT cette partie et dont le manifeste atteste un run abouti. Sans
+# cela, rsync reçoit un --link-dest inexistant, se contente d'une ligne
+# « --link-dest arg does not exist » dans son journal et recopie tout — le
+# deuxième run d'une même partie repaie l'intégralité du transfert.
+snap_prev_with_part() {
+	local id=$1 part=$2
+	local -a all=() earlier=()
+	mapfile -t all < <(snap_list)
+	local item status
+	for item in "${all[@]}"; do
+		[[ ${item} < ${id} ]] || continue
+		[[ -d $(snap_dir "${item}")/${part} ]] || continue
+		status=$(snap_manifest_get "${item}" STATUS 2>/dev/null || true)
+		case ${status} in
+		success | success_warnings) earlier+=("${item}") ;;
+		esac
+	done
+	((${#earlier[@]} > 0)) || return 1
+	printf '%s\n' "${earlier[-1]}"
+}
+
 snap_parts() {
 	local id=$1 dir
 	dir=$(snap_dir "${id}")
@@ -129,7 +167,9 @@ snap_manifest_get() {
 # Taille apparente (les blocs partagés ne sont comptés qu'une fois par appel).
 snap_size_bytes() {
 	local id=$1 bytes
-	bytes=$(du -s -B1 -- "$(snap_dir "${id}")" 2>/dev/null | awk '{ print $1 }') || return 1
+	# mesuré côté serveur quand le transport est ssh : du sur un montage NFS
+	# paie une requête par entrée, pour un nombre qui ne sert qu'à l'affichage.
+	bytes=$(dest_size_bytes "$(snap_dir "${id}")") || return 1
 	[[ ${bytes} =~ ^[0-9]+$ ]] || return 1
 	printf '%s\n' "${bytes}"
 }
@@ -139,6 +179,7 @@ snap_size_bytes() {
 snap_write_manifest() {
 	local id=$1 status=$2 parts=$3 started=$4 duration=$5 size_bytes=$6
 	local files=${7:-0} checksums=${8:-no} warnings=${9:-} warning_codes=${10:-}
+	local full_excludes=${11:-}
 	local dir
 	dir=$(snap_dir "${id}")
 	[[ -d ${dir} ]] || die "${EX_BACKUP}" "dossier de snapshot absent : ${dir}"
@@ -165,6 +206,9 @@ EOF
 		fi
 		if [[ -n ${warning_codes} ]]; then
 			printf 'WARNING_CODES=%s\n' "${warning_codes}"
+		fi
+		if [[ -n ${full_excludes} ]]; then
+			printf 'FULL_EXCLUDES=%s\n' "${full_excludes}"
 		fi
 	} >"${dir}/manifest.env"
 
@@ -203,14 +247,51 @@ EOF
   "checksums": "${checksums}"$(printf '%b' "${warning_fields}")
 }
 EOF
+
+	# Les manifestes portent l'identité du run (statut, parties, codes) : avec
+	# LOG_GROUP ils passent en 640 comme les journaux, sinon lire l'état d'un
+	# snapshot exige sudo alors que son journal est lisible — incohérence inutile.
+	log_share "${dir}/manifest.env" "${dir}/manifest.json"
 	return 0
 }
 
 # Met à jour le lien latest de façon atomique.
+# Droits du snapshot, posés DÈS SA CRÉATION. Un run interrompu laissait sinon
+# un répertoire en 2700 root:root que personne ne pouvait inspecter — ni les
+# journaux, ni la raison de l'arrêt. Données fermées, journaux partagés, tout de
+# suite : c'est la même règle qu'en fin de run, appliquée avant le risque.
+snap_fix_modes() {
+	local dir=$1 sub mode
+	[[ -d ${dir} ]] || return 0
+	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+		mode=2750
+	else
+		mode=700
+	fi
+	chmod "${mode}" -- "${dir}" 2>/dev/null || true
+	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+		log_share "${dir}"
+	fi
+	for sub in logs meta; do
+		[[ -d ${dir}/${sub} ]] || continue
+		chmod "${mode}" -- "${dir}/${sub}" 2>/dev/null || true
+		[[ -n ${CFG[LOG_GROUP]:-} ]] && log_share "${dir}/${sub}"
+	done
+	# les données restent fermées : jamais le groupe, quel qu'il soit
+	for sub in full specific; do
+		[[ -d ${dir}/${sub} ]] && chmod 2700 -- "${dir}/${sub}" 2>/dev/null || true
+	done
+	return 0
+}
+
 snap_set_latest() {
 	local id=$1
 	local tmp="${DEST_REPO}/.latest.$$"
-	ln -sfn -- "$(snap_dir "${id}")" "${tmp}"
+	# Cible RELATIVE : le dépôt se voit par deux chemins selon la machine
+	# (montage /media/NAS/... sur le poste, /media/diskusb/data/... sur le
+	# serveur). Un lien absolu ne résoudrait que d'un côté et laisserait un
+	# lien mort de l'autre.
+	ln -sfn -- "snapshots/${id}" "${tmp}"
 	mv -Tf -- "${tmp}" "${DEST_REPO}/latest"
 }
 

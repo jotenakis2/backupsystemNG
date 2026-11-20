@@ -41,8 +41,20 @@ cmd_init() {
 		die "${EX_CONFIG}" "gabarits introuvables (share/backupsystemNG/templates)."
 	fi
 
+	# Migration : l'ancienne liste « exclude-home.txt » est reprise sous son
+	# nouveau nom, contenu compris — les motifs ajoutés à la main sont du travail
+	# de l'utilisateur, pas un fichier par défaut à écraser.
+	if [[ -f ${conf_dir}/exclude-home.txt && ! -f ${conf_dir}/exclude-specific.txt ]]; then
+		if ((dry != 0)); then
+			ui_dry "migration de exclude-home.txt vers exclude-specific.txt"
+		else
+			cp -p -- "${conf_dir}/exclude-home.txt" "${conf_dir}/exclude-specific.txt" 2>/dev/null &&
+				log_info "liste d'exclusions renommée : exclude-specific.txt (contenu de exclude-home.txt conservé)"
+		fi
+	fi
+
 	local name src dst
-	for name in backupsystemNG.conf exclude-full.txt exclude-home.txt; do
+	for name in backupsystemNG.conf exclude-full.txt exclude-specific.txt; do
 		src=${template_dir}/${name}
 		dst=${conf_dir}/${name}
 		if [[ ${name} == "backupsystemNG.conf" && -n ${OPT_CONFIG:-} ]]; then
@@ -78,12 +90,12 @@ cmd_init() {
 
 	# les listes d'exclusion doivent suivre le répertoire de configuration
 	local exfile
-	for exfile in EXCLUDE_FULL EXCLUDE_HOME; do
+	for exfile in EXCLUDE_FULL EXCLUDE_SPECIFIC; do
 		local current=${CFG[${exfile}]:-}
 		local wanted
 		case ${exfile} in
 		EXCLUDE_FULL) wanted=${conf_dir}/exclude-full.txt ;;
-		EXCLUDE_HOME) wanted=${conf_dir}/exclude-home.txt ;;
+		EXCLUDE_SPECIFIC) wanted=${conf_dir}/exclude-specific.txt ;;
 		esac
 		if [[ ! -f ${current} && -f ${wanted} ]]; then
 			_init_do "configuration de ${exfile} vers ${wanted}" config_set "${exfile}" "${wanted}" "${conf_file}"

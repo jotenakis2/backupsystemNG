@@ -2,10 +2,93 @@
 
 ## 2.0.0 — non publiée
 
+### Corrections issues de l'audit du 20/11
+
+- `delete config` ne vide plus le répertoire de configuration : il retire les
+  fichiers de l'outil et refuse un répertoire système (`--config /etc/foo.conf`
+  vidait `/etc`).
+- `--quiet` tient sa promesse : toutes les lignes informatives (`ui_info`,
+  `ui_ok`, `ui_warn`, `ui_step`, `ui_dry`, `ui_row`) la respectent ; les erreurs
+  restent visibles sur la sortie d'erreur.
+- `doctor` diagnostique une configuration invalide au lieu de mourir en code 3
+  (`ctx_load soft`).
+- `config set` valide la valeur avant de l'écrire : `DESTINATION=/` et
+  `NICENESS=99` sont refusés au lieu de casser le run suivant.
+- `restore` réduit `-A`/`-X` selon la cible : plus de code 23 sur NFS/CIFS/vfat.
+- `restore --part specific --to` refuse plusieurs sources (arbres mélangés).
+- Transport ssh : la comparaison d'inodes a un repli par jeton de contenu, pour
+  les exports de sous-arbre où les numéros diffèrent par construction.
+- Le répertoire des fichiers volatils est vérifié (propriétaire, lien) : un
+  `/tmp/backupsystem` pré-créé par un autre compte ne détourne plus l'écriture
+  de root.
+- `prepare-nas.sh` valide le fichier sudoers temporaire avant de l'installer.
+- `snap_resolve` vérifie la forme de l'identifiant (`--snapshot ../../..`
+  refusé), `prune` repointe `latest` via `snap_latest`, une suppression qui
+  échoue ne tue plus la boucle, `verify` tient compte du code de `sha256sum`,
+  `list parts` mesure côté serveur.
+- Tests : répertoire de run séparé (`…/backupsystem-test`) et `TMPDIR` privé par
+  passe — `18_spinner` ne dépend plus de l'état de la machine.
+- Gate : `lib/*.sh`, `share/bin`, `share/nas` sont lintés (shellcheck ne remonte
+  pas les diagnostics des fichiers sourcés).
+
+
+### Renommages
+
+- `EXCLUDE_HOME` → `EXCLUDE_SPECIFIC`, et `exclude-home.txt` →
+  `exclude-specific.txt` : la partie s'appelle « spécifique » et couvre les
+  arbres de `SOURCES`, qui ne sont pas forcément sous `/home` (`/srv`, `/opt`).
+  L'ancienne clé reste lue comme alias, et `init` reprend le contenu de
+  l'ancien fichier sous le nouveau nom — les motifs ajoutés à la main sont
+  conservés.
+
 Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
+
+### Modifications
+
+- Identifiants de snapshot en heure locale : `2026-11-18T18-07-54+0100` au lieu
+  de `2026-11-18T17-07-54Z`. L'identifiant nomme le dossier du snapshot, ses
+  journaux et le fichier de progression ; en UTC il fallait convertir de tête à
+  chaque lecture. Le décalage est conservé : l'ordre chronologique tient, et les
+  deux passages de 02:30 la nuit du changement d'heure restent deux snapshots
+  distincts. `STARTED_UTC`/`FINISHED_UTC` du manifeste ne bougent pas (ce sont
+  des données, pas de l'affichage) et les identifiants déjà créés en `Z`
+  restent acceptés — aucun snapshot n'est renommé.
 
 ### Ajouts
 
+- `DEST_TRANSPORT` (`local` | `ssh`) : les données peuvent être écrites par un
+  rsync qui tourne sur le serveur, au lieu de passer par le montage. Les
+  attributs sont alors posés par des appels système locaux du serveur — plus de
+  couche d'identité NFS, donc `-A` et `-X` utilisables et `chown`/`chgrp`
+  fiables — et le coût par fichier des petits fichiers disparaît. Le montage
+  local reste nécessaire pour les manifestes, journaux, verrou et `latest` ;
+  un jeton écrit localement puis relu par ssh vérifie que les deux vues
+  désignent la même arborescence avant le premier octet.
+
+- `ATTR_FAILURES_FATAL` (défaut `true`) : un refus de propriété par la
+  destination (`chown`/`chgrp` en `EINVAL`, cas d'un export NFS qui n'accepte
+  pas les identifiants numériques) n'est plus classé « snapshot cohérent au
+  mieux ». Un snapshot qui ne rend pas les droits ne restaure pas un système
+  qui démarre : le run échoue (`EX_BACKUP`), le snapshot est supprimé et le
+  message nomme le nombre d'entrées refusées. Le code 23 de rsync ne distingue
+  pas les deux causes — le journal, si, et c'est lui qui décide désormais.
+  Mesuré sur un run réel : 30 594 `chgrp` et 39 865 `chown` refusés, publiés
+  en `success_warnings` avant ce correctif.
+
+- Suppression parallèle des arborescences (`rm_tree`, `lib/util.sh`) : un
+  `rm -rf` sur un dépôt réseau coûte deux allers-retours **par entrée** (lecture
+  d'attribut puis `UNLINK`) et NFS ne supprime pas en lot, donc un snapshot
+  interrompu de 100 000 fichiers immobilisait le début du run suivant plusieurs
+  minutes. Huit flux `xargs -0 -P 8` en vol, `-depth` pour ne jamais retirer un
+  dossier avant son contenu, repli séquentiel si `xargs` manque, refus de `/` et
+  du chemin vide. Appliqué aux quatre sites : snapshot interrompu, échec de
+  sauvegarde, `prune`, `delete`/`delete part`.
+- Messages accordés et nommés : plus aucun « (s) » dans la sortie — un helper
+  `plural` gère l'accord (0 et 1 au singulier, pluriels irréguliers comme
+  « journaux »), et la ligne des artefacts de compilation **nomme** les
+  répertoires écartés (`2 répertoires — code/app/target, code/lib/target`) au
+  lieu de les compter, parce qu'un compte ne dit pas ce qui sort de la
+  sauvegarde.
 - Clé `LOG_GROUP` : les journaux passent au groupe demandé en `640` et le
   répertoire des journaux en `2750` (setgid, donc les fichiers créés ensuite
   héritent du groupe), y compris les copies déposées dans le snapshot et le
@@ -13,6 +96,64 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
   Vide par défaut : rien ne change (`600`, propriétaire du run). Un groupe
   inexistant est refusé à la validation (`config check` → 3) plutôt que de
   produire un `chgrp` raté en silence.
+
+- Recouvrement `FULL_SOURCE` ⊃ `SOURCES` : le code calcule désormais
+  `--exclude=/<chemin relatif>/*` pour la partie complète au lieu de laisser
+  l'utilisateur tenir une ligne `/home/*` dans `exclude-full.txt` (elle a
+  disparu du gabarit ; une ligne existante reste sans effet, elle double une
+  exclusion déjà posée). L'exclusion s'applique **toujours** : un snapshot
+  complet ne contient jamais un arbre déjà couvert par une partie spécifique,
+  ce qui rend son contenu prévisible. Un `backup --only full` ne sauvegarde donc
+  rien de ces arbres — le run le dit désormais (avertissement + `WARNINGS=` au
+  manifeste), au lieu de le faire en silence comme la ligne statique.
+  Le manifeste porte `FULL_EXCLUDES=specific` et `restore --part full` avertit
+  que la partie est complémentaire.
+- `-a` (archive), `--delete`, `--numeric-ids` et `--stats` sont désormais posés
+  par le code, plus par la configuration : `RSYNC_ARGS_*` ne porte que les options
+  supplémentaires. Laisser `-a` à l'utilisateur garantissait le piège — une valeur
+  sans lui fait échouer rsync immédiatement (`--delete does not work without
+  --recursive`), et c'est exactement ce qui a cassé une configuration réelle. Les
+  valeurs existantes qui contiennent encore `-a` restent valides (doublon inoffensif).
+- `LOG_GROUP` couvre aussi `manifest.env` et `manifest.json` : ils portent le
+  statut, les parties et les codes d'avertissement du run, et restaient en 600
+  alors que le journal du même snapshot était lisible en 640. Les données
+  (`full/`, `specific/`) restent privées : partager les journaux n'est pas
+  partager la sauvegarde.
+- Capacités de fichier : le relevé couvre désormais les binaires du poste
+  (`~/.local/bin`, `~/bin`, répertoires visibles de chaque compte) et les
+  chemins listés dans la nouvelle clé `CAP_ROOTS`, avec exclusion des couches
+  d'images de conteneurs et des caches. Coût mesuré : 0,1 s pour 16
+  répertoires contre plus de 120 s pour un `getcap -r /` interrompu.
+- SELinux : `meta/selinux/status.txt` (mode, version de politique) et
+  `meta/selinux/semanage.txt` (règles locales : fcontext, booléens, ports)
+  sont relevés quand le système est étiqueté. Les étiquettes de fichier ne sont
+  pas archivées : la politique les recalcule. À la restauration, `restorecon`
+  est rappelé, et exécuté si `SELINUX_RELABEL="true"` ; les règles locales sont
+  nommées mais jamais importées d'office. Une restauration de la partie `full`
+  dans une racine système confie le relabeling à la cible : le marqueur
+  `.autorelabel` y est posé, mais seulement si la source était étiquetée, que la
+  cible n'est pas le système en cours et qu'elle porte
+  `selinux-autorelabel.service` — un marqueur inerte serait un faux espoir.
+- `-X` n'est plus demandé quand il ne peut pas aboutir : la version NFS
+  négociée est lue sur le montage (`vers=`) et, sous 4.2, `-X` est retiré — les
+  attributs nommés n'existent qu'en 4.2 (RFC 8276), donc v3 et 4.0/4.1 payaient
+  un aller-retour par fichier pour un `EOPNOTSUPP`. Même retrait sur vfat, exfat,
+  sshfs et rclone. Le journal nomme le type, la version et la raison.
+- `-A` (ACL POSIX) disparaît des options par défaut (`-aHXS`) : sur un poste de
+  bureau il n'y a rien à copier (0 entrée avec ACL mesurée sur `/home`, `/etc`,
+  `/srv`, `/opt`, `/var`), et sur une destination réseau le refus est
+  structurel — NFS transporte son propre modèle d'ACL, jamais les POSIX — donc
+  chaque fichier payait un aller-retour pour un `EOPNOTSUPP` et rsync sortait en
+  code 23. Qui a réellement des ACL et une destination locale peut remettre `A` ;
+  le code le retire alors tout seul si la destination est réseau, en le
+  journalisant.
+- Relevé des paquets hors pacman dans `meta/packages/`, avec la commande de
+  reconstitution en tête de chaque fichier : `mise.list` (les configurations de
+  mise demandent « latest », donc aucune version n'y est écrite — ce relevé est
+  la seule trace), `npm.list`, `cargo.list`, `rustup.list`, `pip.list`,
+  `pipx.list` quand ils portent quelque chose. Un `README` classe les
+  gestionnaires par reproductibilité (pipx/pip/npm, pacman, rustup, puis
+  cargo/go qui recompilent). `restore` nomme ce relevé.
 
 ### Corrections (campagne VM)
 

@@ -13,7 +13,11 @@ export BSNG_ROOT
 export BSNG_BIN="${BSNG_ROOT}/bin/backupsystem"
 export BSNG_TESTING=1
 export NO_COLOR=1
-export TMPDIR=${TMPDIR:-/tmp}
+# TMPDIR privé : les bacs à sable et les fichiers volatils des runs de test ne
+# doivent jamais croiser ceux d'un run réel (ni entre deux passes).
+_tmp_private=$(mktemp -d "${TMPDIR:-/tmp}/bsng-run.XXXXXX")
+export TMPDIR=${_tmp_private}
+trap 'rm -rf -- "${_tmp_private}"' EXIT
 
 pass=0
 fail=0
@@ -32,7 +36,16 @@ for case_file in "${here}"/cases/*.sh; do
 	fi
 done
 
-printf '\n%s test(s) réussi(s), %s échec(s)\n' "${pass}" "${fail}"
+if ((pass == 1)); then
+	printf '\n1 test réussi, '
+else
+	printf '\n%s tests réussis, ' "${pass}"
+fi
+if ((fail == 1)); then
+	printf '1 échec\n'
+else
+	printf '%s échecs\n' "${fail}"
+fi
 if ((fail > 0)); then
 	printf 'échecs : %s\n' "${failed[*]}" >&2
 	exit 1

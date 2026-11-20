@@ -14,15 +14,21 @@ CONFIG_ERRORS=()
 config_known_keys() {
 	cat <<'KEYS'
 ARCHIVE_DIR
+ATTR_FAILURES_FATAL
 BACKUP_FULL
 BACKUP_METADATA
+CAP_ROOTS
 CHECKSUMS
 DESTINATION
+DEST_TRANSPORT
 EMAIL
 EXCLUDE_BUILD_DIRS
 EXCLUDE_FULL
-EXCLUDE_HOME
+EXCLUDE_SPECIFIC
+EXCLUDE_DU_TIMEOUT
+EXCLUDE_SIZES
 FULL_SOURCE
+IONICE_ARGS
 KEEP_DAILY
 KEEP_LAST
 KEEP_MONTHLY
@@ -38,7 +44,13 @@ RESTORE_DIR_ROOT
 RESTORE_DIR_SPECIFIC
 RSYNC_ARGS_FULL
 RSYNC_ARGS_SPECIFIC
+SELINUX_RELABEL
 SOURCES
+SSH_HOST
+SSH_OPTS
+SSH_PATH
+SSH_RSYNC_PATH
+UI_TAG_STYLE
 UMASK
 KEYS
 }
@@ -66,23 +78,99 @@ _config_known_init() {
 	fi
 }
 
+# Clés acceptées mais obsolètes : elles restent reconnues (sinon un fichier
+# existant serait refusé) mais n'ont pas de valeur et ne s'affichent pas — une
+# « clé » qui ne fait rien n'a pas sa place dans un inventaire.
+# Type d'une clé, et valeurs admises quand elles sont fermées. Déduit des
+# contrôles de config_validate : pas de table à tenir en double.
+config_key_type() {
+	local key=$1 v=${CFG[$1]:-}
+	case ${key} in
+	DEST_TRANSPORT) printf 'local | ssh' ;;
+	UI_TAG_STYLE) printf 'plain | bracket' ;;
+	ATTR_FAILURES_FATAL | BACKUP_FULL | BACKUP_METADATA | CHECKSUMS | EXCLUDE_BUILD_DIRS | EXCLUDE_SIZES | LOG_EXCLUSIONS | SELINUX_RELABEL | REQUIRE_MOUNTPOINT)
+		printf 'true | false'
+		;;
+	NICENESS) printf 'entier 0-19' ;;
+	MIN_FREE) printf 'auto | 10GiB | 500M | 1024' ;;
+	IONICE_ARGS) printf '"" | -c2 -n7 | -c3' ;;
+	SSH_RSYNC_PATH) printf 'commande distante, ex. sudo /usr/bin/rsync' ;;
+	KEEP_LAST | KEEP_DAILY | KEEP_WEEKLY | KEEP_MONTHLY | EXCLUDE_DU_TIMEOUT) printf 'entier' ;;
+	DESTINATION | FULL_SOURCE | EXCLUDE_FULL | EXCLUDE_SPECIFIC | SSH_PATH | ARCHIVE_DIR | RESTORE_DIR_ROOT | RESTORE_DIR_SPECIFIC)
+		printf 'chemin absolu'
+		;;
+	SOURCES | CAP_ROOTS) printf 'chemins séparés par des espaces' ;;
+	*)
+		case ${v} in
+		/?*) printf 'chemin' ;;
+		*) printf 'chaîne' ;;
+		esac
+		;;
+	esac
+}
+
+# Description d'une clé : les commentaires du gabarit placés juste au-dessus.
+config_key_help() {
+	local key=$1 file=${BSNG_SHARE_DIR:-}/backupsystemNG.conf
+	[[ -n ${BSNG_SHARE_DIR:-} && -r ${file} ]] || return 1
+	awk -v k="${key}=" '
+		/^#/ { buf = buf $0 "\n"; next }
+		index($0, k) == 1 { printf "%s", buf; exit }
+		{ buf = "" }
+	' "${file}" | sed -e 's/^# \{0,1\}//' | grep -v '^--- ' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'
+}
+
+config_deprecated_keys() {
+	printf '%s\n' REQUIRE_MOUNTPOINT
+}
+
+# Clés vivantes : celles que 'config show' affiche et que doctor compte.
+config_listed_keys() {
+	local -a dep=()
+	mapfile -t dep < <(config_deprecated_keys)
+	local k skip
+	while IFS= read -r k; do
+		[[ -n ${k} ]] || continue
+		skip=0
+		for d in "${dep[@]}"; do
+			[[ ${k} == "${d}" ]] && { skip=1; break; }
+		done
+		((skip)) || printf '%s\n' "${k}"
+	done < <(config_known_keys)
+}
+
 config_defaults() {
 	CFG=()
 	CFG[DESTINATION]=""
 	CFG[MIN_FREE]="10GiB"
 	CFG[FULL_SOURCE]="/"
 	CFG[SOURCES]="/home"
-	CFG[EXCLUDE_HOME]="${BSNG_CONFIG_DIR}/exclude-home.txt"
+	CFG[EXCLUDE_SPECIFIC]="${BSNG_CONFIG_DIR}/exclude-specific.txt"
 	CFG[EXCLUDE_FULL]="${BSNG_CONFIG_DIR}/exclude-full.txt"
 	CFG[EXCLUDE_BUILD_DIRS]="true"
+	CFG[EXCLUDE_DU_TIMEOUT]="120"
+	CFG[EXCLUDE_SIZES]="false"
+	CFG[CAP_ROOTS]=""             # vide : seuls les emplacements de binaires connus
+	CFG[SELINUX_RELABEL]="false"  # restauration : relancer restorecon sur l'arbre restauré
 	CFG[LOG_GROUP]=""             # vide : journaux root:root 600
+	CFG[DEST_TRANSPORT]="local"   # local | ssh
+	CFG[SSH_HOST]=""              # user@hôte, requis si DEST_TRANSPORT=ssh
+	CFG[SSH_OPTS]=""              # options ssh supplémentaires
+	CFG[SSH_PATH]=""              # racine de DESTINATION vue par le serveur
+	CFG[SSH_RSYNC_PATH]="sudo rsync"
 	CFG[LOG_EXCLUSIONS]="true"
 	CFG[BACKUP_FULL]="true"
 	CFG[BACKUP_METADATA]="true"
 	CFG[CHECKSUMS]="false"
+	# true : un refus de propriété (chown/chgrp) rend le snapshot inutilisable
+	# et le run échoue. « Cohérent au mieux » ne restaure pas les droits.
+	CFG[ATTR_FAILURES_FATAL]="true"
 	CFG[NICENESS]="10"
-	CFG[RSYNC_ARGS_FULL]="-aHAXS"
-	CFG[RSYNC_ARGS_SPECIFIC]="-aH"
+	# priorité d'E/S par défaut : au mieux, priorité basse — le bureau reste
+	# réactif pendant le parcours ; "" pour désactiver
+	CFG[IONICE_ARGS]="-c2 -n7"
+	CFG[RSYNC_ARGS_FULL]="-HXS"
+	CFG[RSYNC_ARGS_SPECIFIC]="-H"
 	CFG[KEEP_LAST]="3"
 	CFG[KEEP_DAILY]="7"
 	CFG[KEEP_WEEKLY]="4"
@@ -94,6 +182,7 @@ config_defaults() {
 	CFG[EMAIL]=""
 	CFG[MAIL_COMMAND]="mail"
 	CFG[UMASK]="0077"
+	CFG[UI_TAG_STYLE]="plain"   # plain | bracket (polices à ligatures)
 }
 
 # Découpe KEY=VALUE sans exécution.
@@ -192,6 +281,16 @@ config_load() {
 		# Clé obsolète : avertir une seule fois par exécution, et sur la sortie
 		# d'erreur — 'doctor' charge la configuration deux fois et '--json'
 		# exige une sortie machine intacte.
+		# EXCLUDE_HOME était le nom de la liste des arbres de SOURCES quand SOURCES
+		# valait /home. Le nom est faux dès qu'on sauvegarde /srv ou /opt : la clé
+		# s'appelle EXCLUDE_SPECIFIC, l'ancienne est lue comme alias.
+		if [[ ${key} == "EXCLUDE_HOME" ]]; then
+			if ((${_WARNED_EXCLUDE_HOME:-0} == 0)); then
+				_WARNED_EXCLUDE_HOME=1
+				ui_warn_err "clé renommée : EXCLUDE_HOME → EXCLUDE_SPECIFIC (l'ancienne reste lue)"
+			fi
+			key=EXCLUDE_SPECIFIC
+		fi
 		if [[ ${key} == "ARCHIVE_COMPRESS" ]]; then
 			if ((${_WARNED_ARCHIVE_COMPRESS:-0} == 0)); then
 				_WARNED_ARCHIVE_COMPRESS=1
@@ -211,13 +310,13 @@ config_load() {
 		for msg in "${CONFIG_ERRORS[@]}"; do
 			ui_err "${file}: ${msg}"
 		done
-		_config_fail "configuration invalide (${#CONFIG_ERRORS[@]} erreur(s))." || return 1
+		_config_fail "configuration invalide ($(plural "${#CONFIG_ERRORS[@]}" erreur))." || return 1
 	fi
 
 	# les chemins d'exclusion par défaut suivent le répertoire de conf
 	local dir
 	dir=$(dirname -- "${file}")
-	if [[ -z ${CFG[EXCLUDE_HOME]} ]]; then CFG[EXCLUDE_HOME]="${dir}/exclude-home.txt"; fi
+	if [[ -z ${CFG[EXCLUDE_SPECIFIC]} ]]; then CFG[EXCLUDE_SPECIFIC]="${dir}/exclude-specific.txt"; fi
 	if [[ -z ${CFG[EXCLUDE_FULL]} ]]; then CFG[EXCLUDE_FULL]="${dir}/exclude-full.txt"; fi
 
 	# clé obsolète : acceptée pour ne pas casser une configuration existante
@@ -250,17 +349,50 @@ config_validate() {
 		errs+=("${key} doit être un chemin absolu : ${value}")
 	fi
 
-	for key in BACKUP_FULL BACKUP_METADATA CHECKSUMS; do
+	for key in ATTR_FAILURES_FATAL BACKUP_FULL BACKUP_METADATA CHECKSUMS SELINUX_RELABEL; do
 		value=${CFG[${key}]:-}
 		if ! is_true "${value}" && ! [[ ${value,,} == "false" || ${value,,} == "non" || ${value,,} == "n" || ${value,,} == "no" || ${value,,} == "off" || ${value} == 0 ]]; then
 			errs+=("${key} doit être vrai ou faux : ${value}")
 		fi
 	done
 
+	case ${CFG[UI_TAG_STYLE]:-plain} in
+	plain | bracket) ;;
+	*) errs+=("UI_TAG_STYLE doit valoir plain ou bracket : ${CFG[UI_TAG_STYLE]}") ;;
+	esac
+
+	case ${CFG[DEST_TRANSPORT]:-local} in
+	local) ;;
+	ssh)
+		if [[ -z ${CFG[SSH_HOST]:-} ]]; then
+			errs+=("SSH_HOST est requis quand DEST_TRANSPORT=ssh (ex. olivier@192.168.50.85)")
+		fi
+		if [[ -z ${CFG[SSH_RSYNC_PATH]:-} ]]; then
+			errs+=("SSH_RSYNC_PATH ne peut pas être vide")
+		fi
+		;;
+	*)
+		errs+=("DEST_TRANSPORT doit valoir local ou ssh : ${CFG[DEST_TRANSPORT]}")
+		;;
+	esac
+
 	key=MIN_FREE
 	value=${CFG[${key}]:-}
 	if [[ ${value} != "auto" ]] && ! parse_bytes "${value}" >/dev/null; then
 		errs+=("${key} invalide (ex. 10GiB, 500M) : ${value}")
+	fi
+
+	key=CAP_ROOTS
+	value=${CFG[${key}]:-}
+	if [[ -n ${value} ]]; then
+		local caproot
+		for caproot in ${value}; do
+			if ! is_abs "${caproot}"; then
+				errs+=("${key} attend des chemins absolus : ${caproot}")
+			elif [[ ! -d ${caproot} ]]; then
+				errs+=("${key} désigne un répertoire absent : ${caproot}")
+			fi
+		done
 	fi
 
 	key=LOG_GROUP
@@ -307,7 +439,7 @@ config_validate() {
 		done
 	fi
 
-	for key in EXCLUDE_HOME EXCLUDE_FULL ARCHIVE_DIR RESTORE_DIR_ROOT RESTORE_DIR_SPECIFIC; do
+	for key in EXCLUDE_SPECIFIC EXCLUDE_FULL ARCHIVE_DIR RESTORE_DIR_ROOT RESTORE_DIR_SPECIFIC; do
 		value=${CFG[${key}]:-}
 		if [[ -n ${value} ]] && ! is_abs "${value}"; then
 			errs+=("${key} doit être un chemin absolu : ${value}")
@@ -315,7 +447,7 @@ config_validate() {
 	done
 
 	# Un booléen mal orthographié « éteindrait » silencieusement un réglage.
-	for key in EXCLUDE_BUILD_DIRS LOG_EXCLUSIONS; do
+	for key in EXCLUDE_BUILD_DIRS EXCLUDE_SIZES LOG_EXCLUSIONS; do
 		value=${CFG[${key}]:-}
 		case ${value,,} in
 		1 | y | yes | oui | true | on | 0 | n | no | non | false | off) ;;
@@ -331,8 +463,11 @@ config_validate() {
 
 	key=MAIL_COMMAND
 	value=${CFG[${key}]:-}
-	if [[ ${value} == *' '* ]]; then
-		errs+=("${key} ne doit pas contenir d'espace : ${value}")
+	# Des arguments sont permis (« bsng-mail », « msmtp -a backup ») : la valeur
+	# est découpée en mots au moment de l'envoi. On refuse seulement ce qui ne
+	# peut pas être une commande : vide ou commençant par une option.
+	if [[ -n ${value} && ${value} == -* ]]; then
+		errs+=("${key} doit commencer par le nom d'une commande : ${value}")
 	fi
 
 	if ((${#errs[@]} > 0)); then
@@ -344,7 +479,7 @@ config_validate() {
 		for msg in "${errs[@]}"; do
 			ui_err "${msg}"
 		done
-		die "${EX_CONFIG}" "configuration invalide (${#errs[@]} erreur(s))."
+		die "${EX_CONFIG}" "configuration invalide ($(plural "${#errs[@]}" erreur))."
 	fi
 	return 0
 }
@@ -373,6 +508,20 @@ config_set() {
 		{ print }
 		END { if (!replaced) printf "%s=\"%s\"\n", k, v }
 	' "${file}" >"${tmp}"
+	# Valider AVANT de remplacer : « DESTINATION=/ » et « NICENESS=99 » étaient
+	# acceptés ici, puis refusés au run suivant, la configuration restant cassée.
+	local why
+	why=$(
+		config_load "${tmp}" >/dev/null 2>&1 || {
+			printf 'configuration illisible après écriture\n'
+			exit 0
+		}
+		config_validate 2>&1
+	) || true
+	if [[ -n ${why} ]]; then
+		rm -f -- "${tmp}"
+		die "${EX_USAGE}" "valeur refusée pour ${key}=${value} : ${why}"
+	fi
 	mv -f -- "${tmp}" "${file}"
 	return 0
 }

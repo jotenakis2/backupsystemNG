@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# bsng-mail — passerelle « mail » pour backupsystemNG.
+#
+# Accepte la ligne de commande que backupsystemNG utilise avec mail(1) :
+#
+#     bsng-mail -s "<sujet>" <destinataire>… < corps
+#
+# et la traduit en envoi SMTP direct (python3, sans MTA local), à partir du
+# fichier de compte déjà renseigné pour les autres alertes de la machine.
+# Motif : `mail` sans MTA échoue (« Cannot start /usr/sbin/sendmail »), et
+# installer un MTA complet pour un journal de sauvegarde serait disproportionné.
+#
+# Fichier de compte, par ordre de priorité :
+#   1. $BSNG_MAIL_CONFIG
+#   2. /etc/backupsystemNG/mail.conf      (compte dédié, si présent)
+#   3. /etc/msmtprc
+#   4. <home>/.config/msmtp/config        (premier compte trouvé)
+set -u
+
+die() { printf 'bsng-mail : %s\n' "$*" >&2; exit 78; }
+
+subject=""
+recipients=()
+while (($#)); do
+	case $1 in
+	-s)
+		[[ $# -ge 2 ]] || die "option -s sans valeur"
+		subject=$2
+		shift 2
+		;;
+	-c | -b | -a)
+		# cc/bcc/attachement non utilisés par backupsystemNG : on refuse
+		# plutôt que d'envoyer un courriel silencieusement incomplet
+		die "option $1 non prise en charge"
+		;;
+	-*)
+		shift
+		;;
+	*)
+		recipients+=("$1")
+		shift
+		;;
+	esac
+done
+
+[[ -n ${subject} ]] || die "sujet manquant (-s)"
+((${#recipients[@]} > 0)) || die "destinataire manquant"
+
+config=${BSNG_MAIL_CONFIG:-}
+if [[ -z ${config} ]]; then
+	for cand in /etc/backupsystemNG/mail.conf /etc/msmtprc "${HOME:-/root}/.config/msmtp/config"; do
+		[[ -r ${cand} ]] && { config=${cand}; break; }
+	done
+fi
+if [[ -z ${config} ]]; then
+	local_home=""
+	while IFS=: read -r _ _ _ _ _ home _; do
+		[[ -n ${home} && -r ${home}/.config/msmtp/config ]] || continue
+		local_home=${home}/.config/msmtp/config
+		break
+	done </etc/passwd
+	config=${local_home}
+fi
+[[ -n ${config} && -r ${config} ]] || die "aucun fichier de compte SMTP lisible"
+
+python=${BSNG_MAIL_PYTHON:-python3}
+sender=${BSNG_MAIL_FROM:-}
+
+body=$(mktemp) || die "fichier temporaire impossible"
+trap 'rm -f -- "${body}"' EXIT
+cat >"${body}"
+
+[[ -s ${body} ]] || die "corps vide"
+
+args=(--to)
+for r in "${recipients[@]}"; do args+=("${r}"); done
+args+=(--subject "${subject}" --body-file "${body}" --config "${config}")
+[[ -n ${sender} ]] && args+=(--from-addr "${sender}")
+
+script=${BSNG_MAIL_SCRIPT:-/usr/local/lib/backupsystemNG/send_mailjet.py}
+[[ -r ${script} ]] || die "script d'envoi introuvable : ${script}"
+exec "${python}" "${script}" "${args[@]}"

@@ -3,6 +3,21 @@
 # Motif avec un "/" initial : ancré à la racine du transfert.
 # Motif sans "/" initial : correspond à la fin du chemin, à toute profondeur.
 
+# --- Toujours inclus, avant tout le reste ----------------------------------
+# L'ordre compte : une règle d'inclusion doit précéder les motifs d'exclusion.
+# Un motif de cache attrape tout nom qui FINIT par « cache » :
+#   bcache, dm-pcache        → modules du noyau : sans eux, pas de démarrage
+#   propcache, discovery_cache, elasticache → vrais paquets Python
+#   /boot/***                → noyau et initramfs, jamais écartés
+# Les caches restent écartés partout ailleurs : ils se reconstruisent.
++ /usr/lib/modules/***
++ /usr/lib/python3*/***
++ /usr/lib/python3/dist-packages/***
++ /**/site-packages/***
++ /**/venv/***
++ /**/.venv/***
++ /boot/***
+
 # Systèmes de fichiers virtuels
 /dev/*
 /proc/*
@@ -16,10 +31,9 @@
 /media/*
 /lost+found
 
-# /home est couvert par la partie "specific" : sans cette exclusion, chaque
-# fichier serait stocké deux fois. Si vous désactivez la partie specific,
-# retirez cette ligne.
-/home/*
+# Les arbres de SOURCES (par exemple /home) ne sont PAS listés ici : le code les
+# exclut lui-même de la partie complète, toujours. Un `backup --only full` ne
+# sauvegarde donc rien de ces arbres, et le dit au lieu de le faire en silence.
 
 # Caches système et données reconstructibles
 /var/cache/*
@@ -30,11 +44,13 @@
 /var/lib/libvirt/images/*
 
 # Fichiers d'échange et images disque
+# *.img n'est PAS écarté : ce motif couvre aussi l'initramfs
+# (/boot/initramfs-linux.img), sans lequel la machine ne démarre pas.
+# Écartez-le explicitement si vous stockez des images disque brutes.
 swapfile
 /swapfile
 *.tmp
 *.iso
-*.img
 *.qcow2
 
 # --- Caches applicatifs : reconstructibles, jamais nécessaires -------------

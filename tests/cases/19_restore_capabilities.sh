@@ -44,7 +44,7 @@ if [[ ${appels} == *fantome* ]]; then
 	fail "un binaire absent de la restauration ne doit pas recevoir de capacités"
 fi
 assert_contains "capacités de fichier reposées : 1" "${OUTPUT}" "résumé dans la sortie"
-assert_contains "1 fichier(s) absent(s)" "${OUTPUT}" "fichier manquant signalé"
+assert_contains "1 fichier absent de la restauration" "${OUTPUT}" "fichier manquant signalé"
 
 # --- --no-capabilities : aucune tentative ---------------------------------
 : >"${SETCAP_LOG}"
@@ -62,7 +62,7 @@ OUTPUT=$(
 RC=$?
 set -e
 assert_eq "0" "${RC}" "restauration en simulation"
-assert_contains "repose des capacités de fichier (2 entrée(s) relevées)" "${OUTPUT}" "simulation de la repose"
+assert_contains "repose des capacités de fichier (2 entrées relevées)" "${OUTPUT}" "simulation de la repose"
 assert_eq "" "$(cat "${SETCAP_LOG}")" "aucun setcap en simulation"
 
 # --- sans relevé : silence ------------------------------------------------

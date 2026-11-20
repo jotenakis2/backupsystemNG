@@ -43,6 +43,28 @@ restore_target() {
 }
 
 # restore_tree SRC_DIR DEST_DIR DESCRIPTION
+# Options rsync pour la CIBLE de restauration. La sauvegarde retire déjà -A/-X
+# selon la destination ; la restauration ne le faisait pas et échouait en code
+# 23 (« set_acl_file_at: Operation not supported ») sur un NFS/CIFS/vfat.
+_restore_flags() {
+	local path=$1 flags="-aHAX" fs vers
+	fs=$(stat -f -c %T -- "${path}" 2>/dev/null) || fs=""
+	case ${fs} in
+	vfat | exfat | msdos | cifs | smb3 | smbfs | fuse.sshfs | fuse.rclone*)
+		flags="-aH"
+		;;
+	nfs | nfs4)
+		# attributs nommés seulement à partir de NFS 4.2
+		vers=$(dest_nfs_version 2>/dev/null) || vers=""
+		case ${vers} in
+		4.2 | 4.2.* | 4.[3-9]*) flags="-aHX" ;;
+		*) flags="-aH" ;;
+		esac
+		;;
+	esac
+	printf '%s\n' "${flags}"
+}
+
 restore_tree() {
 	local src=$1
 	local dest=$2
@@ -50,14 +72,21 @@ restore_tree() {
 	if [[ ! -d ${src} ]]; then
 		die "${EX_PREFLIGHT}" "partie absente du snapshot : ${src}"
 	fi
-	local -a args=(-aHAX --numeric-ids --stats)
+	local -a args
+	read -r -a args <<<"$(_restore_flags "${dest}")"
+	local -i reduce=0
+	[[ ${args[*]} == "-aHAX" ]] || reduce=1
+	((reduce)) && log_info "cible ${dest} : options réduites à ${args[*]} (ACL/xattrs non stockables)"
+	args+=(--numeric-ids --stats)
 	if ((${OPT_PROGRESS:-0} != 0)); then
 		args+=(--info=progress2)
 	fi
 	log_info "${desc} : ${src}/ → ${dest}/"
 	mkdir -p -- "${dest}"
 	local rc=0
-	run_cmd "${RESTORE_LOG}" "${desc}" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${src}/" "${dest}/" || rc=$?
+	# Une restauration dure : elle doit montrer qu'elle avance.
+	ui_run_with_spinner "${desc}" run_cmd "${RESTORE_LOG}" "${desc}" \
+		nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${src}/" "${dest}/" || rc=$?
 	if ((rc == 24)); then
 		return 0
 	fi
@@ -77,7 +106,7 @@ restore_capabilities() {
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		local -i planned=0
 		planned=$(grep -c '^/' "${caps}" 2>/dev/null || true)
-		ui_dry "repose des capacités de fichier (${planned} entrée(s) relevées)"
+		ui_dry "repose des capacités de fichier ($(plural "${planned}" "entrée relevée" "entrées relevées"))"
 		return 0
 	fi
 	if ! have_cmd setcap; then
@@ -105,17 +134,95 @@ restore_capabilities() {
 		fi
 	done <"${caps}"
 	if ((failed > 0)); then
-		log_warn "capacités de fichier : ${applied} reposée(s), ${failed} échec(s) (système de fichiers cible ?)"
+		log_warn "capacités de fichier : $(plural "${applied}" reposée), $(plural "${failed}" échec) (système de fichiers cible ?)"
 	elif ((applied > 0)); then
 		log_info "capacités de fichier reposées : ${applied}"
 	fi
 	if ((missing > 0)); then
-		log_info "capacités non reposées : ${missing} fichier(s) absent(s) de la restauration"
+		log_info "capacités non reposées : $(plural "${missing}" "fichier absent" "fichiers absents") de la restauration"
 	fi
 	return 0
 }
 
 # Restaure un seul chemin (relatif à la racine du snapshot).
+# Étiquettes SELinux. Elles ne sont pas archivées fichier par fichier : la
+# politique les recalcule. Ce qui est rejoué ici, c'est le rappel du relabeling
+# et l'import des règles locales — jamais exécuté d'office, car `semanage
+# import` modifie la politique du système entier.
+restore_selinux() {
+	local snap=$1 dest=$2
+	local meta="${snap}/meta/selinux"
+	[[ -d ${meta} ]] || return 0
+	if ! selinux_enabled; then
+		log_info "SELinux inactif sur cette machine : les étiquettes du snapshot ne sont pas reposées"
+		return 0
+	fi
+	if [[ -s ${meta}/semanage.txt ]]; then
+		if have_cmd semanage; then
+			log_warn "règles SELinux locales à réimporter : semanage import -f ${meta}/semanage.txt (non exécuté : la politique est globale)"
+		else
+			log_warn "semanage absent : règles SELinux locales à réimporter depuis ${meta}/semanage.txt"
+		fi
+	fi
+	if ! have_cmd restorecon; then
+		log_warn "restorecon absent : les fichiers restaurés gardent l'étiquette par défaut de leur parent"
+		return 0
+	fi
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		log_info "élargissement des étiquettes SELinux prévu (restorecon -R ${dest})"
+		return 0
+	fi
+	if ! is_true "${CFG[SELINUX_RELABEL]:-false}"; then
+		log_info "étiquettes SELinux non reposées : SELINUX_RELABEL=true (ou restorecon -R ${dest})"
+		return 0
+	fi
+	if restorecon -R "${dest}" >/dev/null 2>&1; then
+		log_ok "étiquettes SELinux reposées sur ${dest}"
+	else
+		log_warn "restorecon a échoué sur ${dest} : vérifier la politique avant de démarrer dessus"
+	fi
+	return 0
+}
+
+# Relabeling par la cible elle-même. Sur une distribution étiquetée, le fichier
+# /.autorelabel fait relabeller tout le système au démarrage suivant, avec SA
+# politique et ses file_contexts — ce que restorecon -R lancé depuis la machine
+# vivante ne peut pas faire (il applique la politique du système en cours).
+# Posé seulement si la source était étiquetée, que la cible ressemble à une
+# racine système, qu'elle n'est pas le système en cours et qu'elle porte l'unité
+# qui sait lire ce fichier.
+restore_autorelabel() {
+	local snap=$1 dest=$2
+	[[ -f ${snap}/meta/selinux/status.txt ]] || return 0
+	local root=${dest%/}
+	[[ -d ${root}/etc && -d ${root}/usr ]] || return 0
+	if [[ -z ${root} ]]; then
+		log_info "restauration dans / : pour relabeller, créer /.autorelabel puis redémarrer"
+		return 0
+	fi
+	local marker="${root}/.autorelabel"
+	if [[ -e ${marker} ]]; then
+		log_info "la cible porte déjà ${marker} : le prochain démarrage relabellera"
+		return 0
+	fi
+	local unit
+	for unit in 		usr/lib/systemd/system/selinux-autorelabel.service 		lib/systemd/system/selinux-autorelabel.service; do
+		[[ -f ${root}/${unit} ]] || continue
+		if ((${OPT_DRY_RUN:-0} != 0)); then
+			log_info "simulation : poserait ${marker} (relabel au prochain démarrage de la cible)"
+			return 0
+		fi
+		if : >"${marker}" 2>/dev/null; then
+			log_ok "étiquettes SELinux confiées à la cible : ${marker} (relabel à son prochain démarrage)"
+		else
+			log_warn "impossible d'écrire ${marker} : relabeller à la main avant de démarrer dessus"
+		fi
+		return 0
+	done
+	log_info "cible étiquetée mais sans selinux-autorelabel.service : étiquettes laissées par défaut"
+	return 0
+}
+
 restore_one() {
 	local snap=$1
 	local part_root=$2
@@ -132,7 +239,9 @@ restore_one() {
 	if [[ ! -e ${part_root}/${rel} ]]; then
 		die "${EX_PREFLIGHT}" "chemin absent du snapshot : ${rel}"
 	fi
-	local -a args=(-aHAX --numeric-ids -R)
+	local -a args
+	read -r -a args <<<"$(_restore_flags "${RESTORE_TARGET:-${dest}}")"
+	args+=(--numeric-ids -R)
 	log_info "restauration ciblée : ${rel} → ${dest}/"
 	local rc=0
 	run_cmd "${RESTORE_LOG}" "restauration de ${rel}" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${part_root}/./${rel}" "${dest}/" || rc=$?
@@ -174,6 +283,16 @@ cmd_restore() {
 		parts=(full meta specific)
 	else
 		parts=("${OPT_PART}")
+	fi
+
+	# La partie complète a pu être écrite sans les arbres déjà couverts par la
+	# partie spécifique : restaurer `full` seul donnerait un système sans /home.
+	if [[ " ${parts[*]} " == *" full "* ]]; then
+		local excluded
+		excluded=$(snap_manifest_get "${id}" FULL_EXCLUDES 2>/dev/null || true)
+		if [[ -n ${excluded} ]]; then
+			log_warn "ce snapshot a une partie complète sans ${excluded} (sauvegardé dans la partie ${excluded}) : restaurez aussi --part ${excluded} si vous voulez ces arbres"
+		fi
 	fi
 
 	local -a srcs=()
@@ -221,6 +340,12 @@ cmd_restore() {
 				log_warn "aucune source spécifique configurée, partie ignorée"
 				continue
 			fi
+			# Plusieurs sources dans un même --to mélangeaient leurs arbres : /srv et
+			# /opt se retrouvaient côte à côte au même niveau. Une cible par source,
+			# ou --source.
+			if [[ -n ${OPT_TO:-} ]] && ((${#selected[@]} > 1)); then
+				die "${EX_USAGE}" "--to avec $(plural "${#selected[@]}" "source spécifique" "sources spécifiques") : restaurer une source à la fois avec --source, ou sans --to (une cible par source)."
+			fi
 			for src in "${selected[@]}"; do
 				rel=$(source_rel "${src}")
 				if [[ ${#selected[@]} -eq 1 ]]; then
@@ -266,6 +391,21 @@ cmd_restore() {
 	# l'arborescence restaurée (préfixée par le dossier de restauration).
 	if ((${OPT_NO_CAPABILITIES:-0} == 0)) && [[ -n ${full_dest} ]]; then
 		restore_capabilities "${snap}" "${full_dest}"
+	fi
+	if [[ -n ${full_dest} ]]; then
+		restore_selinux "${snap}" "${full_dest}"
+		restore_autorelabel "${snap}" "${full_dest}"
+	fi
+
+	# Outils installés via mise : la configuration les demande en « latest », donc
+	# aucune version n'y est écrite. Le relevé du snapshot est la seule trace, et il
+	# porte la commande exacte — on la nomme au lieu de laisser l'utilisateur la
+	# reconstituer de tête.
+	local idx="${snap}/meta/packages/README"
+	if [[ -f ${idx} ]]; then
+		local n
+		n=$(find "${snap}/meta/packages" -name '*.list' 2>/dev/null | wc -l)
+		log_info "paquets hors pacman : ${n:-0} relevé(s) — commandes de reconstitution dans ${idx}"
 	fi
 
 	log_ok "restauration terminée (snapshot ${id})"

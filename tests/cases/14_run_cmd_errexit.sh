@@ -102,7 +102,9 @@ out5=$(bash -c '
 	_rsync_part "faux rsync" "rsync bidon" bash -c "exit 23" || rc=$?
 	echo "RC:${rc}"
 ' _ "${BSNG_LIB_DIR}" 2>&1)
-assert_contains "code 23 attendu (non bloquant)" "${out5}" "code 23 annoncé comme attendu"
+# Le message vient de la partie, pas de run_cmd : une seule ligne par fait, avec
+# le nombre d'entrées et la cause. run_cmd reste générique (cas ci-dessus).
+assert_contains "transfert partiel" "${out5}" "code 23 annoncé comme transfert partiel"
 assert_contains "RC:0" "${out5}" "code 23 non bloquant pour la sauvegarde"
 if [[ ${out5} == *"a échoué"* ]]; then
 	fail "code 23 ne doit pas être annoncé comme un échec : ${out5}"

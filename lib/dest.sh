@@ -11,12 +11,21 @@ SNAP_ROOT=""
 LOG_DIR=""
 HOST_RAW=""
 HOST_SAFE=""
+DEST_TRANSPORT_DESC=""
 
 # Charge la config et calcule tous les chemins dérivés.
+# $1 = "soft" : une configuration invalide n'arrête pas — c'est le mode dont
+# « doctor » a besoin, puisqu'il diagnostique justement les configurations
+# invalides (il mourait en EX_CONFIG avant d'afficher le moindre tableau).
 ctx_load() {
+	local mode=${1:-strict}
 	local file=${OPT_CONFIG:-${BSNG_CONFIG_FILE}}
 	config_load "${file}"
-	config_validate
+	if [[ ${mode} == soft ]]; then
+		config_validate relaxed >/dev/null 2>&1 || true
+	else
+		config_validate
+	fi
 
 	DEST_RAW=${CFG[DESTINATION]}
 	DEST_RAW=${DEST_RAW%/}
@@ -30,6 +39,214 @@ ctx_load() {
 	if [[ -n ${CFG[UMASK]:-} ]]; then
 		umask "${CFG[UMASK]}"
 	fi
+	return 0
+}
+
+# --- transport de la destination -------------------------------------------
+# local : la destination est un chemin de CE système (disque monté, NFS, etc.).
+# ssh   : les données sont écrites par un rsync qui tourne SUR le serveur. Les
+#         chemins restent les mêmes des deux côtés (arborescence partagée,
+#         vérifiée au préflight), mais ce sont les appels système du serveur
+#         qui posent propriétaire, groupe, ACL et xattrs — d'où -A et -X
+#         réellement utilisables, et plus de couche d'identité NFS entre les deux.
+
+dest_transport() { printf '%s\n' "${CFG[DEST_TRANSPORT]:-local}"; }
+dest_is_remote() { [[ $(dest_transport) == ssh ]]; }
+
+# Racine de la destination telle que la voit le SERVEUR. Le montage local peut
+# pointer ailleurs : /media/NAS/backup/ordi ici, /media/diskusb/data/backup/ordi
+# là-bas. Vide : les deux chemins sont identiques.
+dest_remote_root() {
+	local r=${CFG[SSH_PATH]:-}
+	[[ -n ${r} ]] || r=${DEST_RAW}
+	printf '%s\n' "${r%/}"
+}
+
+# Traduit un chemin de la destination (vue locale) vers la vue du serveur.
+dest_path() {
+	local p=$1
+	if ! dest_is_remote; then
+		printf '%s\n' "${p}"
+		return 0
+	fi
+	if [[ ${p} == "${DEST_RAW}"* ]]; then
+		printf '%s%s\n' "$(dest_remote_root)" "${p#"${DEST_RAW}"}"
+	else
+		printf '%s\n' "${p}"
+	fi
+}
+
+# Exécute une commande sur le serveur. BatchMode : aucun mot de passe possible,
+# donc un échec clair au lieu d'une attente.
+dest_rsh() {
+	local -a opts=()
+	if [[ -n ${CFG[SSH_OPTS]:-} ]]; then
+		read -r -a opts <<<"${CFG[SSH_OPTS]}"
+	fi
+	ssh -o BatchMode=yes -o ConnectTimeout=10 "${opts[@]}" "${CFG[SSH_HOST]}" -- "$@"
+}
+
+# rsync transporte lui-même par ssh : il lui faut la MÊME identité que le
+# canal de contrôle (clé, known_hosts), sinon il redemande une empreinte et
+# attend une réponse que personne ne donnera.
+dest_ssh_cmd() {
+	local optstr=${CFG[SSH_OPTS]:-}
+	if [[ -n ${optstr} ]]; then
+		printf 'ssh -o BatchMode=yes %s\n' "${optstr}"
+	else
+		printf 'ssh -o BatchMode=yes\n'
+	fi
+}
+
+# Comme dest_rsh, mais la sortie d'erreur du serveur — le motd de pam_motd, les
+# avertissements de connexion — est retenue. Elle n'apparaît que si la commande
+# échoue ; c'est l'erreur qui intéresse, pas la bannière.
+dest_rsh_quiet() {
+	local errf rc=0
+	errf=$(mktemp)
+	dest_rsh "$@" 2>"${errf}" || rc=$?
+	if ((rc != 0)) && [[ -s ${errf} ]]; then
+		grep -v '^#' "${errf}" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -3 >&2 || true
+	fi
+	rm -f -- "${errf}"
+	return "${rc}"
+}
+
+dest_rsync_path() { printf '%s\n' "${CFG[SSH_RSYNC_PATH]:-sudo rsync}"; }
+
+# Argument de destination pour rsync.
+dest_target() {
+	local path=$1
+	if dest_is_remote; then
+		printf '%s:%s\n' "${CFG[SSH_HOST]}" "$(dest_path "${path}")"
+	else
+		printf '%s\n' "${path}"
+	fi
+}
+
+# Suppression d'une arborescence de la destination. En transport ssh, c'est le
+# serveur qui supprime, en local : un rm par NFS coûte deux allers-retours par
+# entrée, et la suppression d'un snapshot est justement le pire cas.
+dest_rm_tree() {
+	local target=$1
+	case ${target} in
+	"" | / | /.) die "${EX_FAIL}" "refus de supprimer '${target}'" ;;
+	esac
+	if dest_is_remote; then
+		# Le rsync distant tourne en root, mais un rm lancé par ssh le ferait avec
+		# l'identité de l'utilisateur : un snapshot appartient à root. L'assistant
+		# bsng-rmtree est le seul binaire autorisé en plus de rsync, et il refuse
+		# tout chemin hors de la racine de sauvegarde.
+		dest_rsh_quiet sudo /usr/local/sbin/bsng-rmtree "$(dest_path "${target}")"
+		return $?
+	fi
+	rm_tree "${target}"
+}
+
+# Taille apparente, mesurée là où l'arborescence vit vraiment.
+dest_size_bytes() {
+	local path=$1 out
+	if dest_is_remote; then
+		# `du` sous l'identité SSH ne lit pas les arbres en 2700 : il rendait la
+		# taille des seuls journaux (216 KiB pour un snapshot de 200 Go). Le rsync
+		# du serveur, lui, tourne en root et donne la somme des tailles réelles.
+		out=$(dest_rsh "$(dest_rsync_path) --list-only -r --stats $(printf '%q' "$(dest_path "${path}")")" 2>/dev/null |
+			awk '/^total size is/ { gsub(/[^0-9]/, "", $4); print $4; exit }')
+	else
+		out=$(du -s -B1 -- "${path}" 2>/dev/null | awk 'NF { v = $1 } END { print v }')
+	fi
+	[[ ${out} =~ ^[0-9]+$ ]] || return 1
+	printf '%s\n' "${out}"
+}
+
+# Type de FS tel que le voit le SERVEUR. Le montage local décrit NFS ; ce n'est
+# pas lui qui reçoit les attributs quand le transport est ssh.
+dest_remote_fs_type() {
+	local out
+	out=$(dest_rsh stat -f -c %T -- "$(dest_path "${DEST_REPO}")" 2>/dev/null) || return 1
+	out=$(printf '%s\n' "${out}" | awk 'NF { v = $1 } END { print v }')
+	[[ -n ${out} ]] || return 1
+	printf '%s\n' "${out}"
+}
+
+# Vérifie que les deux vues désignent bien la même arborescence, puis que le
+# rsync distant existe. Sans cette preuve, on écrirait ailleurs en silence.
+# Nombre de fichiers réguliers d'un arbre du snapshot. Par NFS, « find » paie un
+# aller-retour par entrée : des heures pour un million de fichiers. En ssh, le
+# comptage est fait par le rsync du serveur, sur son disque local, et seule la
+# liste traverse le réseau.
+dest_count_files() {
+	local dir=$1 outfile=$2 n=0
+	if dest_is_remote; then
+		n=$(dest_rsh "$(dest_rsync_path) --list-only -r $(printf '%q' "$(dest_path "${dir}")")" 2>/dev/null |
+			grep -c '^-') || n=0
+	else
+		n=$(find "${dir}" -type f 2>/dev/null | wc -l) || n=0
+	fi
+	n=${n//[[:space:]]/}
+	[[ ${n} =~ ^[0-9]+$ ]] || n=0
+	# écrit dans un fichier : avec un terminal, l'appelant garde la sortie
+	# standard pour le spinner, et le comptage reste muet.
+	printf '%s\n' "${n}" >"${outfile}"
+}
+
+dest_check_transport() {
+	dest_is_remote || return 0
+	need_cmd ssh || die "${EX_CONFIG}" "transport ssh demandé mais ssh est absent"
+	# Même arborescence = même inode. Les numéros de périphérique diffèrent par
+	# construction (NFS d'un côté, disque local de l'autre) : seul l'inode compare.
+	# On compare le chemin le plus profond qui existe déjà : au premier init,
+	# le dépôt n'est pas encore créé.
+	local probe=""
+	local cand
+	for cand in "${DEST_REPO}" "${DEST_META}" "${DEST_RAW}"; do
+		if [[ -e ${cand} ]]; then
+			probe=${cand}
+			break
+		fi
+	done
+	if [[ -n ${probe} ]]; then
+		local l r remote
+		remote=$(dest_path "${probe}")
+		l=$(stat -c %i -- "${probe}" 2>/dev/null) || l=""
+		# la raison du refus ssh (clé, known_hosts, droits) est ce qui aide :
+		# la jeter rendrait le diagnostic impossible.
+		local errf err=""
+		errf=$(mktemp)
+		if ! r=$(dest_rsh stat -c %i -- "${remote}" 2>"${errf}"); then
+			r=""
+			err=$(tr '\n' ' ' <"${errf}" | cut -c1-240)
+		fi
+		rm -f -- "${errf}"
+		r=$(printf '%s\n' "${r}" | awk 'NF { v = $1 } END { print v }')
+		if [[ -z ${r} ]]; then
+			die "${EX_CONFIG}" "transport ssh : ${CFG[SSH_HOST]} ne voit pas ${remote} — ${err:-aucune réponse}"
+		fi
+		if [[ -n ${l} && ${l} != "${r}" ]]; then
+			# Inode identique = même arborescence. Différent ne prouve rien : sur
+			# un export de sous-arbre (ou en NFSv3) le client fabrique ses numéros
+			# à partir des file handles, et les deux côtés diffèrent par
+			# construction. On tranche alors par le CONTENU : un jeton écrit d'un
+			# côté et relu de l'autre ne coïncide pas par hasard.
+			local token got
+			token="bsng-$(date +%s%N)-$$"
+			if printf '%s\n' "${token}" >"${probe}/.bsng-probe.$$" 2>/dev/null; then
+				got=$(dest_rsh cat -- "${remote}/.bsng-probe.$$" 2>/dev/null | head -1) || got=""
+				rm -f -- "${probe}/.bsng-probe.$$" 2>/dev/null || true
+				if [[ ${got} != "${token}" ]]; then
+					die "${EX_CONFIG}" "transport ssh : ${probe} (inode ${l}) et ${remote} (inode ${r}) ne désignent pas la même arborescence (jeton relu : ${got:-rien})"
+				fi
+			else
+				die "${EX_CONFIG}" "transport ssh : ${probe} et ${remote} ont des inodes différents et le jeton n'a pas pu être écrit dans ${probe} : vérifier SSH_PATH."
+			fi
+		fi
+	fi
+	if ! dest_rsh "$(dest_rsync_path)" --version >/dev/null 2>&1; then
+		die "${EX_CONFIG}" "transport ssh : « $(dest_rsync_path) » introuvable ou non autorisé sur ${CFG[SSH_HOST]} (règle sudo NOPASSWD ?)"
+	fi
+	# La ligne est rendue par l'appelant, dans le bloc libellé/valeur : un
+	# « [INFO] … : … » casserait l'alignement en deux colonnes.
+	DEST_TRANSPORT_DESC="${CFG[SSH_HOST]}:$(dest_remote_root)"
 	return 0
 }
 
@@ -80,6 +297,71 @@ dest_fs_read() {
 	DEST_FS_UUID=$(findmnt -n -o UUID -T "${path}" 2>/dev/null) || DEST_FS_UUID=""
 	DEST_FS_DEVICE=$(findmnt -n -o SOURCE -T "${path}" 2>/dev/null) || DEST_FS_DEVICE=""
 	[[ -n ${DEST_FS_MOUNT} ]] || return 1
+	return 0
+}
+
+# Type de système de fichiers qui porte la destination (nfs4, cifs, ext4…).
+dest_fs_type() {
+	[[ -n ${DEST_RAW:-} ]] || return 1
+	local t
+	t=$(findmnt -n -o FSTYPE -T "${DEST_RAW}" 2>/dev/null) || return 1
+	[[ -n ${t} ]] || return 1
+	printf '%s\n' "${t}"
+}
+
+# Vrai si la destination ne peut pas stocker d'ACL POSIX.
+# Mesuré sur un export NFS : setfacl répond EOPNOTSUPP, et rsync sort en code 23
+# (« set_acl_file_at: Operation not supported ») après avoir payé un aller-retour
+# par fichier. -A n'y protège donc rien : il ne fait que coûter.
+dest_ignores_acls() {
+	local t
+	if dest_is_remote; then
+		t=$(dest_remote_fs_type) || return 1
+	else
+		t=$(dest_fs_type) || return 1
+	fi
+	case ${t} in
+	nfs | nfs4 | cifs | smb3 | smbfs | fuse.sshfs | fuse.rclone* | vfat | exfat) return 0 ;;
+	esac
+	return 1
+}
+
+# Version NFS négociée (4.2, 4.1, 4.0, 3), vide si la destination n'est pas NFS.
+dest_nfs_version() {
+	local fs opts
+	fs=$(dest_fs_type) || return 1
+	case ${fs} in
+	nfs | nfs4) ;;
+	*) return 1 ;;
+	esac
+	opts=$(findmnt -n -o OPTIONS -T "${DEST_RAW}" 2>/dev/null) || return 1
+	printf '%s\n' "${opts}" | tr ',' '\n' | sed -n 's/^vers=//p' | head -1
+}
+
+# Vrai si la destination sait stocker des xattrs.
+# NFS : seulement en 4.2 (attributs nommés, RFC 8276), et le serveur doit les
+# implémenter — ce qui ne se découvre qu'à l'exécution (code 23, déjà toléré).
+# vfat/exfat et la plupart des FUSE : jamais.
+dest_supports_xattrs() {
+	local fs vers
+	if dest_is_remote; then
+		fs=$(dest_remote_fs_type) || return 1
+		case ${fs} in
+		vfat | exfat | fuse.sshfs | fuse.rclone*) return 1 ;;
+		esac
+		return 0
+	fi
+	fs=$(dest_fs_type) || return 0
+	case ${fs} in
+	nfs | nfs4)
+		vers=$(dest_nfs_version) || return 1
+		case ${vers} in
+		4.2*) return 0 ;;
+		esac
+		return 1
+		;;
+	vfat | exfat | fuse.sshfs | fuse.rclone*) return 1 ;;
+	esac
 	return 0
 }
 
@@ -222,14 +504,104 @@ dest_init_identity() {
 }
 
 # Verrou exclusif non bloquant sur le dépôt. Échoue proprement si occupé.
+# PIDs de la chaîne d'ancêtres (sudo → bash → …) : ils font partie de CE run et
+# ne doivent pas être pris pour une exécution concurrente.
+# PID parent, lu dans /proc/<pid>/status. Surtout pas dans « stat » : le nom
+# du processus y est entre parenthèses et peut contenir des espaces
+# (« (Web Content) », « (irq/9-acpi) »), ce qui décale tous les champs — $4
+# n'est alors pas le ppid mais l'état (« I », « S »…).
+_ppid_of() {
+	local pid=$1 v
+	v=$(awk '/^PPid:/{ print $2; exit }' "/proc/${pid}/status" 2>/dev/null) || return 1
+	[[ ${v} =~ ^[0-9]+$ ]] || return 1
+	printf '%s\n' "${v}"
+}
+
+_dest_ancestors() {
+	# BASHPID, pas $$ : dans une substitution de commande, $$ reste le pid du
+	# shell parent et le processus courant se prendrait pour un intrus.
+	local -i p=${BASHPID:-$$}
+	local out=""
+	while ((p > 1)); do
+		out+=" ${p}"
+		p=$(_ppid_of "${p}") || break
+		[[ ${p} =~ ^[0-9]+$ ]] || break
+	done
+	printf '%s' "${out}"
+}
+
+# Autres exécutions vivantes de l'outil, hors de notre propre chaîne. Un flock
+# se contourne en supprimant le fichier de verrou (le premier run garde le sien
+# sur l'inode disparu, le second en crée un neuf) ; /proc, non.
+_dest_other_runs() {
+	local ancestors pid cmd conf
+	ancestors=$(_dest_ancestors)
+	# Un sous-shell de CE run (spinner, substitution de commande) porte le même
+	# argv que le processus principal : il serait pris pour une exécution
+	# concurrente. On remonte donc la chaîne de parents de chaque candidat.
+	# On ne compare qu'à configuration égale : deux dépôts différents peuvent se
+	# sauvegarder en parallèle sans se gêner, et les tests lancent plusieurs
+	# exécutions simultanées avec chacun leur fichier de configuration.
+	conf=${OPT_CONFIG:-${BSNG_CONFIG_FILE:-}}
+	[[ -n ${conf} ]] || return 0
+	for pid in /proc/[0-9]*; do
+		pid=${pid#/proc/}
+		[[ ${ancestors} == *" ${pid} "* ]] && continue
+		# sous-shell de CE run (spinner, substitution) : notre pid figure dans sa
+		# chaîne de parents. Un run concurrent, lancé depuis un autre shell, non.
+		local -i q=${pid} guard=0
+		while ((q > 1 && guard++ < 64)); do
+			[[ ${q} == "$$" ]] && break
+			q=$(_ppid_of "${q}") || q=0
+			[[ ${q} =~ ^[0-9]+$ ]] || q=0
+		done
+		[[ ${q} == "$$" ]] && continue
+		# un processus peut disparaître entre l'énumération et la lecture : le
+		# message d'échec de la redirection sortait sur stderr et polluait --quiet
+		[[ -r /proc/${pid}/cmdline ]] || continue
+		cmd=$(tr '\0' ' ' <"/proc/${pid}/cmdline" 2>/dev/null) || continue
+		[[ -z ${cmd} ]] && continue
+		case ${cmd} in
+		*"${conf}"*) ;;
+		*) continue ;;
+		esac
+		# un seul motif : « backup -- » est déjà couvert par « backup »
+		case ${cmd} in
+		*" backup"*) printf '%s ' "${pid}" ;;
+		esac
+	done
+}
+
 dest_lock() {
 	local lockfile=${DEST_META}/lock
 	mkdir -p -- "${DEST_META}"
 	exec 9>"${lockfile}"
 	if ! flock -n 9; then
-		local holder
+		local holder pid host
 		holder=$(cat "${lockfile}" 2>/dev/null) || holder="?"
-		die "${EX_LOCKED}" "une autre exécution est en cours (verrou ${lockfile}, ${holder})."
+		pid=$(printf '%s\n' "${holder}" | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p')
+		host=$(printf '%s\n' "${holder}" | sed -n 's/.*host=\([^ ]*\).*/\1/p')
+		# Verrou périmé : le détenteur est de CETTE machine et son pid n'existe
+		# plus (processus tué, machine relancée, verrou resté sur le serveur NFS).
+		# Le faire tomber est le seul comportement qui n'oblige à rien retenir.
+		if [[ ${host} == "${HOST_RAW}" && -n ${pid} ]] && ! kill -0 "${pid}" 2>/dev/null; then
+			log_warn "verrou périmé (pid ${pid} disparu) : reprise du verrou"
+			exec 9>&-
+			rm -f -- "${lockfile}" 2>/dev/null || true
+			exec 9>"${lockfile}"
+			if ! flock -n 9; then
+				die "${EX_LOCKED}" "verrou impossible à reprendre sur ${lockfile} (détenteur distant ?)"
+			fi
+		else
+			die "${EX_LOCKED}" "une autre exécution est en cours (verrou ${lockfile}, ${holder:-détenteur inconnu})."
+		fi
+	fi
+	# Le verrou est acquis, mais si le fichier a été supprimé puis recréé, un
+	# autre run peut vivre sans le savoir : /proc est la seule vérité.
+	local others
+	others=$(_dest_other_runs)
+	if [[ -n ${others} ]]; then
+		die "${EX_LOCKED}" "une autre sauvegarde est déjà en cours (pid ${others% }). Arrêtez-la avant d'en lancer une seconde."
 	fi
 	printf 'pid=%s host=%s started=%s\n' "$$" "${HOST_RAW}" "$(now_utc)" >"${lockfile}"
 }

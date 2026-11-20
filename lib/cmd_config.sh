@@ -13,18 +13,48 @@ cmd_config() {
 		;;
 	show)
 		config_load
-		local -a keys=(
-			ARCHIVE_DIR BACKUP_FULL BACKUP_METADATA CHECKSUMS
-			DESTINATION EMAIL EXCLUDE_BUILD_DIRS EXCLUDE_FULL EXCLUDE_HOME
-			FULL_SOURCE KEEP_DAILY KEEP_LAST
-			KEEP_MONTHLY KEEP_WEEKLY LOG_EXCLUSIONS LOG_GROUP MAIL_COMMAND MIN_FREE NICENESS RCLONE_REMOTE
-			RESTORE_DIR_ROOT RESTORE_DIR_SPECIFIC RSYNC_ARGS_FULL
-			RSYNC_ARGS_SPECIFIC SOURCES UMASK
-		)
+		# La liste vient de config_known_keys : une clé ajoutée au code apparaît
+		# ici sans qu'on pense à l'ajouter deux fois (l'oubli de CAP_ROOTS a déjà
+		# coûté 24 tests rouges).
+		# Colonne resserrée de 5 : les noms de clés tiennent en 30 caractères,
+		# une grille de 40 laissait un vide inutile dans un tableau de 90 lignes.
+		local -i saved_labelw=${UI_LABELW}
+		UI_LABELW=35
+		local key value def
+		while IFS= read -r key; do
+			[[ -n ${key} ]] || continue
+			value=${CFG[${key}]:-}
+			[[ -n ${value} ]] || value="(défaut)"
+			ui_kv "${key}" "${value}"
+		done < <(config_listed_keys | sort)
+		UI_LABELW=${saved_labelw}
+		return "${EX_OK}"
+		;;
+	help | describe)
+		config_load
+		# même grille que `config show`
+		local -i saved_detail=${UI_LABELW}
+		UI_LABELW=35
+		local want=${ARGS[1]:-}
+		if [[ -n ${want} ]]; then
+			if ! config_known_keys | grep -qx -- "${want}"; then
+				die "${EX_USAGE}" "clé inconnue : ${want}"
+			fi
+			ui_kv "clé" "${want}"
+			ui_kv "type" "$(config_key_type "${want}")"
+			ui_kv "valeur" "${CFG[${want}]:-(défaut)}"
+			local desc
+			desc=$(config_key_help "${want}" 2>/dev/null) || desc=""
+			if [[ -n ${desc} ]]; then
+				printf '\n%s\n' "${desc}"
+			fi
+			return "${EX_OK}"
+		fi
 		local key
-		for key in "${keys[@]}"; do
-			ui_kv "${key}" "${CFG[${key}]:-}"
-		done
+		while IFS= read -r key; do
+			ui_row "" "      " "${key}" "$(config_key_type "${key}")"
+		done < <(config_listed_keys | sort)
+		UI_LABELW=${saved_detail}
 		return "${EX_OK}"
 		;;
 	check)

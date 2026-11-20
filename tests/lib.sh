@@ -77,7 +77,7 @@ sandbox_init() {
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set MIN_FREE "1M" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set EMAIL "" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set EXCLUDE_FULL "${CFG_DIR}/exclude-full.txt" >/dev/null
-	"${BSNG_BIN}" --no-color --config "${CONF}" config set EXCLUDE_HOME "${CFG_DIR}/exclude-home.txt" >/dev/null
+	"${BSNG_BIN}" --no-color --config "${CONF}" config set EXCLUDE_SPECIFIC "${CFG_DIR}/exclude-specific.txt" >/dev/null
 
 	HOST_SAFE=$(uname -n)
 	HOST_SAFE=${HOST_SAFE//[^A-Za-z0-9._-]/_}

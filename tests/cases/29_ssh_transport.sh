@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# shellcheck enable=all
+# shellcheck shell=bash
+# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans les conditions
+# shellcheck source=../lib.sh
+#
+# Cas : transport ssh.
+#
+# Quand la destination est un montage réseau, chaque attribut est une requête
+# au serveur et peut être refusé (chown/chgrp en EINVAL, ACL POSIX
+# inexistantes). En transport ssh, c'est un rsync qui tourne SUR le serveur qui
+# écrit : les chemins restent les mêmes, mais les attributs sont posés par des
+# appels système locaux. Ce cas vérifie trois choses :
+#   1. la cible rsync devient « hôte:chemin » et --rsync-path est passé ;
+#   2. les attributs ne sont plus retirés (-A/-X conservés) puisque le serveur
+#      est sur un FS local annoncé comme ext4 ;
+#   3. une arborescence incohérente entre les deux vues arrête le run.
+source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
+
+sandbox_init
+
+fake_bin="${TS}/bin"
+mkdir -p -- "${fake_bin}"
+
+# Faux ssh : répond aux trois appels du préflight (token, version de rsync,
+# type de FS) et journalise les commandes reçues.
+cat >"${fake_bin}/ssh" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${FAKE_SSH_LOG:-/dev/null}"
+while (($#)); do
+	case $1 in
+	-o | -i) shift 2 ;;
+	-*) shift ;;
+	*) shift; break ;;
+	esac
+done
+# notre appel place un -- avant la commande distante : le retirer
+[[ ${1:-} == -- ]] && shift
+# assistant de suppression : pas de vrai sudo dans un test
+if [[ $* == *bsng-rmtree* ]]; then
+	while [[ ${1:-} != *bsng-rmtree* ]]; do shift; done
+	shift
+	exec rm -rf -- "$1"
+fi
+# rsync distant : pas de vrai sudo dans un test
+if [[ $* == *rsync*--version* ]]; then
+	printf 'rsync  version 3.4.1\n'
+	exit 0
+fi
+# Type de FS simulé si demandé, sinon la commande tourne sur place : le faux
+# serveur est la même machine, ce qui rend l'inode comparable.
+if [[ -n ${FAKE_REMOTE_FS:-} && $* == *"stat -f -c %T"* ]]; then
+	printf '%s\n' "${FAKE_REMOTE_FS}"
+	exit 0
+fi
+# le serveur factice n'a pas de mot de passe à demander : « sudo » y est neutre
+cmd="$*"
+cmd=${cmd#sudo }
+exec sh -c "$cmd"
+FAKE
+# Faux rsync : note l'argv et sort en 0.
+cat >"${fake_bin}/rsync" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${FAKE_RSYNC_LOG:-/dev/null}"
+exit 0
+FAKE
+chmod +x -- "${fake_bin}/ssh" "${fake_bin}/rsync"
+export PATH="${fake_bin}:${PATH}"
+# argv du dernier TRANSFERT : les mesures de taille passent aussi par le rsync
+# du serveur (--list-only --stats) et seraient prises pour le transfert.
+last_transfer() {
+	grep -v -- '--list-only' "${FAKE_RSYNC_LOG}" | tail -1
+}
+
+export FAKE_SSH_LOG="${TS}/ssh.log" FAKE_RSYNC_LOG="${TS}/rsync.log"
+
+# --- 1. transport ssh : cible distante, --rsync-path, -A et -X conservés ----
+# l'hôte d'abord : config set valide la configuration entière, et « ssh sans
+# hôte » est un état invalide (le message nomme la clé manquante)
+bsng config set SSH_HOST "olivier@nas.test" >/dev/null
+bsng config set DEST_TRANSPORT "ssh" >/dev/null
+bsng config set -- RSYNC_ARGS_FULL "-aHXS" >/dev/null
+run_capture bsng backup --only full
+assert_eq "0" "${RC}" "backup en transport ssh : ${OUTPUT}"
+
+argv=$(cat "${FAKE_RSYNC_LOG}")
+assert_contains "olivier@nas.test:${DEST}/${HOST_SAFE}/snapshots/" "${argv}" "cible rsync distante"
+assert_contains "--rsync-path=sudo rsync" "${argv}" "le rsync distant est appelé en root"
+assert_contains "-e ssh -o BatchMode=yes" "${argv}" "rsync transporte en ssh avec les mêmes options"
+# ext4 côté serveur : -A et -X n'ont plus de raison d'être retirés
+assert_contains " -aHXS " "${argv}" "les attributs traversent (FS local ext4)"
+assert_contains "stat -f -c %T" "$(cat "${FAKE_SSH_LOG}")" "le type de FS est interrogé sur le serveur"
+
+# --- 2. serveur sur un FS qui n'a pas d'ACL : -A retiré, -X conservé --------
+export FAKE_REMOTE_FS=vfat
+run_capture bsng backup --only full
+assert_eq "0" "${RC}" "backup ssh sur FS sans ACL : ${OUTPUT}"
+argv2=$(last_transfer)
+assert_contains " -aHS " "${argv2}" "sur vfat, -A et -X tombent (ni ACL ni xattrs)"
+
+unset FAKE_REMOTE_FS
+
+# --- 3. la suppression et la mesure passent aussi par le serveur -----------
+: >"${FAKE_SSH_LOG}"
+run_capture bsng --yes delete backups
+assert_eq "0" "${RC}" "suppression en transport ssh : ${OUTPUT}"
+log_ssh=$(cat "${FAKE_SSH_LOG}")
+assert_contains "bsng-rmtree" "${log_ssh}" "la suppression est déléguée au serveur, pas faite par NFS"
+
+# --- 4. deux vues incohérentes : arrêt net ---------------------------------
+cat >"${fake_bin}/ssh" <<'FAKE'
+#!/usr/bin/env bash
+while (($#)); do
+	case $1 in
+	-o | -i) shift 2 ;;
+	-*) shift ;;
+	*) shift; break ;;
+	esac
+done
+case $* in
+*"stat -c %i"*) printf '999999\n' ;;
+*"stat -f -c %T"*) printf 'ext4\n' ;;
+*) exit 0 ;;
+esac
+FAKE
+chmod +x -- "${fake_bin}/ssh"
+run_capture bsng backup --only full
+assert_eq "3" "${RC}" "une arborescence incohérente doit arrêter le run : ${OUTPUT}"
+assert_contains "ne désignent pas la même arborescence" "${OUTPUT}" "la cause est nommée"
+
+# --- 5. SSH_PATH : cible ET --link-dest exprimés dans la vue du serveur ----
+cat >"${fake_bin}/ssh" <<'FAKE'
+#!/usr/bin/env bash
+while (($#)); do
+	case $1 in
+	-o | -i) shift 2 ;;
+	-*) shift ;;
+	*) shift; break ;;
+	esac
+done
+[[ ${1:-} == -- ]] && shift
+if [[ $* == *rsync*--version* ]]; then printf 'rsync  version 3.4.1\n'; exit 0; fi
+# le « serveur » est la même machine, mais avec une autre racine : on la ramène
+cmd="$*"
+cmd=${cmd//\/data\/backup\/ordi/${FAKE_SRV_TO}}
+cmd=${cmd#sudo }
+exec sh -c "$cmd"
+FAKE
+chmod +x -- "${fake_bin}/ssh"
+: >"${FAKE_RSYNC_LOG}"
+export FAKE_SRV_TO="${DEST}"
+bsng config set SSH_PATH "/data/backup/ordi" >/dev/null
+# deux passages : le second doit dédupliquer par --link-dest
+run_capture bsng backup --only full
+assert_eq "0" "${RC}" "backup avec SSH_PATH : ${OUTPUT}"
+: >"${FAKE_RSYNC_LOG}"
+run_capture bsng backup --only full
+assert_eq "0" "${RC}" "second backup avec SSH_PATH : ${OUTPUT}"
+argv3=$(last_transfer)
+assert_contains "olivier@nas.test:/data/backup/ordi/${HOST_SAFE}/snapshots/" "${argv3}" "cible écrite dans la vue serveur"
+assert_contains "--link-dest=/data/backup/ordi/${HOST_SAFE}/snapshots/" "${argv3}" "référence --link-dest dans la vue serveur"

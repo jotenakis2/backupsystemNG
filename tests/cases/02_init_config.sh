@@ -9,7 +9,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 sandbox_init
 assert_exists "${CONF}"
 assert_exists "${CFG_DIR}/exclude-full.txt"
-assert_exists "${CFG_DIR}/exclude-home.txt"
+assert_exists "${CFG_DIR}/exclude-specific.txt"
 assert_exists "${DEST}/.backupsystem/identity.json"
 assert_is_dir "${SNAPS}"
 
@@ -50,5 +50,15 @@ assert_contains "obsolète" "${OUTPUT}" "avertissement de dépréciation"
 sed -i '/REQUIRE_MOUNTPOINT/d' "${CONF}"
 run_capture bsng doctor
 assert_eq "0" "${RC}" "doctor doit être vert"
+
+# --- options rsync : -a ne relève plus de la configuration ----------------
+# Le code pose -a (sans lui --delete refuse de démarrer). Une valeur qui ne
+# porte que des options supplémentaires doit donc être acceptée telle quelle.
+cp -- "${CONF}" "${TS}/conf.bak"
+sed -i 's/^RSYNC_ARGS_FULL=.*/RSYNC_ARGS_FULL="-H"/' "${CONF}"
+run_capture bsng config check
+assert_eq "0" "${RC}" "options supplémentaires seules : configuration acceptée"
+assert_eq "-H" "$(bsng config get RSYNC_ARGS_FULL)" "valeur conservée telle quelle"
+cp -- "${TS}/conf.bak" "${CONF}"
 
 printf 'init/config : ok\n'

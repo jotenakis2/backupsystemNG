@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Préparation du NAS pour le transport « ssh » de backupsystemNG.
+#
+#   - installe rsync s'il manque (Debian : /usr/bin/rsync)
+#   - autorise UN SEUL binaire en root, sans mot de passe : rsync
+#     (pas de shell root, pas de connexion root : l'utilisateur SSH reste le tien)
+#
+# Sans --apply, rien n'est modifié : le script décrit ce qu'il ferait.
+#
+#   sudo bash prepare-nas.sh            # simulation
+#   sudo bash prepare-nas.sh --apply    # pour de vrai
+set -euo pipefail
+
+APPLY=0
+[[ ${1:-} == "--apply" ]] && APPLY=1
+
+USER_NAME=${SUDO_USER:-olivier}
+SUDO_FILE=/etc/sudoers.d/rsync-backup
+RSYNC=/usr/bin/rsync
+HELPER=/usr/local/sbin/bsng-rmtree
+RM_ROOT=${BSNG_RM_ROOT:-/media/diskusb/data/backup}
+
+say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+info() { printf '  %s\n' "$*"; }
+die() {
+	printf '\nARRÊT : %s\n' "$*" >&2
+	exit 1
+}
+run() {
+	if ((APPLY)); then
+		"$@"
+	else
+		printf '  [simulation] %s\n' "$*"
+	fi
+}
+
+[[ $(id -u) -eq 0 ]] || die "à lancer en root : sudo bash $0"
+
+say "0. contrôles"
+info "hôte           : $(hostname)"
+info "utilisateur    : ${USER_NAME} (celui qui se connecte en ssh)"
+command -v apt-get >/dev/null || die "apt-get absent : ce script vise Debian/Ubuntu"
+info "distribution   : $(. /etc/os-release && printf '%s' "${PRETTY_NAME}")"
+if [[ ${USER_NAME} == root ]]; then
+	die "lancez ce script avec sudo depuis votre compte, pas depuis une session root"
+fi
+id "${USER_NAME}" >/dev/null 2>&1 || die "utilisateur inconnu : ${USER_NAME}"
+
+say "1. rsync"
+if command -v rsync >/dev/null; then
+	RSYNC=$(command -v rsync)
+	info "déjà installé : $(rsync --version | head -1)"
+else
+	info "absent : installation par apt-get"
+	run apt-get update -qq
+	run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends rsync
+	((APPLY)) || info "après installation, rsync sera dans ${RSYNC}"
+fi
+if ((APPLY)) && [[ -x ${RSYNC} ]]; then
+	# Pas de « … | grep -q » : grep ferme le tuyau dès la première correspondance,
+	# rsync meurt du SIGPIPE et pipefail rend le test faux à tort.
+	caps=$(rsync --version)
+	case ${caps} in
+	*xattrs*) info "capacités      : xattrs et ACL compilés" ;;
+	*) info "attention : ce rsync ne gère pas les xattrs (-X sans effet)" ;;
+	esac
+	info "chemin         : ${RSYNC}"
+fi
+
+say "2. assistant de suppression (bsng-rmtree)"
+if [[ -x ${HELPER} ]]; then
+	info "déjà installé : ${HELPER}"
+else
+	info "installation de ${HELPER} (racine autorisée : ${RM_ROOT})"
+	# 0700 : c'est un outil root, exécuté par sudo. Aucune raison qu'un autre
+	# compte puisse le lancer, même sans effet.
+	run install -m 0700 -o root -g root "${HOME_DIR:-/home/${USER_NAME}}/bsng-rmtree.sh" "${HELPER}"
+	run sh -c "printf '%s\\n' '${RM_ROOT}' > /etc/bsng-rmtree.root"
+	run chmod 0644 /etc/bsng-rmtree.root
+fi
+
+say "3. règle sudo (deux binaires, sans mot de passe)"
+# Idempotent ET cumulatif : si le fichier existe déjà avec la seule règle rsync
+# (première version du script), la seconde doit être AJOUTÉE, pas ignorée.
+want_rsync="${USER_NAME} ALL=(root) NOPASSWD: ${RSYNC}"
+want_helper="${USER_NAME} ALL=(root) NOPASSWD: ${HELPER}"
+have_rsync=0
+have_helper=0
+if [[ -f ${SUDO_FILE} ]]; then
+	grep -qxF "${want_rsync}" "${SUDO_FILE}" && have_rsync=1
+	grep -qxF "${want_helper}" "${SUDO_FILE}" && have_helper=1
+fi
+if ((have_rsync && have_helper)); then
+	info "déjà en place : ${SUDO_FILE}"
+else
+	((have_rsync)) || info "à ajouter : ${want_rsync}"
+	((have_helper)) || info "à ajouter : ${want_helper}"
+	if ((APPLY)); then
+		# On ne touche pas au fichier en place avant de l'avoir validé : un
+		# sudoers.d invalide peut rendre sudo inutilisable sur le serveur.
+		draft=$(mktemp) || die "fichier temporaire impossible"
+		if [[ -f ${SUDO_FILE} ]]; then
+			cat -- "${SUDO_FILE}" >"${draft}" || die "lecture impossible : ${SUDO_FILE}"
+		fi
+		{
+			((have_rsync)) || printf '%s\n' "${want_rsync}"
+			((have_helper)) || printf '%s\n' "${want_helper}"
+		} >>"${draft}"
+		if ! visudo -c -f "${draft}" >/dev/null; then
+			rm -f -- "${draft}"
+			die "règle sudo invalide : rien n'a été écrit dans ${SUDO_FILE}"
+		fi
+		install -m 0440 -o root -g root -- "${draft}" "${SUDO_FILE}"
+		rm -f -- "${draft}"
+		info "règle installée et validée : ${SUDO_FILE}"
+	fi
+fi
+
+say "4. vérification"
+if ((APPLY)); then
+	if su - "${USER_NAME}" -c "sudo -n ${RSYNC} --version" >/dev/null 2>&1; then
+		info "ok : ${USER_NAME} lance ${RSYNC} en root sans mot de passe"
+	else
+		die "la règle ne prend pas effet — vérifier ${SUDO_FILE} et /etc/sudoers"
+	fi
+else
+	info "[simulation] sudo -n rsync --version, testé depuis ${USER_NAME}"
+fi
+
+say "5. côté portable, dans /etc/backupsystemNG/backupsystemNG.conf"
+info "DEST_TRANSPORT=\"ssh\""
+info "SSH_HOST=\"${USER_NAME}@$(hostname -I 2>/dev/null | awk '{print $1}')\""
+info "SSH_RSYNC_PATH=\"sudo ${RSYNC}\""
+
+say "6. pour la sauvegarde elle-même"
+info "la racine de destination doit être accessible en écriture à root par ssh :"
+info "  ${RSYNC} doit pouvoir créer des dossiers et poser chown — c'est le cas en root"
+info "pensez à --numeric-ids (déjà posé par l'outil) pour que les uid/gid traversent"
+
+printf '\n%s\n' "terminé : $([[ ${APPLY} == 1 ]] && echo 'appliqué' || echo 'simulation seule, relancer avec --apply')"

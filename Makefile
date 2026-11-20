@@ -16,21 +16,35 @@ check:
 test:
 	bash tests/run.sh
 
-install:
+# la complétion fait partie de l'installation : un outil qui en livre une et
+# ne l'installe pas laisse croire qu'il n'en a pas.
+install: install-completion
 	install -d $(DESTDIR)$(BINDIR)
 	install -m 755 bin/backupsystem $(DESTDIR)$(BINDIR)/backupsystem
+	install -m 755 share/bin/bsng-mail $(DESTDIR)$(BINDIR)/bsng-mail
 	install -d $(DESTDIR)$(LIBDIR)
 	install -m 644 lib/*.sh $(DESTDIR)$(LIBDIR)/
+	install -m 644 share/lib/send_mailjet.py $(DESTDIR)$(LIBDIR)/send_mailjet.py
 	install -d $(DESTDIR)$(SHAREDIR)/templates
 	install -m 644 share/templates/* $(DESTDIR)$(SHAREDIR)/templates/
+	install -d $(DESTDIR)$(SHAREDIR)/nas
+	install -m 644 share/nas/*.sh $(DESTDIR)$(SHAREDIR)/nas/
+	install -d $(DESTDIR)$(PREFIX)/share/man/man1
+	install -m 644 share/man/backupsystem.1 $(DESTDIR)$(PREFIX)/share/man/man1/backupsystem.1
 	install -d $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG
 	install -m 644 README.md CHANGELOG.md $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG/
+# complétion zsh : le fichier doit s'appeler _backupsystem dans un répertoire de $fpath
+install-completion:
+	install -d $(DESTDIR)$(PREFIX)/share/zsh/site-functions
+	install -m 644 share/completions/_backupsystem $(DESTDIR)$(PREFIX)/share/zsh/site-functions/_backupsystem
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/backupsystem
+	rm -f $(DESTDIR)$(PREFIX)/share/zsh/site-functions/_backupsystem
 	rm -rf $(DESTDIR)$(LIBDIR)
 	rm -rf $(DESTDIR)$(SHAREDIR)
 	rm -rf $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG
+	rm -f $(DESTDIR)$(PREFIX)/share/man/man1/backupsystem.1
 
 dist:
 	git archive --format=tar.gz --prefix=backupsystemNG-$(shell sed -n 's/^BSNG_VERSION="\(.*\)"/\1/p' bin/backupsystem)/ -o backupsystemNG.tar.gz HEAD

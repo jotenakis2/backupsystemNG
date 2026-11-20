@@ -7,6 +7,19 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
 
+# Écrit une clé directement dans le fichier : depuis que `config set` valide la
+# valeur avant de l'écrire, il refuse ce que ces cas veulent tester (le refus au
+# moment du run, sur un fichier déjà cassé).
+conf_put() {
+	local key=$1 value=$2
+	KEY="${key}" VAL="${value}" awk '
+		BEGIN { k = ENVIRON["KEY"]; v = ENVIRON["VAL"]; done = 0 }
+		$0 ~ "^[[:space:]]*" k "=" { printf "%s=\"%s\"\n", k, v; done = 1; next }
+		{ print }
+		END { if (!done) printf "%s=\"%s\"\n", k, v }
+	' "${CONF}" >"${CONF}.tmp" && mv -f -- "${CONF}.tmp" "${CONF}"
+}
+
 # --- destination contenant des espaces -----------------------------------
 SPACED="${TS}/dest avec espaces"
 mkdir -p -- "${SPACED}"
@@ -63,7 +76,7 @@ assert_eq "4" "${RC}" "delete restore vers /etc => refus"
 bsng config set RESTORE_DIR_ROOT "/mnt/restore-root" >/dev/null
 
 # --- débordement de taille -----------------------------------------------
-bsng config set MIN_FREE "999999E" >/dev/null
+conf_put MIN_FREE "999999E"
 run_capture bsng config check
 assert_eq "3" "${RC}" "MIN_FREE en débordement => config invalide"
 bsng config set MIN_FREE "1M" >/dev/null

@@ -28,6 +28,13 @@ if grep -q '//' "${logf}"; then
 fi
 assert_contains "${ROOT_SRC}/ " "$(cat "${logf}")" "source terminée par un seul slash"
 
+# -a est posé par le code : sans lui --delete refuse de démarrer. Le fichier de
+# configuration ne porte que les options supplémentaires (-H par défaut).
+argv=$(head -2 "${logf}" | tail -1)
+assert_contains " -a " "${argv}" "-a posé par le code, pas par la configuration"
+assert_contains "--delete" "${argv}" "--delete présent"
+assert_contains " -H" "${argv}" "options supplémentaires appliquées"
+
 # --- et le vrai transfert fonctionne toujours ----------------------------
 bsng config set FULL_SOURCE "${ROOT_SRC}" >/dev/null
 run_capture bsng backup --only full

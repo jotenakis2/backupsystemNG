@@ -2,6 +2,18 @@
 # Une entrée par ligne, syntaxe des motifs rsync.
 # Sans "/" initial, un motif porte sur le NOM du dossier, à toute profondeur.
 
+# --- Toujours inclus, avant tout le reste ----------------------------------
+# L'ordre compte : une règle d'inclusion doit précéder les motifs d'exclusion.
+# Un motif de cache attrape tout nom qui FINIT par « cache » :
+#   bcache, dm-pcache        → modules du noyau : sans eux, pas de démarrage
+#   propcache, discovery_cache, elasticache → vrais paquets Python
+# Les caches restent écartés partout ailleurs : ils se reconstruisent.
++ /usr/lib/modules/***
++ /usr/lib/python3*/***
++ /usr/lib/python3/dist-packages/***
++ /**/site-packages/***
++ /**/venv/***
++ /**/.venv/***
 # --- Caches applicatifs : reconstructibles, jamais nécessaires -------------
 # Le joker final couvre d'un coup .cache, GPUCache, GpuCache, Code Cache,
 # ShaderCache, GrShaderCache, DawnCache, shadercache, startupCache, GLCache,
@@ -71,5 +83,6 @@ node_modules/
 lost+found/
 *.tmp
 *.iso
-*.img
+# *.img n'est pas écarté : l'initramfs de /boot peut porter cette
+# extension. Écartez-le explicitement si vous stockez des images.
 *.qcow2

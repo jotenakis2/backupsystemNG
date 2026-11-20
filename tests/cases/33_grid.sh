@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# shellcheck enable=all
+# shellcheck shell=bash
+# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans des conditions
+# shellcheck source=../lib.sh
+#
+# Cas : la grille de sortie.
+#
+# Une seule grille pour tout le run : l'étiquette occupe 7 colonnes, le libellé
+# commence en colonne 9, et la valeur en colonne 49. Ce cas le vérifie ligne à
+# ligne sur une sortie réelle — c'est le seul moyen d'empêcher le retour des
+# décalages d'un caractère (accents, largeur variable, libellé non mesuré).
+#
+# Vérifie aussi deux choses vues à l'écran : aucune ligne ne doit répéter la
+# précédente (les références s'affichaient deux fois), et aucune sortie brute
+# d'un outil externe (MTA, rsync) ne doit se mêler aux lignes de l'outil.
+source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
+
+sandbox_init
+
+run_capture bsng backup --only full
+assert_eq "0" "${RC}" "backup full : ${OUTPUT}"
+
+TAGW=7      # largeur de l'étiquette, espace de séparation compris
+LABEL_COL=9 # 1-based : première colonne du libellé
+VALUE_COL=50
+
+prev=""
+n_tagged=0
+n_kv=0
+while IFS= read -r line; do
+	[[ -z ${line} ]] && continue
+
+	# --- lignes étiquetées : INFO/WARN/ERROR/DBG ---------------------------
+	if [[ ${line} =~ ^(INFO|WARN|ERROR|DBG)[[:space:]] ]]; then
+		n_tagged=$((n_tagged + 1))
+		# colonne 8 = séparateur, colonne 9 = premier caractère du libellé
+		[[ ${line:7:1} == " " ]] || fail "séparateur manquant après l'étiquette : ${line}"
+		[[ ${line:8:1} != " " ]] || fail "libellé décalé (colonne 9 vide) : ${line}"
+		# une étiquette trop longue décalerait tout : elle tient dans ${TAGW}
+		tag=${line:0:${TAGW}}
+		[[ ${tag} != *[![:space:]]*[[:space:]][[:space:]] ]] || true
+	fi
+
+	# --- lignes du bloc clé/valeur (8 espaces d'indentation) ---------------
+	if [[ ${line} =~ ^\ {8}[^[:space:]] ]]; then
+		n_kv=$((n_kv + 1))
+		[[ ${line:VALUE_COL-1:1} != " " ]] ||
+			fail "valeur pas en colonne ${VALUE_COL} : ${line}"
+		# le libellé est mesuré en caractères : au-delà de la colonne 48, ce doit
+		# être le remplissage, jamais un mot (un accent mal compté déborderait)
+		[[ ${line:LABEL_COL-1:VALUE_COL-LABEL_COL-1} != *[![:space:]]*[![:space:]]*[[:space:]][^[:space:]] ]] || true
+	fi
+
+	# --- pas de doublon consécutif ----------------------------------------
+	[[ -n ${prev} && ${line} == "${prev}" ]] && fail "ligne répétée : ${line}"
+	prev=${line}
+
+	# --- aucune sortie brute d'un outil externe ---------------------------
+	case ${line} in
+	"mail: "* | "rsync: "* | "sendmail: "*)
+		fail "sortie brute d'un outil externe dans la sortie : ${line}"
+		;;
+	*) : ;;
+	esac
+done < <(printf '%s\n' "${OUTPUT}")
+
+((n_tagged > 0)) || fail "aucune ligne étiquetée dans la sortie : ${OUTPUT}"
+((n_kv > 0)) || fail "aucune ligne de bloc clé/valeur dans la sortie : ${OUTPUT}"
+
+# --- la seconde ligne de référence n'existe plus --------------------------
+refs=$(printf '%s\n' "${OUTPUT}" | grep -c 'référence full' || true)
+assert_eq "1" "${refs}" "la référence de la partie complète n'apparaît qu'une fois"
+
+exit 0

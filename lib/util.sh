@@ -5,6 +5,12 @@
 # aux autres modules, aucune écriture sur disque.
 
 # true/false tolérants (la config est écrite à la main).
+# SELinux actif sur cette machine. SELINUX_FS est dérivé d'une variable pour
+# que les tests puissent simuler un système étiqueté.
+selinux_enabled() {
+	[[ -d ${SELINUX_FS:-/sys/fs/selinux} ]]
+}
+
 is_true() {
 	case ${1,,} in
 	1 | y | yes | oui | true | on) return 0 ;;
@@ -142,6 +148,21 @@ fmt_duration() {
 	fi
 }
 
+# « 1 répertoire », « 3 répertoires », « 0 répertoire » : jamais « (s) ».
+# Le pluriel irrégulier — ou un groupe qui s'accorde au-delà du nom — se passe en
+# troisième argument : plural 3 journal journaux, plural 2 "entrée relevée"
+# "entrées relevées". En français, 0 et 1 restent au singulier.
+plural() {
+	local -i n=${1:-0}
+	local one=$2 many=${3:-}
+	[[ -n ${many} ]] || many=${one}s
+	if ((n > 1)); then
+		printf '%d %s' "${n}" "${many}"
+	else
+		printf '%d %s' "${n}" "${one}"
+	fi
+}
+
 # Date UTC ISO 8601, seconde.
 now_utc() {
 	local ts
@@ -152,18 +173,24 @@ now_utc() {
 # Horodatage lisible : heure locale AVEC son décalage (« 2026-11-18T02:37:21+01:00 »).
 # Pour les journaux et la progression — on lit ces lignes à l'œil, et une heure
 # UTC oblige à faire la conversion de tête. Le décalage garde l'information
-# complète. Les identifiants de snapshot et les champs de manifeste restent en
-# UTC (now_utc) : ce sont des données, pas de l'affichage.
+# complète. Les identifiants de snapshot portent la même heure locale (snap_ts).
 now_local() {
 	local ts
 	ts=$(date '+%Y-%m-%dT%H:%M:%S%:z')
 	printf '%s\n' "${ts}"
 }
 
-# Identifiant de snapshot : trié chronologiquement, sans ':' ni espace.
+# Identifiant de snapshot : heure locale suivie de son décalage, compact et
+# trié chronologiquement (« 2026-11-18T18-07-54+0100 »). L'heure locale se lit
+# sans conversion de tête ; le décalage garde l'information complète et sépare
+# les deux passages de 02:30 la nuit du changement d'heure. Les identifiants
+# écrits avant ce choix portent un « Z » : is_snap_id accepte les deux, et un
+# snapshot ancien reste restaurable sous son nom. Pendant la coexistence, le tri
+# par nom peut inverser deux snapshots du même jour (décalage contre « Z ») :
+# c'est le lien `latest` qui fait foi pour « le dernier ».
 snap_ts() {
 	local ts
-	ts=$(date -u '+%Y-%m-%dT%H-%M-%SZ')
+	ts=$(date '+%Y-%m-%dT%H-%M-%S%z')
 	printf '%s\n' "${ts}"
 }
 
@@ -202,7 +229,7 @@ trim() {
 
 # Vrai si la valeur est un id de snapshot plausible.
 is_snap_id() {
-	[[ ${1} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z(-[A-Za-z0-9._-]+)?$ ]]
+	[[ ${1} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}(Z|[+-][0-9]{4})(-[A-Za-z0-9._-]+)?$ ]]
 }
 
 # Jour (YYYY-MM-DD) et mois (YYYY-MM) d'un id de snapshot.
@@ -230,4 +257,42 @@ in_array() {
 		[[ ${item} == "${needle}" ]] && return 0
 	done
 	return 1
+}
+
+# Suppression récursive d'une arborescence, en parallèle.
+# Sur un dépôt réseau, un `rm -rf` coûte deux allers-retours PAR ENTRÉE (lecture
+# d'attribut puis UNLINK) et NFS ne supprime pas en lot : c'est la latence qui
+# domine, pas le débit, et 100 000 fichiers prennent des minutes. Plusieurs flux
+# en vol transforment des attentes séquentielles en une seule. `-depth` garantit
+# qu'un dossier n'est jamais supprimé avant son contenu.
+# Repli séquentiel si xargs manque ; le dernier `rm` retire la racine et laisse
+# remonter une erreur réelle (droits, E/S) plutôt que de la masquer.
+rm_tree() {
+	local target=$1
+	case ${target} in
+	"" | / | /.)
+		die "${EX_FAIL}" "refus de supprimer '${target}'"
+		;;
+	esac
+	[[ -e ${target} || -L ${target} ]] || return 0
+	if [[ -L ${target} ]]; then
+		rm -f -- "${target}"
+		return
+	fi
+	if command -v xargs >/dev/null 2>&1; then
+		find "${target}" -mindepth 1 -depth -print0 2>/dev/null |
+			xargs -0 -r -n 32 -P 8 rm -rf -- 2>/dev/null || true
+	fi
+	# Sur NFS, une entrée supprimée pendant qu'un processus la tient encore est
+	# renommée en .nfsXXXX puis relâchée un peu plus tard : le répertoire peut
+	# redevenir non vide entre deux passes. Trois essais, puis on rend le code
+	# au lieu de tuer le run par le piège d'erreurs.
+	local -i attempt rc=1
+	for attempt in 1 2 3; do
+		rm -rf -- "${target}" 2>/dev/null && { rc=0; break; }
+		rc=$?
+		[[ -e ${target} ]] || { rc=0; break; }
+		sleep "${attempt}"
+	done
+	return "${rc}"
 }
