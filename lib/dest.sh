@@ -194,7 +194,22 @@ dest_count_files() {
 }
 
 dest_check_transport() {
-	dest_is_remote || return 0
+	if ! dest_is_remote; then
+		# Rien à vérifier en local, mais la ligne de contexte doit dire où
+		# rsync écrit : le point de montage s'il y en a un, « local » si la
+		# destination est sur le système de fichiers racine.
+		local mp
+		mp=$(dest_mount_target "${DEST_RAW}" 2>/dev/null) || mp=""
+		if [[ -z ${mp} ]]; then
+			mp="?"
+		fi
+		if [[ ${mp} == "/" ]]; then
+			DEST_TRANSPORT_DESC="local (/)"
+		else
+			DEST_TRANSPORT_DESC="point de montage (${mp})"
+		fi
+		return 0
+	fi
 	need_cmd ssh || die "${EX_CONFIG}" "transport ssh demandé mais ssh est absent"
 	# Même arborescence = même inode. Les numéros de périphérique diffèrent par
 	# construction (NFS d'un côté, disque local de l'autre) : seul l'inode compare.

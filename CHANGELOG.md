@@ -87,8 +87,11 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
   n'est ajouté : hors TTY ou en `--no-color`, la ligne reste exactement le
   texte d'avant, et le journal (qui passe par `_log_file`) ne reçoit jamais
   d'échappement.
-- Le transport ssh s'annonce `ssh (hôte:chemin)` dans le bloc de contexte, au
-  lieu du seul `hôte:chemin` qui ne disait pas de quel transport il s'agissait.
+- Le bloc de contexte annonce le transport dans les deux cas : `ssh
+  (hôte:chemin)` au lieu du seul `hôte:chemin` qui ne disait pas de quel
+  transport il s'agissait, et en local `point de montage (/mnt/…)` — ou
+  `local (/)` quand la destination est sur le système de fichiers racine. Une
+  ligne vide sépare le titre du bloc.
 - Un code d'avertissement est expliqué. Le récapitulatif donne le sens du code
   (`23`, `24`, `linkdest`, `partial`) au lieu du seul numéro, et nomme le
   journal rsync qui porte la ligne exacte de rsync (`file has vanished: "…"`,

@@ -22,6 +22,20 @@ sandbox_init
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "backup full : ${OUTPUT}"
 
+# --- le bloc de contexte suit une ligne vide, et annonce le transport ----
+title=${OUTPUT%%$'\n'*}
+assert_contains "démarrage" "${title}" "titre du run"
+case ${OUTPUT} in
+"${title}"$'\n\n'*) : ;;
+*) fail "une ligne vide doit séparer le titre du bloc de contexte : ${OUTPUT}" ;;
+esac
+mp=$(findmnt -n -o TARGET -T "${DEST}" 2>/dev/null) || mp="?"
+if [[ ${mp} == "/" ]]; then
+	assert_contains "local (/)" "${OUTPUT}" "transport local annoncé"
+else
+	assert_contains "point de montage (${mp})" "${OUTPUT}" "point de montage annoncé"
+fi
+
 TAGW=7      # largeur de l'étiquette, espace de séparation compris
 LABEL_COL=9 # 1-based : première colonne du libellé
 # La valeur commence après : étiquette (7) + espace + libellé (UI_LABELW) +

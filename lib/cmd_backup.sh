@@ -1156,14 +1156,14 @@ cmd_backup() {
 	fi
 	# heure locale pour l'humain ; le manifeste garde la valeur UTC
 	log_title "${BSNG_APP} ${BSNG_VERSION} — démarrage ${started_local}"
+	# Une ligne vide sépare le titre du bloc de contexte : sans elle,
+	# « destination » colle au titre comme s'il en était la suite.
+	ui_blank
 	_run_ctx destination "${DEST_RAW}"
 	_run_ctx hôte "${HOST_SAFE}"
 	_run_ctx snapshot "${id}"
-	# le contrôle du transport a lieu ici : le titre est déjà écrit, et la ligne
+	# Le contrôle du transport a lieu ici : le titre est déjà écrit, et sa ligne
 	# rejoint le bloc libellé/valeur au lieu d'un « [INFO] … : … » bancal.
-	# Le courriel d'échec est posé plus haut, avec le piège EXIT ; ce bloc ne
-	# garde que le contrôle du transport, dont la ligne rejoint le bloc
-	# libellé/valeur plutôt qu'un « [INFO] … : … » bancal.
 	dest_check_transport
 	if [[ -n ${DEST_TRANSPORT_DESC} ]]; then
 		_run_ctx transport "${DEST_TRANSPORT_DESC}"
