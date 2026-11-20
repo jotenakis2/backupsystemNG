@@ -59,6 +59,8 @@
 - Cas 36 et 37 : alerte d'échec, confirmation d'`init --destination`,
   `make uninstall`, et durcissement de `bsng-mail`.
 - `make dist` nomme l'archive avec la version ; `clean` la retire.
+- Gate : `tests/vm/**` est linté lui aussi (`ls | grep` remplacés par `find`,
+  SC2250 seul toléré) — plus aucun script du dépôt hors gate.
 - CI GitHub Actions : lint + suite, plus la condition exacte de l'audit (un
   `/tmp/backupsystem` appartenant à root, mode 700, créé avant les tests),
   rendu de la page de man et aller-retour `make install` / `uninstall` dans un

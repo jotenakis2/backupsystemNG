@@ -17,7 +17,8 @@ mark "LISTE_JSON"
 "$BS" list --json 2>/dev/null | head -40 | sed 's/^/MARKER:JSON /' > /dev/console
 mark "CONTENUS"
 for d in "$DEST"/bs-test/snapshots/*/; do
-    printf 'MARKER:SNAP %s -> %s\n' "$(basename "$d")" "$(ls -1 "$d" | tr '\n' ' ')" > /dev/console
+    printf 'MARKER:SNAP %s -> %s\n' "$(basename "$d")" \
+        "$(find "$d" -maxdepth 1 -mindepth 1 -printf '%f ')" > /dev/console
 done
 mark "COMBO_END"
 sync

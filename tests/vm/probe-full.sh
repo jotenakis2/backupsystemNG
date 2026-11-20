@@ -12,9 +12,15 @@ run init "$BS" init --destination "$DEST" --allow-local --yes
 run set_full "$BS" config set FULL_SOURCE /
 run set_free "$BS" config set MIN_FREE 200M
 run backup_full "$BS" backup --only full --yes
-SNAP=$(ls -1d "$DEST"/bs-test/snapshots/* 2>/dev/null | head -1)
+SNAP=""
+for d in "$DEST"/bs-test/snapshots/*; do
+    if [[ -d $d ]]; then
+        SNAP=$d
+        break
+    fi
+done
 mark "SNAP=${SNAP}"
-ls -1 "$SNAP" 2>/dev/null | tr '\n' ' ' | sed 's/^/MARKER:SNAP_CONTENT /' > /dev/console
+printf 'MARKER:SNAP_CONTENT %s\n' "$(find "$SNAP" -maxdepth 1 -mindepth 1 -printf '%f ' 2>/dev/null)" > /dev/console
 du -sh "${SNAP}" 2>/dev/null | sed 's/^/MARKER:SNAP_DU /' > /dev/console
 df -h / | tail -1 | sed 's/^/MARKER:DF2 /' > /dev/console
 run restore_full "$BS" restore --snapshot latest --part full --to /tmp/r-full --mkdir

@@ -45,8 +45,9 @@ phase2() {
     note "unités planifiées"
     systemctl list-timers 'backupsystem*' --all --no-pager >>"$LOG" 2>&1
     printf 'MARKER:TIMERS=%s\n' "$(systemctl list-timers 'backupsystem*' --all --no-pager 2>/dev/null | grep -c backupsystem)" > /dev/console
-    ls -1 /etc/systemd/system 2>/dev/null | grep -i backup | sed 's/^/MARKER:PHASE2_UNIT /' > /dev/console
-    printf 'MARKER:PHASE2_CONFDIR=%s\n' "$(ls -1 /etc/backupsystemNG 2>&1 | tr '\n' ' ')" > /dev/console
+    find /etc/systemd/system -maxdepth 1 -mindepth 1 -iname '*backup*' \
+        -printf 'MARKER:PHASE2_UNIT %f\n' > /dev/console
+    printf 'MARKER:PHASE2_CONFDIR=%s\n' "$(find /etc/backupsystemNG -maxdepth 1 -mindepth 1 -printf '%f ' 2>&1)" > /dev/console
     printf 'MARKER:TIMER_ENABLED=%s\n' "$(systemctl is-enabled backupsystem-backup.timer 2>&1)" > /dev/console
     run doctor_after_reboot "$BS" doctor
     run list_after_reboot "$BS" list
@@ -140,7 +141,7 @@ rm -rf /tmp/r-full /tmp/r-etc
 # 10. archive + empreinte
 mkdir -p /tmp/arch
 run archive "$BS" archive --snapshot latest --output /tmp/arch
-printf 'MARKER:ARCHIVE_FILES=%s\n' "$(ls -1 /tmp/arch 2>/dev/null | tr '\n' ' ')" > /dev/console
+printf 'MARKER:ARCHIVE_FILES=%s\n' "$(find /tmp/arch -maxdepth 1 -mindepth 1 -printf '%f ' 2>/dev/null)" > /dev/console
 if ( cd /tmp/arch && sha256sum -c ./*.sha256 ) >>"$LOG" 2>&1; then
     printf 'MARKER:ARCHIVE_SHA=ok\n' > /dev/console
 else
@@ -164,15 +165,22 @@ run delete_logs "$BS" delete logs --yes
 run delete_restore "$BS" delete restore --yes
 
 # 13bis. envoi cloud sans rclone installé : échec attendu, code 7
-ARCH=$(ls -1 /tmp/arch/*.tar.zst 2>/dev/null | head -1)
+ARCH=""
+for f in /tmp/arch/*.tar.zst; do
+    if [[ -f $f ]]; then
+        ARCH=$f
+        break
+    fi
+done
 if [[ -n $ARCH ]]; then
     run push_no_rclone "$BS" push --archive "$ARCH" --remote "Test:chemin"
 fi
 
 # 14. planification systemd (vraie, activée : le redémarrage doit la retrouver)
 run schedule "$BS" schedule install --daily 03:30
-printf 'MARKER:UNITS=%s\n' "$(ls -1 /etc/systemd/system | grep -ci backup)" > /dev/console
-ls -1 /etc/systemd/system | grep -i backup | sed 's/^/MARKER:UNITFILE /' > /dev/console
+printf 'MARKER:UNITS=%s\n' "$(find /etc/systemd/system -maxdepth 1 -mindepth 1 -iname '*backup*' | wc -l)" > /dev/console
+find /etc/systemd/system -maxdepth 1 -mindepth 1 -iname '*backup*' \
+    -printf 'MARKER:UNITFILE %f\n' > /dev/console
 
 # 15. garde-fou : destination dangereuse refusée
 run guard_root "$BS" init --destination / --yes

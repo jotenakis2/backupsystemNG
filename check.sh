@@ -32,6 +32,11 @@
 # Les scripts qui tournent en root sur le NAS (share/nas) sont lintés SANS
 # concession de style : une coquille y coûte l'accès au serveur.
 LINT_MODULE_EXCLUDES=(-e "SC2034,SC2154,SC2312,SC2249,SC2016")
+# Scripts de VM (outils de développement, jamais installés) : mêmes exclusions,
+# plus SC2250 (accolades autour de toute variable) — purement cosmétique, et
+# 135 occurrences qui masqueraient le reste. Les « ls | grep » ont été corrigés
+# (SC2010/SC2012), eux pouvaient mentir sur un nom de fichier exotique.
+LINT_VM_EXCLUDES=(-e "SC2034,SC2154,SC2312,SC2249,SC2016,SC2250")
 
 set -Eeuo pipefail
 
@@ -61,6 +66,9 @@ elif ! "${lint_bin}" -P SCRIPTDIR --enable=all "${LINT_MODULE_EXCLUDES[@]}" \
 elif ! "${lint_bin}" -P SCRIPTDIR --enable=all -e SC2034,SC2154,SC1091 \
 	share/bin/bsng-mail \
 	share/nas/*.sh; then
+	status=1
+elif ! "${lint_bin}" -P SCRIPTDIR --enable=all "${LINT_VM_EXCLUDES[@]}" \
+	tests/vm/*.sh; then
 	status=1
 fi
 
