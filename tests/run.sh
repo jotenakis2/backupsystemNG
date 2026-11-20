@@ -42,10 +42,30 @@ fi
 # légitime, même sur un runner à deux cœurs.
 case_timeout=${BSNG_CASE_TIMEOUT:-300}
 
+# Parallélisme : nproc - 1, pour laisser un cœur au reste de la machine (le
+# bureau, le shell qui a lancé le gate). Mesuré sur 12 cœurs (8 performance +
+# 4 efficacité), phase tests seule : 6 → 47,9 s · 8 → 36,4 s · 10 → 31,9 s ·
+# 11 → 30,2 s · 12 → 31,0 s. Le dernier cœur ne rapporte rien et fait monter la
+# variance, d'où le plafond.
+#
+# Sur 2 ou 3 cœurs, en revanche, se priver d'un cœur coûte plus que ça ne
+# rapporte : on utilise tout (la CI à 2 vCPU tourne ainsi en 152 s, contre ~190 s
+# en séquentiel).
+#
+# « Un cœur performance » ne se réserve pas depuis l'espace utilisateur : choisir
+# 11 tâches ne dit pas au noyau laquelle reste libre. Ce qui est garanti ici,
+# c'est qu'il reste une place ; le placement, lui, appartient à l'ordonnanceur,
+# qui sur un SoC hybride préfère déjà les cœurs performance pour les tâches
+# gourmandes — le cœur laissé de côté est donc un efficacité en pratique. Une
+# réservation ferme demanderait un cpuset (systemd-run, AllowedCPUs), hors sujet
+# pour un lanceur de tests.
 jobs=${BSNG_JOBS:-}
 if [[ -z ${jobs} ]]; then
 	jobs=$(nproc 2>/dev/null || echo 4)
-	((jobs > 8)) && jobs=8
+	if ((jobs >= 4)); then
+		jobs=$((jobs - 1))
+	fi
+	((jobs > 16)) && jobs=16
 fi
 ((jobs < 1)) && jobs=1
 
