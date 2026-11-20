@@ -86,10 +86,12 @@ snap_resolve() {
 		SNAP_ID=${id}
 		return 0
 	fi
-	# « --snapshot ../../.. » désignait n'importe quel dossier existant : la
-	# forme est vérifiée avant, comme partout ailleurs.
-	if ! is_snap_id "${ref}"; then
-		die "${EX_USAGE}" "identifiant de snapshot invalide : ${ref}"
+	# « --snapshot ../../.. » désignait n'importe quel dossier existant. La
+	# forme complète n'est PAS exigée : un préfixe reste résolu plus bas, et une
+	# référence vide vaut « latest » (défaut ci-dessus). On refuse seulement ce
+	# qui sort du dépôt : un séparateur, « . » ou « .. ».
+	if [[ ${ref} == "." || ${ref} == ".." || ${ref} == */* ]]; then
+		die "${EX_USAGE}" "référence de snapshot invalide : ${ref}"
 	fi
 	if snap_exists "${ref}"; then
 		SNAP_ID=${ref}

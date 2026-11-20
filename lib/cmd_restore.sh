@@ -54,8 +54,11 @@ _restore_flags() {
 		flags="-aH"
 		;;
 	nfs | nfs4)
-		# attributs nommés seulement à partir de NFS 4.2
-		vers=$(dest_nfs_version 2>/dev/null) || vers=""
+		# Attributs nommés seulement à partir de NFS 4.2. La version se lit sur
+		# la monture de la CIBLE : dest_nfs_version interroge DEST_RAW, or une
+		# restauration peut viser un autre montage (dépôt local, cible NFS 4.1).
+		vers=$(findmnt -n -o OPTIONS -T "${path}" 2>/dev/null | tr ',' '\n' |
+			sed -n 's/^vers=//p' | head -1) || vers=""
 		case ${vers} in
 		4.2 | 4.2.* | 4.[3-9]*) flags="-aHX" ;;
 		*) flags="-aH" ;;

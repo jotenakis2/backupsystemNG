@@ -143,10 +143,20 @@ cmd_prune() {
 	local latest_target=""
 	latest_target=$(readlink -f -- "${DEST_REPO}/latest" 2>/dev/null) || latest_target=""
 	if [[ -n ${latest_target} && ! -d ${latest_target} ]]; then
-		local newest=""
-		# snap_list trie lexicographiquement : avec des ids « …Z » et « …+0100 »
-		# mêlés, le dernier n'est pas forcément le plus récent.
-		newest=$(snap_latest) || newest=""
+		# snap_latest() rendrait ici l'id DISPARU (readlink -f résout le lien
+		# mort) : on ne répare pas en repointant vers la même cible. STARTED_UTC
+		# du manifeste fait foi, les ids « Z » et « +0100 » ne se comparant pas
+		# lexicographiquement.
+		local newest="" candidate start best_start=""
+		while IFS= read -r candidate; do
+			[[ -n ${candidate} ]] || continue
+			start=$(snap_manifest_get "${candidate}" STARTED_UTC 2>/dev/null) || start=""
+			[[ -n ${start} ]] || start=${candidate:0:19}
+			if [[ -z ${best_start} || ${start} > ${best_start} ]]; then
+				best_start=${start}
+				newest=${candidate}
+			fi
+		done < <(snap_list)
 		if [[ -n ${newest} ]]; then
 			snap_set_latest "${newest}"
 			log_info "lien latest repointé vers ${newest}"
