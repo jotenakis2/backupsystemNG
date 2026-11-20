@@ -25,6 +25,16 @@ cmd_init() {
 	local conf_file=${OPT_CONFIG:-${BSNG_CONFIG_FILE}}
 	local -i dry=${OPT_DRY_RUN:-0}
 
+	# Destination déjà configurée : la changer n'est pas une initialisation mais
+	# un déplacement du dépôt (l'ancien devient orphelin, `latest`, `list` et
+	# `restore` pointent ailleurs). Lu AVANT la création du fichier : après, on
+	# ne saurait plus distinguer « première configuration » de « remplacement ».
+	local preexisting_dest=""
+	if [[ -f ${conf_file} ]]; then
+		preexisting_dest=$(sed -n 's/^[[:space:]]*DESTINATION="\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' \
+			-- "${conf_file}" 2>/dev/null | head -1) || preexisting_dest=""
+	fi
+
 	ui_step "initialisation de ${BSNG_APP}"
 
 	if [[ ! -d ${conf_dir} ]]; then
@@ -119,6 +129,11 @@ cmd_init() {
 					die "${EX_CONFIG}" "destination refusée : ${OPT_DESTINATION} est sur un système de fichiers virtuel (${fs_type})"
 					;;
 			esac
+		fi
+		if ((dry == 0)) && [[ -n ${preexisting_dest} ]] &&
+			[[ ${preexisting_dest%/} != "${OPT_DESTINATION%/}" ]]; then
+			ui_confirm "Remplacer la destination ${preexisting_dest} par ${OPT_DESTINATION} ?" ||
+				die "${EX_CANCELLED}" "destination inchangée : ${preexisting_dest}"
 		fi
 		if ((dry == 0)); then
 			# Valider AVANT d'écrire : une destination refusée ne doit pas laisser

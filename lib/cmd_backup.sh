@@ -1084,6 +1084,8 @@ cmd_backup() {
 	local dir
 	dir=$(snap_dir "${id}")
 	RSYNC_LOG=${LOG_DIR}/${id}.rsync.log
+	# identifiant figé : l'alerte d'échec (piège EXIT) le cite
+	BSNG_RUN_ID=${id}
 
 	# Progression live : fichier volatile LOCAL, jamais sur le dépôt (sur un
 	# NAS, chaque ligne écrite pendant le transfert coûte une opération
@@ -1121,7 +1123,12 @@ cmd_backup() {
 		_run_ctx transport "${DEST_TRANSPORT_DESC}"
 	fi
 
-	trap 'dest_unlock' EXIT
+	# Le courriel d'échec manquait : une sauvegarde ratée ne se signalait que
+	# par un code de sortie, personne ne le lit quand le run est lancé par un
+	# minuteur. BSNG_MAIL_ARMED n'est armé qu'une fois le journal ouvert ;
+	# BSNG_RUN_OK n'est posé qu'à la toute fin.
+	BSNG_MAIL_ARMED=1
+	trap '_backup_exit' EXIT
 	trap 'exit 130' INT TERM
 	dest_preflight
 
@@ -1320,6 +1327,8 @@ cmd_backup() {
 		send_email "${id}" || true
 	fi
 
+	BSNG_RUN_OK=1
+
 	ui_blank
 	log_title "${BSNG_APP} ${BSNG_VERSION} — fin ${finished_local}"
 
@@ -1338,23 +1347,25 @@ system_users() {
 	done <"${passwd}"
 }
 
-send_email() {
-	local id=$1
-	# Commande, arguments compris : « bsng-mail » ou « msmtp -a backups », etc.
+# Envoi d'un fichier par courriel : ne meurt jamais, rend 0 ou 1.
+#   $1 sujet, $2 fichier, $3 groupe nominal au partitif (« du courriel »),
+#   $4 ce qui est annoncé une fois parti (« courriel envoyé »).
+# Deux formes parce que le genre diffère entre le journal (« alerte d'échec
+# envoyée ») et le courriel de routine.
+_send_mail() {
+	local subject=$1 body=$2 label=$3 done_label=$4
 	local -a mailcmd=()
+	# Commande, arguments compris : « bsng-mail » ou « msmtp -a backups », etc.
 	read -r -a mailcmd <<<"${CFG[MAIL_COMMAND]:-mail}"
 	local email=${CFG[EMAIL]:-}
-	local subject="[${HOST_RAW}] ${BSNG_APP} ${id}"
-	local body="${LOG_DIR}/${id}.log"
+	[[ -n ${email} ]] || return 0
 	if ! have_cmd "${mailcmd[0]}"; then
 		log_warn "commande de courriel absente : ${mailcmd[0]}"
 		return 1
 	fi
-	if [[ ! -f ${body} ]]; then
-		return 1
-	fi
+	[[ -f ${body} ]] || return 1
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "envoi du log à ${email}"
+		ui_dry "envoi ${label} à ${email}"
 		return 0
 	fi
 	# La sortie du MTA (« mail: Cannot start /usr/sbin/sendmail… ») partait
@@ -1369,10 +1380,50 @@ send_email() {
 		[[ -n ${reason} ]] && _log_file WARN "courriel : ${reason}"
 		[[ -n ${out} ]] && _log_file WARN "courriel : $(printf '%s' "${out}" | head -1)"
 		[[ -n ${err} ]] && rm -f -- "${err}"
-		log_warn "envoi du courriel à ${email} échoué${reason:+ : ${reason}}"
+		log_warn "envoi ${label} à ${email} échoué${reason:+ : ${reason}}"
 		return 1
 	fi
 	[[ -n ${err} ]] && rm -f -- "${err}"
-	log_info "courriel envoyé à ${email}"
+	log_info "${done_label} à ${email}"
+	return 0
+}
+
+# Courriel de fin de run réussi : le journal complet.
+send_email() {
+	local id=$1
+	_send_mail "[${HOST_RAW}] ${BSNG_APP} ${id}" "${LOG_DIR}/${id}.log" \
+		"du courriel" "courriel envoyé"
+}
+
+# Alerte d'échec : la seule qui compte quand la sauvegarde ne s'est pas faite.
+# Corps court (message + fin du journal), pour qu'il se lise dans la notification.
+_backup_mail_failure() {
+	local rc=$1
+	[[ -n ${CFG[EMAIL]:-} ]] || return 0
+	local id=${BSNG_RUN_ID:-inconnu}
+	local body
+	body=$(mktemp) || return 0
+	{
+		printf 'sauvegarde en échec sur %s\n\n' "${HOST_RAW}"
+		printf 'snapshot : %s\n' "${id}"
+		printf 'code     : %s\n' "${rc}"
+		printf 'message  : %s\n' "${BSNG_LAST_ERROR:-inconnu}"
+		printf 'journal  : %s\n' "${LOG_DIR}/${id}.log"
+		printf '\n--- fin du journal ---\n'
+		tail -n 40 -- "${LOG_DIR}/${id}.log" 2>/dev/null
+	} >"${body}" 2>/dev/null
+	_send_mail "[${HOST_RAW}] ${BSNG_APP} ${id} — ÉCHEC" "${body}" \
+		"de l'alerte d'échec" "alerte d'échec envoyée" || true
+	rm -f -- "${body}"
+}
+
+# Piège EXIT du run : prévenir avant de déverrouiller (le journal doit encore
+# appartenir à ce run quand on le lit).
+_backup_exit() {
+	local rc=$?
+	if ((rc != 0)) && ((${BSNG_MAIL_ARMED:-0} != 0)) && ((${BSNG_RUN_OK:-0} == 0)); then
+		_backup_mail_failure "${rc}"
+	fi
+	dest_unlock
 	return 0
 }

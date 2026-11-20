@@ -1,0 +1,73 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verifier:
+    name: lint + tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: dépendances
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rsync shellcheck zsh groff findutils
+          shellcheck --version | head -2
+
+      # La condition exacte de l'audit du 20/11 : un répertoire de travail
+      # volatile déjà présent, appartenant à root et inaccessible. Sans elle,
+      # la régression de B25 (écrire les fichiers volatils dans un dossier
+      # préparé par un autre compte) ne se voit jamais dans un conteneur neuf.
+      - name: condition de l'audit — /tmp/backupsystem root, mode 700
+        run: |
+          sudo rm -rf /tmp/backupsystem
+          sudo install -d -m 700 -o root -g root /tmp/backupsystem
+          ls -ld /tmp/backupsystem
+
+      - name: lint + suite de tests
+        run: ./check.sh
+
+      # Le fichier est en UTF-8 : sans preconv, groff signale « invalid input
+      # character code » sur les accents (constaté, deux avertissements). On
+      # exige rc 0 ET un stderr vide.
+      - name: page de man rendue sans avertissement
+        run: |
+          set -e
+          if command -v mandoc >/dev/null; then
+            mandoc -T lint -W error share/man/backupsystem.1
+          else
+            preconv -e UTF-8 share/man/backupsystem.1 \
+              | groff -mandoc -Tutf8 -ww >/dev/null 2>"$RUNNER_TEMP/groff.err"
+            test ! -s "$RUNNER_TEMP/groff.err"
+          fi
+
+      - name: installation dans un préfixe jetable
+        run: |
+          set -e
+          make install DESTDIR="$RUNNER_TEMP/pkg" PREFIX=/usr/local
+          test -x "$RUNNER_TEMP/pkg/usr/local/bin/backupsystem"
+          test -x "$RUNNER_TEMP/pkg/usr/local/bin/bsng-mail"
+          test -f "$RUNNER_TEMP/pkg/usr/local/share/man/man1/backupsystem.1"
+          test -f "$RUNNER_TEMP/pkg/usr/local/lib/backupsystemNG/dest.sh"
+          # uninstall doit tout reprendre, binaire de courriel compris (audit B23)
+          make uninstall DESTDIR="$RUNNER_TEMP/pkg" PREFIX=/usr/local
+          test ! -e "$RUNNER_TEMP/pkg/usr/local/bin/bsng-mail"
+          test ! -e "$RUNNER_TEMP/pkg/usr/local/bin/backupsystem"
+
+      - name: journaux des échecs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journaux-ci
+          path: |
+            /tmp/bsng-ci/**/*.log
+          if-no-files-found: ignore

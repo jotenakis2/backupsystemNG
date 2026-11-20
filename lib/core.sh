@@ -201,6 +201,10 @@ die() {
 	local code=$1
 	shift
 	trap - ERR
+	# retenu pour l'alerte d'échec : au moment du piège EXIT, le message n'est
+	# plus dans la portée de la fonction qui a appelé die
+	BSNG_LAST_ERROR="$*"
+	BSNG_LAST_ERROR_CODE=${code}
 	log_error "$@"
 	exit "${code}"
 }

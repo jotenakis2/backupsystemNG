@@ -40,14 +40,23 @@ install-completion:
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/backupsystem
+	rm -f $(DESTDIR)$(BINDIR)/bsng-mail
 	rm -f $(DESTDIR)$(PREFIX)/share/zsh/site-functions/_backupsystem
 	rm -rf $(DESTDIR)$(LIBDIR)
 	rm -rf $(DESTDIR)$(SHAREDIR)
 	rm -rf $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG
 	rm -f $(DESTDIR)$(PREFIX)/share/man/man1/backupsystem.1
 
+# Archive des sources telles qu'elles sont versionnées (pas de fichiers
+# oubliés, pas de résidus de tests). Le préfixe et le nom du fichier portent la
+# version : deux archives ne se confondent pas dans ~/téléchargements.
+VERSION ?= $(shell sed -n 's/^BSNG_VERSION="\(.*\)"/\1/p' bin/backupsystem)
+
 dist:
-	git archive --format=tar.gz --prefix=backupsystemNG-$(shell sed -n 's/^BSNG_VERSION="\(.*\)"/\1/p' bin/backupsystem)/ -o backupsystemNG.tar.gz HEAD
+	@command -v git >/dev/null || { echo "git requis pour dist" >&2; exit 1; }
+	git archive --format=tar.gz --prefix=backupsystemNG-$(VERSION)/ \
+		-o backupsystemNG-$(VERSION).tar.gz HEAD
+	@echo "backupsystemNG-$(VERSION).tar.gz"
 
 clean:
-	rm -f backupsystemNG.tar.gz
+	rm -f backupsystemNG-*.tar.gz backupsystemNG.tar.gz

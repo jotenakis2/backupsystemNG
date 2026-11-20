@@ -193,6 +193,12 @@ sudo backupsystem init --destination /mnt/backup
 sudo backupsystem init --destination /var/backups --allow-local
 ```
 
+Changer la destination d'un dépôt **déjà configuré** n'est pas une
+initialisation : `init --destination` demande alors confirmation (`--yes` pour
+une exécution scriptée), parce que l'ancien dépôt devient orphelin et que
+`latest`, `list` et `restore` pointent ailleurs. Une destination refusée ne
+modifie rien : le fichier est validé sur une copie avant remplacement.
+
 Il n'y a plus de booléen `REQUIRE_MOUNTPOINT` à régler : le contrôle de montage
 est déduit de l'empreinte enregistrée. Sur un système de fichiers sans UUID
 (tmpfs, NFS/CIFS, exFAT), la comparaison porte sur le device et le point de
@@ -501,6 +507,21 @@ utilisés au moment de l'installation. Pour un test sans toucher à systemd :
 
 La TUI (`backupsystem tui`) expose ces mêmes actions dans un menu
 « Planification ».
+
+### Courriel : deux envois, pas un
+
+`EMAIL` et `MAIL_COMMAND` (par défaut `mail` ; `bsng-mail` est fourni, qui sait
+passer par un SMTP authentifié) déclenchent **deux** messages :
+
+- **fin de run réussi** — le journal complet, sujet `[hôte] backupsystemNG <id>` ;
+- **échec** — sujet `[hôte] backupsystemNG <id> — ÉCHEC`, corps court : code de
+  sortie, message d'erreur, chemin du journal et ses 40 dernières lignes.
+
+Le second est le seul qui compte quand le run est lancé par un minuteur : sans
+lui, une sauvegarde ratée ne se signalait que par un code de sortie que personne
+ne lit. Un courriel non parti n'invalide pas un run réussi ; une alerte non
+partie n'invalide pas l'échec — les deux sont signalés par un `WARN` et le code
+de sortie ne change pas.
 
 ## Limites connues
 

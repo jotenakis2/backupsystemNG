@@ -559,12 +559,25 @@ _dest_other_runs() {
 		# un processus peut disparaître entre l'énumération et la lecture : le
 		# message d'échec de la redirection sortait sur stderr et polluait --quiet
 		[[ -r /proc/${pid}/cmdline ]] || continue
-		cmd=$(tr '\0' ' ' <"/proc/${pid}/cmdline" 2>/dev/null) || continue
-		[[ -z ${cmd} ]] && continue
-		case ${cmd} in
-		*"${conf}"*) ;;
-		*) continue ;;
-		esac
+		local -a argv=()
+		mapfile -d '' -t argv 2>/dev/null <"/proc/${pid}/cmdline" || continue
+		((${#argv[@]} > 0)) || continue
+		# Le fichier de configuration se compare ARGUMENT PAR ARGUMENT : une
+		# sous-chaîne suffisait, et « /etc/bsng.conf » matchait
+		# « /etc/bsng.conf.bak » ou un chemin de sauvegarde qui contenait le même
+		# texte — deux runs indépendants se refusaient mutuellement.
+		local -i match=0
+		local arg
+		for arg in "${argv[@]}"; do
+			case ${arg} in
+			"${conf}" | "--config=${conf}")
+				match=1
+				break
+				;;
+			esac
+		done
+		((match)) || continue
+		cmd=$(printf '%s ' "${argv[@]}")
 		# un seul motif : « backup -- » est déjà couvert par « backup »
 		case ${cmd} in
 		*" backup"*) printf '%s ' "${pid}" ;;

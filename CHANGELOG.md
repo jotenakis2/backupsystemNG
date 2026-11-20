@@ -36,6 +36,21 @@
   en cours de transfert ne tue plus le run en code 1 (`_safe_rm_tree` de
   `delete backups` protégé de la même façon). La classe « un dépôt qui
   disparaît tue le run » est close.
+- **Courriel d'échec** : un run raté envoie désormais une alerte (sujet
+  « — ÉCHEC », code, message, 40 dernières lignes du journal). Jusqu'ici seule
+  la fin d'un run réussi partait : sous minuteur, un échec ne prévenait
+  personne. L'envoi est commun aux deux messages (`_send_mail`).
+- `init --destination` demande confirmation quand il changerait la destination
+  d'un dépôt existant (`--yes` pour les scripts).
+- `make uninstall` retire `bsng-mail` (il restait dans `$(BINDIR)`).
+- Concurrence : `_dest_other_runs` compare l'argument de configuration
+  exactement, plus par sous-chaîne — `bsng.conf` ne capturait plus
+  `bsng.conf.bak` ni un chemin de sauvegarde qui contenait le même texte.
+- `make dist` nomme l'archive avec la version ; `clean` la retire.
+- CI GitHub Actions : lint + suite, plus la condition exacte de l'audit (un
+  `/tmp/backupsystem` appartenant à root, mode 700, créé avant les tests),
+  rendu de la page de man et aller-retour `make install` / `uninstall` dans un
+  préfixe jetable.
 - Cas 35 étendu : refus d'un répertoire système, préfixe `--snapshot`, `latest`
   résolvant vers un dossier après un run, options de restauration selon le
   système de fichiers de la cible (vfat, NFS 4.1/4.2, ext4).
