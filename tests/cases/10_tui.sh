@@ -27,7 +27,12 @@ if command -v script >/dev/null 2>&1; then
 	) | TERM=xterm-256color timeout 10 script -qec "\"${BSNG_BIN}\" --no-color --config \"${CONF}\" tui" /dev/null >"${TS}/tui.log" 2>&1
 	rc=$?
 	set -e
-	assert_eq "0" "${rc}" "démarrage et sortie de la TUI (Esc)"
+	if command -v gum >/dev/null 2>&1; then
+		assert_eq "0" "${rc}" "démarrage et sortie de la TUI (Esc)"
+	else
+		# gum est une dépendance dure de la TUI : sans lui, refus documenté
+		assert_eq "3" "${rc}" "sans gum, la TUI refuse en code 3"
+	fi
 	if ! grep -aq "backupsystemNG" "${TS}/tui.log"; then
 		fail "l'en-tête de la TUI doit être affiché"
 	fi

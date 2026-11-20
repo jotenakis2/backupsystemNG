@@ -21,6 +21,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq rsync shellcheck zsh groff findutils
+          # gum est la dépendance de la TUI ; le paquet n'existe pas dans toutes
+          # les versions d'Ubuntu, le cas 10 accepte alors le refus documenté
+          sudo apt-get install -y -qq gum || true
           shellcheck --version | head -2
 
       # La condition exacte de l'audit du 20/11 : un répertoire de travail
