@@ -513,8 +513,50 @@ dest_init_identity() {
 # du processus y est entre parenthèses et peut contenir des espaces
 # (« (Web Content) », « (irq/9-acpi) »), ce qui décale tous les champs — $4
 # n'est alors pas le ppid mais l'état (« I », « S »…).
+# Table pid → ppid de tous les processus visibles, construite en UNE passe.
+# L'ancienne version lançait un « awk » par niveau de parenté : avec ~600
+# processus et des chaînes de plusieurs niveaux, ce seul balayage coûtait
+# ~4 s par run (mesuré), alors qu'il ne sert qu'à détecter un run concurrent.
+# Un « awk » sur /proc/*/status les lit tous d'un coup.
+declare -gA _PPID_MAP=()
+
+_load_ppid_map() {
+	_PPID_MAP=()
+	local f line pid ppid
+	# Lecture en bash pur, fichier par fichier : ~26 ms pour ~400 processus.
+	# Un « awk » unique serait aussi rapide mais sort en code 2 dès qu'un
+	# processus disparaît entre le glob et l'ouverture — donc sous charge, quand
+	# les tests tournent en parallèle — et la table serait tronquée en silence,
+	# ou le piège ERR réveillé (constaté : cas 11 en échec).
+	for f in /proc/[0-9]*/status; do
+		[[ -r ${f} ]] || continue
+		ppid=""
+		while IFS= read -r line; do
+			case ${line} in
+			PPid:*)
+				ppid=${line#PPid:}
+				ppid=${ppid//[[:space:]]/}
+				break
+				;;
+			esac
+		# « 2>/dev/null » AVANT la redirection d'entrée : si le fichier a
+		# disparu depuis le test -r, le message part au néant au lieu de
+		# polluer la sortie en mode --quiet.
+		done 2>/dev/null <"${f}" || continue
+		[[ -n ${ppid} ]] || continue
+		pid=${f#/proc/}
+		_PPID_MAP[${pid%/status}]=${ppid}
+	done
+}
+
 _ppid_of() {
 	local pid=$1 v
+	# Cas courant : la table a été chargée par _dest_other_runs.
+	if [[ -n ${_PPID_MAP[${pid}]:-} ]]; then
+		printf '%s\n' "${_PPID_MAP[${pid}]}"
+		return 0
+	fi
+	# Repli : processus apparu (ou disparu) depuis le chargement.
 	v=$(awk '/^PPid:/{ print $2; exit }' "/proc/${pid}/status" 2>/dev/null) || return 1
 	[[ ${v} =~ ^[0-9]+$ ]] || return 1
 	printf '%s\n' "${v}"
@@ -538,6 +580,7 @@ _dest_ancestors() {
 # sur l'inode disparu, le second en crée un neuf) ; /proc, non.
 _dest_other_runs() {
 	local ancestors pid cmd conf
+	_load_ppid_map
 	ancestors=$(_dest_ancestors)
 	# Un sous-shell de CE run (spinner, substitution de commande) porte le même
 	# argv que le processus principal : il serait pris pour une exécution
