@@ -256,8 +256,13 @@ run_cmd() {
 	fi
 
 	local rc=0
-	if [[ -n ${logfile} ]]; then
-		printf '\n# %s\n# %s\n' "${desc}" "${quoted}" >>"${logfile}"
+	# Sonde : si le journal n'est plus inscriptible (dépôt NFS tombé, disque
+	# plein), on continue SANS journal. Sinon la redirection lèverait ERR et le
+	# run mourrait en code 1 au lieu du code documenté.
+	if [[ -n ${logfile} ]] &&
+		! { printf '\n# %s\n# %s\n' "${desc}" "${quoted}" >>"${logfile}"; } 2>/dev/null; then
+		log_warn "journal inécrivable : ${logfile} — sortie non enregistrée"
+		logfile=""
 	fi
 	if [[ -n ${logfile} && -t 1 ]] && ((${OPT_PROGRESS:-0} != 0)); then
 		"$@" 2>&1 | tee -a "${logfile}"

@@ -24,14 +24,22 @@ assert_exists "${CFG_DIR}/mes-scripts"
 assert_missing "${CFG_DIR}/backupsystemNG.conf"
 
 # --- 2. delete config refuse un répertoire système -----------------------
-mkdir -p -- "${TS}/etc-like" "${TS}/etc-like/backupsystemNG.conf.d"
+# --config /etc/x.conf => le répertoire visé est /etc : refus AVANT toute
+# écriture. --dry-run suffit à l'exercer (le garde-fou précède la simulation),
+# donc pas besoin d'être root malgré le require_root de la commande.
+run_capture bsng --dry-run --config /etc/backupsystemNG.conf delete config
+assert_eq "2" "${RC}" "répertoire système : ${OUTPUT}"
+case ${OUTPUT} in
+*"répertoire système"*) : ;;
+*) fail "le refus doit être explicite : ${OUTPUT}" ;;
+esac
+# et un répertoire ordinaire, hors chemins système, reste permis
+mkdir -p -- "${TS}/etc-like"
 printf 'X=1\n' >"${TS}/etc-like/backupsystemNG.conf"
+mkdir -p -- "${TS}/etc-like/backupsystemNG.conf.d"
 run_capture bash -c "
-	printf 'y\n' | '${BSNG_BIN}' --no-color --config '${TS}/etc-like/backupsystemNG.conf' delete config 2>&1
+	printf 'y\n' | '${BSNG_BIN}' --no-color --dry-run --config '${TS}/etc-like/backupsystemNG.conf' delete config 2>&1
 "
-# un répertoire ordinaire reste permis (le refus porte sur les chemins système) ;
-# ce qui compte ici : le fichier de configuration a bien été retiré, et rien
-# d'autre n'a été touché.
 assert_exists "${TS}/etc-like/backupsystemNG.conf.d"
 
 # --- 3. --quiet tient sa promesse ---------------------------------------
@@ -48,6 +56,58 @@ run_capture bsng config set DESTINATION /
 [[ ${RC} != 0 ]] || fail "config set DESTINATION=/ aurait dû être refusé"
 run_capture bsng config set NICENESS 10
 assert_eq "0" "${RC}" "config set NICENESS=10 accepté : ${OUTPUT}"
+
+# --- 5. --snapshot accepte un préfixe, refuse une sortie du dépôt -------
+sandbox_init
+mk_snap() {
+	mkdir -p -- "${SNAPS}/$1/full" "${SNAPS}/$1/specific" "${SNAPS}/$1/meta"
+	printf 'STARTED_UTC=%s\n' "$2" >"${SNAPS}/$1/manifest.env"
+}
+mk_snap 2026-03-20T02-00-00Z 2026-03-20T02:00:00Z
+run_capture bsng list files --snapshot 2026-03-20T02
+assert_eq "0" "${RC}" "préfixe d'identifiant accepté : ${OUTPUT}"
+run_capture bsng list files --snapshot ../..
+assert_eq "2" "${RC}" "référence hors dépôt refusée : ${OUTPUT}"
+
+# --- 6. après un run, latest désigne un dossier qui existe --------------
+sandbox_init
+run_capture bsng backup --only full
+assert_eq "0" "${RC}" "backup complet : ${OUTPUT}"
+assert_exists "${REPO}/latest"
+[[ -d $(readlink -f -- "${REPO}/latest") ]] ||
+	fail "latest ne résout pas vers un dossier : $(readlink -f -- "${REPO}/latest")"
+
+# --- 7. _restore_flags lit la monture de la CIBLE -----------------------
+# Un faux « findmnt » et un faux « stat » suffisent : la fonction n'appelle
+# rien d'autre. Le cas vfat est le plus parlant (aucune ACL possible).
+mkdir -p -- "${TS}/shim"
+cat >"${TS}/shim/stat" <<'EOF'
+#!/bin/sh
+# stat -f -c %T -- <chemin> : on ment sur le type de système de fichiers
+printf '%s\n' "${FAKE_FS}"
+EOF
+cat >"${TS}/shim/findmnt" <<'EOF'
+#!/bin/sh
+# findmnt -n -o OPTIONS -T <chemin>
+printf 'rw,relatime,vers=%s,addr=1.2.3.4\n' "${FAKE_VERS}"
+EOF
+chmod +x -- "${TS}/shim/stat" "${TS}/shim/findmnt"
+
+flags_for() {
+	PATH="${TS}/shim:${PATH}" FAKE_FS="$1" FAKE_VERS="$2" bash -c '
+		source "$1/lib/util.sh"
+		source "$1/lib/cmd_restore.sh"
+		_restore_flags /tmp
+	' _ "${BSNG_ROOT}"
+}
+
+assert_eq "-aH" "$(flags_for vfat '')" "cible vfat : ni ACL ni xattrs"
+assert_eq "-aH" "$(flags_for nfs4 4.1)" "cible NFS 4.1 : xattrs nommés refusés"
+assert_eq "-aHX" "$(flags_for nfs4 4.2)" "cible NFS 4.2 : xattrs conservés"
+assert_eq "-aHAX" "$(flags_for ext4 '')" "cible locale : tout conservé"
+# et pour de vrai sur ce système de fichiers
+assert_eq "-aHAX" "$(bash -c 'source "$1/lib/util.sh"; source "$1/lib/cmd_restore.sh"; _restore_flags "$2"' _ "${BSNG_ROOT}" "${TS}")" \
+	"disque local réel"
 
 # --- 5. doctor diagnostique une configuration invalide ------------------
 # (NICENESS=99 écrit directement : config set refuse désormais)

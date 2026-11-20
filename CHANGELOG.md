@@ -29,7 +29,16 @@
 - Tests : répertoire de run séparé (`…/backupsystem-test`) et `TMPDIR` privé par
   passe — `18_spinner` ne dépend plus de l'état de la machine.
 - Gate : `lib/*.sh`, `share/bin`, `share/nas` sont lintés (shellcheck ne remonte
-  pas les diagnostics des fichiers sourcés).
+  pas les diagnostics des fichiers sourcés). Les scripts du NAS le sont sans
+  concession de style (`prepare-nas.sh` réécrit pour SC2312) ; pour `lib/`,
+  SC2312/SC2249/SC2016 restent tolérés et le disent.
+- `run_cmd` sonde le journal avant d'y router la sortie : un dépôt qui disparaît
+  en cours de transfert ne tue plus le run en code 1 (`_safe_rm_tree` de
+  `delete backups` protégé de la même façon). La classe « un dépôt qui
+  disparaît tue le run » est close.
+- Cas 35 étendu : refus d'un répertoire système, préfixe `--snapshot`, `latest`
+  résolvant vers un dossier après un run, options de restauration selon le
+  système de fichiers de la cible (vfat, NFS 4.1/4.2, ext4).
 
 
 ### Renommages

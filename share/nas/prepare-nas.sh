@@ -34,13 +34,20 @@ run() {
 	fi
 }
 
-[[ $(id -u) -eq 0 ]] || die "à lancer en root : sudo bash $0"
+uid=$(id -u)
+[[ ${uid} -eq 0 ]] || die "à lancer en root : sudo bash $0"
 
 say "0. contrôles"
-info "hôte           : $(hostname)"
+host=$(hostname)
+info "hôte           : ${host}"
 info "utilisateur    : ${USER_NAME} (celui qui se connecte en ssh)"
 command -v apt-get >/dev/null || die "apt-get absent : ce script vise Debian/Ubuntu"
-info "distribution   : $(. /etc/os-release && printf '%s' "${PRETTY_NAME}")"
+# « . /etc/os-release » dans une substitution masquait son code de retour
+os_release=$(uname -s)
+if . /etc/os-release; then
+	os_release=${PRETTY_NAME}
+fi
+info "distribution   : ${os_release}"
 if [[ ${USER_NAME} == root ]]; then
 	die "lancez ce script avec sudo depuis votre compte, pas depuis une session root"
 fi
@@ -49,7 +56,8 @@ id "${USER_NAME}" >/dev/null 2>&1 || die "utilisateur inconnu : ${USER_NAME}"
 say "1. rsync"
 if command -v rsync >/dev/null; then
 	RSYNC=$(command -v rsync)
-	info "déjà installé : $(rsync --version | head -1)"
+	rsync_ver=$(rsync --version | head -1)
+	info "déjà installé : ${rsync_ver}"
 else
 	info "absent : installation par apt-get"
 	run apt-get update -qq
@@ -129,7 +137,8 @@ fi
 
 say "5. côté portable, dans /etc/backupsystemNG/backupsystemNG.conf"
 info "DEST_TRANSPORT=\"ssh\""
-info "SSH_HOST=\"${USER_NAME}@$(hostname -I 2>/dev/null | awk '{print $1}')\""
+nas_ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+info "SSH_HOST=\"${USER_NAME}@${nas_ip}\""
 info "SSH_RSYNC_PATH=\"sudo ${RSYNC}\""
 
 say "6. pour la sauvegarde elle-même"
@@ -137,4 +146,9 @@ info "la racine de destination doit être accessible en écriture à root par ss
 info "  ${RSYNC} doit pouvoir créer des dossiers et poser chown — c'est le cas en root"
 info "pensez à --numeric-ids (déjà posé par l'outil) pour que les uid/gid traversent"
 
-printf '\n%s\n' "terminé : $([[ ${APPLY} == 1 ]] && echo 'appliqué' || echo 'simulation seule, relancer avec --apply')"
+if [[ ${APPLY} == 1 ]]; then
+	ended="appliqué"
+else
+	ended="simulation seule, relancer avec --apply"
+fi
+printf '\nterminé : %s\n' "${ended}"

@@ -17,16 +17,21 @@
 #
 # Mesure (2026-11-20) : -x NE remonte PAS les diagnostics des fichiers sourcés,
 # seulement leurs définitions. ~7 400 lignes de lib/ échappaient donc au gate.
-# Les modules sont désormais lintés un par un, avec quatre exclusions motivées :
-#   SC2034 variables posées dans un module et lues dans un autre
-#   SC2154 variables définies ailleurs (même cause)
-#   SC2312 substitution de commande dans une condition — style assumé partout
-#   SC2249 case sans défaut — les cas couvrent toutes les valeurs possibles
-#   SC1091 sources non suivis dans les fichiers de test
-#   SC2016 expressions dans des scripts 'sh -c' à quotes simples (volontaire)
-# Les scripts du serveur et les outils partagés sont lintés aussi : ils tournent
-# en root sur le NAS, une coquille y coûte l'accès.
-LINT_MODULE_EXCLUDES=(-e "SC2034,SC2154,SC2312,SC2249,SC1091,SC2016")
+# Les modules sont lintés un par un. Deux familles d'exclusions, très
+# différentes — ne pas les confondre :
+#
+# 1. Artefacts du lint par module (indiscutables, un module seul ne peut pas les
+#    éviter) : SC2034 (variable posée ici, lue ailleurs), SC2154 (définie
+#    ailleurs), SC1091 (source d'un chemin dynamique).
+# 2. Choix de style NON bloquants, mesurés : SC2312 (286), SC2249 (26), SC2016
+#    (2). Ce ne sont pas des faux positifs : la règle machine du dépôt les
+#    revendique pour le point d'entrée, qui les respecte. Ils sont tolérés pour
+#    lib/ parce que les corriger demanderait de réécrire des centaines de
+#    conditions, sans changer un comportement. Assumé, pas caché.
+#
+# Les scripts qui tournent en root sur le NAS (share/nas) sont lintés SANS
+# concession de style : une coquille y coûte l'accès au serveur.
+LINT_MODULE_EXCLUDES=(-e "SC2034,SC2154,SC2312,SC2249,SC2016")
 
 set -Eeuo pipefail
 
@@ -51,7 +56,9 @@ elif ! "${lint_bin}" -x -P SCRIPTDIR --enable=all \
 	tests/cases/*.sh; then
 	status=1
 elif ! "${lint_bin}" -P SCRIPTDIR --enable=all "${LINT_MODULE_EXCLUDES[@]}" \
-	lib/*.sh \
+	lib/*.sh; then
+	status=1
+elif ! "${lint_bin}" -P SCRIPTDIR --enable=all -e SC2034,SC2154,SC1091 \
 	share/bin/bsng-mail \
 	share/nas/*.sh; then
 	status=1

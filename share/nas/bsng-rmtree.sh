@@ -29,6 +29,7 @@ case /${target}/ in
 	printf 'bsng-rmtree : chemin suspect : %s\n' "${target}" >&2
 	exit 2
 	;;
+*) : ;;
 esac
 case ${target} in
 "${root}"/*) ;;

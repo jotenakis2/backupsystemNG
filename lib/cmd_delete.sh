@@ -41,7 +41,9 @@ delete_backups() {
 		ui_dry "rm -rf ${DEST_REPO}"
 		return 0
 	fi
-	_safe_rm_tree "${DEST_REPO}" "${DEST_RAW}"
+	local rrc=0
+	_safe_rm_tree "${DEST_REPO}" "${DEST_RAW}" || rrc=$?
+	((rrc == 0)) || die "${EX_BACKUP}" "suppression impossible : ${DEST_REPO} (code ${rrc})"
 	log_ok "snapshots supprimés : ${DEST_REPO}"
 }
 
