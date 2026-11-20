@@ -49,6 +49,11 @@ jobs:
           # supprimé en sortie de passe, un artefact qui le lirait ne trouverait
           # rien.
           BSNG_ARTIFACTS: /tmp/bsng-ci
+          # Les cas passent l'essentiel de leur temps à attendre (rsync, délais,
+          # pty) : sur un runner à 2 vCPU, 2 tâches laissent les cœurs froids.
+          # Mesuré : 250 s à 2, ~145 s en sursouscription. À re-mesurer si le
+          # runner change.
+          BSNG_JOBS: 4
         run: ./check.sh --tests
 
       # Le fichier est en UTF-8 : sans preconv, groff signale « invalid input
