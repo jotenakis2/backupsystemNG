@@ -79,10 +79,24 @@ say "2. assistant de suppression (bsng-rmtree)"
 if [[ -x ${HELPER} ]]; then
 	info "déjà installé : ${HELPER}"
 else
-	info "installation de ${HELPER} (racine autorisée : ${RM_ROOT})"
+	# Le script est livré avec l'outil (share/backupsystemNG/nas/) : le chercher
+	# là d'abord évite d'imposer « copiez-le dans votre HOME ».
+	source_helper=""
+	for candidate in \
+		"${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas/bsng-rmtree.sh" \
+		"$(dirname -- "$0")/bsng-rmtree.sh" \
+		"${HOME_DIR:-/home/${USER_NAME}}/bsng-rmtree.sh"; do
+		if [[ -r ${candidate} ]]; then
+			source_helper=${candidate}
+			break
+		fi
+	done
+	[[ -n ${source_helper} ]] ||
+		die "bsng-rmtree.sh introuvable (cherché dans ${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas, $(dirname -- "$0"), ${HOME_DIR:-/home/${USER_NAME}})"
+	info "installation de ${HELPER} depuis ${source_helper} (racine autorisée : ${RM_ROOT})"
 	# 0700 : c'est un outil root, exécuté par sudo. Aucune raison qu'un autre
 	# compte puisse le lancer, même sans effet.
-	run install -m 0700 -o root -g root "${HOME_DIR:-/home/${USER_NAME}}/bsng-rmtree.sh" "${HELPER}"
+	run install -m 0700 -o root -g root "${source_helper}" "${HELPER}"
 	run sh -c "printf '%s\\n' '${RM_ROOT}' > /etc/bsng-rmtree.root"
 	run chmod 0644 /etc/bsng-rmtree.root
 fi

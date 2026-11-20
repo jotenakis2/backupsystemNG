@@ -35,9 +35,12 @@ mais avec un historique réel, des garde-fous et des tests.
 
 ## Installation
 
-`make install` installe le binaire, les modules, le gabarit de configuration,
-les scripts du serveur (`prepare-nas.sh`, `bsng-rmtree`), la **page de man** et
-la complétion zsh. `man backupsystem` donne les commandes, les options, les
+`make install` installe le binaire, `bsng-mail`, les modules, le gabarit de
+configuration, les scripts du serveur (`prepare-nas.sh`, `bsng-rmtree.sh`) dans
+`share/backupsystemNG/nas/`, la **page de man** et la complétion zsh. Ces deux
+scripts ne s'exécutent pas sur le poste : `prepare-nas.sh` les recopie sur le
+serveur, qui reçoit `/usr/local/sbin/bsng-rmtree` — le chemin que le client
+appelle par ssh. `man backupsystem` donne les commandes, les options, les
 codes de sortie et le détail du transport.
 
 ```bash
@@ -167,11 +170,15 @@ Points importants :
   listes ci-dessus décident, et `target/` est sauvegardé. Une valeur non
   booléenne est refusée (code 3) plutôt que d'éteindre le réglage en silence.
 - `LOG_EXCLUSIONS` : `true` par défaut. Le run écrit dans le snapshot
-  `logs/exclusions.txt` la liste de ce qui a été écarté, avec sa taille, plus un
-  résumé chiffré dans le journal (« 137 entrées, 31 GiB écartés »). Coût réel :
-  une ligne par **répertoire** élagué — un dossier exclu n'étant pas parcouru, il
-  n'y a pas une ligne par fichier — et un `du` des seuls répertoires concernés.
-  À `false`, rsync tait ses exclusions comme avant.
+  `logs/exclusions.txt` la liste de ce qui a été écarté, avec le **motif** qui a
+  décidé de l'exclusion, plus un résumé dans le journal (« 137 entrées
+  écartées »). Coût réel : une ligne par **répertoire** élagué — un dossier exclu
+  n'étant pas parcouru, il n'y a pas une ligne par fichier.
+- `EXCLUDE_SIZES` : `false` par défaut. À `true` seulement, la taille de chaque
+  répertoire écarté est **mesurée** (`du` sur les seuls répertoires concernés) et
+  ajoutée au rapport ; c'est ce qui permet le total en octets. À `false`, aucune
+  mesure n'est faite : le rapport dit ce qui est exclu et pourquoi, pas combien
+  cela pèse.
 
 ### Destination : l'empreinte du système de fichiers
 
@@ -522,6 +529,14 @@ lui, une sauvegarde ratée ne se signalait que par un code de sortie que personn
 ne lit. Un courriel non parti n'invalide pas un run réussi ; une alerte non
 partie n'invalide pas l'échec — les deux sont signalés par un `WARN` et le code
 de sortie ne change pas.
+
+`bsng-mail` (installé par `make install`) lit le compte SMTP déclaré dans
+`~/.config/msmtp/config`, sans avoir besoin du binaire `msmtp`. Il suit les
+conventions de msmtp sur les points qui comptent : **certificat vérifié**
+(`tls_trust_file` s'il est déclaré, CA système sinon), TLS implicite quand
+`tls_starttls off` (port 465), refus de s'authentifier sans TLS, et
+`passwordeval` préféré à `password` — si le secret est en clair dans un fichier
+lisible par d'autres, un avertissement le dit.
 
 ## Limites connues
 

@@ -46,6 +46,18 @@
 - Concurrence : `_dest_other_runs` compare l'argument de configuration
   exactement, plus par sous-chaîne — `bsng.conf` ne capturait plus
   `bsng.conf.bak` ni un chemin de sauvegarde qui contenait le même texte.
+- `bsng-mail` : certificat TLS **vérifié** (`starttls()` sans contexte valait
+  `CERT_NONE`), TLS implicite quand `tls_starttls off`, refus d'authentification
+  sans TLS (un compte sans `tls on` envoyait les identifiants en clair sur le
+  port 25), `passwordeval` préféré à `password`, avertissement si le fichier de
+  compte est lisible par d'autres.
+- `prepare-nas.sh` trouve `bsng-rmtree.sh` dans l'installation
+  (`share/backupsystemNG/nas/`) au lieu d'exiger une copie dans le HOME.
+- Docs : `EXCLUDE_SIZES` (aucune taille mesurée par défaut), destination des
+  scripts serveur, syntaxe `MAIL_COMMAND` dans le gabarit, commentaires de fin de
+  ligne (acceptés, contrairement à ce que disait le gabarit).
+- Cas 36 et 37 : alerte d'échec, confirmation d'`init --destination`,
+  `make uninstall`, et durcissement de `bsng-mail`.
 - `make dist` nomme l'archive avec la version ; `clean` la retire.
 - CI GitHub Actions : lint + suite, plus la condition exacte de l'audit (un
   `/tmp/backupsystem` appartenant à root, mode 700, créé avant les tests),
