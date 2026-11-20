@@ -212,6 +212,10 @@ die() {
 _on_err() {
 	local rc=$1 cmd=$2 line=$3
 	trap - ERR
+	# Retenu pour l'alerte d'échec (piège EXIT) : sans cela, un échec inattendu
+	# partait avec « message : inconnu » alors que le seul texte utile était ici.
+	BSNG_LAST_ERROR="échec inattendu (code ${rc}, ligne ${line}) : ${cmd}"
+	BSNG_LAST_ERROR_CODE=${rc}
 	ui_err "échec inattendu (code ${rc}, ligne ${line}) : ${cmd}"
 	if [[ -n ${BSNG_LOG_FILE} ]]; then
 		local ts

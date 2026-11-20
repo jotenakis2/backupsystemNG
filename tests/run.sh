@@ -19,6 +19,14 @@ _tmp_private=$(mktemp -d "${TMPDIR:-/tmp}/bsng-run.XXXXXX")
 export TMPDIR=${_tmp_private}
 trap 'rm -rf -- "${_tmp_private}"' EXIT
 
+# Sortie des cas en échec, pour la CI : le bac à sable est supprimé en sortie de
+# passe, donc un artefact qui lirait TMPDIR ne trouverait rien. Vide = pas
+# d'artefact (exécution locale).
+BSNG_ARTIFACTS=${BSNG_ARTIFACTS:-}
+if [[ -n ${BSNG_ARTIFACTS} ]]; then
+	mkdir -p -- "${BSNG_ARTIFACTS}" 2>/dev/null || BSNG_ARTIFACTS=""
+fi
+
 pass=0
 fail=0
 failed=()
@@ -31,6 +39,9 @@ for case_file in "${here}"/cases/*.sh; do
 	else
 		printf 'FAIL  %s\n' "${name}"
 		printf '%s\n' "${output}" | sed 's/^/      /'
+		if [[ -n ${BSNG_ARTIFACTS} ]]; then
+			printf '%s\n' "${output}" >"${BSNG_ARTIFACTS}/${name}.log" || true
+		fi
 		fail=$((fail + 1))
 		failed+=("${name}")
 	fi

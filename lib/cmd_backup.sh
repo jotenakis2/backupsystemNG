@@ -1050,6 +1050,16 @@ cmd_backup() {
 	need_cmd flock
 
 	ctx_load
+	# Une sauvegarde ratée ne se signalait que par un code de sortie : personne
+	# ne le lit quand le run est lancé par un minuteur. Le piège est armé dès
+	# que la configuration est connue (donc EMAIL), pour couvrir aussi les
+	# échecs d'identité et de transport — montage absent, disque différent, ssh
+	# injoignable — et pas seulement le préflight et le transfert. BSNG_RUN_OK
+	# n'est posé qu'à la toute fin ; BSNG_RUN_ID n'existe pas encore, l'alerte
+	# dit « inconnu » et n'imprime pas de journal.
+	BSNG_MAIL_ARMED=1
+	trap '_backup_exit' EXIT
+	trap 'exit 130' INT TERM
 	dest_verify_identity
 
 	# Sans --only explicite, ce sont les interrupteurs de la configuration
@@ -1118,18 +1128,14 @@ cmd_backup() {
 	_run_ctx snapshot "${id}"
 	# le contrôle du transport a lieu ici : le titre est déjà écrit, et la ligne
 	# rejoint le bloc libellé/valeur au lieu d'un « [INFO] … : … » bancal.
+	# Le courriel d'échec est posé plus haut, avec le piège EXIT ; ce bloc ne
+	# garde que le contrôle du transport, dont la ligne rejoint le bloc
+	# libellé/valeur plutôt qu'un « [INFO] … : … » bancal.
 	dest_check_transport
 	if [[ -n ${DEST_TRANSPORT_DESC} ]]; then
 		_run_ctx transport "${DEST_TRANSPORT_DESC}"
 	fi
 
-	# Le courriel d'échec manquait : une sauvegarde ratée ne se signalait que
-	# par un code de sortie, personne ne le lit quand le run est lancé par un
-	# minuteur. BSNG_MAIL_ARMED n'est armé qu'une fois le journal ouvert ;
-	# BSNG_RUN_OK n'est posé qu'à la toute fin.
-	BSNG_MAIL_ARMED=1
-	trap '_backup_exit' EXIT
-	trap 'exit 130' INT TERM
 	dest_preflight
 
 	if ((dry == 0)); then
@@ -1401,6 +1407,7 @@ _backup_mail_failure() {
 	local rc=$1
 	[[ -n ${CFG[EMAIL]:-} ]] || return 0
 	local id=${BSNG_RUN_ID:-inconnu}
+	local log="${LOG_DIR}/${id}.log"
 	local body
 	body=$(mktemp) || return 0
 	{
@@ -1408,9 +1415,15 @@ _backup_mail_failure() {
 		printf 'snapshot : %s\n' "${id}"
 		printf 'code     : %s\n' "${rc}"
 		printf 'message  : %s\n' "${BSNG_LAST_ERROR:-inconnu}"
-		printf 'journal  : %s\n' "${LOG_DIR}/${id}.log"
-		printf '\n--- fin du journal ---\n'
-		tail -n 40 -- "${LOG_DIR}/${id}.log" 2>/dev/null
+		# Un échec d'identité ou de transport survient avant l'ouverture du
+		# journal : ne pas annoncer un chemin qui n'existe pas.
+		if [[ -f ${log} ]]; then
+			printf 'journal  : %s\n' "${log}"
+			printf '\n--- fin du journal ---\n'
+			tail -n 40 -- "${log}" 2>/dev/null
+		else
+			printf 'journal  : aucun journal ouvert\n'
+		fi
 	} >"${body}" 2>/dev/null
 	_send_mail "[${HOST_RAW}] ${BSNG_APP} ${id} — ÉCHEC" "${body}" \
 		"de l'alerte d'échec" "alerte d'échec envoyée" || true
@@ -1421,7 +1434,11 @@ _backup_mail_failure() {
 # appartenir à ce run quand on le lit).
 _backup_exit() {
 	local rc=$?
-	if ((rc != 0)) && ((${BSNG_MAIL_ARMED:-0} != 0)) && ((${BSNG_RUN_OK:-0} == 0)); then
+	# Un run qui double une sauvegarde en cours n'est pas un échec : l'autre run
+	# fait le travail, et alerter à chaque chevauchement (minuteur + run manuel)
+	# serait un faux positif à chaque fois.
+	if ((rc != 0 && rc != EX_LOCKED)) &&
+		((${BSNG_MAIL_ARMED:-0} != 0)) && ((${BSNG_RUN_OK:-0} == 0)); then
 		_backup_mail_failure "${rc}"
 	fi
 	dest_unlock

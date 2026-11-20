@@ -12,6 +12,9 @@ LOG_DIR=""
 HOST_RAW=""
 HOST_SAFE=""
 DEST_TRANSPORT_DESC=""
+# Vrai seulement si CE run a effectivement pris le verrou : un run qui échoue
+# au préflight (avant dest_lock) ne doit pas trancher le fichier d'un autre.
+BSNG_LOCK_HELD=0
 
 # Charge la config et calcule tous les chemins dérivés.
 # $1 = "soft" : une configuration invalide n'arrête pas — c'est le mode dont
@@ -588,7 +591,10 @@ _dest_other_runs() {
 dest_lock() {
 	local lockfile=${DEST_META}/lock
 	mkdir -p -- "${DEST_META}"
-	exec 9>"${lockfile}"
+	# « >> » et non « > » : une redirection qui tronque effacerait le pid et
+	# l'hôte du détenteur AVANT même de tenter le flock, et le message d'attente
+	# n'aurait plus rien à nommer (le verrou, lui, tiendrait toujours).
+	exec 9>>"${lockfile}"
 	if ! flock -n 9; then
 		local holder pid host
 		holder=$(cat "${lockfile}" 2>/dev/null) || holder="?"
@@ -601,7 +607,7 @@ dest_lock() {
 			log_warn "verrou périmé (pid ${pid} disparu) : reprise du verrou"
 			exec 9>&-
 			rm -f -- "${lockfile}" 2>/dev/null || true
-			exec 9>"${lockfile}"
+			exec 9>>"${lockfile}"
 			if ! flock -n 9; then
 				die "${EX_LOCKED}" "verrou impossible à reprendre sur ${lockfile} (détenteur distant ?)"
 			fi
@@ -617,12 +623,16 @@ dest_lock() {
 		die "${EX_LOCKED}" "une autre sauvegarde est déjà en cours (pid ${others% }). Arrêtez-la avant d'en lancer une seconde."
 	fi
 	printf 'pid=%s host=%s started=%s\n' "$$" "${HOST_RAW}" "$(now_utc)" >"${lockfile}"
+	# Le verrou nous appartient maintenant : un échec ultérieur peut vider le
+	# fichier (dest_unlock) sans risquer d'effacer les métadonnées d'un autre.
+	BSNG_LOCK_HELD=1
 }
 
 dest_unlock() {
-	if [[ -n ${DEST_META} && -f ${DEST_META}/lock ]]; then
+	if ((BSNG_LOCK_HELD != 0)) && [[ -n ${DEST_META} && -f ${DEST_META}/lock ]]; then
 		: >"${DEST_META}/lock" 2>/dev/null || true
 	fi
+	BSNG_LOCK_HELD=0
 	exec 9>&- 2>/dev/null || true
 }
 

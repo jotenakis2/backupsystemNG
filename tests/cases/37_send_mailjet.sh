@@ -72,6 +72,9 @@ case ${out} in
 esac
 
 # --- 3. passwordeval est préféré au mot de passe en clair --------------
+# La preuve n'est pas le port visé : c'est que la commande a été EXÉCUTÉE alors
+# que « password » est aussi renseigné (si le mot de passe l'emportait, la
+# commande ne tournerait pas et le marqueur resterait absent).
 cat >"${tmp}/eval.conf" <<EOF
 defaults
 tls            on
@@ -81,7 +84,7 @@ host in-v3.example.test
 port 465
 user postier
 password ne-doit-pas-servir
-passwordeval printf %s depuis-passwordeval
+passwordeval : >"${tmp}/passwordeval-appele"; printf %s depuis-passwordeval
 from expediteur@example.test
 account default : mj
 EOF
@@ -94,6 +97,8 @@ case ${out} in
 *":465"*) : ;;
 *) fail "tls_starttls off doit viser le port SMTPS : ${out}" ;;
 esac
+[[ -f ${tmp}/passwordeval-appele ]] ||
+	fail "passwordeval n'a pas été exécuté : le mot de passe en clair a été préféré"
 
 # --- 4. un fichier lisible par tous déclenche un avertissement ---------
 chmod 644 -- "${tmp}/bon.conf"

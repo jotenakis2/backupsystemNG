@@ -37,6 +37,11 @@ jobs:
           ls -ld /tmp/backupsystem
 
       - name: lint + suite de tests
+        env:
+          # Un cas en échec copie sa sortie ici : le TMPDIR privé des tests est
+          # supprimé en sortie de passe, un artefact qui le lirait ne trouverait
+          # rien.
+          BSNG_ARTIFACTS: /tmp/bsng-ci
         run: ./check.sh
 
       # Le fichier est en UTF-8 : sans preconv, groff signale « invalid input
@@ -52,6 +57,11 @@ jobs:
               | groff -mandoc -Tutf8 -ww >/dev/null 2>"$RUNNER_TEMP/groff.err"
             test ! -s "$RUNNER_TEMP/groff.err"
           fi
+
+      - name: complétion zsh analysable
+        # Un fichier de complétion cassé ne casse rien d'autre : personne ne le
+        # voit avant l'utilisateur. zsh est installé pour ça.
+        run: zsh -n share/completions/_backupsystem
 
       - name: installation dans un préfixe jetable
         run: |
