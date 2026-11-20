@@ -37,6 +37,11 @@ if [[ -n ${BSNG_ARTIFACTS} ]]; then
 	mkdir -p -- "${BSNG_ARTIFACTS}" 2>/dev/null || BSNG_ARTIFACTS=""
 fi
 
+# Un cas qui pend bloquerait le gate entier : le délai transforme un blocage en
+# échec diagnosticable. Le plus lent tourne en ~30 s ; 300 s ne coupe rien de
+# légitime, même sur un runner à deux cœurs.
+case_timeout=${BSNG_CASE_TIMEOUT:-300}
+
 jobs=${BSNG_JOBS:-}
 if [[ -z ${jobs} ]]; then
 	jobs=$(nproc 2>/dev/null || echo 4)
@@ -65,7 +70,10 @@ for case_file in "${here}"/cases/*.sh; do
 		# sous-shell avant l'écriture du fichier, et l'artefact annonçait
 		# toujours « code : 1 » quel que soit le vrai code.
 		rc=0
-		TMPDIR=${dir} bash "${case_file}" >"${dir}/out" 2>&1 || rc=$?
+		TMPDIR=${dir} timeout "${case_timeout}" bash "${case_file}" >"${dir}/out" 2>&1 || rc=$?
+		if ((rc == 124)); then
+			printf 'délai de %s s dépassé — cas bloqué\n' "${case_timeout}" >>"${dir}/out"
+		fi
 		printf '%s\n' "${rc}" >"${dir}/rc"
 	) &
 	running[$!]=1

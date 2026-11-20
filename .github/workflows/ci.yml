@@ -36,13 +36,20 @@ jobs:
           sudo install -d -m 700 -o root -g root /tmp/backupsystem
           ls -ld /tmp/backupsystem
 
-      - name: lint + suite de tests
+      # Deux étapes, pas une : le runner mesure chacune, et un échec de lint ne
+      # se confond plus avec un échec de test. C'est aussi ce qui permet de
+      # savoir ce que le parallélisme rapporte réellement ici (2 vCPU) au lieu
+      # de le déduire d'un total.
+      - name: lint
+        run: ./check.sh --lint
+
+      - name: suite de tests
         env:
           # Un cas en échec copie sa sortie ici : le TMPDIR privé des tests est
           # supprimé en sortie de passe, un artefact qui le lirait ne trouverait
           # rien.
           BSNG_ARTIFACTS: /tmp/bsng-ci
-        run: ./check.sh
+        run: ./check.sh --tests
 
       # Le fichier est en UTF-8 : sans preconv, groff signale « invalid input
       # character code » sur les accents (constaté, deux avertissements). On
