@@ -8,40 +8,27 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
 
-# --- frames : braille en UTF-8, ASCII sinon -------------------------------
-run_capture bash -c 'LANG=fr_FR.UTF-8; source "${BSNG_ROOT}/lib/ui.sh"; ui_spinner_frames'
-assert_eq "10" "$(printf '%s\n' "${OUTPUT}" | wc -l)" "dix frames braille en UTF-8"
-assert_contains "⠋" "${OUTPUT}" "première frame braille"
-run_capture bash -c 'LC_ALL=C; source "${BSNG_ROOT}/lib/ui.sh"; ui_spinner_frames'
-assert_eq "4" "$(printf '%s\n' "${OUTPUT}" | wc -l)" "quatre frames ASCII en locale C"
-assert_contains "|" "${OUTPUT}" "frame ASCII en locale C"
-
-# Signature du spinner : le tag [INFO] (littéral — les crochets sont des classes
-# de caractères dans un glob, donc à quoter), UNE frame quelconque (braille en
-# UTF-8, ASCII sinon), puis le libellé. La simple présence du libellé ne prouve
-# rien : le message de journal le contient aussi, sans frame.
-# ESC[K termine chaque ligne d'avancement : c'est ce qui distingue le rendu
-# terminal du rendu muet, sans dépendre des chemins affichés.
+# Signature de la ligne d'avancement : sur UNE ligne (segments séparés par \r),
+# le libellé du transfert et l'effacement de fin de ligne (ESC[K). Le libellé
+# seul ne prouve rien — le journal le contient aussi, sans décoration — et ESC[K
+# seul est émis au nettoyage final.
 ESC_K=$(printf '\033')[K
 
-spinner_seen() {
-	local out=$1 esc f
-	# ESC construit par printf : aucune séquence d échappement à écrire en
-	# dur dans le fichier (deux niveaux de citation s y perdent).
+line_seen() {
+	local out=$1 seg
+	local esc
 	esc=$(printf '\033')'[K'
-	# braille (UTF-8) et les trois frames ASCII sans ambiguïté ; la barre
-	# oblique inversée n est pas listée, elle ferme la liste de frames.
-	for f in ⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏ "|" "/" "-"; do
-		[[ ${out} == *"${f}${esc}"* ]] && return 0
-	done
+	while IFS= read -r seg; do
+		[[ ${seg} == *"sauvegarde spécifique de"* && ${seg} == *"${esc}"* ]] && return 0
+	done < <(printf '%s' "${out}" | tr '\r' '\n')
 	return 1
 }
 
 # --- hors terminal : aucune décoration ------------------------------------
 run_capture bsng backup --only specific
 assert_eq "0" "${RC}" "backup sans terminal"
-if spinner_seen "${OUTPUT}"; then
-	fail "spinner affiché hors terminal"
+if line_seen "${OUTPUT}"; then
+	fail "ligne d'avancement affichée hors terminal"
 fi
 
 if ! command -v script >/dev/null 2>&1; then
@@ -51,8 +38,8 @@ if ! command -v script >/dev/null 2>&1; then
 fi
 
 # Exécute la commande sous un pseudo-terminal, comme un vrai utilisateur.
-# TERM est posé explicitement : le harnais de test tourne en TERM=dumb, où le
-# spinner doit justement rester muet.
+# TERM est posé explicitement : le harnais de test tourne en TERM=dumb, où la
+# ligne d'avancement doit justement rester muette.
 run_tty() {
 	local cmd
 	cmd=$(printf '%q ' "$@")
@@ -65,55 +52,45 @@ run_tty() {
 # --- pseudo-terminal : le libellé d'avancement apparaît -------------------
 run_tty "${BSNG_BIN}" --no-color --config "${CONF}" backup --only specific
 assert_eq "0" "${RC}" "backup sous pseudo-terminal"
-if ! spinner_seen "${OUTPUT}"; then
-	fail "spinner absent sur un terminal"
+if ! line_seen "${OUTPUT}"; then
+	fail "ligne d'avancement absente sur un terminal"
 fi
-assert_contains "B/s" "${OUTPUT}" "débit affiché sur la ligne du spinner"
+assert_contains "B/s" "${OUTPUT}" "débit affiché sur la ligne d'avancement"
 
-# --- locale C : frames ASCII, pas de braille illisible -------------------
+# --- locale C : la ligne reste lisible (aucun glyphe animé en jeu) --------
 cmd=$(printf '%q ' "${BSNG_BIN}" --no-color --config "${CONF}" backup --only specific)
 set +e
 OUTPUT=$(LC_ALL=C TERM=xterm-256color script -qec "${cmd}" /dev/null 2>&1)
 RC=$?
 set -e
 assert_eq "0" "${RC}" "backup sous LC_ALL=C"
-if ! spinner_seen "${OUTPUT}"; then
-	fail "spinner absent en locale C"
+if ! line_seen "${OUTPUT}"; then
+	fail "ligne d'avancement absente en locale C"
 fi
-# L'indicateur ferme la ligne : en locale C ce sont les frames ASCII, et
-# aucune frame braille ne doit apparaître.
-case ${OUTPUT} in
-*"|"${ESC_K}* | *"/"${ESC_K}* | *"-"${ESC_K}*) ;;
-*) fail "en locale C, les frames doivent rester ASCII" ;;
-esac
-case ${OUTPUT} in
-*"⠋"* | *"⠙"* | *"⠹"*) fail "frame braille en locale C" ;;
-*) ;;
-esac
 
-# --- terminal muet (TERM=dumb) : pas de spinner --------------------------
+# --- terminal muet (TERM=dumb) : pas de ligne ----------------------------
 cmd=$(printf '%q ' "${BSNG_BIN}" --no-color --config "${CONF}" backup --only specific)
 set +e
 OUTPUT=$(TERM=dumb script -qec "${cmd}" /dev/null 2>&1)
 RC=$?
 set -e
 assert_eq "0" "${RC}" "backup sous TERM=dumb"
-if spinner_seen "${OUTPUT}"; then
-	fail "spinner affiché sur un terminal muet (TERM=dumb)"
+if line_seen "${OUTPUT}"; then
+	fail "ligne d'avancement affichée sur un terminal muet (TERM=dumb)"
 fi
 
 # --- --quiet : silence même sur un terminal ------------------------------
 run_tty "${BSNG_BIN}" --no-color --quiet --config "${CONF}" backup --only specific
 assert_eq "0" "${RC}" "backup --quiet sous pseudo-terminal"
-if spinner_seen "${OUTPUT}"; then
-	fail "spinner affiché en --quiet"
+if line_seen "${OUTPUT}"; then
+	fail "ligne d'avancement affichée en --quiet"
 fi
 
-# --- --progress : rsync tient le compteur, pas de spinner ----------------
+# --- --progress : rsync tient le compteur, pas de ligne maison -----------
 run_tty "${BSNG_BIN}" --no-color --progress --config "${CONF}" backup --only specific
 assert_eq "0" "${RC}" "backup --progress sous pseudo-terminal"
-if spinner_seen "${OUTPUT}"; then
-	fail "spinner affiché en --progress (rsync affiche déjà son compteur)"
+if line_seen "${OUTPUT}"; then
+	fail "ligne d'avancement affichée en --progress (rsync affiche déjà son compteur)"
 fi
 
 # --- le transfert s'est bien fait dans les six cas -----------------------

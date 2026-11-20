@@ -7,9 +7,10 @@
 # Cas : la grille de sortie.
 #
 # Une seule grille pour tout le run : l'étiquette occupe 7 colonnes, le libellé
-# commence en colonne 9, et la valeur en colonne 49. Ce cas le vérifie ligne à
-# ligne sur une sortie réelle — c'est le seul moyen d'empêcher le retour des
-# décalages d'un caractère (accents, largeur variable, libellé non mesuré).
+# commence en colonne 9, et la valeur commence après le libellé (UI_LABELW) et
+# son espace de séparation. Ce cas le vérifie ligne à ligne sur une sortie
+# réelle — c'est le seul moyen d'empêcher le retour des décalages d'un
+# caractère (accents, largeur variable, libellé non mesuré).
 #
 # Vérifie aussi deux choses vues à l'écran : aucune ligne ne doit répéter la
 # précédente (les références s'affichaient deux fois), et aucune sortie brute
@@ -23,7 +24,10 @@ assert_eq "0" "${RC}" "backup full : ${OUTPUT}"
 
 TAGW=7      # largeur de l'étiquette, espace de séparation compris
 LABEL_COL=9 # 1-based : première colonne du libellé
-VALUE_COL=50
+# La valeur commence après : étiquette (7) + espace + libellé (UI_LABELW) +
+# espace. On lit la largeur dans l'environnement pour qu'un UI_LABELW posé
+# localement ne fasse pas échouer le cas sur une grille pourtant correcte.
+VALUE_COL=$((TAGW + 1 + ${UI_LABELW:-48} + 2))
 
 prev=""
 n_tagged=0

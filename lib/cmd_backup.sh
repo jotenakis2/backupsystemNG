@@ -307,7 +307,13 @@ _backup_exclusions_report() {
 	if ((${#skipped[@]} > 0)); then
 		detail+=("$(plural "${#skipped[@]}" "entrée non mesurée" "entrées non mesurées")")
 	fi
-	log_info "exclusions ${label} : $(plural "${#hidden[@]}" "entrée écartée" "entrées écartées"), $(fmt_bytes "$((total_kib * 1024))")${detail[*]:+, ${detail[*]}} (détail : logs/exclusions.txt)"
+	# Une ligne de la grille : ce qui a été écarté en colonne 1, le compte en
+	# colonne 2. Le chemin du détail n'a pas sa place dans la ligne (il allonge
+	# la valeur pour une information constante) : il reste dans le journal,
+	# visible en --verbose.
+	_run_ctx "exclusions ${label}" \
+		"$(plural "${#hidden[@]}" "entrée écartée" "entrées écartées"), $(fmt_bytes "$((total_kib * 1024))")${detail[*]:+, ${detail[*]}}"
+	log_debug "détail des exclusions : ${dir}/logs/exclusions.txt"
 	return 0
 }
 
@@ -360,15 +366,16 @@ _rsync_flags_note() {
 	local fs
 	fs=$(dest_fs_type) || fs="?"
 	if dest_ignores_acls && _rsync_flags_requested A; then
-		log_info "destination ${fs} : -A retiré (ACL POSIX non stockables, coût sans gain)"
+		_run_ctx "destination ${fs}" "-A retiré (ACL POSIX non stockables, coût sans gain)"
 	fi
 	if ! dest_supports_xattrs && _rsync_flags_requested X; then
 		case ${fs} in
 		nfs | nfs4)
-			log_info "destination ${fs} (vers=$(dest_nfs_version 2>/dev/null || echo '?')) : -X retiré (attributs nommés seulement à partir de NFS 4.2)"
+			_run_ctx "destination ${fs} (vers=$(dest_nfs_version 2>/dev/null || echo '?'))" \
+				"-X retiré (attributs nommés seulement à partir de NFS 4.2)"
 			;;
 		*)
-			log_info "destination ${fs} : -X retiré (xattrs non stockables)"
+			_run_ctx "destination ${fs}" "-X retiré (xattrs non stockables)"
 			;;
 		esac
 	fi
@@ -400,7 +407,7 @@ _backup_packages_tools() {
 				printf '\n'
 				printf '%s\n' "${pairs[@]}"
 			} >"${dir}/mise.list" 2>/dev/null || rm -f -- "${dir}/mise.list"
-			log_info "outils mise relevés : $(plural "${#pairs[@]}" outil) (meta/packages/mise.list)"
+			_run_ctx "outils mise" "$(plural "${#pairs[@]}" outil) (meta/packages/mise.list)"
 		fi
 	fi
 
@@ -417,7 +424,7 @@ _backup_packages_tools() {
 				printf '\n'
 				printf '%s\n' "${npkgs[@]}"
 			} >"${dir}/npm.list" 2>/dev/null || rm -f -- "${dir}/npm.list"
-			log_info "paquets npm globaux relevés : $(plural "${#npkgs[@]}" paquet) (meta/packages/npm.list)"
+			_run_ctx "paquets npm globaux" "$(plural "${#npkgs[@]}" paquet) (meta/packages/npm.list)"
 		fi
 	fi
 
@@ -436,7 +443,7 @@ _backup_packages_tools() {
 				printf '\n'
 				printf '%s\n' "${ckgs[@]}"
 			} >"${dir}/cargo.list" 2>/dev/null || rm -f -- "${dir}/cargo.list"
-			log_info "outils cargo relevés : $(plural "${#ckgs[@]}" paquet) (meta/packages/cargo.list)"
+			_run_ctx "outils cargo" "$(plural "${#ckgs[@]}" paquet) (meta/packages/cargo.list)"
 		fi
 	fi
 
@@ -656,7 +663,12 @@ backup_specific() {
 	mapfile -t srcs < <(config_sources)
 
 	local src rel dest
+	local -i src_seen=0
 	for src in "${srcs[@]}"; do
+		if ((src_seen > 0)); then
+			ui_blank
+		fi
+		src_seen=$((src_seen + 1))
 		if [[ ${src} == "/" ]]; then
 			die "${EX_USAGE}" "la source / relève de la partie 'full', pas de 'specific'."
 		fi
@@ -691,7 +703,8 @@ backup_specific() {
 			done
 			# nommer ce qui est écarté : un compte seul ne dit pas à l'utilisateur
 			# ce qui vient de sortir de la sauvegarde
-			log_info "artefacts de compilation exclus (CACHEDIR.TAG) : $(plural "${#marked[@]}" répertoire) — ${listed}"
+			_run_ctx "artefacts de compilation exclus (CACHEDIR.TAG)" \
+				"$(plural "${#marked[@]}" répertoire) — ${listed}"
 		fi
 		if [[ -n ${prev} ]]; then
 			args+=("--link-dest=$(dest_path "$(snap_dir "${prev}")/${rel}")")
@@ -924,7 +937,7 @@ backup_meta() {
 				sh -c 'getcap -r "$@" 2>/dev/null | sort -u >"$1"' _ "${meta}/capabilities.txt" "${capdirs[@]}" || true
 		fi
 		if [[ -s ${meta}/capabilities.txt ]]; then
-			log_info "capacités de fichier relevées : $(plural "$(wc -l <"${meta}/capabilities.txt")" binaire)"
+			_run_ctx "capacités de fichier" "$(plural "$(wc -l <"${meta}/capabilities.txt")" binaire)"
 		else
 			rm -f -- "${meta}/capabilities.txt"
 		fi
@@ -946,9 +959,9 @@ backup_meta() {
 			semanage export >"${meta}/selinux/semanage.txt" 2>/dev/null || rm -f -- "${meta}/selinux/semanage.txt"
 		fi
 		if [[ -s ${meta}/selinux/semanage.txt ]]; then
-			log_info "SELinux : $(plural "$(wc -l <"${meta}/selinux/semanage.txt")" "règle locale relevée" "règles locales relevées") dans meta/selinux/semanage.txt (étiquettes non stockées : restorecon les recalcule)"
+			_run_ctx "règles SELinux" "$(plural "$(wc -l <"${meta}/selinux/semanage.txt")" "règle locale relevée" "règles locales relevées") dans meta/selinux/semanage.txt (étiquettes recalculées par restorecon)"
 		else
-			log_info "SELinux actif : étiquettes non stockées, restorecon les recalcule à la restauration"
+			_run_ctx "SELinux" "étiquettes non stockées, restorecon les recalcule à la restauration"
 		fi
 	fi
 
@@ -968,7 +981,7 @@ backup_meta() {
 		local -i ntim=0
 		ntim=$(_meta_timers_dump "${sd}/timers-system" systemctl) || ntim=0
 		if ((ntim > 0)); then
-			log_info "minuteries systemd (système) : $(plural "${ntim}" "unité activée" "unités activées")"
+			_run_ctx "minuteries systemd (système)" "$(plural "${ntim}" "unité activée" "unités activées")"
 		fi
 		# Les minuteries --user vivent sur le bus de chaque compte : depuis root
 		# on passe par XDG_RUNTIME_DIR, sinon on ne voit que celles de root.
@@ -981,7 +994,7 @@ backup_meta() {
 			local -i nut=0
 			nut=$(_meta_timers_dump "${sd}/timers-user-${u}" _meta_user_systemctl "${u}" "${d}") || nut=0
 			if ((nut > 0)); then
-				log_info "minuteries systemd (${u}) : $(plural "${nut}" "unité activée" "unités activées")"
+				_run_ctx "minuteries systemd (${u})" "$(plural "${nut}" "unité activée" "unités activées")"
 			fi
 		done
 	fi
@@ -1022,7 +1035,7 @@ backup_checksums() {
 	mv -f -- "${tmp}" "${dir}/checksums.sha256"
 	local count
 	count=$(wc -l <"${dir}/checksums.sha256" | tr -d ' ')
-	log_info "empreintes calculées : $(plural "${count}" fichier)"
+	_run_ctx "empreintes SHA-256" "$(plural "${count}" fichier)"
 	return 0
 }
 
@@ -1193,7 +1206,7 @@ cmd_backup() {
 		excluded_list="${FULL_OVERLAP[*]}"
 		excluded_list="${excluded_list//--exclude=/} + "
 	fi
-	_run_ctx exclusions "${excluded_list}${CFG[EXCLUDE_FULL]}"
+	_run_ctx "listes d'exclusions" "${excluded_list}${CFG[EXCLUDE_FULL]}"
 	if [[ -n ${PROGRESS_FILE} ]]; then
 		_run_ctx progression "tail -f ${PROGRESS_FILE}"
 	fi
@@ -1202,7 +1215,16 @@ cmd_backup() {
 		_backup_add_warning "partial" "parties demandées : ${OPT_PARTS}" "partie spécifique non demandée : les arbres de SOURCES sont exclus de la partie complète et ne sont donc pas sauvegardés."
 	fi
 
+	local -i part_seen=0
 	for part in "${parts[@]}"; do
+		# Une ligne vide entre deux parties : chaque partie est un bloc (transfert
+		# + exclusions + artefacts), et sans séparation la ligne d'exclusions de
+		# l'une colle au premier message de la suivante. ui_blank respecte
+		# --quiet et --json.
+		if ((part_seen > 0)); then
+			ui_blank
+		fi
+		part_seen=$((part_seen + 1))
 		case ${part} in
 		full) backup_full "${id}" "${prev_full}" || rc=$? ;;
 		specific) backup_specific "${id}" "${prev_specific}" || rc=$? ;;
@@ -1282,7 +1304,7 @@ cmd_backup() {
 		local -i ncap=0
 		ncap=$(grep -c 'security\.capability' "${RSYNC_LOG}" 2>/dev/null || true)
 		if ((ncap > 0)); then
-			log_info "capacités de fichier refusées par le dépôt : $(plural "${ncap}" fichier), reposées à la restauration"
+			_run_ctx "capacités refusées par le dépôt" "$(plural "${ncap}" fichier), reposées à la restauration"
 		fi
 	fi
 

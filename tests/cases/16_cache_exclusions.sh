@@ -86,8 +86,10 @@ assert_missing "${SPEC}/alice/code/app/target/debug/deps/app.o"
 assert_missing "${SPEC}/alice/code/app/target/CACHEDIR.TAG"
 # un target non marqué n'est PAS un artefact de compilation : il reste
 assert_exists "${SPEC}/alice/Documents/target/budget.txt"
-# le message nomme ce qui est écarté : un compte seul ne dit pas quoi
-assert_contains "artefacts de compilation exclus (CACHEDIR.TAG) : 1 répertoire — alice/code/app/target" "${OUTPUT}" "répertoire écarté nommé dans le journal"
+# le message nomme ce qui est écarté : un compte seul ne dit pas quoi. La ligne
+# est dans la grille : libellé en colonne 1, compte et chemins en colonne 2.
+assert_contains "artefacts de compilation exclus (CACHEDIR.TAG)" "${OUTPUT}" "libellé du relevé"
+assert_contains "1 répertoire — alice/code/app/target" "${OUTPUT}" "répertoire écarté nommé dans le journal"
 if [[ ${OUTPUT} == *'(s)'* ]]; then
 	fail "un message contient encore « (s) » : ${OUTPUT}"
 fi

@@ -275,12 +275,13 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
   pendant le transfert coûte une opération réseau — et n'est recopié dans le
   snapshot (`logs/progress.txt`) qu'à la fin. Consultable au `tail -f`, y
   compris pour un run de timer.
-- Indicateur d'activité pendant les transferts (`ui_run_with_spinner`) : frame
-  braille animée à 10 images/s (ASCII si la locale n'est pas UTF-8), puis volume
-  écrit, débit instantané et durée, en largeurs fixes pour que la ligne ne
-  tremble pas. Préfixé du tag `[INFO]` pour rester aligné avec les autres lignes
-  de sortie, et affiché à l'écran seulement.
-  Il s'efface en `--quiet`, `--json`, `--progress`, hors TTY (cron, systemd,
+- Indicateur d'activité pendant les transferts (`ui_run_with_spinner`) : une
+  ligne préfixée du tag `[INFO]` pour rester alignée avec le reste de la sortie,
+  qui avance une fois par seconde avec le nombre d'entrées, le volume écrit, le
+  débit et la durée, en largeurs fixes pour qu'elle ne tremble pas. Pas de glyphe
+  animé : la ligne bouge déjà par ses valeurs et son chrono, et redessiner dix
+  fois par seconde pour faire tourner une frame n'ajoutait rien.
+  Elle s'efface en `--quiet`, `--json`, `--progress`, hors TTY (cron, systemd,
   sortie redirigée) et sur `TERM=dumb` — un journal ou un pager ne doit jamais
   recevoir de retour chariot.
 - Exclusions par défaut élargies aux caches : les gabarits `exclude-full.txt` et

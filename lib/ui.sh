@@ -107,9 +107,10 @@ _ui_fold() {
 # décalerait la colonne du message d'un cran.
 UI_TAG_WIDTH=7
 # Colonne des libellés partagée par le contexte du run, les bilans et
-# `config show` : assez large pour que la valeur d'un chemin ne colle pas au
-# libellé. Toutes les colonnes se mesurent en caractères visuels (ui_pad).
-UI_LABELW=${UI_LABELW:-40}
+# `config show` : 48 caractères, de quoi tenir le plus long libellé de l'outil
+# (« artefacts de compilation exclus (CACHEDIR.TAG) », 46) sans que ui_fit ne
+# le tronque. Toutes les colonnes se mesurent en caractères visuels (ui_pad).
+UI_LABELW=${UI_LABELW:-48}
 
 # Certaines polices à ligatures transforment « [INFO] » en un glyphe unique.
 # "plain" écrit l'étiquette nue, "bracket" la garde entre crochets.
@@ -133,10 +134,10 @@ ui_tag_pad() {
 	printf '%s%*s' "${tag}" "${pad}" ""
 }
 
-# Une ligne du spinner est en cours de dessin : toute sortie de texte doit
-# l'effacer d'abord, sinon elle s'accolle derrière la dernière frame. Le cas
-# réel : une fonction exécutée PAR le spinner (relevé des exclusions) écrit un
-# log_info depuis le sous-shell, pendant que le parent dessine.
+# Une ligne d'avancement est en cours de dessin : toute sortie de texte doit
+# l'effacer d'abord, sinon elle s'accolle derrière elle. Le cas réel : une
+# fonction exécutée PAR le suivi (relevé des exclusions) écrit un log_info
+# depuis le sous-shell, pendant que le parent dessine.
 UI_SPINNER_ACTIVE=${UI_SPINNER_ACTIVE:-0}
 _ui_clear_pending() {
 	if ((UI_SPINNER_ACTIVE != 0)); then
@@ -305,19 +306,6 @@ ui_fit() {
 	printf '%s%*s' "${text}" "$((width - len))" ''
 }
 
-# Frames du spinner : braille quand le terminal est en UTF-8 (rendu lisse,
-# 10 frames), ASCII sinon — pas de « ? » sur une console non UTF-8.
-ui_spinner_frames() {
-	case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
-	*[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*)
-		printf '%s\n' '⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏'
-		;;
-	*)
-		printf '%s\n' '|' '/' '-' "\\"
-		;;
-	esac
-}
-
 # Exécute une commande longue en affichant son avancement à l'écran et, si
 # PROGRESS_FILE est défini, dans un fichier de progression volatile.
 # À l'écran seulement sur un terminal, et pas en --quiet / --json / --progress /
@@ -356,13 +344,16 @@ ui_run_with_spinner() {
 		"$@"
 		return
 	fi
-	local -a frames=()
-	mapfile -t frames < <(ui_spinner_frames)
-	local -i nframes=${#frames[@]}
-	local -i i=0 elapsed=0 rc=0 prev_t=-1 bytes shown_bytes=0 shown_rate=0 num_t=-1
+	local -i elapsed=0 rc=0 prev_t=-1 bytes shown_bytes=0 shown_rate=0 num_t=-1
 	# Compteur d'entrées : nombre de lignes écrites par rsync, relu localement.
 	local -i entries=0 shown_entries=0 shown_erate=0 ent_t=-1
 	local state
+	# Dernière durée affichée : la ligne n'est redessinée que lorsque le chrono
+	# (ou un compteur, rafraîchi au même moment) change. Pas de glyphe animé :
+	# une ligne qui avance déjà par ses valeurs et son chrono n'a pas besoin
+	# qu'on la fasse tourner, et dix redessins par seconde pour une frame
+	# n'ajoutaient rien.
+	local -i drawn=-1
 	# SECONDS est remis à zéro le temps de la mesure, puis rendu à sa valeur
 	# d'origine augmentée de la durée : les appelants qui chronomètrent avec
 	# SECONDS ne voient pas de recul.
@@ -374,7 +365,7 @@ ui_run_with_spinner() {
 	if ((decorate != 0)); then
 		errf=$(mktemp)
 		# le sous-shell hérite du drapeau : une ligne écrite depuis la commande
-		# efface d'abord la frame en cours au lieu de s'y accoler
+		# efface d'abord la ligne en cours au lieu de s'y accoler
 		UI_SPINNER_ACTIVE=1
 		"$@" 2>"${errf}" &
 	else
@@ -409,7 +400,8 @@ ui_run_with_spinner() {
 			fi
 		fi
 		state=$(fmt_duration "${elapsed}")
-		if ((decorate != 0)); then
+		if ((decorate != 0)) && ((elapsed != drawn)); then
+			drawn=${elapsed}
 			# même préfixe que les autres lignes ([INFO], 6 caractères) : la
 			# colonne du libellé reste alignée avec le reste de la sortie.
 			# Largeurs fixes sur les nombres : la ligne ne tremble pas.
@@ -483,7 +475,7 @@ ui_run_with_spinner() {
 				"$(ui_pad "$(ui_fit "${label}" "${labelw}")" "${labelw}")"
 			((count_ok)) && printf ' %s' "$(ui_pad "${count_cell}" "${wc}")"
 			((flow_mode > 0)) && printf ' %s' "$(ui_pad "${flow_cell}" "${wf}")"
-			printf ' %7s %s%s%s\033[K' "${state}" "${C_DIM}" "${frames[i % nframes]}" "${C_RESET}"
+			printf ' %7s\033[K' "${state}"
 		fi
 		# toutes les 5 s : trace dans le fichier de progression
 		if [[ -n ${progress} ]] && ((prev_t < 0 || elapsed - prev_t >= 5)); then
@@ -505,7 +497,6 @@ ui_run_with_spinner() {
 				>>"${progress}" 2>/dev/null || true
 			prev_t=${elapsed}
 		fi
-		i=$((i + 1))
 		kill -0 "${pid}" 2>/dev/null || break
 		sleep 0.1
 	done
