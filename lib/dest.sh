@@ -149,14 +149,20 @@ dest_rm_tree() {
 # Taille apparente, mesurée là où l'arborescence vit vraiment.
 dest_size_bytes() {
 	local path=$1 out
+	# Taille APPARENTE dans les deux transports : somme des tailles de fichiers,
+	# chaque inode compté une fois dans l'arbre. Avec --link-dest, les blocs
+	# partagés entre snapshots sont comptés dans chacun — c'est la définition de
+	# « apparente » ; le coût réel du run est ailleurs (données écrites par
+	# rsync), et le volume total du dépôt ne se lit pas snapshot par snapshot.
 	if dest_is_remote; then
 		# `du` sous l'identité SSH ne lit pas les arbres en 2700 : il rendait la
 		# taille des seuls journaux (216 KiB pour un snapshot de 200 Go). Le rsync
-		# du serveur, lui, tourne en root et donne la somme des tailles réelles.
+		# du serveur, lui, tourne en root et donne « total size is », qui est la
+		# somme des tailles de fichiers (apparente).
 		out=$(dest_rsh "$(dest_rsync_path) --list-only -r --stats $(printf '%q' "$(dest_path "${path}")")" 2>/dev/null |
 			awk '/^total size is/ { gsub(/[^0-9]/, "", $4); print $4; exit }')
 	else
-		out=$(du -s -B1 -- "${path}" 2>/dev/null | awk 'NF { v = $1 } END { print v }')
+		out=$(du -s --apparent-size -B1 -- "${path}" 2>/dev/null | awk 'NF { v = $1 } END { print v }')
 	fi
 	[[ ${out} =~ ^[0-9]+$ ]] || return 1
 	printf '%s\n' "${out}"

@@ -22,6 +22,7 @@ cat >"${TS}/bin/rsync" <<'FAKE'
 #!/bin/sh
 printf 'file has vanished: "/home/x/ghost.txt"\n' >&2
 printf 'rsync warning: some files vanished before they could be transferred (code 24) at main.c(1412) [sender=3.5.1]\n' >&2
+printf 'Literal data: 1,234 bytes\n' >&2
 exit 24
 FAKE
 chmod +x -- "${TS}/bin/rsync"
@@ -34,6 +35,10 @@ assert_eq "0" "${RC}" "backup avec code 24 : ${OUTPUT}"
 assert_contains "1 avertissement — code 24" "${OUTPUT}" "récapitulatif"
 assert_contains "fichiers disparus" "${OUTPUT}" "sens du code dans le récapitulatif"
 assert_contains "journal rsync" "${OUTPUT}" "journal détaillé nommé dans le récapitulatif"
+
+# --- le volume réellement écrit, distinct de la taille apparente ----------
+assert_contains "données écrites" "${OUTPUT}" "octets écrits par rsync"
+assert_contains "1.2 KiB" "${OUTPUT}" "volume écrit formaté"
 
 # --- la cause exacte : chemin COMPLET, pas le basename -------------------
 assert_contains "/home/x/ghost.txt" "${OUTPUT}" "chemin complet dans la sortie"

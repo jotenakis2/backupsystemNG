@@ -83,6 +83,13 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Modifications
 
+- Taille apparente et données écrites. La « taille apparente » est maintenant la
+  même dans les deux transports : `du --apparent-size` en local (il affichait
+  les blocs alloués sous ce nom), « total size is » du rsync serveur en ssh. Le
+  récapitulatif ajoute les octets **réellement écrits** par rsync (somme des
+  `Literal data` des parties) : sur un dépôt dédupliqué par `--link-dest`,
+  c'est le coût du run — un snapshot de 47,8 Gio d'apparence peut n'avoir écrit
+  que quelques dizaines de mégaoctets.
 - Le titre de début et de fin de run est en gras + couleur. Aucun caractère
   n'est ajouté : hors TTY ou en `--no-color`, la ligne reste exactement le
   texte d'avant, et le journal (qui passe par `_log_file`) ne reçoit jamais

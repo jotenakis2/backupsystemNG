@@ -9,6 +9,11 @@ RSYNC_LOG=""
 # dernier transfert : 23 ne dit pas si l'échec vient des droits ou de fichiers
 # illisibles, alors que la conséquence n'est pas la même.
 BACKUP_ATTR_FAILURES=0
+# Octets réellement écrits par rsync (somme des « Literal data » des parties) :
+# avec --link-dest, c'est le coût du run, que la taille apparente du snapshot ne
+# montre pas. Zéro est une information (run entièrement dédupliqué).
+BACKUP_LITERAL=0
+BACKUP_RSYNCED=0
 # Compteur d'entrées traitées : rsync écrit une ligne par élément dans un fichier
 # local, que le spinner relit (aucune requête au serveur, aucun calcul réseau).
 PROGRESS_COUNT_FILE=""
@@ -110,6 +115,18 @@ _rsync_part() {
 	local -i done_entries=0
 	if [[ -n ${PROGRESS_COUNT_FILE:-} && -r ${PROGRESS_COUNT_FILE} ]]; then
 		done_entries=$(wc -l <"${PROGRESS_COUNT_FILE}" 2>/dev/null) || done_entries=0
+	fi
+	# Octets réellement écrits pour CETTE partie : rsync les publie dans ses
+	# statistiques (« Literal data »). Les fichiers inchangés sont liés par
+	# --link-dest et ne comptent pas ; c'est donc le coût du run, là où la
+	# taille apparente du snapshot décrit l'arbre entier.
+	if [[ -r ${RSYNC_LOG} ]] && ((from >= 0)); then
+		local -i lit=0
+		lit=$(tail -c +"$((from + 1))" -- "${RSYNC_LOG}" 2>/dev/null |
+			grep -a '^Literal data:' | grep -ao '[0-9][0-9,]*' | tr -d ',' |
+			awk '{ s += $1 } END { print s + 0 }') || lit=0
+		BACKUP_LITERAL=$((BACKUP_LITERAL + lit))
+		BACKUP_RSYNCED=1
 	fi
 	# le compteur ne vaut que pour CE transfert : les indicateurs suivants
 	# (relevé des exclusions, capacités, suppression) n'ont pas d'entrées à
@@ -1200,6 +1217,8 @@ cmd_backup() {
 	_rsync_flags_note
 
 	BACKUP_WARNING_CODES=""
+	BACKUP_LITERAL=0
+	BACKUP_RSYNCED=0
 	BACKUP_WARNING_MSGS=()
 
 	local rc=0
@@ -1353,6 +1372,11 @@ cmd_backup() {
 	ui_kv "durée" "${duration}s"
 	ui_kv "fichiers" "$(_fmt_thousands "${files}")"
 	ui_kv "taille apparente" "$(fmt_bytes "${size}")"
+	if ((BACKUP_RSYNCED != 0)); then
+		# Le chiffre qui compte sur un dépôt dédupliqué : ce que ce run a
+		# réellement écrit. Zéro = tout était déjà là (hardlinks).
+		ui_kv "données écrites" "$(fmt_bytes "${BACKUP_LITERAL}")"
+	fi
 	if [[ ${status} == "success_warnings" ]]; then
 		# Nombre ET codes : « avertissements 24 » se lisait comme vingt-quatre
 		# avertissements alors qu'il n'y avait qu'un code, le 24.
