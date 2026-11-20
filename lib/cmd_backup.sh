@@ -49,6 +49,18 @@ _backup_add_warning() {
 	log_warn "${desc} : ${msg}"
 }
 
+# Sens d'un code d'avertissement, pour le récapitulatif : « code 24 » seul ne
+# dit pas quoi chercher dans le journal.
+_warning_code_text() {
+	case $1 in
+	23) printf "transfert partiel : attributs refusés ou fichiers illisibles" ;;
+	24) printf "fichiers disparus entre la liste et l'envoi" ;;
+	linkdest) printf "référence --link-dest introuvable : déduplication perdue" ;;
+	partial) printf "partie spécifique non demandée" ;;
+	*) printf "voir le journal du run" ;;
+	esac
+}
+
 # Refus de propriété relevés dans un journal rsync, à partir d'un décalage en
 # octets. rsync écrit une ligne par entrée refusée et sort en 23, sans dire
 # laquelle des deux causes l'a produit : le journal, lui, le dit.
@@ -149,23 +161,30 @@ _rsync_part() {
 		return 0
 		;;
 	24)
-		# rsync 24 = « some files vanished » : des fichiers ont DISPARU entre la
+			# rsync 24 = « some files vanished » : des fichiers ont DISPARU entre la
 		# construction de la liste et leur envoi (WAL SQLite, cache, socket…). Ce
 		# n'est pas « modifiés pendant la copie » — le dire de travers envoyait
 		# chercher une modification qui n'a jamais eu lieu.
+		# Chemins COMPLETS : un basename seul ne permet pas de retrouver le
+		# fichier, et c'est justement ce qu'on vient chercher dans le journal.
 		local -a gone=()
 		if [[ -r ${RSYNC_LOG} ]]; then
 			mapfile -t gone < <(tail -c +"$((from + 1))" -- "${RSYNC_LOG}" 2>/dev/null |
-				sed -n 's/.*file has vanished: "\([^"]*\)".*/\1/p' | head -5)
+				sed -n 's/.*file has vanished: "\([^"]*\)".*/\1/p')
 		fi
-		local glist=""
+		local glist="" g
 		if ((${#gone[@]} > 0)); then
 			glist=" : "
-			local g
+			local -i shown=0
 			for g in "${gone[@]}"; do
-				glist+="${g##*/}, "
+				((shown >= 5)) && break
+				glist+="${g}, "
+				shown=$((shown + 1))
 			done
 			glist="${glist%, }"
+			if ((${#gone[@]} > 5)); then
+				glist+=" … et $(plural "$((${#gone[@]} - 5))" "autre fichier" "autres fichiers")"
+			fi
 		fi
 		_part_result "${C_YELLOW}" "[WARN]" "${label}" "${bilan} — fichiers disparus pendant la copie${glist}"
 		_backup_add_warning "24" "${desc}" "transfert partiel (code 24 : fichiers disparus entre la liste et l'envoi)${glist}, snapshot cohérent au mieux."
@@ -1343,6 +1362,19 @@ cmd_backup() {
 		ui_kv "avertissements" "$(printf '%s — code%s %s' \
 			"$(plural "${#wcodes[@]}" avertissement avertissements)" \
 			"$( (( ${#wcodes[@]} > 1 )) && printf 's')" "${warning_codes//,/ }")"
+		# Ce que le code veut dire, et où lire sa cause : « code 24 » seul
+		# n'apprend rien. Ces lignes-là étaient affichées sans être journalisées,
+		# alors que c'est le journal qu'on ouvre après coup.
+		local wc wtext
+		for wc in "${wcodes[@]}"; do
+			wtext=$(_warning_code_text "${wc}")
+			ui_kv "code ${wc}" "${wtext}"
+			_log_file INFO "avertissement code ${wc} : ${wtext}"
+		done
+		if [[ -f ${RSYNC_LOG} ]]; then
+			ui_kv "journal rsync" "${RSYNC_LOG}"
+			_log_file INFO "journal rsync : ${RSYNC_LOG}"
+		fi
 	fi
 	if [[ ${checksums} == "yes" ]]; then
 		ui_kv "empreintes" "SHA-256 enregistrées"

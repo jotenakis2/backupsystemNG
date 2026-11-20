@@ -83,6 +83,13 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Modifications
 
+- Un code d'avertissement est expliqué. Le récapitulatif donne le sens du code
+  (`23`, `24`, `linkdest`, `partial`) au lieu du seul numéro, et nomme le
+  journal rsync qui porte la ligne exacte de rsync (`file has vanished: "…"`,
+  `rsync warning: … (code 24)`). Ces deux informations entrent aussi dans le
+  journal du run, qui ne recevait auparavant que l'avertissement brut. Les
+  fichiers disparus (code 24) sont nommés par leur **chemin complet** : le
+  basename seul ne permettait pas de les retrouver.
 - Identifiants de snapshot en heure locale : `2026-11-18T18-07-54+0100` au lieu
   de `2026-11-18T17-07-54Z`. L'identifiant nomme le dossier du snapshot, ses
   journaux et le fichier de progression ; en UTC il fallait convertir de tête à
