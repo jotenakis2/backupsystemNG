@@ -71,7 +71,12 @@ sandbox_init() {
 
 	mkdir -p -- "${DEST}"
 
-	"${BSNG_BIN}" --no-color init --config-dir "${CFG_DIR}" --destination "${DEST}" >/dev/null
+	# --allow-local : le bac à sable vit sur UN système de fichiers (tmpfs en CI,
+	# /home ailleurs). Sans lui, la garde « destination sur / » refuse le dépôt
+	# dès que source et destination partagent le même périphérique — ce qui est
+	# le cas par construction ici.
+	"${BSNG_BIN}" --no-color init --config-dir "${CFG_DIR}" --destination "${DEST}" \
+		--allow-local >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set FULL_SOURCE "${ROOT_SRC}" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set SOURCES "${HOME_SRC}" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set MIN_FREE "1M" >/dev/null
