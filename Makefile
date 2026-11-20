@@ -32,7 +32,7 @@ install: install-completion
 	install -d $(DESTDIR)$(PREFIX)/share/man/man1
 	install -m 644 share/man/backupsystem.1 $(DESTDIR)$(PREFIX)/share/man/man1/backupsystem.1
 	install -d $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG
-	install -m 644 README.md CHANGELOG.md $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG/
+	install -m 644 README.md README.en.md CHANGELOG.md $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG/
 # complétion zsh : le fichier doit s'appeler _backupsystem dans un répertoire de $fpath
 install-completion:
 	install -d $(DESTDIR)$(PREFIX)/share/zsh/site-functions

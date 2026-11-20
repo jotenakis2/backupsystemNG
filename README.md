@@ -1,50 +1,70 @@
 # backupsystemNG
 
+Français | [English](README.en.md)
+
 Sauvegardes système par **snapshots rsync**. Un seul outil, sans démon, sans
 base de données : les sauvegardes sont des arborescences de fichiers lisibles,
-restaurables avec `rsync` même si `backupsystemNG` n'existe plus.
+restaurables avec `rsync` même si `backupsystemNG` n'existe plus — un fichier ou
+un dossier se restaure par simple copie, ou avec `backupsystemNG`.
 
-Réécriture de [backupsystem](https://codeberg.org/jotenakis/backupsystem) :
+Réécriture de [backupsystem](https://github.com/jotenakis2/backupsystem) :
 mêmes fonctions (complet, spécifique, métadonnées, archive, cloud, restauration),
-mais avec un historique réel, des garde-fous et des tests.
+mais avec un historique réel, des garde-fous et des tests, et avec la notion de
+sauvegarde par snapshots (hardlinks).
 
 ## Fonctionnalités
 
 - **Snapshots horodatés** avec `--link-dest` : chaque snapshot est complet et
   navigable, les fichiers inchangés ne sont stockés qu'une fois (hardlinks).
 - **Sauvegarde complète** (`/` ou un système monté ailleurs), **spécifique**
-  (un ou plusieurs dossiers) et **additionnelle** (crontabs, paquets, services
-  systemd, processus, disques, empreinte du run).
-- **Rétention** : `--keep-last`, `--keep-daily`, `--keep-weekly`, `--keep-monthly`.
-- **Restauration** d'une partie, d'une source ou d'un chemin précis.
+  (un ou plusieurs dossiers) et **des métadonnées du système** (crontabs,
+  paquets, services systemd, processus, disques, empreinte du run).
+- **Politique de rétention/élagage des snapshots** : `--keep-last`,
+  `--keep-daily`, `--keep-weekly`, `--keep-monthly`.
+- **Restauration** d'un snapshot, d'une partie (`full`, `specific`, `meta`),
+  d'une source configurée (`--source`) ou d'un fichier/dossier précis (`--only`,
+  chemin relatif à la racine du snapshot ; l'arborescence parente est recréée
+  sous la cible).
 - **Vérification** : structure, échantillon lu, ou empreintes SHA-256 complètes.
-- **Archive** `tar.zst` + empreinte SHA-256, **envoi rclone** optionnel.
+- **Archive** `tar.zst` + empreinte SHA-256, **envoi cloud** optionnel (via
+  rclone).
 - **Garde-fous** : identité du dépôt, verrou, contrôle d'espace libre, refus des
   cibles dangereuses, `--dry-run`, codes de sortie exploitables.
 - **Journalisation** dans le dépôt, `--json`, `doctor`, courriel optionnel.
-- **Indicateur d'activité** pendant chaque transfert rsync : frame braille (ASCII
-  si la locale n'est pas UTF-8), volume écrit, débit instantané et durée sur une
-  seule ligne, préfixée du tag `[INFO]` pour rester alignée. Muet hors TTY
-  (cron, systemd), en `--quiet`, en `--json`, en `--progress` et sur `TERM=dumb`.
-- **Suivi en direct** : un fichier de progression local (`/tmp/backupsystem/`,
-  tmpfs : effacé au redémarrage), écrit toutes les 5 s avec le volume et le débit
-  réels, consultable au `tail -f` même pour un run lancé par un timer, puis
-  recopié dans le snapshot (`logs/progress.txt`).
+- **Indicateur d'activité** pendant chaque transfert rsync : volume écrit, débit
+  instantané, fichiers traités (cumulés et débit /s).
 - **TUI Gum** avec glyphes Nerd Font (`backupsystem tui`), repli ASCII.
-- Config `KEY=VALUE` **parsée sans eval**.
 
 ## Installation
 
-`make install` installe le binaire, `bsng-mail`, les modules, le gabarit de
-configuration, les scripts du serveur (`prepare-nas.sh`, `bsng-rmtree.sh`) dans
-`share/backupsystemNG/nas/`, la **page de man** et la complétion zsh. Ces deux
-scripts ne s'exécutent pas sur le poste : `prepare-nas.sh` les recopie sur le
-serveur, qui reçoit `/usr/local/sbin/bsng-rmtree` — le chemin que le client
-appelle par ssh. `man backupsystem` donne les commandes, les options, les
-codes de sortie et le détail du transport.
+`make install` installe **sur la machine sauvegardée** :
+
+- le binaire `backupsystem` et `bsng-mail` (courriel optionnel) dans
+  `/usr/local/bin` ;
+- les modules dans `/usr/local/lib/backupsystemNG` ;
+- le gabarit de configuration et les listes d'exclusion dans
+  `/usr/local/share/backupsystemNG/templates` ;
+- la page de man dans `/usr/local/share/man/man1` et la documentation dans
+  `/usr/local/share/doc/backupsystemNG` ;
+- la complétion optionnelle pour zsh dans
+  `/usr/local/share/zsh/site-functions`.
+
+Il dépose aussi deux scripts dans `/usr/local/share/backupsystemNG/nas/`. Ils
+concernent **uniquement le transport SSH** et ne s'exécutent pas sur le poste :
+
+- `prepare-nas.sh` : à copier puis lancer en root sur le serveur. Il y installe
+  `rsync` si nécessaire, l'assistant `bsng-rmtree` et les règles `sudoers` sans
+  mot de passe ;
+- `bsng-rmtree.sh` : source de cet assistant. `prepare-nas.sh` l'installe sous
+  `/usr/local/sbin/bsng-rmtree`, le chemin que le client appelle par `ssh` pour
+  supprimer un snapshot.
+
+Le transport `local` n'a besoin d'aucun de ces deux scripts. `man backupsystem`
+documente les commandes, les options, les codes de sortie et le détail du
+transport.
 
 ```bash
-git clone <dépôt> backupsystemNG
+git clone https://github.com/jotenakis2/backupsystemNG.git backupsystemNG
 cd backupsystemNG
 sudo make install          # /usr/local/{bin,lib,share}
 ```
@@ -62,6 +82,10 @@ sudo backupsystem backup --dry-run
 sudo backupsystem backup
 sudo backupsystem list
 sudo backupsystem restore --snapshot latest --part full --to /mnt/restore
+
+# un seul fichier (chemin relatif à la racine du snapshot)
+sudo backupsystem restore --snapshot latest --part full \
+  --only etc/ssh/sshd_config --to /mnt/restore
 ```
 
 Sauvegarde locale assumée (même disque, sans montage) :
@@ -69,6 +93,25 @@ Sauvegarde locale assumée (même disque, sans montage) :
 ```bash
 sudo backupsystem init --destination /var/backups --allow-local
 ```
+
+### Initialisation avec le transport SSH
+
+`init` ne se lance pas « via SSH » : `DESTINATION` doit rester un chemin
+**local**, c'est-à-dire le montage du NAS ou du disque, même avec
+`DEST_TRANSPORT="ssh"`. L'initialisation y écrit l'identité du dépôt et
+l'empreinte du système de fichiers ; SSH ne change ensuite que **qui écrit les
+données**.
+
+```bash
+sudo mount /mnt/backup
+sudo backupsystem init --destination /mnt/backup
+sudo backupsystem config set SSH_HOST olivier@192.168.50.85
+sudo backupsystem config set DEST_TRANSPORT ssh   # en dernier : la validation exige SSH_HOST
+sudo backupsystem doctor                          # montage, SSH et rsync distant
+```
+
+Ajouter `SSH_PATH` si le serveur ne voit pas le même chemin que le montage local
+(voir « Transport »).
 
 ## Commandes
 
@@ -112,7 +155,8 @@ Options globales : `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
 ```
 
 Une sauvegarde est donc consultable et restaurable avec de simples `ls` et
-`rsync -a snapshot/full/ /cible/`.
+`rsync -a snapshot/full/ /cible/` ; un fichier ou un dossier se restaure par
+simple copie (`cp -a`) — ou avec `backupsystemNG restore`.
 
 ## Configuration
 

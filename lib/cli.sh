@@ -511,7 +511,8 @@ RESTAURATION
   --part PART          full, specific, meta ou all
   --source DIR         source précise pour --part specific
   --to DIR             dossier de restauration
-  --only PATH          restaure un seul chemin
+  --only PATH          restaure un seul fichier ou dossier (chemin relatif à la
+                       racine du snapshot ; recrée l'arborescence sous --to)
   --mkdir              crée le dossier de restauration
   --in-place           autorise --to /
   --no-capabilities    ne repose pas les capacités de fichier (setcap) après

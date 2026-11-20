@@ -1,0 +1,626 @@
+# backupsystemNG
+
+[Français](README.md) | English
+
+System backups via **rsync snapshots**. A single tool, no daemon, no database:
+backups are readable file trees, restorable with `rsync` even if
+`backupsystemNG` no longer exists — a single file or directory can be restored
+by simple copy, or with `backupsystemNG`.
+
+Rewritten from [backupsystem](https://github.com/jotenakis2/backupsystem):
+same functions (full, specific, metadata, archive, cloud, restore), but with
+real history, safeguards and tests, and with the notion of snapshot backups
+(hardlinks).
+
+## Features
+
+- **Timestamped snapshots** with `--link-dest`: each snapshot is complete and
+  navigable; unchanged files are stored only once (hardlinks).
+- **Full backup** (`/` or a system mounted elsewhere), **specific** (one or
+  more directories) and **system metadata** (crontabs, packages, systemd
+  services, processes, disks, run fingerprint).
+- **Snapshot retention/pruning policy**: `--keep-last`, `--keep-daily`,
+  `--keep-weekly`, `--keep-monthly`.
+- **Restore** of a snapshot, a part (`full`, `specific`, `meta`), a configured
+  source (`--source`) or a specific file/directory (`--only`, path relative to
+  the snapshot root; the parent hierarchy is recreated under the target).
+- **Verification**: structure, sample read, or full SHA-256 checksums.
+- **Archive** `tar.zst` + SHA-256 checksum, optional **cloud upload** (via
+  rclone).
+- **Safeguards**: repository identity, lock, free space check, refusal of
+  dangerous targets, `--dry-run`, usable exit codes.
+- **Logging** into the repository, `--json`, `doctor`, optional email.
+- **Activity indicator** during each rsync transfer: bytes written,
+  instantaneous rate, files processed (cumulative and rate/s).
+- **Gum TUI** with Nerd Font glyphs (`backupsystem tui`), ASCII fallback.
+
+## Installation
+
+`make install` installs **on the machine being backed up**:
+
+- the `backupsystem` binary and `bsng-mail` (optional email) in
+  `/usr/local/bin`;
+- the modules in `/usr/local/lib/backupsystemNG`;
+- the configuration template and exclusion lists in
+  `/usr/local/share/backupsystemNG/templates`;
+- the man page in `/usr/local/share/man/man1` and the documentation in
+  `/usr/local/share/doc/backupsystemNG`;
+- the optional zsh completion in `/usr/local/share/zsh/site-functions`.
+
+It also places two scripts in `/usr/local/share/backupsystemNG/nas/`. They
+concern **the SSH transport only** and do not run on the workstation:
+
+- `prepare-nas.sh`: copy it to the server and run it as root there. It installs
+  `rsync` if needed, the `bsng-rmtree` helper and the passwordless `sudoers`
+  rules;
+- `bsng-rmtree.sh`: source of that helper. `prepare-nas.sh` installs it as
+  `/usr/local/sbin/bsng-rmtree`, the path the client calls over `ssh` to delete
+  a snapshot.
+
+The `local` transport needs neither script. `man backupsystem` documents the
+commands, options, exit codes and transport details.
+
+```bash
+git clone https://github.com/jotenakis2/backupsystemNG.git backupsystemNG
+cd backupsystemNG
+sudo make install          # /usr/local/{bin,lib,share}
+```
+
+Dependencies: bash ≥ 5, rsync, tar, zstd, flock, findmnt, coreutils.
+Optional: rclone (push), an MTA (email), `systemctl` (metadata).
+
+## Quick start
+
+```bash
+sudo backupsystem init --destination /mnt/backup
+sudo backupsystem config edit          # sources, exclusions, retention
+sudo backupsystem doctor
+sudo backupsystem backup --dry-run
+sudo backupsystem backup
+sudo backupsystem list
+sudo backupsystem restore --snapshot latest --part full --to /mnt/restore
+
+# a single file (path relative to the snapshot root)
+sudo backupsystem restore --snapshot latest --part full \
+  --only etc/ssh/sshd_config --to /mnt/restore
+```
+
+Local backup assumed (same disk, no mount):
+
+```bash
+sudo backupsystem init --destination /var/backups --allow-local
+```
+
+### Initialization with the SSH transport
+
+`init` is not run "over SSH": `DESTINATION` must remain a **local** path, i.e.
+the NAS or disk mount, even with `DEST_TRANSPORT="ssh"`. Initialization records
+the repository identity and the filesystem fingerprint there; SSH then only
+changes **who writes the data**.
+
+```bash
+sudo mount /mnt/backup
+sudo backupsystem init --destination /mnt/backup
+sudo backupsystem config set SSH_HOST olivier@192.168.50.85
+sudo backupsystem config set DEST_TRANSPORT ssh   # last: validation requires SSH_HOST
+sudo backupsystem doctor                          # mount, SSH and remote rsync
+```
+
+Add `SSH_PATH` if the server does not see the same path as the local mount (see
+"Transport").
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `init` | creates the configuration, exclusion lists and destination identity |
+| `backup` | creates a snapshot (`--only full,specific,meta`) |
+| `restore` | restores a snapshot, a part or a path |
+| `list` | snapshots, parts, files (`--json`) |
+| `prune` | applies the retention policy |
+| `verify` | checks snapshot integrity (structure, checksums, sample) |
+| `archive` | `tar.zst` + `.sha256` of a snapshot |
+| `push` | uploads the archive to an rclone remote |
+| `delete` | deletes backups, logs, restore or configuration |
+| `schedule` | generates and installs systemd timers (system, root) |
+| `doctor` | full diagnostic (`--json`, `--strict`) |
+| `config` | `path`, `show`, `check`, `get`, `set`, `edit` |
+| `tui` | interactive Gum interface (menus, actions, scheduling) |
+| `version`, `help` | version, help |
+
+Global options: `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
+`--verbose`, `--json`, `--no-color`, `--progress`.
+
+## Repository layout
+
+```
+/mnt/backup/
+├── .backupsystem/
+│   ├── identity.json       # repository identity + filesystem fingerprint
+│   ├── lock                # flock lock
+│   └── logs/               # run logs
+└── <host>/
+    ├── latest -> snapshots/2026-11-10T03-00-00+0100
+    └── snapshots/
+        └── 2026-11-10T03-00-00+0100/
+            ├── full/                 # complete root
+            ├── specific/home/        # one directory per source
+            ├── meta/                 # crontabs, packages, services…
+            ├── logs/
+            └── manifest.env|json
+```
+
+A backup is therefore readable and restorable with plain `ls` and
+`rsync -a snapshot/full/ /target/`; a single file or directory can be restored
+by simple copy (`cp -a`) — or with `backupsystemNG restore`.
+
+## Configuration
+
+`/etc/backupsystemNG/backupsystemNG.conf`, `KEY="value"` format, never
+evaluated as shell. See `share/templates/backupsystemNG.conf` for details.
+
+The parser accepts a trailing comment (`DESTINATION="/mnt/nas" # NAS`), keeps
+`#` inside quotes, and **never** does `eval`: a value stays data, even if it
+contains `$(…)` or semicolons.
+
+Important points:
+
+- `DESTINATION`: may be a mount (NAS) **or** a local directory. Spaces are
+  accepted in the path.
+- `MIN_FREE`: minimum free space before starting, otherwise immediate abort.
+- `FULL_SOURCE`: `/` in normal use, another path to back up a system mounted
+  elsewhere.
+- `SOURCES`: one or more directories, space-separated (a path containing spaces
+  is not expressible here; use a mount or a symbolic link).
+- `SOURCES`: duplicates are ignored, nested sources are reported (redundant
+  storage).
+- `EXCLUDE_FULL` / `EXCLUDE_SPECIFIC`: rsync pattern lists, created by `init`.
+  The legacy `EXCLUDE_HOME` key is still read as an alias (silent migration).
+  Templates exclude reconstructible caches by default: any directory whose name
+  ends in `cache`/`Cache` (`*[Cc]ache/` covers `.cache`, `GPUCache`,
+  `Code Cache`, `ShaderCache`, `shadercache`, `startupCache`, `_cacache`,
+  `sccache`…), plus `*CACHE/`, `Cache_Data/`, `CacheStorage/`, `CachedData/`,
+  `[Cc]ache2/`, thumbnails and trash (`.local/share/Trash/`, `.Trash-*/`), as
+  well as recreatable dependency stores (`.cargo/registry/`, `go/pkg/mod/`) —
+  but not `~/.cargo/bin`, which contains installed binaries. `/.snapshots/*` is
+  excluded: these system snapshots (snapper, btrfs) are full copies of the root;
+  backing them up would multiply the cost by their count. `doctor` reports it if
+  the exclusion is missing. Build artifacts are not excluded by name ("target"
+  is a common word; a `target` directory containing real data would be skipped)
+  but by their **marker**: on each specific backup, `backup` excludes `target/`
+  directories bearing a `CACHEDIR.TAG`, i.e. those cargo created itself. A
+  `target/` without the marker is backed up normally. Each skipped directory is
+  named in the log (for example, `artefacts de compilation exclus
+  (CACHEDIR.TAG) : 2 répertoires — code/app/target, code/lib/target`), not just
+  counted. Installed runtimes
+  (`~/.rustup/toolchains/`, `~/.local/share/mise/installs/`) are shipped
+  **commented out**: uncomment to exclude them, at the cost of a
+  `rustup toolchain install` / `mise install` after restore.
+  `.git` directories are **never** excluded: they carry history (local branches,
+  stash, unpushed commits) and their immutable objects are deduplicated by
+  hardlink from one snapshot to the next. `init` never overwrites an existing
+  file: to align an existing installation, start again from
+  `share/templates/exclude-*.txt`.
+- `EXCLUDE_BUILD_DIRS`: `true` by default, excludes `target/` marked with a
+  `CACHEDIR.TAG`. When `false`, no automatic exclusion at all: only the lists
+  above decide, and `target/` is backed up. A non-boolean value is rejected
+  (code 3) rather than silently disabling the setting.
+- `LOG_EXCLUSIONS`: `true` by default. The run writes `logs/exclusions.txt` into
+  the snapshot with the list of what was skipped, with the **pattern** that
+  decided the exclusion, plus a summary in the log (`137 entrées écartées`).
+  Real cost: one line per pruned **directory** — an excluded directory is not
+  traversed, so there is no line per file.
+- `EXCLUDE_SIZES`: `false` by default. When `true` only, the size of each
+  skipped directory is **measured** (`du` on the affected directories only) and
+  added to the report; this is what enables the byte total. When `false`, no
+  measurement is made: the report says what is excluded and why, not how much it
+  weighs.
+
+### Destination: the filesystem fingerprint
+
+`init` records in `.backupsystem/identity.json` the filesystem UUID, its mount
+point and its device. On each run these values are compared with reality:
+
+- mount absent → the UUID (or device) no longer matches → **refusal**;
+- disk replaced, or `init` done while the volume was not mounted → **refusal**;
+- destination deliberately moved to another disk → `init --reinit`.
+
+Intent is therefore declared **once**, at init time:
+
+```bash
+# NAS / external disk: the volume must be mounted
+sudo backupsystem init --destination /mnt/backup
+
+# local directory on /, assumed (same disk as the system)
+sudo backupsystem init --destination /var/backups --allow-local
+```
+
+Changing the destination of an **already configured** repository is not an
+initialization: `init --destination` then asks for confirmation (`--yes` for a
+scripted run), because the old repository becomes orphaned and `latest`, `list`
+and `restore` point elsewhere. A refused destination changes nothing: the file
+is validated on a copy before replacement.
+
+There is no `REQUIRE_MOUNTPOINT` boolean to set anymore: mount checking is
+derived from the recorded fingerprint. On a filesystem without a UUID (tmpfs,
+NFS/CIFS, exFAT), the comparison uses the device and the mount point.
+
+## Security and robustness
+
+- No backup deletion is a side effect: if a source disappears, the run fails and
+  **nothing is deleted**.
+- Filesystem fingerprint recorded at init: a missing mount or a different disk
+  is refused before any write.
+- rsync `--delete` only applies to the current snapshot during backup: history
+  is intact. Restore does not support `--delete`.
+- `flock` lock: two simultaneous runs are impossible.
+- Uninitialized destination, missing mount, insufficient space, source inside
+  the destination: explicit refusal with a dedicated exit code.
+- In non-interactive mode, any confirmation without `--yes` cancels the action
+  (never loops on `stdin`).
+- An interrupted snapshot (crash, power loss) has no manifest: it is ignored by
+  `list`/`restore` and cleaned up at the start of the next backup, with the lock
+  held.
+- Any tree deletion (interrupted snapshot, `prune`, `delete`) goes through
+  `rm_tree`, **in parallel** (`xargs -0 -P 8`): on a network repository each
+  entry costs two round trips and NFS does not delete in batches, so 100,000
+  files take minutes sequentially. Eight in-flight streams attack latency
+  instead of adding it up; `/` and the empty path are refused, and a missing
+  `xargs` falls back to `rm -rf`.
+- `--quiet` produces no output on stdout (usable as-is in cron or a systemd
+  unit).
+- Errors go to **stderr**; machine output (`--json`) stays pure on stdout.
+- `UMASK=0077` by default: backups may contain secrets.
+
+## Source overlap: code excludes it, not you
+
+When `SOURCES` falls under `FULL_SOURCE` — the usual case, `/home` under `/` —
+the full part automatically excludes those trees (`--exclude=/home/*`): without
+that, every file in the home would be stored twice in the same snapshot.
+
+The exclusion is **computed** from the configuration, not maintained by hand in
+`exclude-full.txt`, and it always applies: a full snapshot never contains the
+trees of a specific part, whatever parts are requested. Snapshot contents are
+therefore predictable.
+
+Assumed corollary: `backup --only full` backs up nothing from `/home`. The run
+says so — warning in the output and `WARNINGS=` in the manifest — rather than
+producing a full backup without user files without a word.
+
+The manifest records it (`FULL_EXCLUDES=specific`), and `restore --part full`
+warns that the part is then complementary: restoring `full` alone yields a
+system without `/home`.
+
+## Transport: the mount, or rsync on the server
+
+`DEST_TRANSPORT` decides **who writes the data**.
+
+| | `local` (default) | `ssh` |
+|---|---|---|
+| who writes | rsync on this machine, through `DESTINATION` | rsync launched **on the server** (`SSH_HOST`) |
+| owner / group | one NFS request per entry, refusable (`chown`/`chgrp` in `EINVAL`) | the server's local system calls |
+| `-A` | depends on the mount's FS type | the server FS's POSIX ACLs |
+| `-X` | `user.*` only, and only on NFS 4.2 | `user.*` and `security.*` (the remote rsync is root) |
+| cost per file | several network round trips | the server writes locally, the network only carries the stream |
+
+The gain is not theoretical: on a repository of tens of thousands of small
+files, the `local` transport pays one round trip **per attribute and per file**,
+whereas `ssh` pays none.
+
+```ini
+DEST_TRANSPORT="ssh"
+SSH_HOST="olivier@192.168.50.85"
+SSH_RSYNC_PATH="sudo rsync"    # root on the server: without it, no chown
+SSH_OPTS=""                     # e.g. "-i /root/.ssh/backup"
+```
+
+`DESTINATION` remains required: manifests, logs, lock, `latest` link and
+verification always go through the local path. At startup, the code compares the
+**inode** of the deepest existing path on both sides; if they differ (subtree
+export, NFSv3: the client fabricates its numbers from file handles), it writes a
+**token** into `DESTINATION` and reads it back over ssh — only the content
+decides. If the two views do not designate the same tree, the run stops (code 3)
+instead of writing elsewhere silently.
+
+On the server side, **two** sudoers rules are required — `prepare-nas.sh`
+installs and validates them:
+
+```
+olivier ALL=(root) NOPASSWD: /usr/bin/rsync
+olivier ALL=(root) NOPASSWD: /usr/local/sbin/bsng-rmtree
+```
+The second serves `prune`, `delete` and interrupted-snapshot cleanup: a deletion
+over NFS costs two round trips per entry.
+
+`dest_check_transport` also verifies that the remote rsync answers `--version`
+— in `BatchMode`, so a missing password fails immediately.
+
+## Extended attributes and ACLs: what survives depending on the destination
+
+`-X` copies xattrs, `-A` POSIX ACLs. Both cost at least one round trip per file
+on a network repository, and not everything can be stored everywhere — hence two
+distinct rules.
+
+### `-A`: depends on filesystem type, never on version
+
+| Destination | POSIX ACLs |
+|---|---|
+| ext2/3/4, xfs, btrfs, tmpfs, jfs, ocfs2, gfs2 | yes |
+| zfs (depending on ACL enablement) | often |
+| NFS v2 / v3 | no — protocol without ACLs |
+| NFSv4 (4.0, 4.1, 4.2) | no — NFSv4 transports **its own** ACL model (the Windows one), which the Linux client does not translate from POSIX |
+| CIFS / SMB | no — Windows ACLs, not POSIX |
+| vfat, exfat, ntfs-3g, sshfs, rclone, most FUSE | no |
+
+On NFS, the refusal is **structural**: no version upgrade unlocks it.
+`rsync -aA` then exits with **code 23** (`set_acl_file_at: Operation not
+supported`) after paying one round trip per file for a refusal.
+
+`-A` is therefore **not requested by default** (`RSYNC_ARGS_FULL="-HXS"`): on a
+desktop machine there is nothing to copy — 0 entries with ACLs measured on
+`/home`, `/etc`, `/srv`, `/opt`, `/var` of an ordinary Arch installation. Anyone
+who really has POSIX ACLs and a local destination can add it; the code then
+automatically removes it if the destination is network (`nfs`, `nfs4`, `cifs`,
+`smb3`, `smbfs`, `fuse.sshfs`, `fuse.rclone`), and the decision is written to
+the log.
+
+### `-X`: depends on the type **and**, for NFS, on the negotiated version
+
+| Destination | `user.*` xattrs |
+|---|---|
+| ext2/3/4, xfs, btrfs, tmpfs | yes |
+| NFS v2 / v3 | no — no named-attribute protocol |
+| NFSv4.0 / 4.1 | no — named attributes only exist in 4.2 |
+| NFSv4.2 | yes, if the server implements RFC 8276, Linux client ≥ 5.9, regular file owned by you |
+| CIFS / SMB | variable (server-side EAs), often no |
+| vfat, exfat, sshfs, rclone | no |
+
+The difference in nature from `-A`: here the version matters, and **server
+capability is only discovered at runtime**. A 4.2 mount negotiated against a
+server without named attributes still fails; rsync exits with code 23, which
+backupsystemNG treats as a non-blocking warning (`success_warnings`) — the
+backup remains restorable.
+
+`-X` is therefore requested only where it can succeed: it is **automatically
+removed** when the destination is an NFS mount earlier than 4.2 (`vers=` read
+from the mount options), or a filesystem that does not store attributes (vfat,
+exfat, sshfs, rclone). On v3 and v4.0/4.1, it is one round trip per file for a
+guaranteed `EOPNOTSUPP`. The decision is written to the log.
+
+### SELinux: recompute rather than archive
+
+On a labelled distribution (Fedora, RHEL, CentOS), losing a file's
+`security.selinux` label does not degrade permissions: it breaks the service
+that uses it. The NFS client does not transport `security.*`, even in 4.2 — a
+backup to a NAS therefore loses labels, whatever the negotiated version.
+
+Labels are **not** archived file by file: that would be hundreds of thousands of
+lines, and the policy knows how to recompute them. What is archived is what it
+cannot rebuild:
+
+```
+meta/selinux/status.txt     mode (getenforce), policy version, date
+meta/selinux/semanage.txt   local rules — custom fcontexts, booleans,
+                            labelled ports (semanage export, a few lines)
+```
+
+At restore time, if the target machine is labelled, backupsystemNG recalls the
+relabeling command; with `SELINUX_RELABEL="true"` it runs `restorecon -R` itself
+on the restored tree. Local rules are never imported automatically:
+`semanage import` modifies system-wide policy; that is an administrator
+decision.
+
+For restoring the `full` part into a system root, there is something better than
+`restorecon`: placing the `.autorelabel` file at the target root. On next boot,
+`selinux-autorelabel.service` relabels the entire system **with the target's
+policy** and its own `file_contexts` — whereas a `restorecon -R` run from the
+live machine applies *its* policy. backupsystemNG therefore places it, but only
+when the conditions are met:
+
+```
+the source was labelled          meta/selinux/status.txt present in the snapshot
+the target is a system root      it carries etc/ and usr/
+it is not the current system     a restore into / requires a manual gesture
+the target can read it           usr/lib/systemd/system/selinux-autorelabel.service
+```
+
+Otherwise it says so: a marker placed on a target that does not carry
+`policycoreutils` would serve no purpose. In `--dry-run`, the marker is
+announced but not written.
+
+### What is recorded even when the copy cannot carry it
+
+File capabilities (`setcap`) do not transit an NFS repository. They are
+therefore recorded separately in `meta/capabilities.txt`. The scan is bounded to
+places where an executable can live — system, `~/.local/bin`, `~/bin` and
+visible directories of each account, plus `CAP_ROOTS` — and never the whole
+tree: `getcap -r /` does not finish in two minutes where this list takes a tenth
+of a second. Container image layers and caches are excluded. Original bounds:
+`/usr/bin`, `/usr/sbin`, `/usr/lib`, `/usr/libexec`, `/usr/local/bin`,
+`/usr/local/sbin`, `/bin`, `/sbin`, `/opt`. Recorded capabilities are
+**replayed automatically** at the end of a `full` restore. `--no-capabilities`
+skips it.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | unexpected failure (internal error, log, volatile repository) |
+| 2 | usage error |
+| 3 | invalid configuration |
+| 4 | preflight refused (destination, mount, space, source) |
+| 5 | backup failed |
+| 6 | restore failed |
+| 7 | archive / cloud failed |
+| 8 | lock busy |
+| 9 | action cancelled |
+| 10 | integrity verification failed |
+
+## Interactive interface (TUI)
+
+```bash
+sudo backupsystem tui            # or simply `backupsystem tui`: relaunches via pkexec
+sudo backupsystem tui --ascii    # without a Nerd Font
+```
+
+Gum menus with Nerd Font glyphs, same actions as the CLI (no duplicated logic:
+each choice calls the corresponding command):
+
+```
+󰒓  backupsystemNG 2.0.0 — machine
+╭──────────────────────────────────────╮
+│   Backup                             │  part selection, tag, checksums, dry-run
+│   Restore                            │  snapshot, part, source, target
+│   Snapshots                          │  table: id, status, size, files, latest
+│   Verify                             │  structure, full checksums or sample
+│   Prune                              │  editable policy + preview before deletion
+│   Archive                            │  tar.zst + SHA-256
+│   Upload to the cloud                │  rclone
+│   Scheduling                         │  status, preview, install, remove timers
+│   Configuration                      │  show, check, edit
+│   Diagnostic                         │  doctor
+│   Quit                               │
+╰──────────────────────────────────────╯
+```
+
+Details:
+
+- **Elevation**: launched without root, the TUI re-executes itself once via
+  `pkexec` (Omarchy polkit agent, fingerprint) preserving `--config`/`--config-dir`.
+- **Nerd Font**: glyphs are Font Awesome icons from the PUA range, stable in
+  Nerd Fonts v3. `--ascii` or `BSNG_TUI_PLAIN=1` replaces them with text markers.
+- **Cancellation**: `Esc` at each step returns to the menu, without executing
+  anything.
+- **Long outputs** (`list`, `doctor`, `schedule show`, prune preview) in Gum's
+  pager.
+
+## Verification
+
+`verify` checks a snapshot without depending on the current state of the
+sources:
+
+```bash
+sudo backupsystem verify                              # structure + sample read
+sudo backupsystem verify --snapshot 2026-11-09T03-00-00+0100
+sudo backupsystem verify --checksums                  # all SHA-256 checksums
+sudo backupsystem verify --checksums --sample 200     # 200 random checksums
+sudo backupsystem verify --json
+```
+
+Three levels:
+
+1. **Structure**: readable manifest, `STATUS=success`, announced parts actually
+   present.
+2. **Content without checksums**: real read of 100 random files — detects I/O
+   errors, unreadable files, a disk starting to fail. Does not detect silent
+   corruption.
+3. **Content with checksums**: `backup --checksums` (or `CHECKSUMS="true"`)
+   writes `checksums.sha256` into the snapshot; `verify --checksums` recomputes
+   and compares. This is the only mode that detects silent corruption. Cost: a
+   full read of the snapshot on each backup — hence the opt-in.
+
+Exit code `10` if a check fails, which makes verification usable from a timer or
+monitoring.
+
+## Automation: systemd, not cron
+
+Units are **generated** by the CLI (a single source of truth) and installed
+**system-level** in `/etc/systemd/system`:
+
+```bash
+sudo backupsystem schedule install                     # daily at 02:00 + prune Sunday 04:00
+sudo backupsystem schedule install --daily 03:30       # another time
+sudo backupsystem schedule install --calendar "Mon,Thu *-*-* 05:15"
+sudo backupsystem schedule install --no-prune          # snapshot only
+sudo backupsystem schedule show                        # preview units, write nothing
+sudo backupsystem schedule status                      # timer status
+sudo backupsystem schedule remove                      # disable and delete
+```
+
+What is generated: `backupsystem-backup.{service,timer}` and
+`backupsystem-prune.{service,timer}`. `Persistent=true` catches up a missed run
+after shutdown, `RandomizedDelaySec` prevents the whole fleet from starting at
+the same second, `Nice`/`IOSchedulingClass=idle` limit the impact.
+
+The service explicitly references the binary and configuration file used at
+install time. For a test without touching systemd:
+`--unit-dir /tmp/units --no-systemctl`.
+
+The TUI (`backupsystem tui`) exposes these same actions in a "Scheduling" menu.
+
+### Email: two sends, not one
+
+`EMAIL` and `MAIL_COMMAND` (default `mail`; `bsng-mail` is provided, which can
+go through an authenticated SMTP) trigger **two** messages:
+
+- **successful run end** — the full log, subject `[host] backupsystemNG <id>`;
+- **failure** — subject `[host] backupsystemNG <id> — FAILURE`, short body:
+  exit code, error message, log path and its last 40 lines.
+
+The second is the only one that matters when the run is launched by a timer:
+without it, a failed backup showed only through an exit code no one reads. An
+email not sent does not invalidate a successful run; an alert not sent does not
+invalidate the failure — both are reported by a `WARN` and the exit code does
+not change.
+
+`bsng-mail` (installed by `make install`) reads the SMTP account declared in
+`~/.config/msmtp/config`, without needing the `msmtp` binary. It follows msmtp
+conventions on the points that matter: **certificate verified**
+(`tls_trust_file` if declared, system CA otherwise), implicit TLS when
+`tls_starttls off` (port 465), refusal to authenticate without TLS, and
+`passwordeval` preferred over `password` — if the secret is in cleartext in a
+file readable by others, a warning says so.
+
+## Known limitations
+
+- **Source** paths containing spaces are not expressible in `SOURCES`
+  (separator = space). The destination, however, can contain them.
+- No rsync daemon: mount the NAS (NFS/SMB/SSHFS) or go through `archive` +
+  `push`.
+- `--checksums` rereads the whole snapshot on each backup: reserve it for
+  systems whose size allows it, or run it occasionally.
+- File **capabilities** (`setcap`) do not survive on an NFS repository: NFS
+  refuses the `security.capability` attribute, rsync then exits with code 23
+  (warning, snapshot marked `success_warnings`). The backup records them in
+  `meta/capabilities.txt` and the **restore reapplies them itself** (`setcap` on
+  the restored tree, paths prefixed by `--to`); `--no-capabilities` skips this
+  step. The `tar.zst` archive preserves them on its side (`--acls --xattrs`), so
+  the archive → restore path remains faithful.
+- `-a`, `--delete`, `--numeric-ids` and `--stats` are set **by the code**:
+  `RSYNC_ARGS_*` keys only carry extra options (`-H` by default, `-HXS` for the
+  full part). Do not put `-a` back — no effect, but misleading. The **specific**
+  part does not copy xattrs (`-H` vs `-HXS`): add `X` (and `A` for ACLs) if you
+  depend on them. Note that `config set` currently refuses a value starting with
+  "-": use `config edit`.
+- The TUI requires `gum` and a Nerd Font; `--ascii` does without.
+
+## Interface rule: every long action announces itself
+
+An operation that can last more than a second **must** display an activity
+indicator (`ui_run_with_spinner`). A frozen terminal without explanation is a
+defect, not a detail: the user cannot distinguish "it's working" from "it's
+broken", and ends up killing the process — which, on a backup, costs the entire
+run.
+
+Wrapped, among others: rsync transfers, the exclusion survey, checksum
+computation, the capability survey, snapshot deletion, archiving and restoration.
+
+And the indicator must never lie: a deduplicated transfer circulates almost no
+bytes, so it displays the number of entries processed; when bytes remain at zero,
+the rate column says so explicitly ("links").
+
+## Development
+
+```bash
+./check.sh     # shellcheck --enable=all (zero findings) + tests
+make test
+```
+
+Tests create a complete sandbox (fake source, destination, config) and verify
+backup, hardlink deduplication, restore, safeguards, retention, archive and
+deletions — without root (`BSNG_TESTING=1`).
+
+## License
+
+GPL-3.0-or-later. See `LICENSE`.
