@@ -13,6 +13,8 @@ sandbox_init
 
 avant=$(grep '^DESTINATION=' "${CONF}")
 
+# la garde doit parler : on rend le bac à sable « normal » pour cet appel
+BSNG_ALLOW_LOCAL=0
 run_capture bsng init --destination / --yes
 assert_eq "3" "${RC}" "racine refusée => code 3"
 assert_contains "configuration inchangée" "${OUTPUT}" "message explicite"
@@ -30,6 +32,8 @@ if [[ -d /dev ]]; then
 	assert_contains "système de fichiers virtuel" "${OUTPUT}" "message explicite"
 	assert_eq "${avant}" "$(grep '^DESTINATION=' "${CONF}")" "configuration toujours intacte"
 fi
+
+BSNG_ALLOW_LOCAL=1
 
 # Une destination valide doit, elle, être enregistrée.
 autre=${TS}/dest2

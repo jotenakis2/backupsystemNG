@@ -190,7 +190,10 @@ cmd_init() {
 	fi
 	local kind="mounted"
 	if [[ ${fs_mount} == "/" ]]; then
-		if ((${OPT_ALLOW_LOCAL:-0} == 0)); then
+		# BSNG_ALLOW_LOCAL : même sens que --allow-local, par environnement. Les
+		# tests et la CI posent source et destination sur un seul périphérique ;
+		# sans cet équivalent ils devraient répéter le drapeau dans chaque cas.
+		if ((${OPT_ALLOW_LOCAL:-0} == 0)) && [[ ${BSNG_ALLOW_LOCAL:-0} != 1 ]]; then
 			die "${EX_PREFLIGHT}" "destination sur le système de fichiers racine (${DEST_RAW} → /). Monter le volume attendu, ou assumer explicitement une sauvegarde locale avec --allow-local."
 		fi
 		kind="local"

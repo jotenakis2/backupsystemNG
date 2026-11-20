@@ -52,6 +52,11 @@ run_capture() {
 	set -e
 }
 
+# Le bac à sable vit sur un seul système de fichiers (tmpfs en CI, /home
+# ailleurs) : la garde « destination sur / » refuserait chaque init. Équivalent
+# par environnement de --allow-local, pour ne pas le répéter partout.
+export BSNG_ALLOW_LOCAL=1
+
 sandbox_init() {
 	CFG_DIR=${TS}/etc
 	DEST=${TS}/dest
