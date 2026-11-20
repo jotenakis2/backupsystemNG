@@ -83,6 +83,12 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Modifications
 
+- Le titre de début et de fin de run est en gras + couleur. Aucun caractère
+  n'est ajouté : hors TTY ou en `--no-color`, la ligne reste exactement le
+  texte d'avant, et le journal (qui passe par `_log_file`) ne reçoit jamais
+  d'échappement.
+- Le transport ssh s'annonce `ssh (hôte:chemin)` dans le bloc de contexte, au
+  lieu du seul `hôte:chemin` qui ne disait pas de quel transport il s'agissait.
 - Un code d'avertissement est expliqué. Le récapitulatif donne le sens du code
   (`23`, `24`, `linkdest`, `partial`) au lieu du seul numéro, et nomme le
   journal rsync qui porte la ligne exacte de rsync (`file has vanished: "…"`,

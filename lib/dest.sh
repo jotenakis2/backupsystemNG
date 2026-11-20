@@ -249,7 +249,7 @@ dest_check_transport() {
 	fi
 	# La ligne est rendue par l'appelant, dans le bloc libellé/valeur : un
 	# « [INFO] … : … » casserait l'alignement en deux colonnes.
-	DEST_TRANSPORT_DESC="${CFG[SSH_HOST]}:$(dest_remote_root)"
+	DEST_TRANSPORT_DESC="ssh (${CFG[SSH_HOST]}:$(dest_remote_root))"
 	return 0
 }
 

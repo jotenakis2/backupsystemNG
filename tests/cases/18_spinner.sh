@@ -39,12 +39,14 @@ fi
 
 # Exécute la commande sous un pseudo-terminal, comme un vrai utilisateur.
 # TERM est posé explicitement : le harnais de test tourne en TERM=dumb, où la
-# ligne d'avancement doit justement rester muette.
+# ligne d'avancement doit justement rester muette. NO_COLOR est retiré (run.sh
+# l'exporte pour les cas hors TTY) : sous un pseudo-terminal, un utilisateur
+# normal voit les couleurs, et c'est ce rendu-là qu'on vérifie.
 run_tty() {
 	local cmd
 	cmd=$(printf '%q ' "$@")
 	set +e
-	OUTPUT=$(TERM=xterm-256color script -qec "${cmd}" /dev/null 2>&1)
+	OUTPUT=$(env -u NO_COLOR TERM=xterm-256color script -qec "${cmd}" /dev/null 2>&1)
 	RC=$?
 	set -e
 }
@@ -56,6 +58,22 @@ if ! line_seen "${OUTPUT}"; then
 	fail "ligne d'avancement absente sur un terminal"
 fi
 assert_contains "B/s" "${OUTPUT}" "débit affiché sur la ligne d'avancement"
+
+# --- le titre du run est coloré sur un terminal --------------------------
+# Les runs ci-dessus passent --no-color ; celui-ci vérifie le rendu par défaut
+# (run_tty retire NO_COLOR, que run.sh exporte pour les cas hors TTY).
+bold_blue=$(printf '\033[1m\033[34m')
+run_tty "${BSNG_BIN}" --config "${CONF}" backup --dry-run --only specific
+assert_eq "0" "${RC}" "backup --dry-run sous pseudo-terminal"
+if [[ ${OUTPUT} != *"${bold_blue}"* ]]; then
+	fail "le titre du run devrait être en gras + bleu sur un terminal"
+fi
+# --no-color : même rendu qu'un journal, aucune séquence
+run_tty "${BSNG_BIN}" --no-color --config "${CONF}" backup --dry-run --only specific
+assert_eq "0" "${RC}" "backup --dry-run --no-color"
+if [[ ${OUTPUT} == *"${bold_blue}"* ]]; then
+	fail "--no-color ne doit pas colorer le titre"
+fi
 
 # --- locale C : la ligne reste lisible (aucun glyphe animé en jeu) --------
 cmd=$(printf '%q ' "${BSNG_BIN}" --no-color --config "${CONF}" backup --only specific)

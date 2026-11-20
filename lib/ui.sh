@@ -175,6 +175,16 @@ ui_say() {
 	printf '%s\n' "$*"
 }
 
+# Titre d'un run : gras + couleur. Aucun caractère n'est ajouté, donc hors TTY
+# ou en --no-color (C_BOLD et C_BLUE vides) la ligne reste exactement le texte,
+# et le journal, qui passe par _log_file, ne reçoit jamais d'échappement.
+ui_title() {
+	if ((${OPT_QUIET:-0} != 0)); then
+		return 0
+	fi
+	printf '%s%s%s\n' "${C_BOLD}${C_BLUE}" "$*" "${C_RESET}"
+}
+
 ui_info() {
 	# --quiet : « n'émet rien sur la sortie standard ». Les lignes d'erreur
 	# (ui_err) restent visibles : elles vont sur la sortie d'erreur.

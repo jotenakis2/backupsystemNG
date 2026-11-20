@@ -173,7 +173,7 @@ log_info() {
 log_title() {
 	_log_file TITLE "$@"
 	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
-		ui_say "$*"
+		ui_title "$*"
 	fi
 }
 
