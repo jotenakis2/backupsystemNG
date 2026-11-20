@@ -191,6 +191,18 @@ log_warn() {
 	fi
 }
 
+# Avertissement en deux colonnes : libellé en colonne 1, valeur en colonne 2,
+# même grille que les lignes d'information. Un chemin ou un compte en fin de
+# phrase n'a pas à commencer à une colonne différente selon la longueur du
+# libellé. Journalisé comme log_warn.
+log_warn_row() {
+	local label=$1 value=$2
+	_log_file WARN "$(printf '%s %s' "${label}" "${value}")"
+	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
+		ui_row "${C_YELLOW}" "[WARN]" "${label}" "${value}"
+	fi
+}
+
 log_error() {
 	_log_file ERROR "$@"
 	ui_err "$@"
@@ -246,7 +258,7 @@ run_cmd() {
 	# milieu d'un transfert) fait échouer la redirection, et le code retour
 	# devient celui de bash : on sonde l'écriture une fois, sinon sortie héritée.
 	if [[ -n ${logfile} ]] && ! : >>"${logfile}" 2>/dev/null; then
-		log_warn "journal inécrivable : ${logfile} (sortie renvoyée sur la sortie standard)"
+		log_warn_row "journal inécrivable" "${logfile} (sortie renvoyée sur la sortie standard)"
 		logfile=""
 	fi
 	local desc=$1
@@ -269,7 +281,7 @@ run_cmd() {
 	# run mourrait en code 1 au lieu du code documenté.
 	if [[ -n ${logfile} ]] &&
 		! { printf '\n# %s\n# %s\n' "${desc}" "${quoted}" >>"${logfile}"; } 2>/dev/null; then
-		log_warn "journal inécrivable : ${logfile} — sortie non enregistrée"
+		log_warn_row "journal inécrivable" "${logfile} — sortie non enregistrée"
 		logfile=""
 	fi
 	if [[ -n ${logfile} && -t 1 ]] && ((${OPT_PROGRESS:-0} != 0)); then

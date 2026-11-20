@@ -275,6 +275,16 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
   pendant le transfert coûte une opération réseau — et n'est recopié dans le
   snapshot (`logs/progress.txt`) qu'à la fin. Consultable au `tail -f`, y
   compris pour un run de timer.
+- Sortie en deux colonnes pour tout ce qui est libellé + valeur : exclusions par
+  partie, artefacts de compilation, capacités de fichier, outils mise/npm/cargo,
+  minuteries systemd, règles SELinux, capacités refusées, empreintes, `-A`/`-X`
+  retirés, et les avertissements qui portent un chemin ou un compte (snapshot
+  interrompu, journal inécrivable, référence `--link-dest` introuvable,
+  suppression incomplète). Les listes d'exclusions sont annoncées par partie
+  (`(full)`, `(specific)`) : une seule ligne laissait croire qu'elles étaient
+  communes. Une phrase entière reste une phrase. La colonne des libellés passe à
+  48 caractères pour que le plus long tienne sans être tronqué ; le détail des
+  exclusions (`logs/exclusions.txt`) quitte la ligne et reste dans le journal.
 - Indicateur d'activité pendant les transferts (`ui_run_with_spinner`) : une
   ligne préfixée du tag `[INFO]` pour rester alignée avec le reste de la sortie,
   qui avance une fois par seconde avec le nombre d'entrées, le volume écrit, le

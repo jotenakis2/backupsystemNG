@@ -111,7 +111,8 @@ _rsync_part() {
 			grep -ac 'link-dest arg does not exist' || true)
 	fi
 	if ((nld > 0)); then
-		log_warn "référence --link-dest introuvable côté destination : fichiers RECOPIÉS au lieu d'être liés (${desc})"
+		log_warn_row "référence --link-dest introuvable" \
+			"fichiers RECOPIÉS au lieu d'être liés (${desc})"
 		_backup_add_warning "linkdest" "${desc}" "référence --link-dest introuvable : snapshot complet recopié, déduplication perdue."
 	fi
 
@@ -686,7 +687,7 @@ backup_specific() {
 		if [[ -f ${CFG[EXCLUDE_SPECIFIC]} ]]; then
 			args+=("--exclude-from=${CFG[EXCLUDE_SPECIFIC]}")
 		else
-			log_warn "liste d'exclusion absente : ${CFG[EXCLUDE_SPECIFIC]}"
+			log_warn_row "liste d'exclusion absente" "${CFG[EXCLUDE_SPECIFIC]}"
 		fi
 		if is_true "${CFG[LOG_EXCLUSIONS]:-true}"; then
 			args+=(--debug=FILTER1)
@@ -1051,7 +1052,7 @@ backup_cleanup_failed() {
 			log_error "suppression impossible : ${dir} (code ${rc}) — à retirer à la main"
 			return 0
 		fi
-		log_warn "snapshot incomplet supprimé : ${dir} (logs conservés dans ${LOG_DIR})"
+		log_warn_row "snapshot incomplet supprimé" "${dir} (logs conservés dans ${LOG_DIR})"
 	fi
 	return 0
 }
@@ -1198,15 +1199,18 @@ cmd_backup() {
 	for part in "${parts[@]}"; do
 		[[ ${part} == specific ]] && specific_requested=1
 	done
-	# l'utilisateur voit d'un coup d'œil ce qui est écarté : les chemins calculés
-	# et la liste qu'il maintient lui-même
+	# Chaque partie a sa liste : la complète reçoit les exclusions calculées
+	# (recouvrement des sources) plus le fichier EXCLUDE_FULL ; la spécifique a
+	# son propre fichier. Les annoncer séparément évite de laisser croire qu'une
+	# seule liste s'applique aux deux.
 	local excluded_list=""
 	if ((${#FULL_OVERLAP[@]} > 0)); then
 		FULL_EXCLUDES_FLAG="specific"
 		excluded_list="${FULL_OVERLAP[*]}"
 		excluded_list="${excluded_list//--exclude=/} + "
 	fi
-	_run_ctx "listes d'exclusions" "${excluded_list}${CFG[EXCLUDE_FULL]}"
+	_run_ctx "listes d'exclusions (full)" "${excluded_list}${CFG[EXCLUDE_FULL]}"
+	_run_ctx "listes d'exclusions (specific)" "${CFG[EXCLUDE_SPECIFIC]}"
 	if [[ -n ${PROGRESS_FILE} ]]; then
 		_run_ctx progression "tail -f ${PROGRESS_FILE}"
 	fi

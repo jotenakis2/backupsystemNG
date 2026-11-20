@@ -30,7 +30,7 @@ _delete_entries() {
 		# un échec est rendu à l'appelant, il ne tue pas la boucle (piège ERR)
 		local rrc=0
 		_safe_rm_tree "${entry}" "${dir}" || rrc=$?
-		((rrc == 0)) || log_warn "suppression incomplète : ${entry} (code ${rrc})"
+		((rrc == 0)) || log_warn_row "suppression incomplète" "${entry} (code ${rrc})"
 	done < <(find "${dir}" -mindepth 1 -maxdepth 1)
 }
 
