@@ -74,7 +74,10 @@ work=$(mktemp -d "${TMPDIR}/case.XXXXXX")
 trap 'rm -rf -- "${_tmp_private}" "${work}"' EXIT
 
 declare -a names=() dirs=()
-declare -A running=()
+# Compteur, pas une table de pid : « kill -0 » réussit sur un zombie, donc la
+# table ne se vidait jamais et le pool se bloquait tout seul. « wait -n » rend
+# un enfant, un point c'est tout.
+declare -i running=0
 
 idx=0
 for case_file in "${here}"/cases/*.sh; do
@@ -96,14 +99,12 @@ for case_file in "${here}"/cases/*.sh; do
 		fi
 		printf '%s\n' "${rc}" >"${dir}/rc"
 	) &
-	running[$!]=1
+	running=$((running + 1))
 
 	# Plafond de parallélisme : on attend qu'un processus se libère.
-	while ((${#running[@]} >= jobs)); do
+	while ((running >= jobs)); do
 		wait -n || true
-		for pid in "${!running[@]}"; do
-			kill -0 "${pid}" 2>/dev/null || unset "running[${pid}]"
-		done
+		running=$((running - 1))
 	done
 done
 wait || true
