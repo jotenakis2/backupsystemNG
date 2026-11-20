@@ -41,6 +41,10 @@
 # -x servait à éviter. Les cinq passes sont indépendantes : elles tournent en
 # parallèle et leurs codes se cumulent.
 LINT_ENTRY_EXCLUDES=(-e "SC1091,SC2034")
+# Le harnais (check.sh, tests/lib.sh) n'a aucune raison d'avoir besoin des
+# exclusions des cas : il ne définit pas de globales lues ailleurs. Une faute de
+# frappe sur une variable y serait donc un vrai défaut, et doit rester visible.
+LINT_HARNESS_EXCLUDES=(-e "SC1091")
 LINT_TEST_EXCLUDES=(-e "SC1091,SC2034,SC2154,SC2329")
 LINT_MODULE_EXCLUDES=(-e "SC2034,SC2154,SC2312,SC2249,SC2016")
 LINT_SHARE_EXCLUDES=(-e "SC2034,SC2154,SC1091")
@@ -102,8 +106,12 @@ if [[ ${mode} != "tests" ]]; then
 		pids=()
 		run_lint entry "${LINT_ENTRY_EXCLUDES[@]}" bin/backupsystem &
 		pids+=($!)
-		run_lint tests "${LINT_TEST_EXCLUDES[@]}" \
-			check.sh tests/run.sh tests/lib.sh tests/cases/*.sh &
+		run_lint harness "${LINT_HARNESS_EXCLUDES[@]}" check.sh tests/lib.sh &
+		pids+=($!)
+		# tests/lib.sh figure aussi ici : shellcheck n'évalue SC2311 (set -e
+		# désactivé dans une substitution) qu'en voyant le fichier qui pose
+		# l'errexit. Sans lui, chaque cas isolé produirait cinq faux positifs.
+		run_lint tests "${LINT_TEST_EXCLUDES[@]}" tests/run.sh tests/lib.sh tests/cases/*.sh &
 		pids+=($!)
 		run_lint modules "${LINT_MODULE_EXCLUDES[@]}" lib/*.sh &
 		pids+=($!)
@@ -116,7 +124,7 @@ if [[ ${mode} != "tests" ]]; then
 		done
 
 		# Réaffichage dans un ordre stable, indépendant de l'ordre d'arrivée.
-		for tag in entry tests modules share vm; do
+		for tag in entry harness tests modules share vm; do
 			cat -- "${tmp_lint}/${tag}.out"
 			if [[ -f ${tmp_lint}/${tag}.rc ]]; then
 				status=1

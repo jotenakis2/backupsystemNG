@@ -61,8 +61,12 @@ for case_file in "${here}"/cases/*.sh; do
 	dirs+=("${dir}")
 
 	(
-		TMPDIR=${dir} bash "${case_file}" >"${dir}/out" 2>&1
-		printf '%s\n' "$?" >"${dir}/rc"
+		# « || rc=$? » : sous errexit, un « bash cas » en échec sortait du
+		# sous-shell avant l'écriture du fichier, et l'artefact annonçait
+		# toujours « code : 1 » quel que soit le vrai code.
+		rc=0
+		TMPDIR=${dir} bash "${case_file}" >"${dir}/out" 2>&1 || rc=$?
+		printf '%s\n' "${rc}" >"${dir}/rc"
 	) &
 	running[$!]=1
 
