@@ -4,6 +4,46 @@
 # restore : restaure un snapshot (ou un seul chemin) vers un dossier.
 # Refus explicite des cibles dangereuses ; --delete interdit sur /.
 
+# Journal de restauration : écrit en local pendant le run (la sortie de rsync
+# y passe), livré au dépôt à la sortie — succès, échec ou Ctrl+C.
+RESTORE_LOG_DEST=""
+BSNG_RESTORE_INTERRUPTED=0
+BSNG_RESTORE_SIGNAL=""
+BSNG_RESTORE_FLUSHED=0
+
+_restore_on_signal() {
+	BSNG_RESTORE_INTERRUPTED=1
+	BSNG_RESTORE_SIGNAL=$1
+	exit "${EX_CANCELLED}"
+}
+
+_restore_flush_log() {
+	((BSNG_RESTORE_FLUSHED != 0)) && return 0
+	BSNG_RESTORE_FLUSHED=1
+	((${OPT_DRY_RUN:-0} == 0)) || return 0
+	[[ -n ${RESTORE_LOG:-} && -n ${RESTORE_LOG_DEST:-} ]] || return 0
+	_deliver_file "${RESTORE_LOG}" "${RESTORE_LOG_DEST}" ||
+		log_warn_row "journal de restauration non copié" \
+			"conservé dans ${RESTORE_LOG}"
+	return 0
+}
+
+_restore_exit() {
+	local rc=$?
+	if ((${UI_SPINNER_ACTIVE:-0} != 0)); then
+		printf '\r\033[K'
+		UI_SPINNER_ACTIVE=0
+	fi
+	if ((BSNG_RESTORE_INTERRUPTED != 0)); then
+		# Une restauration ne se défait pas : on ne supprime rien, on dit ce qui
+		# reste sur la cible.
+		log_warn_row "restauration interrompue" \
+			"SIG${BSNG_RESTORE_SIGNAL} — les fichiers déjà restaurés sont conservés"
+	fi
+	_restore_flush_log
+	return 0
+}
+
 # Vérifie la cible de restauration. Résultat dans RESTORE_TARGET.
 # Appeler directement (jamais en substitution de commande).
 RESTORE_TARGET=""
@@ -277,8 +317,22 @@ cmd_restore() {
 	mkdir -p -- "${LOG_DIR}"
 	local runid
 	runid=$(snap_ts)
-	RESTORE_LOG=${LOG_DIR}/restore-${runid}.log
-	log_open "${RESTORE_LOG}"
+	RESTORE_LOG_DEST=${LOG_DIR}/restore-${runid}.log
+	# Même traitement que la sauvegarde : rien n'est écrit sur le dépôt pendant
+	# le transfert, le journal y est livré à la sortie.
+	local run_dir=""
+	if ((${OPT_DRY_RUN:-0} == 0)); then
+		run_dir=$(bsng_run_dir) || run_dir=""
+	fi
+	if [[ -n ${run_dir} ]]; then
+		RESTORE_LOG=${run_dir}/restore-${runid}.log
+	else
+		RESTORE_LOG=${RESTORE_LOG_DEST}
+	fi
+	log_open "${RESTORE_LOG}" noshare
+	trap '_restore_exit' EXIT
+	trap '_restore_on_signal INT' INT
+	trap '_restore_on_signal TERM' TERM
 	log_info "restauration du snapshot ${id} depuis ${snap}"
 
 	local -a parts=()
@@ -387,7 +441,7 @@ cmd_restore() {
 	done
 
 	if ((rc != 0)); then
-		die "${EX_RESTORE}" "restauration en échec (voir ${RESTORE_LOG})."
+		die "${EX_RESTORE}" "restauration en échec (voir ${RESTORE_LOG_DEST:-${RESTORE_LOG}})."
 	fi
 
 	# Les capacités ne traversent pas un dépôt NFS : on les repose nous-mêmes sur
@@ -412,6 +466,12 @@ cmd_restore() {
 	fi
 
 	log_ok "restauration terminée (snapshot ${id})"
-	ui_kv "log" "${RESTORE_LOG}"
+	# Le journal est livré au dépôt par le piège EXIT, juste après : le chemin
+	# annoncé est celui du dépôt, qui existe à la sortie du processus.
+	local shown_log=${RESTORE_LOG}
+	if ((${OPT_DRY_RUN:-0} == 0)) && [[ -n ${RESTORE_LOG_DEST:-} ]]; then
+		shown_log=${RESTORE_LOG_DEST}
+	fi
+	ui_kv "log" "${shown_log}"
 	return "${EX_OK}"
 }

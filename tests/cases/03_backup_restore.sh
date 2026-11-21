@@ -49,6 +49,12 @@ assert_eq "0" "${RC}" "restauration full"
 assert_eq "bienvenue" "$(cat "${TS}/restore-full/etc/motd")" "contenu restauré"
 assert_exists "${TS}/restore-full/var/log/syslog"
 
+# Le journal de restauration est écrit en local pendant le transfert puis livré
+# au dépôt à la sortie (même traitement que la sauvegarde).
+restore_log=$(find "${DEST}/.backupsystem/logs" -maxdepth 1 -name 'restore-*.log' | head -1) || restore_log=""
+[[ -n ${restore_log} ]] || fail "journal de restauration absent du dépôt"
+assert_contains "restauration du snapshot" "$(cat -- "${restore_log}")" "journal de restauration livré"
+
 # --- restauration spécifique ---------------------------------------------
 mkdir -p -- "${TS}/restore-home"
 run_capture bsng restore --snapshot "${id1}" --part specific --to "${TS}/restore-home"

@@ -700,6 +700,32 @@ dest_unlock() {
 	exec 9>&- 2>/dev/null || true
 }
 
+# Envoie un fichier local à sa place sur le dépôt. Local : copie par le
+# montage. ssh : le rsync du serveur (root), qui pose propriétaire, groupe et
+# droits comme pour un transfert. Non nul si le fichier n'est pas arrivé.
+_deliver_file() {
+	local src=$1 dst=$2
+	[[ -f ${src} && ${src} != "${dst}" ]] || return 0
+	local mode=600
+	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+		mode=640
+	fi
+	if dest_is_remote; then
+		local -a args=(-a "--chmod=F${mode}")
+		if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+			args+=(--chown=":${CFG[LOG_GROUP]}")
+		fi
+		rsync "${args[@]}" --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+			-- "${src}" "${CFG[SSH_HOST]}:$(dest_path "${dst}")"
+		return
+	fi
+	cp -f -- "${src}" "${dst}" || return 1
+	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+		log_share "${dst}"
+	fi
+	return 0
+}
+
 dest_mount_target() {
 	local path=$1 target
 	target=$(findmnt -n -o TARGET -T "${path}" 2>/dev/null) || return 1
