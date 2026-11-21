@@ -127,9 +127,7 @@ prepare_ssh() {
     if command -v apt-get >/dev/null; then
         apt-get -qq update >>"$LOG" 2>&1
         DEBIAN_FRONTEND=noninteractive apt-get -qq install -y \
-            openssh-server sudo rsync e2fsprogs busybox-static >>"$LOG" 2>&1 ||
-            DEBIAN_FRONTEND=noninteractive apt-get -qq install -y \
-                openssh-server sudo rsync e2fsprogs busybox >>"$LOG" 2>&1
+            openssh-server sudo rsync e2fsprogs >>"$LOG" 2>&1
     elif command -v dnf >/dev/null; then
         dnf -q install -y openssh-server sudo rsync e2fsprogs >>"$LOG" 2>&1 ||
             dnf -q install -y openssh-server sudo rsync >>"$LOG" 2>&1
@@ -238,24 +236,29 @@ scenario() { # scenario <nom> <transport> <destination>
     # --- chroot dans un système (busybox statique : il ne dépend de rien) -----
     # Prouve la chaîne complète : montage de /proc, entrée, commande, sortie,
     # démontage. Un shell dynamique copié ne démarrerait pas dans le chroot.
-    busy=""
-    for c in /bin/busybox /usr/bin/busybox; do
-        [[ -x $c ]] && busy=$c && break
-    done
-    if [[ -n $busy ]]; then
-        rm -rf "/tmp/mini-${name}"
-        mkdir -p "/tmp/mini-${name}/bin" "/tmp/mini-${name}/etc"
-        cp "$busy" "/tmp/mini-${name}/bin/sh"
-        printf 'echo CHROOT_INSIDE; grep -c proc /proc/self/mounts\n' |
-            expect 0 "${name}_CHROOT" "$BS" chroot --to "/tmp/mini-${name}" --shell /bin/sh
-        if mountpoint -q "/tmp/mini-${name}/proc" 2>/dev/null; then
+    if [[ -x /bin/sh ]]; then
+        # Un shell dynamique suffit si on emmène ses bibliothèques : busybox
+        # n'existe pas dans les dépôts Rocky/RHEL, et un paquet absent annulerait
+        # toute l'installation du seed.
+        tree="/tmp/mini-${name}"
+        rm -rf "$tree"
+        mkdir -p "$tree/bin" "$tree/lib" "$tree/lib64" "$tree/etc"
+        cp -f /bin/sh "$tree/bin/sh"
+        ldd /bin/sh 2>/dev/null | grep -oE '/[^ ]+' | while read -r lib; do
+            mkdir -p "$tree$(dirname "$lib")"
+            cp -f "$lib" "$tree$lib" 2>/dev/null || true
+        done
+        # lire /proc/self/mounts depuis l'intérieur PROUVE que /proc a été monté
+        printf 'read l </proc/self/mounts && echo CHROOT_INSIDE\n' |
+            expect 0 "${name}_CHROOT" "$BS" chroot --to "$tree" --shell /bin/sh
+        if mountpoint -q "$tree/proc" 2>/dev/null; then
             mark "${name}_CHROOT_UMOUNT=ko"
         else
             mark "${name}_CHROOT_UMOUNT=ok"
         fi
-        rm -rf "/tmp/mini-${name}"
+        rm -rf "$tree"
     else
-        mark "${name}_CHROOT=ko(busybox absent)"
+        mark "${name}_CHROOT=ko(/bin/sh absent)"
     fi
 
     expect 0 "${name}_PRUNE" "$BS" --config "$cfg" prune --keep-last 1 --yes
