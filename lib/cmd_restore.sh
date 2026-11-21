@@ -382,7 +382,7 @@ cmd_restore() {
 		meta)
 			restore_target "${OPT_TO:-${CFG[RESTORE_DIR_ROOT]}/root}" 0
 			local dest_meta=${RESTORE_TARGET}
-			restore_tree "${snap}/meta" "${dest_meta}" "restauration additionnelle" || rc=$?
+			restore_tree "${snap}/meta" "${dest_meta}" "restauration des métadonnées système" || rc=$?
 			;;
 		specific)
 			local src rel dest

@@ -937,7 +937,7 @@ backup_meta() {
 	fi
 	mkdir -p -- "${meta}"
 
-	log_info "sauvegarde additionnelle (métadonnées système)"
+	log_info "sauvegarde des métadonnées système"
 
 	# fichiers système utiles
 	if [[ -f /etc/os-release ]]; then
