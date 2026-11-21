@@ -21,6 +21,7 @@ printf 'hello\n' >"${TS}/src/f"
 
 cat >"${TS}/bin/ssh" <<'FAKE'
 #!/bin/sh
+printf '%s\n' "$*" >>"${FAKE_LOG:-/dev/null}"
 printf '######## MOTD du serveur ########\n' >&2
 while (($#)); do
 	case $1 in
@@ -35,6 +36,7 @@ cmd=${cmd#sudo }
 exec sh -c "$cmd"
 FAKE
 chmod +x -- "${TS}/bin/ssh"
+export FAKE_LOG=${TS}/ssh.args
 
 set +e
 out=$(PATH="${TS}/bin:${PATH}" bash -c '
@@ -54,7 +56,7 @@ out=$(PATH="${TS}/bin:${PATH}" bash -c '
 rc=$?
 set -e
 
-assert_eq "0" "${rc}" "livraison en ssh : ${out}"
+assert_eq "0" "${rc}" "livraison en ssh : ${out} | ssh reçu : $(tr '\n' ';' <"${TS}/ssh.args" 2>/dev/null)"
 assert_exists "${TS}/dst"
 if [[ ${out} == *MOTD* ]]; then
 	fail "la bannière ssh est passée sur la console : ${out}"
