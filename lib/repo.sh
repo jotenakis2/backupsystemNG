@@ -1,0 +1,194 @@
+# shellcheck enable=all
+# shellcheck shell=bash
+#
+# Accès au dépôt : la destination cesse d'être un chemin pour devenir un
+# service. Une primitive, deux moteurs :
+#   - local / mountpoint : appel système direct, c'est déjà un chemin local ;
+#   - ssh : commande sur le serveur, ou rsync quand il faut transporter des
+#           octets. AUCUN accès par un montage — c'est la condition pour qu'un
+#           point de montage ne soit jamais nécessaire.
+#
+# Toutes les fonctions prennent des chemins RELATIFS à la racine du dépôt de cet
+# hôte (<destination>/<hôte>/). La traduction vers la vue du serveur est faite
+# ici une fois pour toutes par repo_rel et dest_target.
+#
+# Règle : un module ne doit jamais lire ou écrire le dépôt avec un chemin local
+# en transport ssh. Passer par ces primitives, sinon le montage redevient une
+# dépendance silencieuse.
+
+# Chemin absolu (vue locale) d'un élément du dépôt.
+repo_rel() {
+	printf '%s/%s\n' "${DEST_REPO}" "${1#/}"
+}
+
+# Listing d'un dossier du dépôt, une entrée par ligne : « type<TAB>nom », où
+# type vaut d (dossier), f (fichier) ou l (lien). Trié par nom.
+# Un dossier absent n'est pas une erreur : le dépôt peut être vide.
+repo_list() {
+	local rel=$1
+	if ! dest_is_remote; then
+		local path
+		path=$(repo_rel "${rel}")
+		[[ -d ${path} ]] || return 0
+		find "${path}" -mindepth 1 -maxdepth 1 -printf '%y\t%f\n' 2>/dev/null | sort -k2
+		return 0
+	fi
+	# rsync --list-only traverse le canal rsync root : rien à monter, et les
+	# dossiers 2700 du dépôt restent lisibles même pour un utilisateur non root.
+	local out
+	out=$(rsync --list-only --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+		-- "$(dest_target "$(repo_rel "${rel}")")/" 2>/dev/null) || return 0
+	printf '%s\n' "${out}" |
+		awk 'NF >= 5 {
+			name = $NF
+			if (name == "." || name == "..") next
+			kind = substr($1, 1, 1)
+			if (kind == "-") kind = "f"
+			else if (kind == "d") kind = "d"
+			else kind = "l"
+			printf "%s\t%s\n", kind, name
+		}' | sort -k2
+}
+
+# Identifiants des snapshots VALIDES : un dossier n'est un snapshot que si son
+# manifeste a été écrit — un run interrompu laisse un dossier nu, qui ne doit
+# apparaître ni dans « list », ni dans « restore », ni dans la rétention.
+#
+# Une seule requête dans les deux modes. En ssh, le filtre rsync descend
+# l'arbre et ne rapporte que les manifestes : un appel, pas un par snapshot.
+# (Un motif « snapshots/*/manifest.env » ne servirait à rien : le shell distant
+# le développe, mais rsync n'affiche alors que le nom de base, sans le dossier.)
+repo_list_snapshots() {
+	local base
+	base=$(repo_rel snapshots)
+	if ! dest_is_remote; then
+		[[ -d ${base} ]] || return 0
+		shopt -s nullglob
+		local f
+		for f in "${base}"/*/manifest.env; do
+			[[ -f ${f} ]] || continue
+			f=${f#"${base}"/}
+			printf '%s\n' "${f%%/*}"
+		done
+		shopt -u nullglob
+		return 0
+	fi
+	local out
+	out=$(rsync --list-only -r --include='*/' --include='manifest.env' --exclude='*' \
+		--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+		-- "$(dest_target "${base}")/" 2>/dev/null) || return 0
+	printf '%s\n' "${out}" |
+		awk '$NF ~ /\/manifest\.env$/ { sub(/\/manifest\.env$/, "", $NF); print $NF }'
+}
+
+repo_dir_exists() {
+	local rel=$1
+	if ! dest_is_remote; then
+		[[ -d $(repo_rel "${rel}") ]]
+		return
+	fi
+	rsync --list-only --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+		-- "$(dest_target "$(repo_rel "${rel}")")/" >/dev/null 2>&1
+}
+
+repo_file_exists() {
+	local rel=$1
+	if ! dest_is_remote; then
+		[[ -f $(repo_rel "${rel}") ]]
+		return
+	fi
+	rsync --list-only --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+		-- "$(dest_target "$(repo_rel "${rel}")")" >/dev/null 2>&1
+}
+
+# Dépose un fichier local dans le dépôt. $3 = mode final (600 par défaut).
+# Le groupe de logs est appliqué quand LOG_GROUP est défini : les journaux et
+# manifestes sont lisibles par ce groupe, jamais les données.
+repo_put() {
+	local src=$1 rel=$2 mode=${3:-600}
+	[[ -f ${src} ]] || return 1
+	local -a args=(-a "--chmod=F${mode}")
+	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+		args+=(--chown=":${CFG[LOG_GROUP]}")
+	fi
+	if ! dest_is_remote; then
+		local dst
+		dst=$(repo_rel "${rel}")
+		mkdir -p -- "$(dirname -- "${dst}")" || return 1
+		rsync "${args[@]}" -- "${src}" "${dst}"
+		return
+	fi
+	local errf rc=0
+	errf=$(mktemp)
+	rsync "${args[@]}" --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+		-- "${src}" "$(dest_target "$(repo_rel "${rel}")")" 2>"${errf}" || rc=$?
+	if ((rc != 0)) && [[ -s ${errf} ]]; then
+		# la bannière du serveur commence par « # » : trier avant de crier
+		grep -v '^#' "${errf}" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -3 >&2 || true
+	fi
+	rm -f -- "${errf}"
+	return "${rc}"
+}
+
+# Récupère un élément du dépôt dans un fichier local.
+repo_get() {
+	local rel=$1 dst=$2
+	if ! dest_is_remote; then
+		[[ -f $(repo_rel "${rel}") ]] || return 1
+		cp -f -- "$(repo_rel "${rel}")" "${dst}"
+		return
+	fi
+	rsync -a --no-perms --no-owner --no-group --no-times \
+		--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+		-- "$(dest_target "$(repo_rel "${rel}")")" "${dst}" 2>/dev/null
+}
+
+# Contenu d'un petit fichier du dépôt (manifeste, identité, « latest »).
+repo_cat() {
+	local rel=$1 tmp rc=0
+	tmp=$(mktemp)
+	repo_get "${rel}" "${tmp}" || rc=$?
+	if ((rc == 0)); then
+		cat -- "${tmp}"
+	fi
+	rm -f -- "${tmp}"
+	return "${rc}"
+}
+
+# Identifiant du dernier snapshot réussi.
+#
+# En local, le pointeur « latest » est un lien symbolique relatif : il se voit
+# des deux côtés (montage et serveur) et reste navigable à la main. En transport
+# ssh, personne ne peut le lire sans monter le dépôt, et le lire coûterait une
+# capacité de plus en sudo.
+#
+# La vérité n'est donc pas le lien : « latest » est PAR DÉFINITION le dernier
+# snapshot valide, et snap_latest retombe sur la liste quand le lien manque ou
+# ne mène nulle part. Un lien cassé cesse d'être un piège : il n'est plus qu'un
+# raccourci d'affichage, réparé au prochain run.
+repo_get_latest() {
+	if ! dest_is_remote; then
+		[[ -L ${DEST_REPO}/latest ]] || return 1
+		local target
+		target=$(readlink -f -- "${DEST_REPO}/latest") || return 1
+		[[ -n ${target} ]] || return 1
+		printf '%s\n' "$(basename -- "${target}")"
+		return 0
+	fi
+	# ssh : pas de lien lisible, pas d'écriture distante inutile.
+	return 1
+}
+
+# Écrit le raccourci « latest ». Silencieux et sans effet en ssh : il n'y a rien
+# à raccourcir quand personne ne parcourt le dépôt à la main.
+repo_set_latest() {
+	local id=$1
+	dest_is_remote && return 0
+	local tmp="${DEST_REPO}/.latest.$$"
+	# Cible RELATIVE : le dépôt se voit par deux chemins selon la machine
+	# (montage /media/NAS/... sur le poste, /media/diskusb/data/... sur le
+	# serveur). Un lien absolu ne résoudrait que d'un côté et laisserait un
+	# lien mort de l'autre.
+	ln -sfn -- "snapshots/${id}" "${tmp}" &&
+		mv -Tf -- "${tmp}" "${DEST_REPO}/latest"
+}

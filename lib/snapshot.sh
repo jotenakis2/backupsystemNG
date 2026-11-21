@@ -12,7 +12,7 @@ snap_dir() {
 }
 
 snap_exists() {
-	[[ -d $(snap_dir "$1") ]]
+	repo_dir_exists "snapshots/$1"
 }
 
 # Nouvel identifiant. Le tag optionnel est assaini pour rester portable.
@@ -29,16 +29,7 @@ snap_new_id() {
 }
 
 snap_list() {
-	[[ -d ${SNAP_ROOT} ]] || return 0
-	# un snapshot n'est valide que si son manifeste a été écrit : un run
-	# interrompu (crash, SIGKILL) laisse un dossier sans manifeste, ignoré ici
-	# et nettoyé au prochain backup (verrou tenu).
-	local dir
-	while IFS= read -r dir; do
-		if [[ -f ${dir}/manifest.env ]]; then
-			basename -- "${dir}"
-		fi
-	done < <(find "${SNAP_ROOT}" -mindepth 1 -maxdepth 1 -type d | sort)
+	repo_list_snapshots | sort -u
 }
 
 # Supprime les dossiers de snapshots incomplets (sans manifeste).
@@ -70,11 +61,18 @@ snap_clean_incomplete() {
 }
 
 snap_latest() {
-	[[ -L ${DEST_REPO}/latest ]] || return 1
-	local target
-	target=$(readlink -f -- "${DEST_REPO}/latest") || return 1
-	[[ -n ${target} ]] || return 1
-	basename -- "${target}"
+	local v
+	if v=$(repo_get_latest); then
+		printf '%s\n' "${v}"
+		return 0
+	fi
+	# Pas de lien exploitable (transport ssh, ou lien absent/cassé) : le dernier
+	# snapshot valide EST le dernier. Les identifiants commencent par l'horodatage,
+	# donc le tri lexicographique est chronologique.
+	local last
+	last=$(snap_list | tail -n 1)
+	[[ -n ${last} ]] || return 1
+	printf '%s\n' "${last}"
 }
 
 # Résout 'latest', un id exact ou un préfixe unique.
@@ -290,14 +288,7 @@ snap_fix_modes() {
 }
 
 snap_set_latest() {
-	local id=$1
-	local tmp="${DEST_REPO}/.latest.$$"
-	# Cible RELATIVE : le dépôt se voit par deux chemins selon la machine
-	# (montage /media/NAS/... sur le poste, /media/diskusb/data/... sur le
-	# serveur). Un lien absolu ne résoudrait que d'un côté et laisserait un
-	# lien mort de l'autre.
-	ln -sfn -- "snapshots/${id}" "${tmp}"
-	mv -Tf -- "${tmp}" "${DEST_REPO}/latest"
+	repo_set_latest "$1" || true
 }
 
 snap_is_healthy() {

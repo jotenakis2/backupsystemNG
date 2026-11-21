@@ -58,10 +58,36 @@ cmd="$*"
 cmd=${cmd#sudo }
 exec sh -c "$cmd"
 FAKE
-# Faux rsync : note l'argv et sort en 0.
+# Faux rsync : note l'argv et sort en 0 — SAUF pour --list-only, où le vrai
+# travail a lieu sur le serveur. Le serveur factice est cette machine, donc on
+# rejoue la requête sur l'arborescence qui en tient lieu : sans cela, le listing
+# des snapshots (une requête rsync, plus un « find » local) ne renverrait rien
+# et le cas ne testerait plus --link-dest.
 cat >"${fake_bin}/rsync" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"${FAKE_RSYNC_LOG:-/dev/null}"
+case " $* " in
+*" --list-only "*)
+	args=()
+	while (($#)); do
+		case $1 in
+		--rsync-path=*) shift ;;
+		-e) shift 2 ;;
+		olivier@nas.test:*)
+			p=${1#olivier@nas.test:}
+			p=${p/\/data\/backup\/ordi/${FAKE_REMOTE_ROOT}}
+			args+=("$p")
+			shift
+			;;
+		*)
+			args+=("$1")
+			shift
+			;;
+		esac
+	done
+	exec /usr/bin/rsync "${args[@]}"
+	;;
+esac
 exit 0
 FAKE
 chmod +x -- "${fake_bin}/ssh" "${fake_bin}/rsync"
@@ -74,6 +100,8 @@ last_transfer() {
 }
 
 export FAKE_SSH_LOG="${TS}/ssh.log" FAKE_RSYNC_LOG="${TS}/rsync.log"
+# racine « serveur » du faux serveur : SSH_PATH y sera mappé plus bas
+export FAKE_REMOTE_ROOT="${DEST}"
 
 # --- 1. transport ssh : cible distante, --rsync-path, -A et -X conservés ----
 # l'hôte d'abord : config set valide la configuration entière, et « ssh sans

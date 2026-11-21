@@ -62,6 +62,8 @@ source "${BSNG_LIB_DIR}/core.sh"
 source "${BSNG_LIB_DIR}/config.sh"
 # shellcheck source=../lib/dest.sh
 source "${BSNG_LIB_DIR}/dest.sh"
+# shellcheck source=../lib/repo.sh
+source "${BSNG_LIB_DIR}/repo.sh"
 # shellcheck source=../lib/snapshot.sh
 source "${BSNG_LIB_DIR}/snapshot.sh"
 # shellcheck source=../lib/cli.sh
