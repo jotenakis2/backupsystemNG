@@ -102,8 +102,11 @@ cmd_chroot() {
 	for pair in "${pairs[@]}"; do
 		src=${pair%%:*}
 		dst=${pair##*:}
-		[[ -d ${src} ]] || continue
 		[[ -d ${dst} ]] || continue
+		# Le point de montage est créé s'il manque : une restauration partielle
+		# n'a pas forcément /proc ou /run, et un chroot sans /proc est inutilisable
+		# (le premier « read </proc/self/mounts » échoue).
+		[[ -d ${src} ]] || mkdir -p -- "${src}" 2>/dev/null || continue
 		local do_bind=1
 		# /dev/pts sous /dev déjà lié : le lier aussi, sinon pas de terminal.
 		if [[ ${dst} == "/dev/pts" && ! -d ${src} ]]; then
