@@ -22,8 +22,8 @@ sauvegarde par snapshots (hardlinks).
   des outils hors pacman (`mise`, `npm`, `cargo`, `rustup`, `pipx`, `pip`,
   `flatpak`) est fait **par compte** : un fichier `meta/packages/<outil>-<compte>.list`
   avec la commande de reconstitution, exécuté sous ce compte depuis son home.
-  L'environnement de connexion (PATH et `fpath` zsh) est relevé par compte dans
-  `meta/shell/<compte>.env`, sourceable dans zsh.
+  L'environnement de connexion (PATH, `fpath` zsh et `ZDOTDIR`) est relevé par
+  compte dans `meta/shell/<compte>.env`, sourceable dans zsh.
 - **Politique de rétention/élagage des snapshots** : `--keep-last`,
   `--keep-daily`, `--keep-weekly`, `--keep-monthly`.
 - **Restauration** d'un snapshot, d'une partie (`full`, `specific`, `meta`),

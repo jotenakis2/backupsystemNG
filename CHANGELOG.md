@@ -83,11 +83,13 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Modifications
 
-- `meta/shell/<compte>.env` : PATH et `fpath` zsh **effectifs** de chaque compte,
-  capturés en lançant un `zsh -lic` sous ce compte (ses `.zprofile`/`.zshrc`
-  sont donc lus), borné à 10 s. Le fichier est sourceable dans zsh ; si la
-  capture échoue ou dépasse le délai, il le dit et donne le PATH calculé par
-  l'outil (mêmes répertoires que le relevé des paquets).
+- `meta/shell/<compte>.env` : PATH, `fpath` zsh et `ZDOTDIR` **effectifs** de
+  chaque compte, capturés en lançant un `zsh -lic` sous ce compte (ses rc sont
+  donc lus), borné à 10 s. `ZDOTDIR` est la position réelle des fichiers de
+  configuration — `~/.zshrc` peut ne pas exister, les dotfiles le placent
+  ailleurs. Le fichier est sourceable dans zsh ; si la capture échoue ou
+  dépasse le délai, il le dit et donne le PATH calculé par l'outil (mêmes
+  répertoires que le relevé des paquets).
 - `system_users` ne retient plus que root et les uid ≥ 1000 avec un vrai shell
   de connexion : `git` (uid 963, `/usr/bin/git-shell`) et les comptes de
   service n'ont ni session ni environnement à inventorier. Le filtre vaut

@@ -58,8 +58,9 @@ chmod +x -- "${TS}/fakebin/runuser" "${TS}/fakebin/mise" "${TS}/fakebin/npm"
 # Faux zsh : il répond comme si les fichiers rc avaient été chargés.
 cat >"${TS}/fakebin/zsh" <<'EOS'
 #!/usr/bin/env bash
-printf 'PATH=%s\n' "${HOME}/bin:/usr/bin"
-printf 'FPATH\n'
+printf 'BSNG_PATH=%s\n' "${HOME}/bin:/usr/bin"
+printf 'BSNG_ZDOTDIR=%s\n' "${HOME}/.config/zsh"
+printf 'BSNG_FPATH\n'
 printf '%s/completions\n' "${HOME}"
 exit 0
 EOS
@@ -106,6 +107,8 @@ for user in root alice bob; do
 		"PATH du compte ${user}"
 	assert_contains "${TS}/home-${user}/completions" "$(cat -- "${env_file}")" \
 		"fpath du compte ${user}"
+	assert_contains "ZDOTDIR (lu au démarrage de zsh) : ${TS}/home-${user}/.config/zsh" \
+		"$(cat -- "${env_file}")" "ZDOTDIR du compte ${user}"
 done
 assert_contains "environnement (alice)" "${out}" "ligne d'environnement du compte"
 

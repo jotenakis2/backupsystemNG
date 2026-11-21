@@ -634,26 +634,34 @@ _backup_shell_env() {
 	local meta=$1
 	local dir="${meta}/shell"
 	mkdir -p -- "${dir}" 2>/dev/null || return 0
-	local user home out line path_line seen
+	local user home out line path_line zdotdir seen
 	local -a fpath=()
 	while IFS= read -r user; do
 		[[ -n ${user} ]] || continue
 		home=$(_user_home "${user}") || continue
+		# Marqueurs explicites : un PATH ou un fpath peut contenir n'importe
+		# quoi (et ZDOTDIR peut être vide).
 		out=$(_pkg_as_user "${user}" "${home}" timeout 10 zsh -lic \
-			'print -r -- "PATH=$PATH"; print -r -- FPATH; print -rl -- $fpath' 2>/dev/null) || out=""
+			'print -r -- "BSNG_PATH=$PATH"
+			 print -r -- "BSNG_ZDOTDIR=${ZDOTDIR:-}"
+			 print -r -- BSNG_FPATH
+			 print -rl -- $fpath' 2>/dev/null) || out=""
 		path_line=""
+		zdotdir=""
 		fpath=()
 		seen=0
 		while IFS= read -r line; do
 			case ${seen} in
 			0)
-				[[ ${line} == PATH=* ]] && path_line=${line#PATH=}
-				seen=1
+				[[ ${line} == BSNG_PATH=* ]] && { path_line=${line#BSNG_PATH=}; seen=1; }
 				;;
 			1)
-				[[ ${line} == FPATH ]] && seen=2
+				[[ ${line} == BSNG_ZDOTDIR=* ]] && { zdotdir=${line#BSNG_ZDOTDIR=}; seen=2; }
 				;;
 			2)
+				[[ ${line} == BSNG_FPATH ]] && seen=3
+				;;
+			3)
 				[[ -n ${line} ]] && fpath+=("${line}")
 				;;
 			esac
@@ -669,6 +677,11 @@ _backup_shell_env() {
 			else
 				printf '# capture incomplète : zsh -lic a échoué ou dépassé 10 s\n'
 				path_line=${path_line:-${home}/.local/bin:${home}/.cargo/bin:${home}/.local/share/mise/shims:${PATH}}
+			fi
+			# Là où vivent les fichiers rc, quand le compte les déplace : sans
+			# ZDOTDIR, un ~/.zshrc absent ferait croire qu'il n'y a pas de config.
+			if [[ -n ${zdotdir} ]]; then
+				printf '# ZDOTDIR (lu au démarrage de zsh) : %s\n' "${zdotdir}"
 			fi
 			printf '# à recharger dans zsh : source <ce fichier>\n'
 			printf "PATH='%s'\n" "${path_line//\'/\'\\\'\'}"
