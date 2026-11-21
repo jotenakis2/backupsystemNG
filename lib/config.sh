@@ -259,10 +259,20 @@ config_file_path() {
 # contre un montage absent. Écrit une fois dans le fichier, puis stable.
 config_migrate_transport() {
 	local file=${1:-${BSNG_CONFIG_FILE}}
+	# Réservée aux commandes qui écrivent déjà (backup, init) : une migration est
+	# une écriture, elle n'a rien à faire dans un « list » ou un « config show ».
+	[[ ${BSNG_CONFIG_MIGRATE:-0} == 1 ]] || return 0
 	[[ ${CFG[DEST_TRANSPORT]:-} == "local" ]] || return 0
 	local dest=${CFG[DESTINATION]:-}
 	[[ -n ${dest} ]] || return 0
-	mountpoint -q -- "${dest%/}" 2>/dev/null || return 0
+	# Deux cas seulement permettent de conclure : la destination EST un point de
+	# montage (l'ancien « local » désignait un volume monté), ou elle est ABSENTE
+	# (l'ancienne valeur ne décidait rien, et le mode qui refuse vaut mieux que
+	# celui qui écrirait sur le disque racine). Un dossier local bien présent,
+	# lui, reste « local ».
+	if [[ -e ${dest} ]] && ! mountpoint -q -- "${dest%/}" 2>/dev/null; then
+		return 0
+	fi
 	CFG[DEST_TRANSPORT]="mountpoint"
 	log_warn "DEST_TRANSPORT=local sur un point de montage : converti en mountpoint (protection contre un montage absent)"
 	config_set DEST_TRANSPORT mountpoint "${file}" >/dev/null 2>&1 || true

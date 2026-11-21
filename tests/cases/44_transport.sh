@@ -45,12 +45,15 @@ printf 'DESTINATION="%s"\nDEST_TRANSPORT="local"\nMIN_FREE="1M"\nEMAIL=""\n' "${
 
 mountpoint() { return 0; }
 export -f mountpoint
-run_capture "${BSNG_BIN}" --no-color --config "${mig}" config show
+# « config show » ne migre plus (c'est une lecture) : on passe par une commande
+# qui écrit, comme le ferait un run.
+run_capture "${BSNG_BIN}" --no-color --config "${mig}" config set EMAIL ""
 unset -f mountpoint
-assert_eq "0" "${RC}" "config show avec la sonde simulée"
+assert_eq "0" "${RC}" "config set avec la sonde simulée : ${OUTPUT}"
 assert_contains "converti en mountpoint" "${OUTPUT}" "la migration se signale"
 assert_contains "$(printf 'DEST_TRANSPORT="mountpoint"')" "$(cat -- "${mig}")" \
 	"valeur réécrite dans le fichier"
-assert_contains 'DEST_TRANSPORT' "${OUTPUT}" "valeur affichée"
+run_capture "${BSNG_BIN}" --no-color --config "${mig}" config get DEST_TRANSPORT
+assert_eq "mountpoint" "${OUTPUT}" "la valeur effective est mountpoint"
 
 exit 0

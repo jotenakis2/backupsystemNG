@@ -1350,6 +1350,9 @@ cmd_backup() {
 	need_cmd findmnt
 	need_cmd flock
 
+	# Commande qui écrit : elle peut convertir un ancien
+	# DEST_TRANSPORT=local, une fois, dans le fichier de configuration.
+	export BSNG_CONFIG_MIGRATE=1
 	ctx_load
 	# Une sauvegarde ratée ne se signalait que par un code de sortie : personne
 	# ne le lit quand le run est lancé par un minuteur. Le piège est armé dès

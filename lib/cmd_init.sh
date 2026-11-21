@@ -17,6 +17,9 @@ _init_do() {
 
 cmd_init() {
 	require_root
+	# `init` écrit la configuration : c'est l'endroit pour convertir une fois un
+	# ancien DEST_TRANSPORT=local (voir config_migrate_transport).
+	export BSNG_CONFIG_MIGRATE=1
 	need_cmd rsync
 	need_cmd findmnt
 	need_cmd flock

@@ -56,6 +56,10 @@ _prune_orphan_logs() {
 # répare pas tout seul, et `restore --snapshot latest` échouerait jusqu'au
 # prochain backup.
 _prune_repair_latest() {
+	# En transport ssh, le pointeur local n'existe pas (personne ne peut le lire
+	# sans montage) et « latest » est dérivé de la liste : rien à réparer, et
+	# surtout rien à aller lire sur le montage.
+	dest_is_remote && return 0
 	local latest_target=""
 	latest_target=$(readlink -f -- "${DEST_REPO}/latest" 2>/dev/null) || latest_target=""
 	[[ -n ${latest_target} && ! -d ${latest_target} ]] || return 0

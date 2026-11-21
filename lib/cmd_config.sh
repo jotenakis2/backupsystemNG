@@ -77,6 +77,13 @@ cmd_config() {
 		return "${EX_OK}"
 		;;
 	set)
+		# « config set » écrit : c'est une commande qui peut convertir une fois un
+		# ancien DEST_TRANSPORT=local (config_migrate_transport).
+		export BSNG_CONFIG_MIGRATE=1
+		# À ce stade la configuration n'est pas encore chargée : c'est le
+		# chargement qui déclenche la migration (drapeau ci-dessus). L'appeler
+		# avant aurait lu un CFG vide et n'aurait rien converti.
+		config_load "$(config_file_path)"
 		local key=${ARGS[1]:-}
 		local value=${ARGS[2]:-}
 		[[ -n ${key} ]] || die "${EX_USAGE}" "clé manquante (config set CLE VALEUR)"
