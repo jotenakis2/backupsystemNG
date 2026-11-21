@@ -679,6 +679,10 @@ _dest_other_runs() {
 #   ssh : un RÉPERTOIRE créé par le serveur (bsng-lock, mkdir atomique) — un
 #     flock ne survit pas à un ssh court. Un répertoire, lui, ne se relâche pas
 #     tout seul : sa reprise est une décision, pas une déduction.
+# Vrai quand le verrou a été repris après preuve de la mort de son détenteur :
+# les processus qui portent encore la configuration sont alors ses orphelins,
+# pas des concurrents.
+_DEST_LOCK_RECLAIMED=0
 LIC_PID=""
 LIC_HOST=""
 LIC_STARTED=""
@@ -726,6 +730,7 @@ _dest_lock_local() {
 
 	if ((${OPT_BREAK_LOCK:-0} == 0)) && _dest_lock_proven_stale; then
 		log_warn "verrou périmé (pid ${LIC_PID} disparu) : reprise du verrou"
+		_DEST_LOCK_RECLAIMED=1
 	elif ((${OPT_BREAK_LOCK:-0} == 0)); then
 		_dest_lock_refuse "${lockfile}, ${holder:-détenteur inconnu}"
 	else
@@ -768,6 +773,7 @@ _dest_lock_remote() {
 
 	if ((${OPT_BREAK_LOCK:-0} == 0)) && _dest_lock_proven_stale; then
 		log_warn "verrou périmé (pid ${LIC_PID} disparu sur cette machine) : reprise"
+		_DEST_LOCK_RECLAIMED=1
 	elif ((${OPT_BREAK_LOCK:-0} == 0)); then
 		local details='détenteur inconnu'
 		if [[ -n ${LIC_HOST} ]]; then
@@ -778,6 +784,7 @@ _dest_lock_remote() {
 		_dest_lock_refuse "${details}"
 	else
 		log_warn "verrou levé de force (--break-lock) : ${holder:-détenteur inconnu}"
+		_DEST_LOCK_RECLAIMED=1
 	fi
 
 	repo_lock_drop || die "${EX_LOCKED}" "verrou impossible à lever : $(dest_path "${DEST_META}/lock")"
@@ -794,10 +801,18 @@ dest_lock() {
 	# Le verrou est acquis, mais si le fichier a été supprimé puis recréé, un
 	# autre run peut vivre sans le savoir : /proc est la seule vérité — et
 	# seulement pour les runs de CETTE machine, ce que celui-ci est toujours.
-	local others
-	others=$(_dest_other_runs)
-	if [[ -n ${others} ]]; then
-		die "${EX_LOCKED}" "une autre sauvegarde est déjà en cours (pid ${others% }). Arrêtez-la avant d'en lancer une autre."
+	#
+	# Exception : quand le verrou vient d'être REPRIS après preuve de la mort de
+	# son détenteur, les processus qui portent encore la configuration sont ses
+	# sous-shells orphelins (ils héritent de l'argv du run disparu) et meurent
+	# avec lui. Les compter comme concurrents refusait le run suivant pendant
+	# plusieurs secondes, avec un pid qui n'était celui d'aucune sauvegarde.
+	if ((_DEST_LOCK_RECLAIMED == 0)); then
+		local others
+		others=$(_dest_other_runs)
+		if [[ -n ${others} ]]; then
+			die "${EX_LOCKED}" "une autre sauvegarde est déjà en cours (pid ${others% }). Arrêtez-la avant d'en lancer une autre."
+		fi
 	fi
 	# Le verrou nous appartient maintenant : un échec ultérieur peut le relâcher
 	# sans risquer d'effacer les métadonnées d'un autre.
@@ -809,9 +824,12 @@ dest_unlock() {
 			# Le répertoire du verrou appartient au serveur : c'est l'assistant de
 			# suppression déjà autorisé qui l'enlève, pas un rm lancé par ssh.
 			repo_lock_drop 2>/dev/null || true
-		elif [[ -n ${DEST_META} && -f ${DEST_META}/lock ]]; then
-			: >"${DEST_META}/lock" 2>/dev/null || true
 		fi
+		# Le contenu du fichier n'est PAS effacé : ce n'est pas lui qui dit que le
+		# verrou est libre (c'est flock), et l'effacer retirait la seule trace du
+		# détenteur. Un run tué alors qu'un enfant tient encore le descripteur
+		# hérité laissait un verrou « tenu, détenteur inconnu » — impossible à
+		# prouver périmé, donc le run suivant était refusé en 8 sans recours.
 	fi
 	BSNG_LOCK_HELD=0
 	exec 9>&- 2>/dev/null || true
