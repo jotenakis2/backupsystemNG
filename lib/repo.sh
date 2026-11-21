@@ -143,11 +143,17 @@ repo_put() {
 		args+=(--chown=":${CFG[LOG_GROUP]}")
 	fi
 	if ! dest_is_remote; then
+		# Copie locale par « install », pas par rsync : les manifestes et les
+		# journaux ne doivent pas dépendre du rsync qui vient d'échouer, ni d'un
+		# rsync simulé. C'est la même raison qui fait écrire les journaux en local.
 		local dst
 		dst=$(repo_rel "${rel}")
 		mkdir -p -- "$(dirname -- "${dst}")" || return 1
-		rsync "${args[@]}" -- "${src}" "${dst}"
-		return
+		install -m "${mode}" -- "${src}" "${dst}" || return 1
+		if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+			log_share "${dst}"
+		fi
+		return 0
 	fi
 	local errf rc=0
 	errf=$(mktemp)

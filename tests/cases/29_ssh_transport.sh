@@ -101,6 +101,37 @@ case " $* " in
 	exec /usr/bin/rsync "${args[@]}"
 	;;
 esac
+# Toute requête qui porte un chemin du serveur et qui n'est PAS le gros
+# transfert (celui-ci porte --stats) est rejouée pour de vrai sur
+# l'arborescence locale qui tient lieu de disque du serveur : manifestes,
+# identité et journaux doivent réellement arriver, sinon snap_list ne voit
+# aucun snapshot et le cas ne teste plus rien.
+case " $* " in
+*" --stats "*) : ;;
+*olivier@nas.test:*)
+	args=()
+	skip=0
+	for a in "$@"; do
+		if ((skip)); then
+			skip=0
+			continue
+		fi
+		case $a in
+		--rsync-path=*) continue ;;
+		-e)
+			skip=1
+			continue
+			;;
+		olivier@nas.test:*)
+			a=${a#olivier@nas.test:}
+			a=${a/\/data\/backup\/ordi/${FAKE_REMOTE_ROOT}}
+			;;
+		esac
+		args+=("$a")
+	done
+	exec /usr/bin/rsync "${args[@]}"
+	;;
+esac
 exit 0
 FAKE
 chmod +x -- "${fake_bin}/ssh" "${fake_bin}/rsync"
@@ -132,6 +163,9 @@ assert_contains "-e ssh -o BatchMode=yes" "${argv}" "rsync transporte en ssh ave
 # ext4 côté serveur : -A et -X n'ont plus de raison d'être retirés
 assert_contains " -aHXS " "${argv}" "les attributs traversent (FS local ext4)"
 assert_contains "stat -f -c %T" "$(cat "${FAKE_SSH_LOG}")" "le type de FS est interrogé sur le serveur"
+# L'empreinte du système de fichiers (identité, verify) est demandée au
+# serveur : c'est son disque qui compte, pas le montage du poste.
+assert_contains "findmnt -n -o TARGET" "$(cat "${FAKE_SSH_LOG}")" "l'empreinte du FS est demandée au serveur"
 
 # --- 2. serveur sur un FS qui n'a pas d'ACL : -A retiré, -X conservé --------
 export FAKE_REMOTE_FS=vfat

@@ -279,14 +279,47 @@ dest_identity_file() {
 	printf '%s/identity.json\n' "${DEST_META}"
 }
 
+# Cache du fichier d'identité, pour le transport ssh uniquement : chaque
+# lecture coûterait un transfert, et une commande l'interroge plusieurs fois
+# (schéma, uuid, hôte, empreinte). En local on lit le fichier directement — il
+# est modifiable par un test ou un opérateur entre deux lectures.
+_DEST_IDENTITY_CACHE=""
+
+dest_identity_load() {
+	if ! dest_is_remote; then
+		[[ -f $(dest_identity_file) ]]
+		return
+	fi
+	if [[ -n ${_DEST_IDENTITY_CACHE} && -f ${_DEST_IDENTITY_CACHE} ]]; then
+		return 0
+	fi
+	local tmp rc=0
+	tmp=$(mktemp)
+	repo_get "${DEST_META}/identity.json" "${tmp}" || rc=$?
+	if ((rc != 0)); then
+		rm -f -- "${tmp}"
+		return 1
+	fi
+	_DEST_IDENTITY_CACHE=${tmp}
+	return 0
+}
+
 # Vrai si la destination a été initialisée avec 'backupsystem init'.
+# En ssh, l'identité est un fichier DU DÉPÔT : la tester par « -f » interrogeait
+# le montage, donc la dernière dépendance au point de montage de tout le
+# préflight.
 dest_is_initialized() {
-	[[ -f ${DEST_META}/identity.json ]]
+	dest_identity_load
 }
 
 dest_identity_value() {
 	local key=$1 file
-	file=$(dest_identity_file)
+	dest_identity_load || return 1
+	if dest_is_remote; then
+		file=${_DEST_IDENTITY_CACHE}
+	else
+		file=$(dest_identity_file)
+	fi
 	[[ -f ${file} ]] || return 1
 	local value
 	# valeur = tout ce qui suit le premier ':' (les valeurs peuvent contenir
@@ -317,6 +350,18 @@ dest_fs_read() {
 	DEST_FS_MOUNT=""
 	DEST_FS_UUID=""
 	DEST_FS_DEVICE=""
+	if dest_is_remote; then
+		# Le dépôt vit sur le disque du SERVEUR : l'interroger localement
+		# reviendrait à décrire le montage, donc la dépendance qu'on supprime.
+		# findmnt lit /proc/self/mountinfo : aucun privilège particulier.
+		local rp
+		rp=$(dest_path "${path}")
+		DEST_FS_MOUNT=$(dest_rsh_quiet findmnt -n -o TARGET -T "${rp}" 2>/dev/null) || DEST_FS_MOUNT=""
+		DEST_FS_UUID=$(dest_rsh_quiet findmnt -n -o UUID -T "${rp}" 2>/dev/null) || DEST_FS_UUID=""
+		DEST_FS_DEVICE=$(dest_rsh_quiet findmnt -n -o SOURCE -T "${rp}" 2>/dev/null) || DEST_FS_DEVICE=""
+		[[ -n ${DEST_FS_MOUNT} ]] || return 1
+		return 0
+	fi
 	[[ -e ${path} ]] || return 1
 	DEST_FS_MOUNT=$(findmnt -n -o TARGET -T "${path}" 2>/dev/null) || return 1
 	DEST_FS_UUID=$(findmnt -n -o UUID -T "${path}" 2>/dev/null) || DEST_FS_UUID=""
@@ -414,6 +459,17 @@ dest_identity_fs() {
 # système de fichiers, pas sur le chemin : un montage absent, un disque
 # remplacé ou un init fait hors montage sont détectés ici.
 dest_verify_fs() {
+	if dest_is_remote; then
+		# En transport ssh, l'empreinte du montage local n'est plus la référence :
+		# le dépôt est sur le disque du serveur, et c'est le contrôle de transport
+		# (inode identique, ou jeton de contenu en repli) qui prouve qu'on écrit au
+		# bon endroit. Comparer ici des faits locaux à des faits distants refuserait
+		# les dépôts initialisés avant ce changement, sans rien protéger de plus.
+		if dest_fs_read "${DEST_RAW}"; then
+			log_debug "système de fichiers du serveur : ${DEST_FS_DEVICE} sur ${DEST_FS_MOUNT}"
+		fi
+		return 0
+	fi
 	local rec_uuid=${ID_FS_UUID} rec_mount=${ID_FS_MOUNT} rec_dev=${ID_FS_DEVICE}
 	if ! dest_fs_read "${DEST_RAW}"; then
 		die "${EX_PREFLIGHT}" "destination inaccessible : ${DEST_RAW} (montage absent ?)."
@@ -500,7 +556,9 @@ dest_verify_identity() {
 dest_write_identity() {
 	local dir=$1 kind=$2 force=${3:-0}
 	local identity=${dir}/identity.json
-	mkdir -p -- "${dir}"
+	# Écrit en local puis déposé : en ssh, « mkdir » et « > » interrogeraient le
+	# montage pour un fichier qui appartient au dépôt.
+	[[ -n ${dir} ]] || die "${EX_CONFIG}" "répertoire d'identité vide"
 
 	local uuid created
 	uuid=""
@@ -516,7 +574,9 @@ dest_write_identity() {
 	fi
 
 	dest_fs_read "${DEST_RAW}" || true
-	cat >"${identity}.tmp" <<EOF
+	local stage
+	stage=$(mktemp) || die "${EX_CONFIG}" "fichier temporaire impossible : ${identity}"
+	cat >"${stage}" <<EOF
 {
   "schema": ${BSNG_SCHEMA},
   "uuid": "$(json_escape "${uuid}")",
@@ -530,7 +590,15 @@ dest_write_identity() {
   "version": "$(json_escape "${BSNG_VERSION}")"
 }
 EOF
-	mv -f -- "${identity}.tmp" "${identity}"
+	# Dépôt du fichier par la primitive : copie locale ou rsync root côté serveur.
+	# Le cache de lecture est invalidé au passage, sinon la valeur écrite resterait
+	# invisible jusqu'à la fin du processus.
+	repo_put "${stage}" "${identity}" 600 || {
+		rm -f -- "${stage}"
+		die "${EX_PREFLIGHT}" "identité non écrite : $(dest_path "${identity}")"
+	}
+	rm -f -- "${stage}"
+	_DEST_IDENTITY_CACHE=""
 	chmod 600 -- "${identity}"
 	if ((force != 0)); then
 		log_info "identité mise à jour : ${identity}"

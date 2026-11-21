@@ -190,7 +190,14 @@ snap_write_manifest() {
 	local full_excludes=${11:-}
 	local dir
 	dir=$(snap_dir "${id}")
-	[[ -d ${dir} ]] || die "${EX_BACKUP}" "dossier de snapshot absent : ${dir}"
+	# En transport ssh, tester « -d ${dir} » interrogerait le montage : c'est le
+	# dépôt qui doit répondre. Les manifestes sont écrits en local (répertoire
+	# volatil du run) puis déposés, comme les journaux.
+	repo_dir_exists "snapshots/${id}" ||
+		die "${EX_BACKUP}" "dossier de snapshot absent : $(dest_path "${dir}")"
+
+	local stage
+	stage=$(mktemp -d) || die "${EX_BACKUP}" "répertoire temporaire impossible"
 
 	{
 		cat <<EOF
@@ -218,7 +225,7 @@ EOF
 		if [[ -n ${full_excludes} ]]; then
 			printf 'FULL_EXCLUDES=%s\n' "${full_excludes}"
 		fi
-	} >"${dir}/manifest.env"
+	} >"${stage}/manifest.env"
 
 	local parts_json="" part
 	local -a part_list=()
@@ -237,7 +244,7 @@ EOF
 	if [[ -n ${warning_codes} ]]; then
 		warning_fields+=",\n  \"warning_codes\": \"$(json_escape "${warning_codes}")\""
 	fi
-	cat >"${dir}/manifest.json" <<EOF
+	cat >"${stage}/manifest.json" <<EOF
 {
   "schema": ${BSNG_SCHEMA},
   "snapshot": "$(json_escape "${id}")",
@@ -259,7 +266,15 @@ EOF
 	# Les manifestes portent l'identité du run (statut, parties, codes) : avec
 	# LOG_GROUP ils passent en 640 comme les journaux, sinon lire l'état d'un
 	# snapshot exige sudo alors que son journal est lisible — incohérence inutile.
-	log_share "${dir}/manifest.env" "${dir}/manifest.json"
+	# repo_put applique mode et groupe des deux côtés (copie locale ou rsync root).
+	local mode=600
+	[[ -n ${CFG[LOG_GROUP]:-} ]] && mode=640
+	local rc=0 nom
+	for nom in manifest.env manifest.json; do
+		repo_put "${stage}/${nom}" "snapshots/${id}/${nom}" "${mode}" || rc=$?
+		done
+	rm -rf -- "${stage}"
+	((rc == 0)) || die "${EX_BACKUP}" "manifeste non écrit dans $(dest_path "${dir}")"
 	return 0
 }
 
