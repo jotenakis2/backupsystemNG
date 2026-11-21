@@ -302,12 +302,22 @@ _backup_exclusions_report() {
 	local sizes=""
 	if is_true "${CFG[EXCLUDE_SIZES]:-false}" && ((${#measurable[@]} > 0)); then
 		local -i dut=${CFG[EXCLUDE_DU_TIMEOUT]:-120}
+		local -i drc=0
 		# -x : ne pas traverser un autre système de fichiers monté sous l'arbre
-		if sizes=$(cd "${root}" 2>/dev/null && timeout "${dut}" du -skx -- "${measurable[@]}" 2>/dev/null | sort -rn); then
+		sizes=$(cd "${root}" 2>/dev/null && timeout "${dut}" du -skx -- "${measurable[@]}" 2>/dev/null | sort -rn) || drc=$?
+		if ((drc == 0)); then
 			measured=1
 		else
 			sizes=""
-			log_warn "relevé des tailles interrompu après ${dut}s : entrées listées sans taille"
+			# Distinguer les deux causes : un délai dépassé et un du qui échoue
+			# (entrée disparue, droits) ne se corrigent pas de la même façon, et
+			# annoncer « interrompu après 120 s » pour un échec instantané est un
+			# mensonge de journal.
+			if ((drc == 124)); then
+				log_warn "relevé des tailles interrompu après ${dut}s : entrées listées sans taille"
+			else
+				log_warn "relevé des tailles en échec (code ${drc}) : entrées listées sans taille"
+			fi
 		fi
 	fi
 
