@@ -14,6 +14,8 @@ BACKUP_ATTR_FAILURES=0
 # montre pas. Zéro est une information (run entièrement dédupliqué).
 BACKUP_LITERAL=0
 BACKUP_RSYNCED=0
+# Volume de la partie métadonnées (mesuré après coup : elle n'écrit pas par rsync).
+BACKUP_META_BYTES=0
 # Journaux du run : écrits en local (répertoire de run volatil) pendant tout le
 # transfert, puis livrés au dépôt à la fin — sur un NAS, chaque ligne de rsync
 # écrite pendant le transfert est une opération réseau qui vole du débit.
@@ -1265,6 +1267,12 @@ backup_meta() {
 		printf 'tool=%s\n' "${BSNG_APP}"
 		printf 'version=%s\n' "${BSNG_VERSION}"
 	} >"${meta}/run-info.txt"
+
+	# Volume de cette partie. Les métadonnées ne passent pas par rsync : sans
+	# cette mesure, « données écrites » ne décrirait que full/specific et
+	# laisserait croire que le run n'a presque rien écrit.
+	BACKUP_META_BYTES=$(dest_size_bytes "${meta}" 2>/dev/null) || BACKUP_META_BYTES=0
+	[[ ${BACKUP_META_BYTES} =~ ^[0-9]+$ ]] || BACKUP_META_BYTES=0
 }
 
 # Calcule checksums.sha256 à la racine du snapshot (chemins relatifs, triés).
@@ -1443,6 +1451,7 @@ cmd_backup() {
 	BACKUP_WARNING_CODES=""
 	BACKUP_LITERAL=0
 	BACKUP_RSYNCED=0
+	BACKUP_META_BYTES=0
 	BACKUP_WARNING_MSGS=()
 
 	local rc=0
@@ -1591,6 +1600,11 @@ cmd_backup() {
 		# Le chiffre qui compte sur un dépôt dédupliqué : ce que ce run a
 		# réellement écrit. Zéro = tout était déjà là (hardlinks).
 		ui_kv "données écrites" "$(fmt_bytes "${BACKUP_LITERAL}")"
+	fi
+	if ((BACKUP_META_BYTES > 0)); then
+		# Hors rsync : paquets, crontabs, services, capacités… et leur volume
+		# n'apparaît nulle part ailleurs.
+		ui_kv "métadonnées" "$(fmt_bytes "${BACKUP_META_BYTES}")"
 	fi
 	if [[ ${status} == "success_warnings" ]]; then
 		# Nombre ET codes : « avertissements 24 » se lisait comme vingt-quatre

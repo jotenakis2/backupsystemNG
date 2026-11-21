@@ -162,7 +162,10 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
   récapitulatif ajoute les octets **réellement écrits** par rsync (somme des
   `Literal data` des parties) : sur un dépôt dédupliqué par `--link-dest`,
   c'est le coût du run — un snapshot de 47,8 Gio d'apparence peut n'avoir écrit
-  que quelques dizaines de mégaoctets.
+  que quelques dizaines de mégaoctets. Une ligne « métadonnées » mesure la
+  partie `meta` à part : elle n'écrit pas par rsync (paquets, crontabs,
+  services, capacités), donc elle n'apparaissait nulle part et laissait croire
+  que le run n'avait presque rien écrit.
 - Le titre de début et de fin de run est en gras + couleur. Aucun caractère
   n'est ajouté : hors TTY ou en `--no-color`, la ligne reste exactement le
   texte d'avant, et le journal (qui passe par `_log_file`) ne reçoit jamais
