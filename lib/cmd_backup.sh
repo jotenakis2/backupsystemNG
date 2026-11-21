@@ -606,17 +606,19 @@ _pkg_inventory_user() {
 		} >"${dir}/pip-${user}.list" 2>/dev/null || rm -f -- "${dir}/pip-${user}.list"
 	fi
 
-	# --- flatpak : l'installation utilisateur est propre au compte --------------
+	# --- flatpak : seulement les applications UTILISATEUR du compte ------------
+	# Les applications système sont les mêmes pour tous : elles sont relevées une
+	# fois (flatpak-system.list), pas une fois par compte.
 	local -a fps=()
-	mapfile -t fps < <(_pkg_as_user "${user}" "${home}" flatpak list --columns=application,version,origin,size 2>/dev/null)
+	mapfile -t fps < <(_pkg_as_user "${user}" "${home}" flatpak list --user --columns=application,version,origin,size 2>/dev/null)
 	if ((${#fps[@]} > 0)); then
 		{
-			printf '# flatpak (%s) — %s\n' "${user}" "$(now_local)"
-			printf '# Reconstitution : flatpak install <application>\n'
+			printf '# flatpak utilisateur (%s) — %s\n' "${user}" "$(now_local)"
+			printf '# Reconstitution : flatpak install --user <application>\n'
 			printf '\n'
 			printf '%s\n' "${fps[@]}"
 		} >"${dir}/flatpak-${user}.list" 2>/dev/null || rm -f -- "${dir}/flatpak-${user}.list"
-		rows+=("flatpak (${user})" "$(plural "${#fps[@]}" application)")
+		rows+=("flatpak (${user})" "$(plural "${#fps[@]}" "application utilisateur" "applications utilisateur")")
 	fi
 
 	# Les lignes sont affichées après coup : un relevé par compte peut être vide
@@ -717,6 +719,23 @@ _backup_packages_tools() {
 		_pkg_inventory_user "${dir}" "${user}" "${home}"
 	done < <(_package_users)
 
+	# --- flatpak système : une seule fois, pas une par compte -----------------
+	# « flatpak list » sans --user mélange système et utilisateur : lancé pour
+	# chaque compte, il recopiait N fois les mêmes applications système.
+	if have_cmd flatpak; then
+		local -a fps=()
+		mapfile -t fps < <(flatpak list --system --columns=application,version,origin,size 2>/dev/null || true)
+		if ((${#fps[@]} > 0)); then
+			{
+				printf '# flatpak système — %s\n' "$(now_local)"
+				printf '# Reconstitution : flatpak install --system <application>\n'
+				printf '\n'
+				printf '%s\n' "${fps[@]}"
+			} >"${dir}/flatpak-system.list" 2>/dev/null || rm -f -- "${dir}/flatpak-system.list"
+			_run_ctx "flatpak (système)" "$(plural "${#fps[@]}" application)"
+		fi
+	fi
+
 	# --- index ----------------------------------------------------------------
 	{
 		printf 'Paquets et outils relevés au moment du snapshot — %s\n\n' "$(now_local)"
@@ -730,7 +749,10 @@ _backup_packages_tools() {
 		printf 'avec un shell de connexion). Le relevé a été fait SOUS ce compte, depuis\n'
 		# apostrophe typographique volontaire : message, pas du code
 		# shellcheck disable=SC1112
-		printf 'son home : c’est son environnement, pas celui qui a lancé le run.\n\n'
+		printf 'son home : c’est son environnement, pas celui qui a lancé le run.\n'
+		printf 'Exception : flatpak-system.list porte les applications système (communes\n'
+		printf 'à tous) ; flatpak-<compte>.list ne contient que les applications\n'
+		printf 'utilisateur de ce compte.\n\n'
 		local f base
 		for f in "${dir}"/*.list; do
 			[[ -f ${f} ]] || continue

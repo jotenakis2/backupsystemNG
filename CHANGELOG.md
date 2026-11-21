@@ -107,8 +107,11 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
   les shims de mise. Auparavant il héritait de l'environnement du run : `mise`
   remonte les parents du répertoire courant pour trouver
   `.config/mise/config.toml`, donc il listait les outils de celui qui avait
-  lancé la sauvegarde — ou aucun, depuis un timer. `flatpak` passe aussi au
-  relevé par compte (son installation utilisateur est propre au compte).
+  lancé la sauvegarde — ou aucun, depuis un timer. `flatpak` est séparé par
+  portée : `flatpak-system.list` une seule fois (applications système, communes
+  à tous), `flatpak-<compte>.list` seulement pour les applications utilisateur
+  du compte — `flatpak list` sans `--user` recopiait N fois les mêmes
+  applications système.
 - En transport ssh, la bannière du serveur (le motd de PAM) n'apparaît plus sur
   la console. Elle est écrite sur la sortie d'erreur de chaque connexion : les
   transferts la déversaient dans le journal rsync (bruit inoffensif), et la
