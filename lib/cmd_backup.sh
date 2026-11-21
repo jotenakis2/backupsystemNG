@@ -1317,6 +1317,9 @@ cmd_backup() {
 		_backup_add_warning "partial" "parties demandées : ${OPT_PARTS}" "partie spécifique non demandée : les arbres de SOURCES sont exclus de la partie complète et ne sont donc pas sauvegardés."
 	fi
 
+	# Une ligne vide ferme le bloc de contexte : sans elle, la première partie
+	# colle à « progression » (ou à la dernière liste d'exclusions).
+	ui_blank
 	local -i part_seen=0
 	for part in "${parts[@]}"; do
 		# Une ligne vide entre deux parties : chaque partie est un bloc (transfert
@@ -1473,32 +1476,6 @@ cmd_backup() {
 	log_title "${BSNG_APP} ${BSNG_VERSION} — fin ${finished_local}"
 
 	return "${EX_OK}"
-}
-
-# Envoie un fichier local à sa place sur le dépôt. Local : copie par le
-# montage. ssh : le rsync du serveur (root), qui pose propriétaire, groupe et
-# droits comme pour un transfert. Non nul si le fichier n'est pas arrivé.
-_deliver_file() {
-	local src=$1 dst=$2
-	[[ -f ${src} && ${src} != "${dst}" ]] || return 0
-	local mode=600
-	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
-		mode=640
-	fi
-	if dest_is_remote; then
-		local -a args=(-a "--chmod=F${mode}")
-		if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
-			args+=(--chown=":${CFG[LOG_GROUP]}")
-		fi
-		rsync "${args[@]}" --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
-			-- "${src}" "${CFG[SSH_HOST]}:$(dest_path "${dst}")"
-		return
-	fi
-	cp -f -- "${src}" "${dst}" || return 1
-	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
-		log_share "${dst}"
-	fi
-	return 0
 }
 
 # Livraison proprement dite (appelée sous le suivi d'activité : quelques Mo sur
