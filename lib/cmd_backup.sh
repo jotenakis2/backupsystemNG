@@ -484,7 +484,7 @@ _backup_packages_tools() {
 				printf '\n'
 				printf '%s\n' "${pairs[@]}"
 			} >"${dir}/mise.list" 2>/dev/null || rm -f -- "${dir}/mise.list"
-			_run_ctx "outils mise" "$(plural "${#pairs[@]}" outil) (meta/packages/mise.list)"
+			_run_ctx "outils mise" "$(plural "${#pairs[@]}" outil)"
 		fi
 	fi
 
@@ -501,7 +501,7 @@ _backup_packages_tools() {
 				printf '\n'
 				printf '%s\n' "${npkgs[@]}"
 			} >"${dir}/npm.list" 2>/dev/null || rm -f -- "${dir}/npm.list"
-			_run_ctx "paquets npm globaux" "$(plural "${#npkgs[@]}" paquet) (meta/packages/npm.list)"
+			_run_ctx "paquets npm globaux" "$(plural "${#npkgs[@]}" paquet)"
 		fi
 	fi
 
@@ -520,7 +520,7 @@ _backup_packages_tools() {
 				printf '\n'
 				printf '%s\n' "${ckgs[@]}"
 			} >"${dir}/cargo.list" 2>/dev/null || rm -f -- "${dir}/cargo.list"
-			_run_ctx "outils cargo" "$(plural "${#ckgs[@]}" paquet) (meta/packages/cargo.list)"
+			_run_ctx "outils cargo" "$(plural "${#ckgs[@]}" paquet)"
 		fi
 	fi
 
@@ -937,7 +937,9 @@ backup_meta() {
 	fi
 	mkdir -p -- "${meta}"
 
-	log_info "sauvegarde des métadonnées système"
+	# Le lien d'accès (ssh ou point de montage) est rappelé ici : c'est par lui
+	# que cette partie est écrite, et il ne se déduit pas du chemin du snapshot.
+	_run_ctx "sauvegarde des métadonnées du système" "${DEST_TRANSPORT_DESC:-?}"
 
 	# fichiers système utiles
 	if [[ -f /etc/os-release ]]; then
