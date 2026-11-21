@@ -54,30 +54,12 @@ _rsync_flags_requested X || fail "-HXS demande X"
 CFG[RSYNC_ARGS_FULL]="-HAXS"
 _rsync_flags_requested A || fail "-HAXS demande A"
 
-# --- 2. relevé des paquets, avec des gestionnaires déterministes -----------
-mkdir -p -- "${TS}/fakebin"
-cat >"${TS}/fakebin/mise" <<'EOS'
-#!/usr/bin/env bash
-# mise ls --current : « outil version (état) source demandé »
-if [[ ${1:-} == ls ]]; then
-	printf 'rire 1.2.3\nzzz 0.9\n'
-	exit 0
-fi
-exit 0
-EOS
-cat >"${TS}/fakebin/npm" <<'EOS'
-#!/usr/bin/env bash
-if [[ ${1:-} == ls ]]; then
-	printf '/usr/lib\n├── alpha@1.0.0\n└── beta@2.1.0\n'
-	exit 0
-fi
-exit 0
-EOS
-chmod +x -- "${TS}/fakebin/mise" "${TS}/fakebin/npm"
-
-run_capture env PATH="${TS}/fakebin:${PATH}" \
-	"${BSNG_BIN}" --no-color --config "${CONF}" backup --only meta,specific
-assert_eq "0" "${RC}" "backup (meta + spécifique) avec gestionnaires simulés : ${OUTPUT}"
+# --- 2. relevé des paquets : nominatif, produit par le vrai run ------------
+# Le contenu déterministe (par compte, avec des faux gestionnaires) est couvert
+# par le cas 42 ; ici on vérifie l'intégration : le run écrit des fichiers
+# suffixés du compte, et plus les anciens noms sans suffixe.
+run_capture "${BSNG_BIN}" --no-color --config "${CONF}" backup --only meta,specific
+assert_eq "0" "${RC}" "backup (meta + spécifique) : ${OUTPUT}"
 
 snap=$(find "${DEST}" -mindepth 3 -maxdepth 3 -type d -path '*/snapshots/*' | sort | head -1)
 [[ -n ${snap} ]] || fail "aucun snapshot créé"
@@ -85,16 +67,17 @@ snap=$(find "${DEST}" -mindepth 3 -maxdepth 3 -type d -path '*/snapshots/*' | so
 # la ligne nomme l'emplacement exact du dossier des métadonnées
 assert_contains "${snap}/meta" "${OUTPUT}" "lien exact des métadonnées dans la sortie"
 
-mise_list="${snap}/meta/packages/mise.list"
-assert_exists "${mise_list}"
-assert_contains "mise install rire@1.2.3 zzz@0.9" "$(cat "${mise_list}")" \
-	"commande de reconstitution mise"
-assert_contains "rire@1.2.3" "$(cat "${mise_list}")" "version épinglée dans le relevé"
-
-npm_list="${snap}/meta/packages/npm.list"
-assert_exists "${npm_list}"
-assert_contains "npm install -g alpha@1.0.0 beta@2.1.0" "$(cat "${npm_list}")" \
-	"commande de reconstitution npm"
+me=$(id -un)
+assert_exists "${snap}/meta/packages/README"
+assert_missing "${snap}/meta/packages/mise.list"
+assert_missing "${snap}/meta/packages/npm.list"
+# Sur une machine sans gestionnaire hors pacman, aucun fichier n'est produit :
+# la forme est vérifiée quand il y en a un, sans exiger leur présence (la CI
+# n'a ni mise ni npm).
+for f in "${snap}/meta/packages/"*-"${me}".list; do
+	[[ -f ${f} ]] || continue
+	assert_contains "install" "$(sed -n '1,3p' "${f}")" "commande de reconstitution dans $(basename -- "${f}")"
+done
 
 assert_exists "${snap}/meta/packages/README"
 

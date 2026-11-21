@@ -83,6 +83,17 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Modifications
 
+- Le relevé des outils hors pacman est fait **par compte** : un fichier
+  `meta/packages/<outil>-<compte>.list` (`mise-mbanjieu.list`,
+  `npm-root.list`…) pour `mise`, `npm`, `cargo`, `rustup`, `pipx`, `pip` et
+  `flatpak`, avec la commande de reconstitution en tête. Chaque relevé est
+  exécuté **sous ce compte**, depuis son home, avec son `HOME`, son
+  `XDG_CONFIG_HOME` et un `PATH` qui inclut `~/.local/bin`, `~/.cargo/bin` et
+  les shims de mise. Auparavant il héritait de l'environnement du run : `mise`
+  remonte les parents du répertoire courant pour trouver
+  `.config/mise/config.toml`, donc il listait les outils de celui qui avait
+  lancé la sauvegarde — ou aucun, depuis un timer. `flatpak` passe aussi au
+  relevé par compte (son installation utilisateur est propre au compte).
 - En transport ssh, la bannière du serveur (le motd de PAM) n'apparaît plus sur
   la console. Elle est écrite sur la sortie d'erreur de chaque connexion : les
   transferts la déversaient dans le journal rsync (bruit inoffensif), et la

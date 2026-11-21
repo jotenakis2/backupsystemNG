@@ -459,109 +459,180 @@ _rsync_flags_note() {
 	return 0
 }
 
+# Comptes dont on relève les outils : root, puis chaque compte avec un shell de
+# connexion. Séparée pour que les tests puissent la doubler.
+_package_users() {
+	printf 'root\n'
+	local u
+	while IFS= read -r u; do
+		[[ -n ${u} && ${u} != root ]] || continue
+		printf '%s\n' "${u}"
+	done < <(system_users)
+}
+
+_user_home() {
+	local u=$1 h
+	h=$(getent passwd "${u}" 2>/dev/null | cut -d: -f6) || h=""
+	[[ -n ${h} && -d ${h} ]] || return 1
+	printf '%s\n' "${h}"
+}
+
+# Exécute une commande SOUS un compte, depuis son home, avec son HOME et son
+# XDG_CONFIG_HOME. C'est ce qui rend le relevé déterministe : sans cela, mise
+# lit le `.config/mise/config.toml` trouvé en remontant depuis le répertoire
+# courant — donc la configuration de celui qui a lancé la sauvegarde, pas celle
+# du compte inventorié.
+_pkg_as_user() {
+	local user=$1 home=$2
+	shift 2
+	local -a path_parts=(
+		"${home}/.local/bin" "${home}/.cargo/bin"
+		"${home}/.local/share/mise/shims" "${PATH}"
+	)
+	local path
+	path=$(IFS=:; printf '%s' "${path_parts[*]}")
+	if [[ ${user} == root ]] && ((EUID == 0)); then
+		(cd -- "${home}" 2>/dev/null && env HOME="${home}" XDG_CONFIG_HOME="${home}/.config" PATH="${path}" "$@")
+		return
+	fi
+	if [[ ${user} == "${USER:-}" ]]; then
+		(cd -- "${home}" 2>/dev/null && env HOME="${home}" XDG_CONFIG_HOME="${home}/.config" PATH="${path}" "$@")
+		return
+	fi
+	have_cmd runuser || return 1
+	(cd -- "${home}" 2>/dev/null && runuser -u "${user}" -- \
+		env HOME="${home}" XDG_CONFIG_HOME="${home}/.config" PATH="${path}" "$@")
+}
+
 # Relevé des paquets installés hors pacman, avec la commande exacte pour les
 # reconstituer. Les configurations de ces gestionnaires demandent « latest » :
 # elles ne gardent donc la trace d'aucune version. Ces fichiers sont la seule
 # trace de l'état réel, et ils portent la ligne de commande prête à copier.
 #
-# Un fichier par gestionnaire sous meta/packages/, plus un README qui dit dans
-# quel ordre s'y prendre. Chaque relevé est conditionné à la présence de l'outil :
-# une machine sans npm ne produit pas de fichier vide.
-_backup_packages_tools() {
-	local meta=$1
-	local dir="${meta}/packages"
-	mkdir -p -- "${dir}" 2>/dev/null || return 0
+# Un fichier PAR COMPTE ET PAR GESTIONNAIRE (`mise-mbanjieu.list`,
+# `npm-root.list`…) : chaque relevé est exécuté sous ce compte, depuis son home.
+# Un fichier par compte, plus un README qui dit dans quel ordre s'y prendre.
+_pkg_inventory_user() {
+	local dir=$1 user=$2 home=$3
+	local -a rows=()
 
 	# --- mise (couvre aussi les backends cargo:, go:, npm:, pipx:) -------------
-	if have_cmd mise; then
-		local -a pairs=()
-		mapfile -t pairs < <(mise ls --current 2>/dev/null | awk 'NF >= 2 && $2 !~ /^[[:space:]]*$/ {print $1 "@" $2}' | sort)
-		if ((${#pairs[@]} > 0)); then
-			{
-				printf '# mise — %s\n' "$(now_local)"
-				printf '# Reconstitution, réseau requis ; les outils cargo: et go: sont recompilés :\n'
-				printf '#   mise install %s\n' "${pairs[*]}"
-				printf '\n'
-				printf '%s\n' "${pairs[@]}"
-			} >"${dir}/mise.list" 2>/dev/null || rm -f -- "${dir}/mise.list"
-			_run_ctx "outils mise" "$(plural "${#pairs[@]}" outil)"
-		fi
+	local -a pairs=()
+	mapfile -t pairs < <(_pkg_as_user "${user}" "${home}" mise ls --current 2>/dev/null |
+		awk 'NF >= 2 && $2 !~ /^[[:space:]]*$/ {print $1 "@" $2}' | sort)
+	if ((${#pairs[@]} > 0)); then
+		{
+			printf '# mise (%s) — %s\n' "${user}" "$(now_local)"
+			printf '# Reconstitution, réseau requis ; les outils cargo: et go: sont recompilés :\n'
+			printf '#   mise install %s\n' "${pairs[*]}"
+			printf '\n'
+			printf '%s\n' "${pairs[@]}"
+		} >"${dir}/mise-${user}.list" 2>/dev/null || rm -f -- "${dir}/mise-${user}.list"
+		rows+=("outils mise (${user})" "$(plural "${#pairs[@]}" outil)")
 	fi
 
-	# --- npm global ------------------------------------------------------------
-	if have_cmd npm; then
-		local -a npkgs=()
-		mapfile -t npkgs < <(npm ls -g --depth=0 2>/dev/null \
-			| sed -n 's/^[^a-zA-Z]*\([^ ]*\)@\([0-9][^ ]*\)$/\1@\2/p' | sort -u)
-		if ((${#npkgs[@]} > 0)); then
-			{
-				printf '# npm global — %s\n' "$(now_local)"
-				printf '# Reconstitution :\n'
-				printf '#   npm install -g %s\n' "${npkgs[*]}"
-				printf '\n'
-				printf '%s\n' "${npkgs[@]}"
-			} >"${dir}/npm.list" 2>/dev/null || rm -f -- "${dir}/npm.list"
-			_run_ctx "paquets npm globaux" "$(plural "${#npkgs[@]}" paquet)"
-		fi
+	# --- npm global du compte --------------------------------------------------
+	local -a npkgs=()
+	mapfile -t npkgs < <(_pkg_as_user "${user}" "${home}" npm ls -g --depth=0 2>/dev/null |
+		sed -n 's/^[^a-zA-Z]*\([^ ]*\)@\([0-9][^ ]*\)$/\1@\2/p' | sort -u)
+	if ((${#npkgs[@]} > 0)); then
+		{
+			printf '# npm global (%s) — %s\n' "${user}" "$(now_local)"
+			printf '# Reconstitution :\n'
+			printf '#   npm install -g %s\n' "${npkgs[*]}"
+			printf '\n'
+			printf '%s\n' "${npkgs[@]}"
+		} >"${dir}/npm-${user}.list" 2>/dev/null || rm -f -- "${dir}/npm-${user}.list"
+		rows+=("paquets npm (${user})" "$(plural "${#npkgs[@]}" paquet)")
 	fi
 
 	# --- cargo hors mise -------------------------------------------------------
 	# « cargo install --list » ne cite que les paquets installés par cargo, donc
 	# ni les outils fournis par mise, ni les binaires déposés à la main.
-	if have_cmd cargo && [[ -d ${HOME}/.cargo/bin ]]; then
-		local -a ckgs=()
-		mapfile -t ckgs < <(cargo install --list 2>/dev/null \
-			| awk '/^[a-zA-Z0-9_-]+ v[0-9]/ {printf "%s@%s\n", $1, $2}' | sort -u)
-		if ((${#ckgs[@]} > 0)); then
-			{
-				printf '# cargo (hors mise) — %s\n' "$(now_local)"
-				printf '# Reconstitution, compilation locale comprise :\n'
-				printf '#   cargo install --locked %s\n' "${ckgs[*]}"
-				printf '\n'
-				printf '%s\n' "${ckgs[@]}"
-			} >"${dir}/cargo.list" 2>/dev/null || rm -f -- "${dir}/cargo.list"
-			_run_ctx "outils cargo" "$(plural "${#ckgs[@]}" paquet)"
-		fi
+	local -a ckgs=()
+	if [[ -d ${home}/.cargo/bin ]]; then
+		mapfile -t ckgs < <(_pkg_as_user "${user}" "${home}" cargo install --list 2>/dev/null |
+			awk '/^[a-zA-Z0-9_-]+ v[0-9]/ {printf "%s@%s\n", $1, $2}' | sort -u)
+	fi
+	if ((${#ckgs[@]} > 0)); then
+		{
+			printf '# cargo hors mise (%s) — %s\n' "${user}" "$(now_local)"
+			printf '# Reconstitution, compilation locale comprise :\n'
+			printf '#   cargo install --locked %s\n' "${ckgs[*]}"
+			printf '\n'
+			printf '%s\n' "${ckgs[@]}"
+		} >"${dir}/cargo-${user}.list" 2>/dev/null || rm -f -- "${dir}/cargo-${user}.list"
+		rows+=("outils cargo (${user})" "$(plural "${#ckgs[@]}" paquet)")
 	fi
 
 	# --- rustup (chaînes) ------------------------------------------------------
-	if have_cmd rustup; then
-		local -a chains=()
-		mapfile -t chains < <(rustup toolchain list 2>/dev/null | awk '{print $1}' | sort -u)
-		if ((${#chains[@]} > 0)); then
-			{
-				printf '# rustup — %s\n' "$(now_local)"
-				printf '# Reconstitution :\n'
-				printf '#   rustup toolchain install %s\n' "${chains[*]}"
-				printf '\n'
-				printf '%s\n' "${chains[@]}"
-			} >"${dir}/rustup.list" 2>/dev/null || rm -f -- "${dir}/rustup.list"
-		fi
+	local -a chains=()
+	mapfile -t chains < <(_pkg_as_user "${user}" "${home}" rustup toolchain list 2>/dev/null |
+		awk '{print $1}' | sort -u)
+	if ((${#chains[@]} > 0)); then
+		{
+			printf '# rustup (%s) — %s\n' "${user}" "$(now_local)"
+			printf '# Reconstitution :\n'
+			printf '#   rustup toolchain install %s\n' "${chains[*]}"
+			printf '\n'
+			printf '%s\n' "${chains[@]}"
+		} >"${dir}/rustup-${user}.list" 2>/dev/null || rm -f -- "${dir}/rustup-${user}.list"
 	fi
 
 	# --- pip / pipx, seulement s'ils portent quelque chose ---------------------
-	if have_cmd pipx; then
-		local -a px=()
-		mapfile -t px < <(pipx list --short 2>/dev/null | awk '{print $1}' | sort -u)
-		if ((${#px[@]} > 0)); then
-			printf '# pipx — %s\n#   pipx install %s\n\n%s\n' \
-				"$(now_local)" "${px[*]}" "$(printf '%s\n' "${px[@]}")" \
-				>"${dir}/pipx.list" 2>/dev/null || rm -f -- "${dir}/pipx.list"
-		fi
+	local -a px=()
+	mapfile -t px < <(_pkg_as_user "${user}" "${home}" pipx list --short 2>/dev/null |
+		awk '{print $1}' | sort -u)
+	if ((${#px[@]} > 0)); then
+		printf '# pipx (%s) — %s\n#   pipx install %s\n\n%s\n' \
+			"${user}" "$(now_local)" "${px[*]}" "$(printf '%s\n' "${px[@]}")" \
+			>"${dir}/pipx-${user}.list" 2>/dev/null || rm -f -- "${dir}/pipx-${user}.list"
 	fi
-	if have_cmd pip; then
-		local -a pp=()
-		mapfile -t pp < <(pip list --user --format=freeze 2>/dev/null | sort -u)
-		if ((${#pp[@]} > 0)); then
-			{
-				printf '# pip (utilisateur) — %s\n' "$(now_local)"
-				printf '# Reconstitution :\n'
-				printf '#   pip install --user %s\n' "${pp[*]}"
-				printf '\n'
-				printf '%s\n' "${pp[@]}"
-			} >"${dir}/pip.list" 2>/dev/null || rm -f -- "${dir}/pip.list"
-		fi
+	local -a pp=()
+	mapfile -t pp < <(_pkg_as_user "${user}" "${home}" pip list --user --format=freeze 2>/dev/null | sort -u)
+	if ((${#pp[@]} > 0)); then
+		{
+			printf '# pip utilisateur (%s) — %s\n' "${user}" "$(now_local)"
+			printf '# Reconstitution :\n'
+			printf '#   pip install --user %s\n' "${pp[*]}"
+			printf '\n'
+			printf '%s\n' "${pp[@]}"
+		} >"${dir}/pip-${user}.list" 2>/dev/null || rm -f -- "${dir}/pip-${user}.list"
 	fi
+
+	# --- flatpak : l'installation utilisateur est propre au compte --------------
+	local -a fps=()
+	mapfile -t fps < <(_pkg_as_user "${user}" "${home}" flatpak list --columns=application,version,origin,size 2>/dev/null)
+	if ((${#fps[@]} > 0)); then
+		{
+			printf '# flatpak (%s) — %s\n' "${user}" "$(now_local)"
+			printf '# Reconstitution : flatpak install <application>\n'
+			printf '\n'
+			printf '%s\n' "${fps[@]}"
+		} >"${dir}/flatpak-${user}.list" 2>/dev/null || rm -f -- "${dir}/flatpak-${user}.list"
+		rows+=("flatpak (${user})" "$(plural "${#fps[@]}" application)")
+	fi
+
+	# Les lignes sont affichées après coup : un relevé par compte peut être vide
+	# (compte sans outil) et ne doit alors rien dire.
+	local -i i
+	for ((i = 0; i < ${#rows[@]}; i += 2)); do
+		_run_ctx "${rows[i]}" "${rows[i + 1]}"
+	done
+	return 0
+}
+
+_backup_packages_tools() {
+	local meta=$1
+	local dir="${meta}/packages"
+	mkdir -p -- "${dir}" 2>/dev/null || return 0
+
+	local user home
+	while IFS= read -r user; do
+		[[ -n ${user} ]] || continue
+		home=$(_user_home "${user}") || continue
+		_pkg_inventory_user "${dir}" "${user}" "${home}"
+	done < <(_package_users)
 
 	# --- index ----------------------------------------------------------------
 	{
@@ -572,11 +643,20 @@ _backup_packages_tools() {
 		# l’apostrophe typographique est volontaire : c’est un message, pas du code
 		# shellcheck disable=SC1112
 		printf '  → archinstall / post-installNG les rejoue ; ce n’est pas le rôle de restore.\n\n'
-		local f
-		for f in mise npm cargo rustup pipx pip; do
-			[[ -f ${dir}/${f}.list ]] || continue
-			printf '%s.list : première ligne de commande du fichier = reconstitution.\n' "${f}"
-			sed -n '2,4p' "${dir}/${f}.list" | sed 's/^#  \?/    /'
+		printf 'Par compte : un fichier <outil>-<compte>.list (root, puis chaque compte\n'
+		printf 'avec un shell de connexion). Le relevé a été fait SOUS ce compte, depuis\n'
+		# apostrophe typographique volontaire : message, pas du code
+		# shellcheck disable=SC1112
+		printf 'son home : c’est son environnement, pas celui qui a lancé le run.\n\n'
+		local f base
+		for f in "${dir}"/*.list; do
+			[[ -f ${f} ]] || continue
+			base=$(basename -- "${f}")
+			case ${base} in
+			pacman-* | dpkg-* | rpm-*) continue ;;
+			esac
+			printf '%s : première ligne de commande = reconstitution.\n' "${base}"
+			sed -n '2,3p' "${f}" | sed 's/^#  \?/    /'
 			printf '\n'
 		done
 		printf 'Reproductibilité, du plus sûr au moins sûr :\n'
@@ -1009,9 +1089,8 @@ backup_meta() {
 		log_warn "distribution non reconnue (${distro:-?}) : liste de paquets ignorée"
 		;;
 	esac
-	if have_cmd flatpak; then
-		flatpak list --columns=application,version,origin,size >"${meta}/packages/flatpak.list" 2>/dev/null || true
-	fi
+	# flatpak est relevé par compte dans _pkg_inventory_user (installation
+	# utilisateur propre à chaque compte).
 
 # capacités de fichier (setcap) : NFS ne sait pas les stocker, l'archive les
 	# garde, et cette liste est rejouée par `restore` (restore_capabilities),

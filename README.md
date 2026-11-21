@@ -18,7 +18,10 @@ sauvegarde par snapshots (hardlinks).
   navigable, les fichiers inchangés ne sont stockés qu'une fois (hardlinks).
 - **Sauvegarde complète** (`/` ou un système monté ailleurs), **spécifique**
   (un ou plusieurs dossiers) et **des métadonnées du système** (crontabs,
-  paquets, services systemd, processus, disques, empreinte du run).
+  paquets, services systemd, processus, disques, empreinte du run). Le relevé
+  des outils hors pacman (`mise`, `npm`, `cargo`, `rustup`, `pipx`, `pip`,
+  `flatpak`) est fait **par compte** : un fichier `meta/packages/<outil>-<compte>.list`
+  avec la commande de reconstitution, exécuté sous ce compte depuis son home.
 - **Politique de rétention/élagage des snapshots** : `--keep-last`,
   `--keep-daily`, `--keep-weekly`, `--keep-monthly`.
 - **Restauration** d'un snapshot, d'une partie (`full`, `specific`, `meta`),
