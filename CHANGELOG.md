@@ -83,6 +83,13 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Modifications
 
+- Le bilan d'une partie compte les fichiers **écrits**, pas les lignes du
+  journal de progression : les ~17 lignes de statistiques de rsync (`--stats`)
+  étaient comptées comme des entrées, et le mot « entrées » laissait croire au
+  nombre d'entrées de la source (« 322 entrées » pour un run qui n'avait écrit
+  que quelques centaines de fichiers). Le compteur filtre les lignes de
+  transfert (`>f`), et une partie où tout était déjà lié annonce « aucun
+  fichier écrit ».
 - `meta/shell/<compte>.env` : PATH, `fpath` zsh et `ZDOTDIR` **effectifs** de
   chaque compte, capturés en lançant un `zsh -lic` sous ce compte (ses rc sont
   donc lus), borné à 10 s. `ZDOTDIR` est la position réelle des fichiers de

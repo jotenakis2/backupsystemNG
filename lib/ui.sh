@@ -357,7 +357,7 @@ ui_run_with_spinner() {
 		return
 	fi
 	local -i elapsed=0 rc=0 prev_t=-1 bytes shown_bytes=0 shown_rate=0 num_t=-1
-	# Compteur d'entrées : nombre de lignes écrites par rsync, relu localement.
+	# Compteur : fichiers écrits par rsync, relu localement depuis son journal.
 	local -i entries=0 shown_entries=0 shown_erate=0 ent_t=-1
 	local state
 	# Dernière durée affichée : la ligne n'est redessinée que lorsque le chrono
@@ -403,7 +403,7 @@ ui_run_with_spinner() {
 			shown_bytes=${bytes}
 			num_t=${elapsed}
 			if [[ -n ${PROGRESS_COUNT_FILE:-} && -r ${PROGRESS_COUNT_FILE} ]]; then
-				entries=$(wc -l <"${PROGRESS_COUNT_FILE}" 2>/dev/null) || entries=0
+				entries=$(rsync_written_files "${PROGRESS_COUNT_FILE}")
 				if ((ent_t >= 0 && elapsed > ent_t && entries >= shown_entries)); then
 					shown_erate=$(((entries - shown_entries) / (elapsed - ent_t)))
 				fi
@@ -424,9 +424,9 @@ ui_run_with_spinner() {
 			# ferme la ligne, il ne décale donc rien.
 			local count_cell="" flow_cell
 			if [[ -n ${PROGRESS_COUNT_FILE:-} ]]; then
-				local grp word="entrées"
+				local grp word="fichiers"
 				grp=$(_fmt_thousands "${shown_entries}")
-				((shown_entries == 1)) && word="entrée"
+				((shown_entries == 1)) && word="fichier"
 				# contenu laissé à sa longueur naturelle : la colonne est tenue par
 				# ui_pad, pas par des largeurs internes qui laissent des trous
 				# Le compteur commence à la même colonne que les valeurs du bloc de
@@ -437,7 +437,7 @@ ui_run_with_spinner() {
 			# Sur un terminal étroit, la courte garde les chiffres au lieu de tout perdre.
 			local flow_short=""
 			if ((shown_bytes == 0 && elapsed >= 5)); then
-				# rien ne circule : snapshot dédupliqué, seul le nombre d'entrées compte
+				# rien ne circule : snapshot dédupliqué, seul le nombre de fichiers compte
 				flow_cell=$(printf '%10s' "liens")
 				flow_short=${flow_cell}
 			else
@@ -496,7 +496,7 @@ ui_run_with_spinner() {
 			local pcount="" pflow grp
 			if [[ -n ${PROGRESS_COUNT_FILE:-} ]]; then
 				grp=$(_fmt_thousands "${shown_entries}")
-				pcount=$(printf '%s entrées · %s/s' "${grp}" "${shown_erate}")
+				pcount=$(printf '%s fichiers · %s/s' "${grp}" "${shown_erate}")
 			fi
 			if ((shown_bytes == 0 && elapsed >= 5)); then
 				pflow="liens"

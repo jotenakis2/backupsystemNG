@@ -124,9 +124,10 @@ _rsync_part() {
 	# Sans cette ligne, la disparition du spinner laisse la dernière ligne de
 	# contexte (« écriture par … ») comme seul repère : on ne sait plus si la
 	# partie est finie, ni en combien de temps.
-	local -i done_entries=0
+	local -i done_entries=0 have_count=0
 	if [[ -n ${PROGRESS_COUNT_FILE:-} && -r ${PROGRESS_COUNT_FILE} ]]; then
-		done_entries=$(wc -l <"${PROGRESS_COUNT_FILE}" 2>/dev/null) || done_entries=0
+		have_count=1
+		done_entries=$(rsync_written_files "${PROGRESS_COUNT_FILE}")
 	fi
 	# Octets réellement écrits pour CETTE partie : rsync les publie dans ses
 	# statistiques (« Literal data »). Les fichiers inchangés sont liés par
@@ -158,8 +159,14 @@ _rsync_part() {
 	fi
 
 	local bilan=""
-	if ((done_entries > 0)); then
-		bilan="$(printf '%s %s' "${done_entries}" "$( ((done_entries == 1)) && echo entrée || echo entrées)") · $(fmt_duration "${dt}")"
+	if ((have_count != 0)); then
+		if ((done_entries == 0)); then
+			# Rien écrit : run entièrement dédupliqué. Le dire vaut mieux que
+			# laisser croire à un transfert qui n'a rien compté.
+			bilan="aucun fichier écrit · $(fmt_duration "${dt}")"
+		else
+			bilan="$(plural "${done_entries}" "fichier écrit" "fichiers écrits") · $(fmt_duration "${dt}")"
+		fi
 	else
 		bilan="$(fmt_duration "${dt}")"
 	fi
@@ -884,7 +891,7 @@ backup_full() {
 	fi
 	_progress_count_enable "${id}-full"
 	if [[ -n ${PROGRESS_COUNT_FILE} ]]; then
-		args+=("--log-file=${PROGRESS_COUNT_FILE}" "--log-file-format=.")
+		args+=("--log-file=${PROGRESS_COUNT_FILE}" "--log-file-format=%i")
 	fi
 	local prc=0 tgt
 	tgt=$(dest_target "${dir}/full")
@@ -987,7 +994,7 @@ backup_specific() {
 		fi
 		_progress_count_enable "${id}-specific-${src}"
 		if [[ -n ${PROGRESS_COUNT_FILE} ]]; then
-			args+=("--log-file=${PROGRESS_COUNT_FILE}" "--log-file-format=.")
+			args+=("--log-file=${PROGRESS_COUNT_FILE}" "--log-file-format=%i")
 		fi
 		local prc=0 tgt
 		tgt=$(dest_target "${dest}")

@@ -629,8 +629,9 @@ exclusions, le calcul des empreintes, le relevé des capacités, la suppression
 d'un snapshot, l'archivage et la restauration.
 
 Et l'indicateur ne doit jamais mentir : un transfert dédupliqué ne circule
-presque pas en octets, il affiche donc le nombre d'entrées traitées ; quand les
-octets restent à zéro, la colonne débit le dit explicitement (« liens »).
+presque pas en octets, il affiche donc le nombre de fichiers écrits ; quand les
+octets restent à zéro, la colonne débit le dit explicitement (« liens »). Une
+partie où tout était déjà lié annonce « aucun fichier écrit ».
 
 ## Développement
 

@@ -324,6 +324,17 @@ run_cmd() {
 	return "${rc}"
 }
 
+# Fichiers réguliers écrits par rsync, d'après son journal de progression
+# (--log-file-format=%i : « >f+++++++++ »). Les lignes d'en-tête et de
+# statistiques sont des lignes complètes, pas des transferts : les compter
+# faisait afficher « 19 entrées » sur un transfert qui n'avait rien écrit.
+rsync_written_files() {
+	local file=$1 n
+	n=$(grep -c '] >f' -- "${file}" 2>/dev/null) || true
+	[[ ${n} =~ ^[0-9]+$ ]] || n=0
+	printf '%s\n' "${n}"
+}
+
 # --- garde-fous ------------------------------------------------------------
 
 require_root() {
