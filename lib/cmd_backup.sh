@@ -265,6 +265,7 @@ _backup_exclusions_report() {
 		} >"${out}" 2>/dev/null || return 0
 	fi
 	local sizes=""
+	local -i measured=0
 	# La mesure des tailles coûte un parcours complet des arbres écartés — un
 	# /home de 170 Go, sur le disque source, en concurrence avec rsync. Elle est
 	# donc optionnelle : par défaut on donne les noms, pas les volumes.
@@ -302,7 +303,9 @@ _backup_exclusions_report() {
 	if is_true "${CFG[EXCLUDE_SIZES]:-false}" && ((${#measurable[@]} > 0)); then
 		local -i dut=${CFG[EXCLUDE_DU_TIMEOUT]:-120}
 		# -x : ne pas traverser un autre système de fichiers monté sous l'arbre
-		if ! sizes=$(cd "${root}" 2>/dev/null && timeout "${dut}" du -skx -- "${measurable[@]}" 2>/dev/null | sort -rn); then
+		if sizes=$(cd "${root}" 2>/dev/null && timeout "${dut}" du -skx -- "${measurable[@]}" 2>/dev/null | sort -rn); then
+			measured=1
+		else
 			sizes=""
 			log_warn "relevé des tailles interrompu après ${dut}s : entrées listées sans taille"
 		fi
@@ -324,15 +327,15 @@ _backup_exclusions_report() {
 				printf '# %6s  %s\n' "${n}" "${m}"
 			done
 		fi
-		if [[ -n ${sizes} ]]; then
+		if ((measured)) && [[ -n ${sizes} ]]; then
 			printf '%s\n' "${sizes}" | awk -F'\t' '{ if ($1 >= 1024) printf "%10.1f MiB  %s\n", $1/1024, $2; else printf "%10d KiB  %s\n", $1, $2 }'
-		elif is_true "${CFG[EXCLUDE_SIZES]:-false}"; then
-			:
 		else
-			# mesure désactivée : on liste, sans colonne de taille
-			printf '%s\n' "${measurable[@]}" 2>/dev/null || true
+			# Pas de mesure (désactivée, interrompue, ou rien à mesurer) : on
+			# liste tout, sans colonne de taille — « non mesurés » n'aurait de
+			# sens que si quelque chose avait été mesuré.
+			printf '%s\n' "${hidden[@]}" 2>/dev/null || true
 		fi
-		if ((${#skipped[@]} > 0)); then
+		if ((measured)) && ((${#skipped[@]} > 0)); then
 			printf '%s\n' "--- non mesurés (instantanés ou sous-volumes) :"
 			printf '%s\n' "${skipped[@]}" | awk -F'\t' '{ printf "%10s  %s\n", "("$2")", $1 }'
 		fi
@@ -341,15 +344,23 @@ _backup_exclusions_report() {
 	local total_kib
 	total_kib=$(printf '%s\n' "${sizes}" | awk -F'\t' '{s += $1} END {print s + 0}')
 	local -a detail=()
-	if ((${#skipped[@]} > 0)); then
+	if ((measured)) && ((${#skipped[@]} > 0)); then
 		detail+=("$(plural "${#skipped[@]}" "entrée non mesurée" "entrées non mesurées")")
 	fi
 	# Une ligne de la grille : ce qui a été écarté en colonne 1, le compte en
 	# colonne 2. Le chemin du détail n'a pas sa place dans la ligne (il allonge
 	# la valeur pour une information constante) : il reste dans le journal,
 	# visible en --verbose.
-	_run_ctx "exclusions ${label}" \
-		"$(plural "${#hidden[@]}" "entrée écartée" "entrées écartées"), $(fmt_bytes "$((total_kib * 1024))")${detail[*]:+, ${detail[*]}}"
+	if ((measured)); then
+		_run_ctx "exclusions ${label}" \
+			"$(plural "${#hidden[@]}" "entrée écartée" "entrées écartées"), $(fmt_bytes "$((total_kib * 1024))")${detail[*]:+, ${detail[*]}}"
+	else
+		# Rien n'a été mesuré (EXCLUDE_SIZES=false, ou relevé interrompu) : ni
+		# « 0 B » ni « entrées non mesurées », qui laisseraient croire à une
+		# mesure. Le compte suffit ; les noms sont dans le fichier.
+		_run_ctx "exclusions ${label}" \
+			"$(plural "${#hidden[@]}" "entrée écartée" "entrées écartées")"
+	fi
 	log_debug "détail des exclusions : ${dir}/logs/exclusions.txt"
 	return 0
 }
@@ -672,6 +683,13 @@ backup_full() {
 	if ((${OPT_DRY_RUN:-0} == 0)); then
 		ui_run_with_spinner "relevé des exclusions (partie complète)" \
 			_backup_exclusions_report "${src}" "partie complète" "${dir}"
+		# Le relevé tourne dans un sous-shell (le suivi le lance en tâche de
+		# fond) : sa mise à jour d'EXCL_READ y est perdue. Sans ce point
+		# d'ancrage dans le père, le relevé suivant relisait tout le journal :
+		# la partie spécifique recomptait les exclusions de la partie complète,
+		# et du recevait des chemins absents de sa racine (relevé des tailles
+		# en échec).
+		EXCL_READ=$(wc -l <"${RSYNC_LOG}" 2>/dev/null) || EXCL_READ=0
 	fi
 }
 
@@ -768,6 +786,9 @@ backup_specific() {
 		if ((${OPT_DRY_RUN:-0} == 0)); then
 			ui_run_with_spinner "relevé des exclusions (partie spécifique)" \
 				_backup_exclusions_report "${src}" "partie spécifique" "${dir}"
+			# Même raison que pour la partie complète : le compteur de lignes
+			# lues doit être ancré dans le père, pas dans le sous-shell du suivi.
+			EXCL_READ=$(wc -l <"${RSYNC_LOG}" 2>/dev/null) || EXCL_READ=0
 		fi
 	done
 }

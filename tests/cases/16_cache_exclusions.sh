@@ -109,6 +109,26 @@ assert_contains "alice/app/GPUCache" "${excl}" "répertoire exclu listé"
 assert_contains "partie spécifique" "${excl}" "section de la partie spécifique"
 assert_contains "exclusions partie spécifique" "$(cat "${SNAPS}/${id}/logs/backup.log")" "résumé chiffré dans le journal"
 
+# --- sans EXCLUDE_SIZES, rien n'est mesuré : ni volume ni « non mesurées » --
+# « 0 B, 7 entrées non mesurées » laissait croire à une mesure ; par défaut la
+# ligne ne doit porter que le compte.
+excl_line=$(printf '%s\n' "${OUTPUT}" | grep 'exclusions partie spécifique' | head -1) || excl_line=""
+[[ -n ${excl_line} ]] || fail "résumé d'exclusions absent : ${OUTPUT}"
+if [[ ${excl_line} == *"0 B"* || ${excl_line} == *"non mesurée"* ]]; then
+	fail "EXCLUDE_SIZES=false : ni volume ni « non mesurée » : ${excl_line}"
+fi
+
+# --- EXCLUDE_SIZES=true : le volume suit le compte -------------------------
+bsng config set EXCLUDE_SIZES true >/dev/null
+run_capture bsng backup --only full,specific
+assert_eq "0" "${RC}" "backup avec EXCLUDE_SIZES"
+excl_line=$(printf '%s\n' "${OUTPUT}" | grep 'exclusions partie spécifique' | head -1) || excl_line=""
+case ${excl_line} in
+*"écartée, "* | *"écartées, "*) : ;;
+*) fail "EXCLUDE_SIZES=true : volume attendu après le compte : ${excl_line}" ;;
+esac
+bsng config set EXCLUDE_SIZES false >/dev/null
+
 # --- le reste est intact --------------------------------------------------
 assert_exists "${SPEC}/alice/.cargo/bin/cargo-nextest"
 assert_exists "${SPEC}/alice/projet/main.c"

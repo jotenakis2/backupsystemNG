@@ -83,6 +83,19 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Modifications
 
+- Le relevé des exclusions ne prétend plus mesurer quand rien n'est mesuré :
+  avec `EXCLUDE_SIZES=false` (le défaut), la ligne dit « N entrées écartées » et
+  rien de plus — plus de « 0 B » ni de « N entrées non mesurées », qui
+  laissaient croire à une mesure. Le fichier `logs/exclusions.txt` liste alors
+  tous les noms, sans section « non mesurés » (elle n'a de sens que si quelque
+  chose a été mesuré).
+- Le relevé de la partie spécifique ne relit plus celui de la partie complète :
+  il tourne dans un sous-shell (le suivi le lance en tâche de fond), donc sa
+  mise à jour du compteur de lignes lues était perdue et il repartait du début
+  du journal rsync. Il recomptait les exclusions de `full`, les recopiait dans
+  sa propre section du fichier, et passait à `du` des chemins absents de sa
+  racine — d'où le relevé de tailles en échec, donc « 0 B ». Le compteur est
+  désormais ancré dans le processus père après chaque relevé.
 - Taille apparente et données écrites. La « taille apparente » est maintenant la
   même dans les deux transports : `du --apparent-size` en local (il affichait
   les blocs alloués sous ce nom), « total size is » du rsync serveur en ssh. Le
