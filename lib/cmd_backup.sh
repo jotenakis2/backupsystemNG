@@ -1331,7 +1331,7 @@ backup_cleanup_failed() {
 	local id=$1
 	local dir
 	dir=$(snap_dir "${id}")
-	if [[ -d ${dir} && ${dir} == "${SNAP_ROOT}/"* ]]; then
+	if [[ ${dir} == "${SNAP_ROOT}/"* ]] && repo_dir_exists "snapshots/${id}"; then
 		local rc=0
 		ui_run_with_spinner "suppression du snapshot incomplet $(basename -- "${dir}")" \
 			dest_rm_tree "${dir}" || rc=$?
@@ -1427,11 +1427,22 @@ cmd_backup() {
 	BSNG_PROGRESS_LOCAL=${PROGRESS_FILE}
 
 	if ((dry == 0)); then
-		mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
-		chmod 700 -- "${DEST_META}" "${LOG_DIR}" "${DEST_REPO}" "${SNAP_ROOT}" 2>/dev/null || true
-		# le groupe doit pouvoir TRAVERSER jusqu'aux journaux : .backupsystem en
-		# 700 root bloquait l'accès même quand logs/ était en 2750
-		log_share "${DEST_META}" "${DEST_REPO}" "${SNAP_ROOT}" "${LOG_DIR}" "${LOG_DIR}"/*.log
+		if dest_is_remote; then
+			# En ssh, le dépôt appartient au serveur : ses dossiers se créent par le
+			# transport (rsync --mkpath, root côté serveur), pas par un mkdir sur un
+			# montage qui n'existe plus. Droits et groupe sont posés par le dépôt.
+			local d
+			for d in "${DEST_META}" "${LOG_DIR}" "${SNAP_ROOT}"; do
+				repo_mkdir "${d}" 700 ||
+					die "${EX_BACKUP}" "dossier du dépôt impossible : $(dest_path "${d}")"
+			done
+		else
+			mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
+			chmod 700 -- "${DEST_META}" "${LOG_DIR}" "${DEST_REPO}" "${SNAP_ROOT}" 2>/dev/null || true
+			# le groupe doit pouvoir TRAVERSER jusqu'aux journaux : .backupsystem en
+			# 700 root bloquait l'accès même quand logs/ était en 2750
+			log_share "${DEST_META}" "${DEST_REPO}" "${SNAP_ROOT}" "${LOG_DIR}" "${LOG_DIR}"/*.log
+		fi
 		: >>"${RSYNC_LOG}" 2>/dev/null || true
 		log_open "${BSNG_LOG_LOCAL}" noshare
 	fi
@@ -1457,10 +1468,12 @@ cmd_backup() {
 		snap_clean_incomplete
 	fi
 
-	if [[ -e ${dir} ]]; then
+	if repo_dir_exists "snapshots/${id}"; then
 		die "${EX_BACKUP}" "le snapshot ${id} existe déjà."
 	fi
-	if ((dry == 0)); then
+	if ((dry == 0)) && ! dest_is_remote; then
+		# En ssh le transfert crée lui-même la destination ; ce dossier ne sert
+		# qu'au repli local des exclusions quand le répertoire de run manque.
 		mkdir -p -- "${dir}/logs"
 	fi
 

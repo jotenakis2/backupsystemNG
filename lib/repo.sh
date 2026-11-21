@@ -135,6 +135,31 @@ repo_file_exists() {
 # Dépose un fichier local dans le dépôt. $3 = mode final (600 par défaut).
 # Le groupe de logs est appliqué quand LOG_GROUP est défini : les journaux et
 # manifestes sont lisibles par ce groupe, jamais les données.
+# Crée un répertoire DU DÉPÔT (chemin relatif, ou absolu sous la destination).
+# Local : mkdir + mode. SSH : le serveur n'a pas à recevoir une nouvelle règle
+# sudo — rsync crée les parents manquants (--mkpath) et pose le mode demandé,
+# exactement comme pour un fichier.
+repo_mkdir() {
+	local rel=$1 mode=${2:-700}
+	local target
+	target=$(repo_rel "${rel}") || return 1
+	if ! dest_is_remote; then
+		mkdir -p -- "${target}" || return 1
+		chmod "${mode}" -- "${target}" 2>/dev/null || true
+		if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+			log_share "${target}"
+		fi
+		return 0
+	fi
+	local tmp rc=0
+	tmp=$(mktemp -d) || return 1
+	chmod "${mode}" -- "${tmp}" 2>/dev/null || true
+	rsync -a --mkpath "--chmod=D${mode}" --rsync-path="$(dest_rsync_path)" \
+		-e "$(dest_ssh_cmd)" -- "${tmp}/" "$(dest_target "${target}")/" 2>/dev/null || rc=$?
+	rm -rf -- "${tmp}"
+	return "${rc}"
+}
+
 repo_put() {
 	local src=$1 rel=$2 mode=${3:-600}
 	[[ -f ${src} ]] || return 1
