@@ -1336,7 +1336,7 @@ backup_meta() {
 # Calcule checksums.sha256 à la racine du snapshot (chemins relatifs, triés).
 # Coût : lecture complète du snapshot. À la demande (CHECKSUMS ou --checksums).
 backup_checksums() {
-	local id=$1 dir tmp
+	local id=$1 mode=${2:-full} dir tmp
 	if dest_is_remote; then
 		# Calculer les empreintes demande de LIRE tous les fichiers : en ssh cela
 		# voudrait dire rapatrier le snapshot entier. Refus nommé plutôt que
@@ -1345,12 +1345,21 @@ backup_checksums() {
 	fi
 	dir=$(snap_dir "${id}")
 	tmp="${dir}/.checksums.$$.tmp"
-	log_info "calcul des empreintes SHA-256 du snapshot (lecture complète)"
+	local -i sample=${BSNG_CHECKSUM_SAMPLE:-100}
+	case ${mode} in
+	random) log_info "calcul des empreintes SHA-256 d'un ÉCHANTILLON de ${sample} fichiers (CHECKSUMS=random)" ;;
+	*) log_info "calcul des empreintes SHA-256 du snapshot (lecture complète)" ;;
+	esac
 	if ! ui_run_with_spinner "empreintes SHA-256 du snapshot" bash -c '
 		cd "$1" || exit 1
-		find . -type f ! -name "checksums.sha256" ! -name ".checksums.*.tmp" -print0 |
-			sort -z | xargs -0 -r sha256sum
-	' _ "${dir}" >"${tmp}"; then
+		if [[ ${2:-full} == random ]]; then
+			find . -type f ! -name "checksums.sha256" ! -name ".checksums.*.tmp" -print0 |
+				shuf -z -n "${3:-100}" | sort -z | xargs -0 -r sha256sum
+		else
+			find . -type f ! -name "checksums.sha256" ! -name ".checksums.*.tmp" -print0 |
+				sort -z | xargs -0 -r sha256sum
+		fi
+	' _ "${dir}" "${mode}" "${sample}" >"${tmp}"; then
 		rm -f -- "${tmp}"
 		log_warn "échec du calcul des empreintes"
 		return 1
@@ -1358,7 +1367,11 @@ backup_checksums() {
 	mv -f -- "${tmp}" "${dir}/checksums.sha256"
 	local count
 	count=$(wc -l <"${dir}/checksums.sha256" | tr -d ' ')
-	_run_ctx "empreintes SHA-256" "$(plural "${count}" fichier)"
+	if [[ ${mode} == random ]]; then
+		_run_ctx "empreintes SHA-256" "$(plural "${count}" fichier) (échantillon)"
+	else
+		_run_ctx "empreintes SHA-256" "$(plural "${count}" fichier)"
+	fi
 	return 0
 }
 
@@ -1599,11 +1612,17 @@ cmd_backup() {
 		return "${EX_OK}"
 	fi
 
-	# empreintes facultatives (opt-in : lit tout le snapshot)
+	# Empreintes : false | random | full. --checksums force « full » pour CE run.
+	# « random » enregistre un échantillon : moins cher sur un gros snapshot, mais
+	# il ne couvre qu'une partie des fichiers — le manifeste dit lequel des deux.
 	local checksums="no"
-	if ((rc == 0)) && { ((${OPT_CHECKSUMS:-0} != 0)) || is_true "${CFG[CHECKSUMS]:-false}"; }; then
-		checksums="yes"
-		backup_checksums "${id}" || {
+	local ck_mode=${CFG[CHECKSUMS]:-false}
+	if ((${OPT_CHECKSUMS:-0} != 0)); then
+		ck_mode=full
+	fi
+	if ((rc == 0)) && [[ ${ck_mode} != "false" ]]; then
+		checksums=${ck_mode}
+		backup_checksums "${id}" "${ck_mode}" || {
 			rc=$?
 			checksums="failed"
 		}

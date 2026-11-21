@@ -55,6 +55,27 @@ cmd_verify() {
 	local -i used_checksums=0
 	local -i claimed=0
 
+	# verify = INTÉGRITÉ. La référence est checksums.sha256, écrite au backup.
+	# Sans elle il n'y a rien à comparer : refus net, avec les deux remèdes —
+	# un repli silencieux sur la lisibilité donnerait un « vérifié » qui ne parle
+	# pas de la même chose. --health est le contrôle léger, et il le dit.
+	if ((${OPT_CHECKSUMS:-0} != 0)); then
+		die "${EX_USAGE}" "verify n'accepte plus --checksums : c'est son comportement par défaut. Utiliser --health pour le contrôle de lisibilité."
+	fi
+	local -i use_checksums=0
+	if ((${OPT_HEALTH:-0} == 0)); then
+		if dest_is_remote; then
+			if repo_file_exists "snapshots/${id}/checksums.sha256"; then
+				use_checksums=1
+			fi
+		elif [[ -f ${sumfile} ]]; then
+			use_checksums=1
+		fi
+		if ((use_checksums == 0)); then
+			die "${EX_PREFLIGHT}" "le snapshot ${id} n'a pas d'empreintes : son intégrité ne peut pas être vérifiée. « backup --checksums » pour en produire, ou « verify --health » pour un contrôle de lisibilité (structure et lecture seule)."
+		fi
+	fi
+
 	if dest_is_remote; then
 		# Transport ssh : les fichiers du snapshot ne sont pas lisibles ici. On
 		# choisit l'échantillon sur la LISTE du dépôt (avec les tailles), on ne
@@ -71,7 +92,7 @@ cmd_verify() {
 		local -i cap_file=8388608 cap_total=33554432 pulled=0 total=0
 		local picked
 		picked=$(mktemp)
-		if ((${OPT_CHECKSUMS:-0} != 0)); then
+		if ((use_checksums != 0)); then
 			if ! repo_file_exists "snapshots/${id}/checksums.sha256"; then
 				rm -f -- "${picked}"
 				die "${EX_PREFLIGHT}" "le snapshot ${id} n'a pas d'empreintes : relancer 'backup --checksums' pour en produire."
@@ -164,7 +185,7 @@ cmd_verify() {
 			fi
 		fi
 		rm -f -- "${picked}"
-	elif ((${OPT_CHECKSUMS:-0} != 0)); then
+	elif ((use_checksums != 0)); then
 		if [[ ! -f ${sumfile} ]]; then
 			die "${EX_PREFLIGHT}" "le snapshot ${id} n'a pas d'empreintes : relancer 'backup --checksums' pour en produire."
 		fi
@@ -223,7 +244,7 @@ cmd_verify() {
 			fi
 		done
 		if [[ -f ${sumfile} ]]; then
-			log_info "des empreintes sont disponibles : relancer avec --checksums pour un contrôle complet."
+			log_info "empreintes ignorées (--no-checksums) : contrôle de lisibilité seulement."
 		fi
 	fi
 
@@ -232,10 +253,24 @@ cmd_verify() {
 	if ((failed == 0 && ${#problems[@]} == 0)); then
 		ok=1
 	fi
+	# Le mode est nommé dans les deux sorties : un rapport qui dit « vérifié »
+	# sans dire de quoi est exactement le flou qu'on supprime.
+	local mode_name
+	if ((used_checksums == 1)); then
+		local ck_m
+		ck_m=$(snap_manifest_get "${id}" CHECKSUMS 2>/dev/null) || ck_m=""
+		if [[ ${ck_m} == random ]]; then
+			mode_name="checksums-random"
+		else
+			mode_name="checksums-full"
+		fi
+	else
+		mode_name="health"
+	fi
 
 	if ((${OPT_JSON:-0} != 0)); then
-		printf '{"snapshot":"%s","status":"%s","checksums":%s,"checked":%s,"failed":%s,"ok":%s,"problems":[' \
-			"$(json_escape "${id}")" "$(json_escape "${status}")" \
+		printf '{"snapshot":"%s","status":"%s","mode":"%s","checksums":%s,"checked":%s,"failed":%s,"ok":%s,"problems":[' \
+			"$(json_escape "${id}")" "$(json_escape "${status}")" "$(json_escape "${mode_name}")" \
 			"$([[ ${used_checksums} == 1 ]] && printf true || printf false)" \
 			"${checked}" "${failed}" "$([[ ${ok} == 1 ]] && printf true || printf false)"
 		local first=1 problem
@@ -249,11 +284,11 @@ cmd_verify() {
 		ui_kv "snapshot" "${id}"
 		ui_kv "statut" "${status}"
 		ui_kv "fichiers (manifeste)" "${files}"
-		if ((used_checksums == 1)); then
-			ui_kv "contrôle" "$(plural "${checked}" empreinte) SHA-256"
-		else
-			ui_kv "contrôle" "$(plural "${checked}" "fichier lu" "fichiers lus") (échantillon)"
-		fi
+		case ${mode_name} in
+		checksums-full) ui_kv "contrôle" "$(plural "${checked}" empreinte) SHA-256 (tous les fichiers enregistrés)" ;;
+		checksums-random) ui_kv "contrôle" "$(plural "${checked}" empreinte) SHA-256 d'un échantillon (couverture partielle)" ;;
+		*) ui_kv "contrôle" "structure + lisibilité, $(plural "${checked}" "fichier lu" "fichiers lus") (--health)" ;;
+		esac
 		ui_kv "échecs" "${failed}"
 		if ((${#problems[@]} > 0)); then
 			local problem

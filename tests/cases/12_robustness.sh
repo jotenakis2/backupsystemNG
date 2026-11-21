@@ -58,9 +58,9 @@ assert_eq "0" "${RC}" "backup après interruption"
 assert_missing "${SNAPS}/2020-01-01T00-00-00Z"
 
 # --- échantillonnage ------------------------------------------------------
-run_capture bsng verify --sample abc
+run_capture bsng verify --health --sample abc
 assert_eq "2" "${RC}" "sample non numérique => usage"
-run_capture bsng verify --sample 0
+run_capture bsng verify --health --sample 0
 assert_eq "0" "${RC}" "sample 0 = tout"
 
 # --- doctor sur une destination absente : code 4 -------------------------

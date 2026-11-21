@@ -88,7 +88,8 @@ config_key_type() {
 	case ${key} in
 	DEST_TRANSPORT) printf 'local | mountpoint | ssh' ;;
 	UI_TAG_STYLE) printf 'plain | bracket' ;;
-	ATTR_FAILURES_FATAL | BACKUP_FULL | BACKUP_METADATA | CHECKSUMS | EXCLUDE_BUILD_DIRS | EXCLUDE_SIZES | LOG_EXCLUSIONS | SELINUX_RELABEL | REQUIRE_MOUNTPOINT)
+	CHECKSUMS) printf 'false | random | full' ;;
+	ATTR_FAILURES_FATAL | BACKUP_FULL | BACKUP_METADATA | EXCLUDE_BUILD_DIRS | EXCLUDE_SIZES | LOG_EXCLUSIONS | SELINUX_RELABEL | REQUIRE_MOUNTPOINT)
 		printf 'true | false'
 		;;
 	NICENESS) printf 'entier 0-19' ;;
@@ -389,7 +390,16 @@ config_validate() {
 		errs+=("${key} doit être un chemin absolu : ${value}")
 	fi
 
-	for key in ATTR_FAILURES_FATAL BACKUP_FULL BACKUP_METADATA CHECKSUMS SELINUX_RELABEL; do
+	# CHECKSUMS n'est pas un booléen : false | random | full. « true » reste
+	# accepté et vaut full (configuration antérieure).
+	case ${CFG[CHECKSUMS]:-false} in
+	false | non | no | n | 0) CFG[CHECKSUMS]=false ;;
+	random | partiel | partial) CFG[CHECKSUMS]=random ;;
+	full | true | oui | yes | y | 1) CFG[CHECKSUMS]=full ;;
+	*) errs+=("CHECKSUMS doit valoir false, random ou full : ${CFG[CHECKSUMS]:-}") ;;
+	esac
+
+	for key in ATTR_FAILURES_FATAL BACKUP_FULL BACKUP_METADATA SELINUX_RELABEL; do
 		value=${CFG[${key}]:-}
 		if ! is_true "${value}" && ! [[ ${value,,} == "false" || ${value,,} == "non" || ${value,,} == "n" || ${value,,} == "no" || ${value,,} == "off" || ${value} == 0 ]]; then
 			errs+=("${key} doit être vrai ou faux : ${value}")

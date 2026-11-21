@@ -54,8 +54,8 @@ if command -v jq >/dev/null 2>&1; then
 	assert_eq "0" "${RC}" "list --json"
 	printf '%s' "${OUTPUT}" | jq -e . >/dev/null || fail "list --json n'est pas du JSON valide"
 
-	run_capture bsng verify --json
-	assert_eq "0" "${RC}" "verify --json"
+	run_capture bsng verify --health --json
+	assert_eq "0" "${RC}" "verify --health --json"
 	printf '%s' "${OUTPUT}" | jq -e . >/dev/null || fail "verify --json n'est pas du JSON valide"
 
 	run_capture bsng doctor --json

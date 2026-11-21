@@ -60,6 +60,7 @@ parse_args() {
 	OPT_NO_SYSTEMCTL=0
 	OPT_UNIT_DIR=${BSNG_UNIT_DIR:-/etc/systemd/system}
 	OPT_CHECKSUMS=0
+	OPT_HEALTH=0
 	OPT_SAMPLE_ARG=""
 	OPT_ASCII=0
 
@@ -204,6 +205,12 @@ parse_args() {
 			;;
 		--checksums)
 			OPT_CHECKSUMS=1
+			shift
+			;;
+		--health)
+			# verify : contrôle de lisibilité seulement (structure + lecture).
+			# Le nom dit ce qu'il fait ; l'intégrité est le mode par défaut.
+			OPT_HEALTH=1
 			shift
 			;;
 		--sample=*)

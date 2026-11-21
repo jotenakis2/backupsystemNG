@@ -153,7 +153,7 @@ assert_contains "STATUT" "${OUTPUT}" "la liste montre les snapshots du serveur"
 run_capture bsng -c "${CONF}" list --json
 assert_eq "0" "${RC}" "liste JSON : ${OUTPUT}"
 
-run_capture bsng -c "${CONF}" verify --snapshot latest --sample 5
+run_capture bsng -c "${CONF}" verify --snapshot latest --health --sample 5
 assert_eq "0" "${RC}" "vérification par le transport : ${OUTPUT}"
 
 rm -rf -- "${TS}/restore"
