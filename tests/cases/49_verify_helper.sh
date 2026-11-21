@@ -61,6 +61,14 @@ run_capture helper record "${SEQ}" --sample 7
 assert_eq "0" "${RC}" "record --sample : ${OUTPUT}"
 assert_contains "CHECKED=7" "${OUTPUT}" "sept fichiers seulement"
 
+# --- --budget : le coût est borné par les OCTETS, pas par le nombre ---------
+GROS="${ROOT}/hote/snapshots/2026-01-04T00-00-00+0000"
+mkdir -p -- "${GROS}/full"
+for i in $(seq 1 12); do dd if=/dev/zero of="${GROS}/full/g${i}" bs=1M count=1 status=none; done
+run_capture helper record "${GROS}" --budget 5000000
+assert_eq "0" "${RC}" "record --budget : ${OUTPUT}"
+assert_contains "CHECKED=4" "${OUTPUT}" "budget 5 Mo = quatre fichiers de 1 Mo"
+
 # --- refus ---------------------------------------------------------------
 run_capture helper check "${TS}"
 assert_eq "4" "${RC}" "hors de la racine => 4 : ${OUTPUT}"

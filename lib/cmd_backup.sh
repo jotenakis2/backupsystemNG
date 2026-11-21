@@ -1333,18 +1333,52 @@ backup_meta() {
 	return 0
 }
 
+# Calcule les empreintes d'un snapshot.
+#   <dir> <mode:full|random> <budget en octets>
+# en mode random : tirage au hasard jusqu'à épuisement du BUDGET, avec un
+# plafond par fichier — le coût ne dépend ni de la taille du snapshot ni de ce
+# que le hasard tire. Boucle bash plutôt qu'awk : pas de question de portabilité
+# sur printf "%s\0" selon l'implémentation (mawk en Debian, gawk ailleurs).
+_checksums_compute() {
+	local dir=$1 mode=$2
+	local -i budget=${3:-0} cap=33554432 total=0 size=0
+	cd -- "${dir}" || return 1
+	if [[ ${mode} == random ]]; then
+		local path
+		{
+			while IFS=$'\t' read -r -d '' size path; do
+				((size > cap)) && continue
+				((total + size > budget)) && break
+				printf '%s\0' "${path}"
+				total=$((total + size))
+			done < <(find . -type f ! -name 'checksums.sha256' ! -name '.checksums.*.tmp' \
+				-printf '%s\t%p\0' | shuf -z)
+		} | sort -z | xargs -0 -r sha256sum
+		return
+	fi
+	find . -type f ! -name 'checksums.sha256' ! -name '.checksums.*.tmp' -print0 |
+		sort -z | xargs -0 -r sha256sum
+}
+
 # Calcule checksums.sha256 à la racine du snapshot (chemins relatifs, triés).
 # Coût : lecture complète du snapshot. À la demande (CHECKSUMS ou --checksums).
 backup_checksums() {
 	local id=$1 mode=${2:-full} dir tmp
-	local -i sample=${BSNG_CHECKSUM_SAMPLE:-100}
+	# Budget d'octets pour l'échantillon : le coût ne dépend ni de la taille du
+	# snapshot ni de ce que le hasard tire. 0 = tout lire, donc « full ».
+	local -i budget=0
+	if mode_is_random=${2:-full}; [[ ${mode} == random ]]; then
+		budget=$(parse_bytes "${CFG[CHECKSUM_SAMPLE]:-512M}") || budget=0
+		((budget == 0)) && mode=full
+	fi
+	unset -v mode_is_random
 	if dest_is_remote; then
 		# En ssh, le calcul tourne SUR le serveur (bsng-verify) : la lecture se fait
 		# sur son disque, aucune donnée ne remonte. Sans l'assistant, on refuse en
 		# le nommant — un snapshot sans empreintes doit se savoir.
 		dir=$(snap_dir "${id}")
 		local -a extra=()
-		[[ ${mode} == random ]] && extra=(--sample "${sample}")
+		[[ ${mode} == random ]] && extra=(--budget "${budget}")
 		local hout hrc=0
 		hout=$(dest_verify_helper record "$(dest_path "${dir}")" "${extra[@]}" 2>&1) || hrc=$?
 		if ((hrc != 0)) || [[ ${hout} != *CHECKED=* ]]; then
@@ -1362,20 +1396,12 @@ backup_checksums() {
 	dir=$(snap_dir "${id}")
 	tmp="${dir}/.checksums.$$.tmp"
 	case ${mode} in
-	random) log_info "calcul des empreintes SHA-256 d'un ÉCHANTILLON de ${sample} fichiers (CHECKSUMS=random)" ;;
+	random) log_info "calcul des empreintes SHA-256 d'un échantillon limité à $(fmt_bytes "${budget}") (CHECKSUMS=random)" ;;
 	*) log_info "calcul des empreintes SHA-256 du snapshot (lecture complète)" ;;
 	esac
-	if ! ui_run_with_spinner "empreintes SHA-256 du snapshot" bash -c '
-		cd "$1" || exit 1
-		if [[ ${2:-full} == random ]]; then
-			find . -type f ! -name "checksums.sha256" ! -name ".checksums.*.tmp" -print0 |
-				shuf -z -n "${3:-100}" | sort -z | xargs -0 -r sha256sum
-		else
-			find . -type f ! -name "checksums.sha256" ! -name ".checksums.*.tmp" -print0 |
-				sort -z | xargs -0 -r sha256sum
-		fi
-	' _ "${dir}" "${mode}" "${sample}" >"${tmp}"; then
-		rm -f -- "${tmp}"
+	if ! ui_run_with_spinner "empreintes SHA-256 du snapshot" \
+		_checksums_compute "${dir}" "${mode}" "${budget}" >"${tmp}"; then
+	rm -f -- "${tmp}"
 		log_warn "échec du calcul des empreintes"
 		return 1
 	fi

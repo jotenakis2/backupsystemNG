@@ -18,6 +18,7 @@ ATTR_FAILURES_FATAL
 BACKUP_FULL
 BACKUP_METADATA
 CAP_ROOTS
+CHECKSUM_SAMPLE
 CHECKSUMS
 DESTINATION
 DEST_TRANSPORT
@@ -94,6 +95,7 @@ config_key_type() {
 		;;
 	NICENESS) printf 'entier 0-19' ;;
 	MIN_FREE) printf 'auto | 10GiB | 500M | 1024' ;;
+	CHECKSUM_SAMPLE) printf 'taille : 512M | 5G | 0 (tout)' ;;
 	IONICE_ARGS) printf '"" | -c2 -n7 | -c3' ;;
 	SSH_RSYNC_PATH) printf 'commande distante, ex. sudo /usr/bin/rsync' ;;
 	KEEP_LAST | KEEP_DAILY | KEEP_WEEKLY | KEEP_MONTHLY | EXCLUDE_DU_TIMEOUT) printf 'entier' ;;
@@ -163,6 +165,10 @@ config_defaults() {
 	CFG[BACKUP_FULL]="true"
 	CFG[BACKUP_METADATA]="true"
 	CFG[CHECKSUMS]="false"
+	# Volume lu par CHECKSUMS=random : un BUDGET d'octets, pas un nombre de
+	# fichiers — le coût ne dépend alors ni de la taille du snapshot ni de ce que
+	# le hasard tire. 0 = tout lire (équivaut à full).
+	CFG[CHECKSUM_SAMPLE]="512M"
 	# true : un refus de propriété (chown/chgrp) rend le snapshot inutilisable
 	# et le run échoue. « Cohérent au mieux » ne restaure pas les droits.
 	CFG[ATTR_FAILURES_FATAL]="true"
@@ -388,6 +394,10 @@ config_validate() {
 	value=${CFG[${key}]:-}
 	if ! is_abs "${value}"; then
 		errs+=("${key} doit être un chemin absolu : ${value}")
+	fi
+
+	if ! parse_bytes "${CFG[CHECKSUM_SAMPLE]:-512M}" >/dev/null 2>&1; then
+		errs+=("CHECKSUM_SAMPLE n'est pas une taille lisible : ${CFG[CHECKSUM_SAMPLE]:-}")
 	fi
 
 	# CHECKSUMS n'est pas un booléen : false | random | full. « true » reste

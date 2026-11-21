@@ -8,6 +8,37 @@
 #   2. contenu : empreintes SHA-256 si le snapshot en contient, sinon lecture
 #      d'un échantillon (détecte les erreurs d'E/S et les fichiers illisibles).
 
+# Volume couvert par les empreintes enregistrées : somme des tailles des
+# fichiers listés dans checksums.sha256, croisée avec la liste du dépôt (un seul
+# appel, quel que soit le transport). Sert à annoncer la part réellement
+# contrôlée quand l'échantillon est partiel.
+_verify_covered_bytes() {
+	local id=$1
+	local sumf listing
+	sumf=$(mktemp) || return 1
+	if ! repo_get "snapshots/${id}/checksums.sha256" "${sumf}" 2>/dev/null; then
+		rm -f -- "${sumf}"
+		return 1
+	fi
+	listing=$(repo_list_files "snapshots/${id}" 2>/dev/null) || listing=""
+	if [[ -z ${listing} ]]; then
+		rm -f -- "${sumf}"
+		return 1
+	fi
+	printf '%s\n' "${listing}" | awk -F'\t' -v sumf="${sumf}" '
+		BEGIN {
+			while ((getline l < sumf) > 0) {
+				# « <hash>  <chemin> » : le chemin commence à la 67e colonne
+				sub(/^[0-9a-f]+  /, "", l)
+				want[l] = 1
+			}
+			close(sumf)
+		}
+		{ if ($2 in want) s += $1 }
+		END { printf "%d\n", s + 0 }'
+	rm -f -- "${sumf}"
+}
+
 cmd_verify() {
 	ctx_load
 	dest_verify_identity
@@ -256,7 +287,21 @@ cmd_verify() {
 		ui_kv "fichiers (manifeste)" "${files}"
 		case ${mode_name} in
 		checksums-full) ui_kv "contrôle" "$(plural "${checked}" empreinte) SHA-256 (tous les fichiers enregistrés)" ;;
-		checksums-random) ui_kv "contrôle" "$(plural "${checked}" empreinte) SHA-256 d'un échantillon (couverture partielle)" ;;
+		checksums-random)
+			# Un échantillon n'est pas « presque complet » : on dit le volume
+			# couvert et sa part du snapshot, plutôt que de laisser croire.
+			local cov=0 tot=0 pct=""
+			tot=$(snap_manifest_get "${id}" SIZE_BYTES 2>/dev/null) || tot=0
+			[[ ${tot} =~ ^[0-9]+$ ]] || tot=0
+			cov=$(_verify_covered_bytes "${id}")
+			[[ ${cov} =~ ^[0-9]+$ ]] || cov=0
+			if ((tot > 0)); then
+				pct=$(awk -v c="${cov}" -v t="${tot}" 'BEGIN { printf "%.1f", (100 * c / t) }')
+				ui_kv "contrôle" "$(plural "${checked}" empreinte) SHA-256 — $(fmt_bytes "${cov}") sur $(fmt_bytes "${tot}") (${pct} %)"
+			else
+				ui_kv "contrôle" "$(plural "${checked}" empreinte) SHA-256 d'un échantillon ($(fmt_bytes "${cov}"))"
+			fi
+			;;
 		*) ui_kv "contrôle" "structure + lisibilité, $(plural "${checked}" "fichier lu" "fichiers lus") (--health)" ;;
 		esac
 		ui_kv "échecs" "${failed}"

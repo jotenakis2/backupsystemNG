@@ -532,8 +532,14 @@ sudo backupsystem verify --snapshot 2026-11-09T03-00-00+0100 --json
 ```
 
 Fingerprints are controlled by `CHECKSUMS`: `false` (default), `random`
-(a 100-file sample; verify reports the partial coverage), `full` (every file).
-`backup --checksums` forces `full` for one run.
+(a byte-budgeted sample), `full` (every file). `backup --checksums` forces `full`
+for one run.
+
+`CHECKSUM_SAMPLE` sets that budget: `512M` by default, `5G` for a wider check,
+`0` to read everything. Files are drawn at random **until the budget runs out**,
+with a 32 MiB per-file cap — so the cost depends neither on the snapshot size nor
+on what the draw finds, and `verify` reports the covered volume and its share:
+"100 fingerprints — 512 MiB of 41 GiB (1.2%)".
 
 Cost is one full read of the snapshot per backup:
 

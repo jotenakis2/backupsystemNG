@@ -93,7 +93,10 @@ assert_exists "${SNAPS}/${id}/checksums.sha256"
 assert_contains "CHECKSUMS=random" "$(cat "${SNAPS}/${id}/manifest.env")" "manifeste dit random"
 run_capture bsng verify
 assert_eq "0" "${RC}" "verify sur un échantillon enregistré"
-assert_contains "couverture partielle" "${OUTPUT}" "la couverture partielle est dite"
+# un échantillon n'est pas « presque complet » : le volume couvert et sa part
+# doivent être annoncés
+assert_contains "%" "${OUTPUT}" "la part couverte est chiffrée"
+assert_contains " sur " "${OUTPUT}" "le volume couvert et le total sont donnés"
 
 # --- valeur invalide refusée ---------------------------------------------
 run_capture bsng config set CHECKSUMS parfois

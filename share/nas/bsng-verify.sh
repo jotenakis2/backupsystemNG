@@ -5,7 +5,8 @@
 # se fait sur le disque du serveur, donc rien ne traverse le réseau. C'est ce qui
 # rend CHECKSUMS utilisable sans monter le volume.
 #
-#   bsng-verify record <dossier> [--sample N]   écrit <dossier>/checksums.sha256
+#   bsng-verify record <dossier> [--budget OCTETS] [--sample N]
+#                                               écrit <dossier>/checksums.sha256
 #   bsng-verify check  <dossier>                contrôle et nomme les échecs
 #
 # Codes : 0 tout va bien, 1 au moins une empreinte diffère, 2 usage,
@@ -41,11 +42,18 @@ target=$2
 shift 2
 
 sample=0
+budget=0
+cap=33554432 # 32 Mio par fichier : un seul gros fichier ne doit pas manger le budget
 while (($#)); do
 	case $1 in
 	--sample)
 		[[ ${2:-} =~ ^[0-9]+$ ]] || usage
 		sample=$2
+		shift 2
+		;;
+	--budget)
+		[[ ${2:-} =~ ^[0-9]+$ ]] || usage
+		budget=$2
 		shift 2
 		;;
 	*) usage ;;
@@ -76,7 +84,26 @@ find_files() {
 case ${action} in
 record)
 	tmp=$(mktemp .checksums.XXXXXX) || exit 1
-	if ((sample > 0)); then
+	total=0
+	if ((budget > 0)); then
+		# Tirage aléatoire jusqu'à épuisement du BUDGET d'octets, plafond par
+		# fichier : le coût ne dépend ni du nombre de fichiers ni du hasard.
+		# Boucle bash plutôt qu'awk : printf "%s\0" n'est pas portable (mawk).
+		total=0
+		lignes=$(mktemp) || exit 1
+		find . -type f ! -name 'checksums.sha256' ! -name '.checksums.*' \
+			-printf '%s\t%p\0' >"${lignes}"
+		shuf -z <"${lignes}" >"${lignes}.melange"
+		{
+			while IFS=$'\t' read -r -d '' size path; do
+				((size > cap)) && continue
+				((total + size > budget)) && break
+				printf '%s\0' "${path}"
+				total=$((total + size))
+			done <"${lignes}.melange"
+		} | sort -z | xargs -0 -r sha256sum >"${tmp}"
+		rm -f -- "${lignes}" "${lignes}.melange"
+	elif ((sample > 0)); then
 		find_files | shuf -z -n "${sample}" | sort -z | xargs -0 -r sha256sum >"${tmp}"
 	else
 		find_files | sort -z | xargs -0 -r sha256sum >"${tmp}"

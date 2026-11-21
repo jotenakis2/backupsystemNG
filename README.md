@@ -569,8 +569,14 @@ Deux contrôles, et ils ne disent pas la même chose :
   dit : « structure + lisibilité (--health) ».
 
 Les empreintes se règlent par `CHECKSUMS` : `false` (défaut), `random`
-(échantillon de 100 fichiers, couverture partielle annoncée par verify), `full`
-(tous les fichiers). `backup --checksums` force `full` pour un run.
+(échantillon borné par un budget), `full` (tous les fichiers).
+`backup --checksums` force `full` pour un run.
+
+`CHECKSUM_SAMPLE` fixe ce budget : `512M` par défaut, `5G` pour un contrôle
+large, `0` pour tout lire. On tire au hasard **jusqu'à épuisement du budget**,
+avec un plafond de 32 Mio par fichier — le coût ne dépend donc ni de la taille du
+snapshot ni de ce que le hasard trouve, et `verify` annonce le volume couvert et
+sa part : « 100 empreintes — 512 Mio sur 41 Gio (1,2 %) ».
 
 Le coût est une lecture intégrale du snapshot, une fois par sauvegarde :
 
