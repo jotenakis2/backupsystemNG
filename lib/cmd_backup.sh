@@ -491,17 +491,21 @@ _pkg_as_user() {
 	)
 	local path
 	path=$(IFS=:; printf '%s' "${path_parts[*]}")
+	# Sonde, pas une action : un outil absent, un compte sans droits ou un
+	# runuser impossible ne doit pas faire échouer le pipeline de l'appelant
+	# (pipefail transformerait l'échec du producteur en erreur du tri).
 	if [[ ${user} == root ]] && ((EUID == 0)); then
-		(cd -- "${home}" 2>/dev/null && env HOME="${home}" XDG_CONFIG_HOME="${home}/.config" PATH="${path}" "$@")
-		return
+		(cd -- "${home}" 2>/dev/null && env HOME="${home}" XDG_CONFIG_HOME="${home}/.config" PATH="${path}" "$@") || true
+		return 0
 	fi
 	if [[ ${user} == "${USER:-}" ]]; then
-		(cd -- "${home}" 2>/dev/null && env HOME="${home}" XDG_CONFIG_HOME="${home}/.config" PATH="${path}" "$@")
-		return
+		(cd -- "${home}" 2>/dev/null && env HOME="${home}" XDG_CONFIG_HOME="${home}/.config" PATH="${path}" "$@") || true
+		return 0
 	fi
-	have_cmd runuser || return 1
+	have_cmd runuser || return 0
 	(cd -- "${home}" 2>/dev/null && runuser -u "${user}" -- \
-		env HOME="${home}" XDG_CONFIG_HOME="${home}/.config" PATH="${path}" "$@")
+		env HOME="${home}" XDG_CONFIG_HOME="${home}/.config" PATH="${path}" "$@") || true
+	return 0
 }
 
 # Relevé des paquets installés hors pacman, avec la commande exacte pour les
@@ -619,6 +623,70 @@ _pkg_inventory_user() {
 	for ((i = 0; i < ${#rows[@]}; i += 2)); do
 		_run_ctx "${rows[i]}" "${rows[i + 1]}"
 	done
+	return 0
+}
+
+# Environnement de connexion de chaque compte : PATH effectif et fpath zsh.
+# Capturés en lançant un zsh interactif SOUS le compte (ses fichiers rc sont
+# lus) ; un délai borne le cas où un rc bloque. Si la capture échoue, le
+# fichier le dit et donne le PATH calculé par l'outil.
+_backup_shell_env() {
+	local meta=$1
+	local dir="${meta}/shell"
+	mkdir -p -- "${dir}" 2>/dev/null || return 0
+	local user home out line path_line seen
+	local -a fpath=()
+	while IFS= read -r user; do
+		[[ -n ${user} ]] || continue
+		home=$(_user_home "${user}") || continue
+		out=$(_pkg_as_user "${user}" "${home}" timeout 10 zsh -lic \
+			'print -r -- "PATH=$PATH"; print -r -- FPATH; print -rl -- $fpath' 2>/dev/null) || out=""
+		path_line=""
+		fpath=()
+		seen=0
+		while IFS= read -r line; do
+			case ${seen} in
+			0)
+				[[ ${line} == PATH=* ]] && path_line=${line#PATH=}
+				seen=1
+				;;
+			1)
+				[[ ${line} == FPATH ]] && seen=2
+				;;
+			2)
+				[[ -n ${line} ]] && fpath+=("${line}")
+				;;
+			esac
+		done <<<"${out}"
+		local captured=0
+		if [[ -n ${path_line} && ${#fpath[@]} -gt 0 ]]; then
+			captured=1
+		fi
+		{
+			printf '# environnement de connexion (%s) — %s\n' "${user}" "$(now_local)"
+			if ((captured)); then
+				printf '# capturé par : zsh -lic, fichiers rc du compte chargés (délai 10 s)\n'
+			else
+				printf '# capture incomplète : zsh -lic a échoué ou dépassé 10 s\n'
+				path_line=${path_line:-${home}/.local/bin:${home}/.cargo/bin:${home}/.local/share/mise/shims:${PATH}}
+			fi
+			printf '# à recharger dans zsh : source <ce fichier>\n'
+			printf "PATH='%s'\n" "${path_line//\'/\'\\\'\'}"
+			printf 'fpath=(\n'
+			local f
+			for f in "${fpath[@]}"; do
+				printf "  '%s'\n" "${f//\'/\'\\\'\'}"
+			done
+			printf ')\n'
+		} >"${dir}/${user}.env" 2>/dev/null || rm -f -- "${dir}/${user}.env"
+		if [[ -f ${dir}/${user}.env ]]; then
+			local desc="PATH"
+			if ((${#fpath[@]} > 0)); then
+				desc+=", $(plural "${#fpath[@]}" "répertoire de complétion" "répertoires de complétion")"
+			fi
+			_run_ctx "environnement (${user})" "${desc}"
+		fi
+	done < <(_package_users)
 	return 0
 }
 
@@ -1137,6 +1205,7 @@ backup_meta() {
 	# outils installés via mise : la configuration demande « latest », donc ce
 	# relevé est la seule trace des versions réellement en place
 	_backup_packages_tools "${meta}"
+	_backup_shell_env "${meta}"
 
 	# services et minuteries systemd
 	if have_cmd systemctl; then
@@ -1609,12 +1678,17 @@ _flush_logs() {
 }
 
 # Liste des utilisateurs avec un shell de connexion.
+# Comptes humains : root et les uid >= 1000 avec un shell de connexion. Les
+# comptes de service (git, avahi…) ont un shell mais ni session ni crontab à
+# inventorier.
 system_users() {
 	local passwd=/etc/passwd
-	local login shell
-	while IFS=: read -r login _ _ _ _ _ shell; do
+	local login _ uid _ _ _ shell
+	while IFS=: read -r login _ uid _ _ _ shell; do
+		[[ ${uid} =~ ^[0-9]+$ ]] || continue
+		((uid == 0 || uid >= 1000)) || continue
 		case ${shell} in
-		*/nologin | */false | /bin/sync | '') continue ;;
+		*/nologin | */false | /bin/sync | */git-shell | '') continue ;;
 		esac
 		printf '%s\n' "${login}"
 	done <"${passwd}"

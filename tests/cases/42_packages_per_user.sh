@@ -55,6 +55,16 @@ exit 0
 EOS
 chmod +x -- "${TS}/fakebin/runuser" "${TS}/fakebin/mise" "${TS}/fakebin/npm"
 
+# Faux zsh : il répond comme si les fichiers rc avaient été chargés.
+cat >"${TS}/fakebin/zsh" <<'EOS'
+#!/usr/bin/env bash
+printf 'PATH=%s\n' "${HOME}/bin:/usr/bin"
+printf 'FPATH\n'
+printf '%s/completions\n' "${HOME}"
+exit 0
+EOS
+chmod +x -- "${TS}/fakebin/runuser" "${TS}/fakebin/mise" "${TS}/fakebin/npm" "${TS}/fakebin/zsh"
+
 out=$(PATH="${TS}/fakebin:${PATH}" bash -c '
 	set -euo pipefail
 	source "$1/util.sh"; source "$1/ui.sh"; source "$1/core.sh"
@@ -63,6 +73,7 @@ out=$(PATH="${TS}/fakebin:${PATH}" bash -c '
 	system_users() { printf "alice\nbob\n"; }
 	_user_home() { printf "%s\n" "${root_dir}/home-$1"; }
 	_backup_packages_tools "${root_dir}/meta"
+	_backup_shell_env "${root_dir}/meta"
 ' _ "${BSNG_ROOT}/lib" "${TS}" 2>&1)
 
 # --- un fichier par compte, avec SON contenu ------------------------------
@@ -86,5 +97,16 @@ assert_contains "paquets npm (bob)" "${out}" "ligne npm du compte"
 
 # --- l'index renvoie aux fichiers par compte -----------------------------
 assert_contains "mise-root.list" "$(cat -- "${TS}/meta/packages/README")" "index des relevés par compte"
+
+# --- environnement de connexion : PATH et fpath par compte ----------------
+for user in root alice bob; do
+	env_file="${TS}/meta/shell/${user}.env"
+	assert_exists "${env_file}"
+	assert_contains "PATH='${TS}/home-${user}/bin:/usr/bin'" "$(cat -- "${env_file}")" \
+		"PATH du compte ${user}"
+	assert_contains "${TS}/home-${user}/completions" "$(cat -- "${env_file}")" \
+		"fpath du compte ${user}"
+done
+assert_contains "environnement (alice)" "${out}" "ligne d'environnement du compte"
 
 printf 'relevé par compte : ok\n'

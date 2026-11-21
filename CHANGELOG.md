@@ -83,6 +83,19 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Modifications
 
+- `meta/shell/<compte>.env` : PATH et `fpath` zsh **effectifs** de chaque compte,
+  capturés en lançant un `zsh -lic` sous ce compte (ses `.zprofile`/`.zshrc`
+  sont donc lus), borné à 10 s. Le fichier est sourceable dans zsh ; si la
+  capture échoue ou dépasse le délai, il le dit et donne le PATH calculé par
+  l'outil (mêmes répertoires que le relevé des paquets).
+- `system_users` ne retient plus que root et les uid ≥ 1000 avec un vrai shell
+  de connexion : `git` (uid 963, `/usr/bin/git-shell`) et les comptes de
+  service n'ont ni session ni environnement à inventorier. Le filtre vaut
+  aussi pour les crontabs et les timers `systemd --user`.
+- `_pkg_as_user` est une sonde : un outil absent, un `runuser` impossible ou un
+  compte sans droits rendent 0 sans sortie. Avec `pipefail`, l'échec du
+  producteur faisait tomber le pipeline et le piège ERR signalait « sort -u »
+  (code 1) pour un simple compte sans outil.
 - Le relevé des outils hors pacman est fait **par compte** : un fichier
   `meta/packages/<outil>-<compte>.list` (`mise-mbanjieu.list`,
   `npm-root.list`…) pour `mise`, `npm`, `cargo`, `rustup`, `pipx`, `pip` et
