@@ -47,7 +47,7 @@ real history, safeguards and tests, and with the notion of snapshot backups
   `/usr/local/share/doc/backupsystemNG`;
 - the optional zsh completion in `/usr/local/share/zsh/site-functions`.
 
-It also places two scripts in `/usr/local/share/backupsystemNG/nas/`. They
+It also places three scripts in `/usr/local/share/backupsystemNG/nas/`. They
 concern **the SSH transport only** and do not run on the workstation:
 
 - `prepare-nas.sh`: copy it to the server and run it as root there. It installs
@@ -55,7 +55,10 @@ concern **the SSH transport only** and do not run on the workstation:
   rules;
 - `bsng-rmtree.sh`: source of that helper. `prepare-nas.sh` installs it as
   `/usr/local/sbin/bsng-rmtree`, the path the client calls over `ssh` to delete
-  a snapshot.
+  a snapshot;
+- `bsng-lock.sh`: source of the lock helper. `prepare-nas.sh` installs it as
+  `/usr/local/sbin/bsng-lock`; it only ever creates the lock directory (an
+  atomic `mkdir`) under the authorised root.
 
 The `local` transport needs neither script. `man backupsystem` documents the
 commands, options, exit codes and transport details.
@@ -88,7 +91,7 @@ sudo backupsystem restore --snapshot latest --part full \
 Local backup assumed (same disk, no mount):
 
 ```bash
-sudo backupsystem init --destination /var/backups --allow-local
+sudo backupsystem init --destination /var/backups --transport local
 ```
 
 ### Initialization with the SSH transport
@@ -232,7 +235,7 @@ Intent is therefore declared **once**, at init time:
 sudo backupsystem init --destination /mnt/backup
 
 # local directory on /, assumed (same disk as the system)
-sudo backupsystem init --destination /var/backups --allow-local
+sudo backupsystem init --destination /var/backups --transport local
 ```
 
 Changing the destination of an **already configured** repository is not an
@@ -295,7 +298,7 @@ system without `/home`.
 
 `DEST_TRANSPORT` decides **who writes the data**.
 
-| | `local` (default) | `ssh` |
+| | `mountpoint` (default), `local` | `ssh` |
 |---|---|---|
 | who writes | rsync on this machine, through `DESTINATION` | rsync launched **on the server** (`SSH_HOST`) |
 | owner / group | one NFS request per entry, refusable (`chown`/`chgrp` in `EINVAL`) | the server's local system calls |
@@ -322,12 +325,20 @@ export, NFSv3: the client fabricates its numbers from file handles), it writes a
 decides. If the two views do not designate the same tree, the run stops (code 3)
 instead of writing elsewhere silently.
 
-On the server side, **two** sudoers rules are required — `prepare-nas.sh`
+The **lock** follows the same split. With `local` / `mountpoint` it is a `flock`:
+the kernel releases it when the process dies, so it cannot linger. With `ssh` it
+is a directory created on the server (atomic `mkdir`) — it survives a killed
+run, so its recovery is decided, not deduced: automatic only when the holder is
+**this machine** and its pid is gone, refused otherwise with the host, pid and
+time. `--break-lock` lifts it, and the error message says when to use it.
+
+On the server side, **three** sudoers rules are required — `prepare-nas.sh`
 installs and validates them:
 
 ```
 olivier ALL=(root) NOPASSWD: /usr/bin/rsync
 olivier ALL=(root) NOPASSWD: /usr/local/sbin/bsng-rmtree
+olivier ALL=(root) NOPASSWD: /usr/local/sbin/bsng-lock
 ```
 The second serves `prune`, `delete` and interrupted-snapshot cleanup: a deletion
 over NFS costs two round trips per entry.

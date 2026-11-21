@@ -12,9 +12,15 @@
 set -eu
 
 # Racine autorisée : celle de l'installation, sinon la valeur historique.
-root=/media/diskusb/data/backup
-if [ -r /etc/bsng-rmtree.root ]; then
-	read -r root < /etc/bsng-rmtree.root || true
+# BSNG_LOCK_ROOT existe pour les tests : sans lui, le script ne peut être
+# éprouvé que sur un vrai serveur, et c'est ainsi qu'un refus de tout chemin
+# absolu a pu passer inaperçu.
+root=${BSNG_LOCK_ROOT:-}
+if [ -z "${root}" ]; then
+	root=/media/diskusb/data/backup
+	if [ -r /etc/bsng-rmtree.root ]; then
+		read -r root < /etc/bsng-rmtree.root || true
+	fi
 fi
 root=${root%/}
 
@@ -27,8 +33,7 @@ usage() {
 action=${1}
 repo=${2}
 
-# Confinement par composants, comme bsng-rmtree : un dossier nommé « a..b » est
-# légitime, un composant « .. » ne l'est pas.
+# Le chemin doit être absolu, sans composant relatif.
 case ${repo} in
 /*) ;;
 *)
@@ -41,7 +46,10 @@ IFS=/
 set -f
 for comp in ${repo}; do
 	case ${comp} in
-	'' | . | ..)
+	# le « / » initial produit un composant vide : ce n'est pas une anomalie,
+	# et le refuser rejetait TOUS les chemins absolus.
+	'') continue ;;
+	'.' | '..')
 		printf 'chemin refusé (composant « %s ») : %s\n' "${comp}" "${repo}" >&2
 		exit 4
 		;;
@@ -50,19 +58,31 @@ for comp in ${repo}; do
 done
 IFS=${old_ifs}
 set +f
-case ${repo} in
-"${root}" | "${root}"/*) ;;
+
+# Confinement réel, pas lexical : « mkdir -p » suit les liens intermédiaires,
+# donc un composant symlink vers l'extérieur passerait un simple test de
+# préfixe. On compare les chemins résolus.
+repo_real=$(realpath -m -- "${repo}" 2>/dev/null) || {
+	printf 'chemin illisible : %s\n' "${repo}" >&2
+	exit 4
+}
+root_real=$(realpath -m -- "${root}" 2>/dev/null) || {
+	printf 'racine illisible : %s\n' "${root}" >&2
+	exit 4
+}
+case ${repo_real} in
+"${root_real}" | "${root_real}"/*) ;;
 *)
-	printf 'chemin hors de la racine autorisée (%s) : %s\n' "${root}" "${repo}" >&2
+	printf 'chemin hors de la racine autorisée (%s) : %s\n' "${root_real}" "${repo_real}" >&2
 	exit 4
 	;;
 esac
 
-lock=${repo}/.backupsystem/lock
+lock=${repo_real}/.backupsystem/lock
 
 case ${action} in
 acquire)
-	mkdir -p "${repo}/.backupsystem" 2>/dev/null || true
+	mkdir -p "${repo_real}/.backupsystem" 2>/dev/null || true
 	if mkdir "${lock}" 2>/dev/null; then
 		exit 0
 	fi

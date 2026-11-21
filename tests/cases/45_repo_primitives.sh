@@ -107,6 +107,11 @@ for mode in local ssh; do
 	out=$(dans_le_depot "${mode}" 'repo_list hote-test')
 	assert_eq "$(printf 'f\tfichier')" "${out}" "${mode} : listing typé d'un dossier"
 
+	# --- lecture d'un fichier absent : échec, pas silence ----------------
+	if dans_le_depot "${mode}" 'repo_cat snapshots/inexistant/manifest.env'; then
+		fail "${mode} : repo_cat doit échouer sur un fichier absent"
+	fi
+
 	# --- lien « latest » : raccourci local, absent côté serveur ----------
 	dans_le_depot "${mode}" 'repo_set_latest 2026-01-02T00-00-00+0100' ||
 		fail "${mode} : écriture de latest"
@@ -116,6 +121,33 @@ for mode in local ssh; do
 	elif [[ -L ${DEPOT}/hote/latest ]]; then
 		fail "ssh : latest ne doit pas créer de lien (personne ne peut le lire sans montage)"
 	fi
-done
+	done
+
+# --- un lien « latest » mort ne doit pas être cru -------------------------
+# « readlink -f » résout aussi un lien mort et sort 0 : sans vérification de la
+# cible, on rendrait l'identifiant d'un snapshot disparu.
+ln -sfn -- "snapshots/2026-01-01T00-00-00+0100" "${DEPOT}/hote/latest"
+rm -rf -- "${DEPOT}/hote/snapshots/2026-01-01T00-00-00+0100"
+if dans_le_depot local 'repo_get_latest'; then
+	fail "local : un lien mort ne doit pas désigner un snapshot"
+fi
+
+# --- serveur injoignable : erreur, jamais « dépôt vide » -----------------
+# Un dépôt vu vide par erreur de réseau ferait écrire un run par-dessus un
+# dépôt qu'il n'a pas lu. Le cas est simulé par un ssh qui échoue comme ssh.
+cat >"${bin}/ssh" <<'FAKE'
+#!/bin/sh
+exit 255
+FAKE
+chmod +x -- "${bin}/ssh"
+set +e
+sortie=$(dans_le_depot ssh 'repo_list_snapshots' 2>&1)
+rc=$?
+set -e
+[[ ${rc} != 0 ]] || fail "ssh injoignable : le listing doit échouer, pas rendre une liste vide"
+case ${sortie} in
+*"injoignable"*) : ;;
+*) fail "ssh injoignable : la cause doit être nommée (obtenu : ${sortie})" ;;
+esac
 
 exit 0

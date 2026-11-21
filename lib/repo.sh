@@ -25,6 +25,11 @@ repo_rel() {
 	local p=$1
 	case ${p} in
 	"${DEST_RAW}"/*) printf '%s\n' "${p}" ;;
+	/*)
+		# Un absolu hors de la destination est une erreur d'appel, pas un
+		# chemin relatif : le recoller au dépôt écrirait ailleurs en silence.
+		die "${EX_USAGE}" "chemin hors de la destination : ${p} (attendu : relatif au dépôt, ou sous ${DEST_RAW})"
+		;;
 	*) printf '%s/%s\n' "${DEST_REPO}" "${p#/}" ;;
 	esac
 }
@@ -32,6 +37,22 @@ repo_rel() {
 # Listing d'un dossier du dépôt, une entrée par ligne : « type<TAB>nom », où
 # type vaut d (dossier), f (fichier) ou l (lien). Trié par nom.
 # Un dossier absent n'est pas une erreur : le dépôt peut être vide.
+# Codes de sortie rsync d'un listing. 23/24 veulent dire « entrée absente ou
+# disparue en route » : pour un listing, c'est un dépôt vide ou un dossier qui
+# n'existe pas encore. Tout le reste — 255 en tête, c'est ssh — signifie que le
+# serveur n'a pas répondu : le transformer en « dépôt vide » ferait prendre une
+# panne de réseau pour une destination neuve, et un run écraserait un dépôt
+# qu'il n'a pas vu.
+_repo_rsync_rc() {
+	local rc=$1 what=$2
+	case ${rc} in
+	0 | 23 | 24) return 0 ;;
+	*)
+		die "${EX_PREFLIGHT}" "${what} : dépôt injoignable (rsync code ${rc}, ${CFG[SSH_HOST]:-hôte inconnu}). Vérifier le réseau et l'accès ssh avant de relancer."
+		;;
+	esac
+}
+
 repo_list() {
 	local rel=$1
 	if ! dest_is_remote; then
@@ -43,9 +64,10 @@ repo_list() {
 	fi
 	# rsync --list-only traverse le canal rsync root : rien à monter, et les
 	# dossiers 2700 du dépôt restent lisibles même pour un utilisateur non root.
-	local out
+	local out rc=0
 	out=$(rsync --list-only --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
-		-- "$(dest_target "$(repo_rel "${rel}")")/" 2>/dev/null) || return 0
+		-- "$(dest_target "$(repo_rel "${rel}")")/" 2>/dev/null) || rc=$?
+	_repo_rsync_rc "${rc}" "listing de ${rel}"
 	printf '%s\n' "${out}" |
 		awk 'NF >= 5 {
 			name = $NF
@@ -81,10 +103,11 @@ repo_list_snapshots() {
 		shopt -u nullglob
 		return 0
 	fi
-	local out
+	local out rc=0
 	out=$(rsync --list-only -r --include='*/' --include='manifest.env' --exclude='*' \
 		--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
-		-- "$(dest_target "${base}")/" 2>/dev/null) || return 0
+		-- "$(dest_target "${base}")/" 2>/dev/null) || rc=$?
+	_repo_rsync_rc "${rc}" "listing des snapshots"
 	printf '%s\n' "${out}" |
 		awk '$NF ~ /\/manifest\.env$/ { sub(/\/manifest\.env$/, "", $NF); print $NF }'
 }
@@ -177,10 +200,15 @@ repo_cat() {
 repo_get_latest() {
 	if ! dest_is_remote; then
 		[[ -L ${DEST_REPO}/latest ]] || return 1
-		local target
+		local target id
+		# « readlink -f » résout aussi un lien MORT et sort 0 : sans vérifier
+		# que la cible existe, on rendrait un identifiant de snapshot disparu,
+		# exactement le bug que « latest = dernier snapshot valide » supprime.
 		target=$(readlink -f -- "${DEST_REPO}/latest") || return 1
 		[[ -n ${target} ]] || return 1
-		printf '%s\n' "$(basename -- "${target}")"
+		id=$(basename -- "${target}")
+		repo_dir_exists "snapshots/${id}" || return 1
+		printf '%s\n' "${id}"
 		return 0
 	fi
 	# ssh : pas de lien lisible, pas d'écriture distante inutile.
