@@ -715,9 +715,21 @@ _deliver_file() {
 		if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
 			args+=(--chown=":${CFG[LOG_GROUP]}")
 		fi
+		# La sortie d'erreur du canal ssh (le motd du serveur, les bannières de
+		# connexion) est retenue : elle n'a rien à faire sur la console d'une
+		# sauvegarde réussie. Elle n'apparaît que si la copie échoue.
+		local errf rc=0
+		errf=$(mktemp)
 		rsync "${args[@]}" --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
-			-- "${src}" "${CFG[SSH_HOST]}:$(dest_path "${dst}")"
-		return
+			-- "${src}" "${CFG[SSH_HOST]}:$(dest_path "${dst}")" 2>"${errf}" || rc=$?
+		if ((rc != 0)); then
+			# les lignes de bannière (motd) commencent par « # »
+			grep -v '^#' "${errf}" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -3 >&2 || true
+			rm -f -- "${errf}"
+			return "${rc}"
+		fi
+		rm -f -- "${errf}"
+		return 0
 	fi
 	cp -f -- "${src}" "${dst}" || return 1
 	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then

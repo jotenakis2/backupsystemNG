@@ -83,6 +83,13 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Modifications
 
+- En transport ssh, la bannière du serveur (le motd de PAM) n'apparaît plus sur
+  la console. Elle est écrite sur la sortie d'erreur de chaque connexion : les
+  transferts la déversaient dans le journal rsync (bruit inoffensif), et la
+  livraison des journaux — six rsync à la fin du run — la répétait six fois
+  après le récapitulatif. La sortie d'erreur de la livraison est retenue et ne
+  s'affiche qu'en cas d'échec, filtrée des lignes de bannière (`#…`) pour que la
+  cause réelle reste lisible.
 - La ligne de bilan d'une partie porte la cause, pas la commande : « droits
   partiels (ATTR_FAILURES_FATAL désactivé) », « transfert partiel (fichiers
   illisibles ou attributs étendus refusés) », « fichiers disparus pendant la
