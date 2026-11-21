@@ -1140,7 +1140,8 @@ cmd_backup() {
 	# dit « inconnu » et n'imprime pas de journal.
 	BSNG_MAIL_ARMED=1
 	trap '_backup_exit' EXIT
-	trap 'exit 130' INT TERM
+	trap '_backup_on_signal INT' INT
+	trap '_backup_on_signal TERM' TERM
 	dest_verify_identity
 
 	# Sans --only explicite, ce sont les interrupteurs de la configuration
@@ -1545,12 +1546,38 @@ _backup_mail_failure() {
 
 # Piège EXIT du run : prévenir avant de déverrouiller (le journal doit encore
 # appartenir à ce run quand on le lit).
+# Interruption demandée (Ctrl+C, systemd stop) : on ne tue pas le shell sur
+# place. Le drapeau est posé et on sort par le piège EXIT, qui efface la ligne
+# d'avancement, supprime le snapshot en cours et déverrouille — un SIGINT ne
+# doit pas laisser un dossier creux que le run suivant nettoiera en silence.
+BSNG_INTERRUPTED=0
+BSNG_INTERRUPT_SIGNAL=""
+_backup_on_signal() {
+	BSNG_INTERRUPTED=1
+	BSNG_INTERRUPT_SIGNAL=$1
+	exit "${EX_CANCELLED}"
+}
+
 _backup_exit() {
 	local rc=$?
+	# Une ligne d'avancement interrompue laisserait le curseur au milieu d'une
+	# ligne sans terminer : on l'efface avant tout message.
+	if ((${UI_SPINNER_ACTIVE:-0} != 0)); then
+		printf '\r\033[K'
+		UI_SPINNER_ACTIVE=0
+	fi
+	if ((BSNG_INTERRUPTED != 0)) && ((${BSNG_RUN_OK:-0} == 0)); then
+		# Interruption, pas échec : aucun courriel d'alerte. Le snapshot en
+		# cours est supprimé comme après un échec de partie.
+		log_warn_row "run interrompu" \
+			"SIG${BSNG_INTERRUPT_SIGNAL} — le snapshot en cours est supprimé"
+		if [[ -n ${BSNG_RUN_ID:-} ]]; then
+			backup_cleanup_failed "${BSNG_RUN_ID}"
+		fi
 	# Un run qui double une sauvegarde en cours n'est pas un échec : l'autre run
 	# fait le travail, et alerter à chaque chevauchement (minuteur + run manuel)
 	# serait un faux positif à chaque fois.
-	if ((rc != 0 && rc != EX_LOCKED)) &&
+	elif ((rc != 0 && rc != EX_LOCKED)) &&
 		((${BSNG_MAIL_ARMED:-0} != 0)) && ((${BSNG_RUN_OK:-0} == 0)); then
 		_backup_mail_failure "${rc}"
 	fi

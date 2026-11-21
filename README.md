@@ -269,6 +269,10 @@ montage.
   boucle sur `stdin`).
 - Un snapshot interrompu (crash, coupure) n'a pas de manifeste : il est ignoré
   par `list`/`restore` et nettoyé au démarrage du prochain backup, verrou tenu.
+- Un `Ctrl+C` ou un `SIGTERM` (arrêt du service) ne laisse pas ce résidu : le
+  run efface sa ligne d'avancement, supprime le snapshot en cours, libère le
+  verrou et sort en code 9 (annulé) — sans courriel d'échec, une interruption
+  n'étant pas une panne.
 - Toute suppression d'arborescence (snapshot interrompu, `prune`, `delete`)
   passe par `rm_tree`, en **parallèle** (`xargs -0 -P 8`) : sur un dépôt réseau
   chaque entrée coûte deux allers-retours et NFS ne supprime pas en lot, donc

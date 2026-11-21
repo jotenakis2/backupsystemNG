@@ -83,6 +83,13 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Modifications
 
+- `Ctrl+C` et `SIGTERM` interrompent proprement : la ligne d'avancement est
+  effacée, le snapshot en cours est supprimé, le verrou libéré, et le run sort
+  en code 9 (annulé) — sans courriel d'échec. Auparavant le shell sortait sur
+  place : aucun message, et le dossier du snapshot restait jusqu'au run suivant,
+  qui le nettoyait en silence comme après un crash. Un arrêt de service
+  (`systemctl stop`) suit le même chemin, donc un timer arrêté ne laisse plus de
+  résidu non plus.
 - Le relevé des exclusions ne prétend plus mesurer quand rien n'est mesuré :
   avec `EXCLUDE_SIZES=false` (le défaut), la ligne dit « N entrées écartées » et
   rien de plus — plus de « 0 B » ni de « N entrées non mesurées », qui
