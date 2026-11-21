@@ -493,5 +493,11 @@ cmd_restore() {
 		shown_log=${RESTORE_LOG_DEST}
 	fi
 	ui_kv "log" "${shown_log}"
+	# --chroot : entrer dans ce qu'on vient de restaurer. Le shell reste un geste
+	# demandé — jamais un effet de bord d'une restauration.
+	if ((${OPT_CHROOT:-0} != 0)); then
+		OPT_TO_DIR=${RESTORE_TARGET:-${OPT_TO:-}}
+		cmd_chroot
+	fi
 	return "${EX_OK}"
 }

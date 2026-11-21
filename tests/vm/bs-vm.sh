@@ -16,6 +16,12 @@ CPUS=${CPUS:-4}
 DISK_SIZE=${DISK_SIZE:-10G}
 PORT=${PORT:-8765}
 MAX_BOOT_MIN=${MAX_BOOT_MIN:-40}
+# Arguments qemu supplémentaires (mots séparés). Sert notamment aux images dont
+# cloud-init ignore le seed NoCloud : « ds=nocloud » passé par SMBIOS force la
+# source de données, ce que l'image openSUSE exige.
+QEMU_EXTRA=${QEMU_EXTRA:-}
+QEMU_ARGS=()
+read -r -a QEMU_ARGS <<<"${QEMU_EXTRA:-}"
 # Paquets du seed : les cas qui ont besoin d'un serveur ssh ou d'un montage
 # réel passent leur propre liste au lieu de modifier celle-ci.
 PACKAGES=${PACKAGES:-rsync, zstd, tar, curl, ca-certificates, python3, make}
@@ -99,6 +105,12 @@ EOF
 
 cloud-localds seed.iso user-data meta-data >/dev/null || die "cloud-localds a échoué"
 
+# Le seed est aussi servi en HTTP : certaines images (openSUSE) n'implémentent
+# que la source « nocloud-net », qui va chercher user-data/meta-data par le
+# réseau au lieu de les lire sur un volume étiqueté. QEMU_EXTRA porte alors
+# « ds=nocloud-net;s=http://10.0.2.2:$PORT/ ».
+cp -f user-data meta-data serve/ 2>/dev/null || true
+
 # --- serveur HTTP pour la charge utile
 python3 -m http.server "$PORT" --bind 0.0.0.0 --directory "$DIR/serve" >/dev/null 2>&1 &
 HTTP_PID=$!
@@ -115,6 +127,7 @@ while (( boot <= 2 )); do
         -drive if=virtio,format=raw,file="$DIR/seed.iso",readonly=on \
         -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
         -display none -monitor none \
+        ${QEMU_ARGS[@]+"${QEMU_ARGS[@]}"} \
         -serial "file:$DIR/serial-$boot.log" \
         &
     QPID=$!

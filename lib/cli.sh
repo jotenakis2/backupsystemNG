@@ -39,6 +39,8 @@ parse_args() {
 	OPT_PART="all"
 	OPT_SOURCE=""
 	OPT_TO=""
+	OPT_SHELL=""
+	OPT_CHROOT=0
 	OPT_ONLY=""
 	OPT_OUTPUT=""
 	OPT_ARCHIVE=""
@@ -309,6 +311,16 @@ parse_args() {
 			OPT_TO=${arg#*=}
 			shift
 			;;
+		--chroot)
+			# restore : restaurer puis entrer dans l'arbre restauré
+			OPT_CHROOT=1
+			shift
+			;;
+		--shell)
+			_need_value "${arg}" "$#"
+			OPT_SHELL=$2
+			shift 2
+			;;
 		--to)
 			_need_value "${arg}" "$#"
 			OPT_TO=$2
@@ -484,6 +496,7 @@ COMMANDES
   push        envoie une archive vers un remote rclone
   delete      supprime sauvegardes, logs ou configuration
   verify      contrôle l'intégrité d'un snapshot (empreintes SHA-256)
+  chroot      entre dans un système restauré (--to DIR) pour le réparer
   schedule    génère et installe les timers systemd (système, root)
   doctor      vérifie l'installation et la destination
   config      affiche / vérifie / modifie la configuration (help <clé> : type et valeurs)
@@ -528,6 +541,13 @@ VÉRIFICATION
   --sample N           en --health : nombre de fichiers lus ; avec empreintes :
                        nombre d'empreintes contrôlées (0 = toutes)
 
+CHROOT
+  chroot --to DIR      ouvre un shell DANS le système restauré, avec /proc, /sys,
+                       /dev et /dev/pts montés pour la durée de la session.
+  --shell CHEMIN       interpréteur à lancer (défaut : /bin/bash, sinon /bin/sh)
+  --force              entrer même si des systèmes de fichiers sont déjà montés
+                       sous DIR (ils ne seront pas démontés à la sortie)
+
 INITIALISATION
   --destination DIR    destination à créer et/ou configurer
   --transport MODE     comment la destination est atteinte :
@@ -541,6 +561,8 @@ RESTAURATION
   --snapshot REF       latest (défaut), identifiant exact ou préfixe unique
   --part PART          full, specific, meta ou all
   --source DIR         source précise pour --part specific
+  --chroot             après une restauration réussie, entrer dans l'arbre
+                       restauré (shell dans le système, pour le réparer)
   --to DIR             dossier de restauration
   --only PATH          restaure un seul fichier ou dossier (chemin relatif à la
                        racine du snapshot ; recrée l'arborescence sous --to)
@@ -596,7 +618,7 @@ main() {
 		printf '%s %s\n' "${BSNG_APP}" "${BSNG_VERSION}"
 		return "${EX_OK}"
 		;;
-	init | backup | restore | list | prune | archive | push | delete | doctor | config | schedule | verify | tui) ;;
+	init | backup | restore | list | prune | archive | push | delete | doctor | config | schedule | verify | chroot | tui) ;;
 	*)
 		ui_err "commande inconnue : ${CMD}"
 		usage_full
@@ -617,6 +639,7 @@ main() {
 	config) cmd_config ;;
 	schedule) cmd_schedule ;;
 	verify) cmd_verify ;;
+	chroot) cmd_chroot ;;
 	tui) cmd_tui ;;
 	*) die "${EX_USAGE}" "commande non implémentée : ${CMD}" ;;
 	esac

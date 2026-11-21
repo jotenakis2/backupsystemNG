@@ -20,6 +20,7 @@ __bsng_verbs() {
 		restore     # restaurer une partie
 		list        # lister les snapshots
 		verify      # vérifier l'intégrité
+		chroot      # entrer dans un système restauré
 		prune       # appliquer la rétention
 		archive     # exporter un snapshot en tar.zst
 		push        # envoyer une archive (rclone)
@@ -152,8 +153,20 @@ _backupsystem() {
 				'--source:répertoire:_directories' \
 				'--to:répertoire:_directories'
 			;;
-		list|verify)
+		list)
 			_arguments -s -S '--snapshot:snapshot:__bsng_snapshots'
+			;;
+		verify)
+			_arguments -s -S \
+				'--snapshot:snapshot:__bsng_snapshots' \
+				'--health[structure + lisibilité seulement]' \
+				'--sample:nombre: '
+			;;
+		chroot)
+			_arguments -s -S \
+				'--to:répertoire:_directories' \
+				'--shell:interpréteur: ' \
+				'--force[entrer malgré des montages existants]'
 			;;
 		prune)
 			_arguments -s -S \
