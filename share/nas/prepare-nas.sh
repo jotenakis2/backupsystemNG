@@ -18,6 +18,7 @@ USER_NAME=${SUDO_USER:-olivier}
 SUDO_FILE=/etc/sudoers.d/rsync-backup
 RSYNC=/usr/bin/rsync
 HELPER=/usr/local/sbin/bsng-rmtree
+LOCK_HELPER=/usr/local/sbin/bsng-lock
 RM_ROOT=${BSNG_RM_ROOT:-/media/diskusb/data/backup}
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
@@ -101,22 +102,45 @@ else
 	run chmod 0644 /etc/bsng-rmtree.root
 fi
 
-say "3. règle sudo (deux binaires, sans mot de passe)"
+say "2 bis. assistant de verrou (bsng-lock)"
+if [[ -x ${LOCK_HELPER} ]]; then
+	info "déjà installé : ${LOCK_HELPER}"
+else
+	source_lock=""
+	for candidate in \
+		"${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas/bsng-lock.sh" \
+		"$(dirname -- "$0")/bsng-lock.sh"; do
+		if [[ -r ${candidate} ]]; then
+			source_lock=${candidate}
+			break
+		fi
+	done
+	[[ -n ${source_lock} ]] ||
+		die "bsng-lock.sh introuvable (cherché dans ${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas et $(dirname -- "$0"))"
+	info "installation de ${LOCK_HELPER} depuis ${source_lock}"
+	run install -m 0700 -o root -g root "${source_lock}" "${LOCK_HELPER}"
+fi
+
+say "3. règle sudo (trois binaires, sans mot de passe)"
 # Idempotent ET cumulatif : si le fichier existe déjà avec la seule règle rsync
 # (première version du script), la seconde doit être AJOUTÉE, pas ignorée.
 want_rsync="${USER_NAME} ALL=(root) NOPASSWD: ${RSYNC}"
 want_helper="${USER_NAME} ALL=(root) NOPASSWD: ${HELPER}"
+want_lock="${USER_NAME} ALL=(root) NOPASSWD: ${LOCK_HELPER}"
 have_rsync=0
 have_helper=0
+have_lock=0
 if [[ -f ${SUDO_FILE} ]]; then
 	grep -qxF "${want_rsync}" "${SUDO_FILE}" && have_rsync=1
 	grep -qxF "${want_helper}" "${SUDO_FILE}" && have_helper=1
+	grep -qxF "${want_lock}" "${SUDO_FILE}" && have_lock=1
 fi
-if ((have_rsync && have_helper)); then
+if ((have_rsync && have_helper && have_lock)); then
 	info "déjà en place : ${SUDO_FILE}"
 else
 	((have_rsync)) || info "à ajouter : ${want_rsync}"
 	((have_helper)) || info "à ajouter : ${want_helper}"
+	((have_lock)) || info "à ajouter : ${want_lock}"
 	if ((APPLY)); then
 		# On ne touche pas au fichier en place avant de l'avoir validé : un
 		# sudoers.d invalide peut rendre sudo inutilisable sur le serveur.
@@ -127,6 +151,7 @@ else
 		{
 			((have_rsync)) || printf '%s\n' "${want_rsync}"
 			((have_helper)) || printf '%s\n' "${want_helper}"
+			((have_lock)) || printf '%s\n' "${want_lock}"
 		} >>"${draft}"
 		if ! visudo -c -f "${draft}" >/dev/null; then
 			rm -f -- "${draft}"

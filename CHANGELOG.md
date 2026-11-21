@@ -2,6 +2,17 @@
 
 ## 2.0.0 — non publiée
 
+### Verrou : distant, et `--break-lock`
+
+En transport `ssh`, le verrou n'est plus un `flock` local mais un répertoire créé
+par le serveur (`bsng-lock`, `mkdir` atomique) : un flock ne survit pas à un ssh
+court. Un répertoire, lui, ne se relâche pas à la mort du run, donc sa reprise est
+décidée et non déduite — automatique seulement quand le détenteur est cette
+machine et que son pid a disparu, refusée sinon avec l'hôte, le pid et l'heure.
+
+`--break-lock` lève un verrou resté d'un run interrompu ; le message d'erreur dit
+quand s'en servir. `prepare-nas.sh` installe `bsng-lock` et sa règle sudo.
+
 ### Transport de la destination : trois modes
 
 `DEST_TRANSPORT` valait `local` ou `ssh`, et `local` mélangeait deux situations

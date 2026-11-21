@@ -176,6 +176,25 @@ Groupe autorisé à lire journaux et manifestes (jamais les données).
 Lorsque vrai, un refus de propriété par la destination fait échouer le run et
 supprimer le snapshot : un snapshot qui ne rend pas les droits ne restaure pas
 un système.
+.SH VERROU
+Un seul run à la fois par dépôt. En transport
+.BR local " ou " mountpoint ,
+le verrou est un
+.BR flock :
+le noyau le relâche à la mort du processus, donc aucun reste n'est possible.
+.PP
+En transport
+.BR ssh ,
+c'est un répertoire créé sur le serveur
+.RB ( mkdir
+atomique) : il ne se relâche pas tout seul. Sa reprise est donc une décision :
+automatique dans un seul cas — détenteur de cette machine et pid disparu —
+refusée sinon, en nommant l'hôte, le pid et l'heure.
+.PP
+.B \-\-break-lock
+lève le verrou sans rien supprimer d'autre. À n'utiliser que si l'on est sûr
+qu'aucune sauvegarde ne tourne : run tué par un arrêt brutal, machine relancée,
+sauvegarde abandonnée.
 .SH TRANSPORT
 .B DEST_TRANSPORT
 dit comment la destination est atteinte.

@@ -311,6 +311,23 @@ Le manifeste l'inscrit (`FULL_EXCLUDES=specific`), et `restore --part full`
 avertit que la partie est alors complémentaire : restaurer `full` seul donne un
 système sans `/home`.
 
+## Verrou : un run à la fois
+
+En transport `local` ou `mountpoint`, le verrou est un `flock` : le noyau le
+relâche à la mort du processus, il ne peut pas rester.
+
+En transport `ssh`, c'est un répertoire créé sur le serveur (`mkdir` atomique),
+donc il **survit** à un run tué. Sa reprise est une décision, pas une déduction :
+
+- reprise automatique si le détenteur est **cette machine** et que son pid a
+  disparu — c'est une preuve, pas une croyance ;
+- refus sinon, avec l'hôte, le pid et l'heure du détenteur ;
+- `--break-lock` lève le verrou sans rien supprimer d'autre.
+
+```bash
+sudo backupsystem backup --break-lock   # run tué la nuit dernière, machine relancée
+```
+
 ## Transport : le montage, ou rsync sur le serveur
 
 `DEST_TRANSPORT` dit **comment la destination est atteinte** — et, pour `local`

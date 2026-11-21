@@ -671,49 +671,147 @@ _dest_other_runs() {
 	done
 }
 
-dest_lock() {
+# Verrou du dépôt : deux mécanismes, une seule règle — un run à la fois.
+#
+#   local / mountpoint : flock sur ${DEST_META}/lock. Le noyau le relâche à la
+#     mort du processus, donc aucun reste n'est possible et rien n'est à
+#     reprendre.
+#   ssh : un RÉPERTOIRE créé par le serveur (bsng-lock, mkdir atomique) — un
+#     flock ne survit pas à un ssh court. Un répertoire, lui, ne se relâche pas
+#     tout seul : sa reprise est une décision, pas une déduction.
+LIC_PID=""
+LIC_HOST=""
+LIC_STARTED=""
+
+_dest_lock_holder_fields() {
+	local holder=$1
+	LIC_PID=$(printf '%s\n' "${holder}" | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p')
+	LIC_HOST=$(printf '%s\n' "${holder}" | sed -n 's/.*host=\([^ ]*\).*/\1/p')
+	LIC_STARTED=$(printf '%s\n' "${holder}" | sed -n 's/.*started=\(.*\)/\1/p')
+}
+
+# Le seul cas où l'on peut AFFIRMER que le détenteur est mort : il tournait sur
+# cette machine et son pid n'existe plus. Toute autre situation est une
+# croyance, et c'est à l'utilisateur de la trancher avec --break-lock.
+_dest_lock_proven_stale() {
+	[[ ${LIC_HOST} == "${HOST_RAW}" && -n ${LIC_PID} ]] || return 1
+	kill -0 "${LIC_PID}" 2>/dev/null && return 1
+	return 0
+}
+
+# Le message doit dire quand le drapeau sert, sinon il ne sert à rien.
+_dest_lock_refuse() {
+	local details=$1
+	die "${EX_LOCKED}" "une autre sauvegarde est en cours (${details}) : rien n'a été modifié. Si ce verrou est un reste — run tué par un arrêt brutal, machine relancée, sauvegarde abandonnée — relancer avec --break-lock. Ce drapeau lève le verrou et lui seul : aucun snapshot n'est touché."
+}
+
+_dest_lock_stamp() {
+	printf 'pid=%s host=%s started=%s\n' "$$" "${HOST_RAW}" "$(now_utc)"
+}
+
+_dest_lock_local() {
 	local lockfile=${DEST_META}/lock
 	mkdir -p -- "${DEST_META}"
 	# « >> » et non « > » : une redirection qui tronque effacerait le pid et
-	# l'hôte du détenteur AVANT même de tenter le flock, et le message d'attente
-	# n'aurait plus rien à nommer (le verrou, lui, tiendrait toujours).
+	# l'hôte du détenteur AVANT même de tenter le flock, et le message n'aurait
+	# plus rien à nommer (le verrou, lui, tiendrait toujours).
+	exec 9>>"${lockfile}"
+	if flock -n 9; then
+		_dest_lock_stamp >"${lockfile}"
+		return 0
+	fi
+	local holder=''
+	holder=$(cat -- "${lockfile}" 2>/dev/null) || holder=''
+	_dest_lock_holder_fields "${holder}"
+
+	if ((${OPT_BREAK_LOCK:-0} == 0)) && _dest_lock_proven_stale; then
+		log_warn "verrou périmé (pid ${LIC_PID} disparu) : reprise du verrou"
+	elif ((${OPT_BREAK_LOCK:-0} == 0)); then
+		_dest_lock_refuse "${lockfile}, ${holder:-détenteur inconnu}"
+	else
+		log_warn "verrou levé de force (--break-lock) : ${holder:-détenteur inconnu}"
+	fi
+
+	exec 9>&-
+	rm -f -- "${lockfile}" 2>/dev/null || true
 	exec 9>>"${lockfile}"
 	if ! flock -n 9; then
-		local holder pid host
-		holder=$(cat "${lockfile}" 2>/dev/null) || holder="?"
-		pid=$(printf '%s\n' "${holder}" | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p')
-		host=$(printf '%s\n' "${holder}" | sed -n 's/.*host=\([^ ]*\).*/\1/p')
-		# Verrou périmé : le détenteur est de CETTE machine et son pid n'existe
-		# plus (processus tué, machine relancée, verrou resté sur le serveur NFS).
-		# Le faire tomber est le seul comportement qui n'oblige à rien retenir.
-		if [[ ${host} == "${HOST_RAW}" && -n ${pid} ]] && ! kill -0 "${pid}" 2>/dev/null; then
-			log_warn "verrou périmé (pid ${pid} disparu) : reprise du verrou"
-			exec 9>&-
-			rm -f -- "${lockfile}" 2>/dev/null || true
-			exec 9>>"${lockfile}"
-			if ! flock -n 9; then
-				die "${EX_LOCKED}" "verrou impossible à reprendre sur ${lockfile} (détenteur distant ?)"
-			fi
-		else
-			die "${EX_LOCKED}" "une autre exécution est en cours (verrou ${lockfile}, ${holder:-détenteur inconnu})."
+		die "${EX_LOCKED}" "verrou impossible à reprendre sur ${lockfile} (un autre run l'a pris entre-temps)."
+	fi
+	_dest_lock_stamp >"${lockfile}"
+}
+
+_dest_lock_remote_owner() {
+	local tmp
+	tmp=$(mktemp)
+	_dest_lock_stamp >"${tmp}"
+	repo_put "${tmp}" "${DEST_META}/lock/owner" 600 || {
+		rm -f -- "${tmp}"
+		return 1
+	}
+	rm -f -- "${tmp}"
+}
+
+_dest_lock_remote() {
+	local rc=0 holder=''
+	repo_lock_take || rc=$?
+	if ((rc == 0)); then
+		_dest_lock_remote_owner || log_warn "verrou pris, fiche du détenteur non écrite"
+		return 0
+	fi
+	if ((rc != 3)); then
+		die "${EX_PREFLIGHT}" "verrou distant impossible (code ${rc}) sur $(dest_path "${DEST_META}/lock")"
+	fi
+
+	holder=$(repo_lock_owner) || holder=''
+	_dest_lock_holder_fields "${holder}"
+
+	if ((${OPT_BREAK_LOCK:-0} == 0)) && _dest_lock_proven_stale; then
+		log_warn "verrou périmé (pid ${LIC_PID} disparu sur cette machine) : reprise"
+	elif ((${OPT_BREAK_LOCK:-0} == 0)); then
+		local details='détenteur inconnu'
+		if [[ -n ${LIC_HOST} ]]; then
+			details="hôte ${LIC_HOST}"
+			[[ -n ${LIC_PID} ]] && details+=", pid ${LIC_PID}"
+			[[ -n ${LIC_STARTED} ]] && details+=", depuis ${LIC_STARTED}"
 		fi
+		_dest_lock_refuse "${details}"
+	else
+		log_warn "verrou levé de force (--break-lock) : ${holder:-détenteur inconnu}"
+	fi
+
+	repo_lock_drop || die "${EX_LOCKED}" "verrou impossible à lever : $(dest_path "${DEST_META}/lock")"
+	repo_lock_take || die "${EX_LOCKED}" "verrou repris entre-temps par un autre run : $(dest_path "${DEST_META}/lock")"
+	_dest_lock_remote_owner || log_warn "verrou pris, fiche du détenteur non écrite"
+}
+
+dest_lock() {
+	if dest_is_remote; then
+		_dest_lock_remote
+	else
+		_dest_lock_local
 	fi
 	# Le verrou est acquis, mais si le fichier a été supprimé puis recréé, un
-	# autre run peut vivre sans le savoir : /proc est la seule vérité.
+	# autre run peut vivre sans le savoir : /proc est la seule vérité — et
+	# seulement pour les runs de CETTE machine, ce que celui-ci est toujours.
 	local others
 	others=$(_dest_other_runs)
 	if [[ -n ${others} ]]; then
-		die "${EX_LOCKED}" "une autre sauvegarde est déjà en cours (pid ${others% }). Arrêtez-la avant d'en lancer une seconde."
+		die "${EX_LOCKED}" "une autre sauvegarde est déjà en cours (pid ${others% }). Arrêtez-la avant d'en lancer une autre."
 	fi
-	printf 'pid=%s host=%s started=%s\n' "$$" "${HOST_RAW}" "$(now_utc)" >"${lockfile}"
-	# Le verrou nous appartient maintenant : un échec ultérieur peut vider le
-	# fichier (dest_unlock) sans risquer d'effacer les métadonnées d'un autre.
+	# Le verrou nous appartient maintenant : un échec ultérieur peut le relâcher
+	# sans risquer d'effacer les métadonnées d'un autre.
 	BSNG_LOCK_HELD=1
 }
-
 dest_unlock() {
-	if ((BSNG_LOCK_HELD != 0)) && [[ -n ${DEST_META} && -f ${DEST_META}/lock ]]; then
-		: >"${DEST_META}/lock" 2>/dev/null || true
+	if ((BSNG_LOCK_HELD != 0)); then
+		if dest_is_remote; then
+			# Le répertoire du verrou appartient au serveur : c'est l'assistant de
+			# suppression déjà autorisé qui l'enlève, pas un rm lancé par ssh.
+			repo_lock_drop 2>/dev/null || true
+		elif [[ -n ${DEST_META} && -f ${DEST_META}/lock ]]; then
+			: >"${DEST_META}/lock" 2>/dev/null || true
+		fi
 	fi
 	BSNG_LOCK_HELD=0
 	exec 9>&- 2>/dev/null || true

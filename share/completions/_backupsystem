@@ -126,6 +126,7 @@ _backupsystem() {
 		'--strict[doctor : échouer sur un avertissement]' \
 		'--transport[mode d’accès à la destination]:mode:(mountpoint local ssh)' \
 		'--reinit[réenregistrer l’identité du volume]' \
+		'--break-lock[lever un verrou resté d’un run interrompu]' \
 		'--no-prune[ne pas élaguer après la sauvegarde]' \
 		'--no-enable[installer sans activer les unités]' \
 		'--no-systemctl[ne pas appeler systemctl]' \

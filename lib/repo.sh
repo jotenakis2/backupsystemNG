@@ -17,8 +17,16 @@
 # dépendance silencieuse.
 
 # Chemin absolu (vue locale) d'un élément du dépôt.
+# Deux formes acceptées : un chemin relatif au dépôt de l'hôte (cas courant),
+# ou un chemin absolu déjà situé sous DESTINATION (méta, journaux, verrou).
+# Sans la seconde, « repo_put "${DEST_META}/identity.json" » atterrirait dans
+# <dépôt>/<hôte>/home/… — le chemin absolu recollé au dépôt.
 repo_rel() {
-	printf '%s/%s\n' "${DEST_REPO}" "${1#/}"
+	local p=$1
+	case ${p} in
+	"${DEST_RAW}"/*) printf '%s\n' "${p}" ;;
+	*) printf '%s/%s\n' "${DEST_REPO}" "${p#/}" ;;
+	esac
 }
 
 # Listing d'un dossier du dépôt, une entrée par ligne : « type<TAB>nom », où
@@ -191,4 +199,35 @@ repo_set_latest() {
 	# lien mort de l'autre.
 	ln -sfn -- "snapshots/${id}" "${tmp}" &&
 		mv -Tf -- "${tmp}" "${DEST_REPO}/latest"
+}
+
+# --- verrou du dépôt -------------------------------------------------------
+#
+# En local, le verrou est un flock : il tombe tout seul avec le processus, ce
+# qu'aucun fichier ne sait faire. En ssh, personne ne garde de descripteur
+# ouvert d'un bout à l'autre : le verrou est un RÉPERTOIRE créé par mkdir, seule
+# opération atomique disponible, et c'est le serveur qui la fait (bsng-lock).
+
+# Prend le verrou distant. 0 pris, 3 déjà tenu, autre : erreur.
+repo_lock_take() {
+	dest_is_remote || return 0
+	dest_rsh_quiet sudo /usr/local/sbin/bsng-lock acquire "$(dest_path "${DEST_RAW}")"
+}
+
+# Lève le verrou distant, quel qu'en soit le détenteur. Passe par l'assistant de
+# suppression déjà autorisé : inutile d'ouvrir une capacité de plus.
+repo_lock_drop() {
+	dest_is_remote || return 0
+	dest_rm_tree "${DEST_META}/lock"
+}
+
+# Fiche du détenteur (pid, hôte, date), ou rien si le verrou n'en a pas.
+repo_lock_owner() {
+	local rel=${DEST_META}/lock/owner
+	if dest_is_remote; then
+		repo_cat "${rel}" 2>/dev/null || return 1
+		return 0
+	fi
+	[[ -f ${rel} ]] || return 1
+	cat -- "${rel}"
 }

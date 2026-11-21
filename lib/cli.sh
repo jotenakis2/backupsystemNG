@@ -49,6 +49,7 @@ parse_args() {
 	OPT_KEEP_MONTHLY=""
 	OPT_DESTINATION=""
 	OPT_TRANSPORT=""
+	OPT_BREAK_LOCK=0
 	OPT_DAILY="02:00"
 	OPT_CALENDAR=""
 	OPT_PRUNE_CALENDAR="Sun *-*-* 04:00:00"
@@ -118,6 +119,10 @@ parse_args() {
 			;;
 		--force)
 			OPT_FORCE=1
+			shift
+			;;
+		--break-lock)
+			OPT_BREAK_LOCK=1
 			shift
 			;;
 		--in-place)
@@ -495,6 +500,15 @@ SAUVEGARDE
   --only PARTS         parties à traiter : full, specific, meta, all
   --tag NAME           suffixe lisible ajouté à l'identifiant du snapshot
   --checksums          calcule les empreintes SHA-256 du snapshot (plus lent)
+  --break-lock         lève un verrou resté d'un run interrompu (voir plus bas)
+
+VERROU
+  Un seul run à la fois par dépôt. En transport ssh le verrou est un répertoire
+  créé sur le serveur : il ne se relâche pas tout seul, contrairement à un flock.
+  Il est donc levé automatiquement dans un seul cas — détenteur de CETTE machine
+  et pid disparu — et refusé sinon, avec le nom de l'hôte, du pid et de l'heure.
+  --break-lock le lève sans rien supprimer d'autre : à n'utiliser que si l'on est
+  sûr qu'aucune sauvegarde ne tourne (run tué, machine relancée).
 
 VÉRIFICATION
   --snapshot REF       latest (défaut), identifiant exact ou préfixe unique

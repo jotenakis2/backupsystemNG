@@ -36,11 +36,24 @@ while (($#)); do
 done
 # notre appel place un -- avant la commande distante : le retirer
 [[ ${1:-} == -- ]] && shift
+# assistant de verrou : le serveur crée le répertoire, atomiquement
+if [[ $* == *bsng-lock* ]]; then
+	while [[ ${1:-} != *bsng-lock* ]]; do shift; done
+	shift
+	action=$1
+	shift
+	[[ ${action} == acquire ]] || exit 2
+	# le serveur factice a son arborescence ici : SSH_PATH y est ramené
+	p=${1/\/data\/backup\/ordi/${FAKE_REMOTE_ROOT}}
+	mkdir -p -- "${p}/.backupsystem" 2>/dev/null || true
+	exec mkdir -- "${p}/.backupsystem/lock"
+fi
 # assistant de suppression : pas de vrai sudo dans un test
 if [[ $* == *bsng-rmtree* ]]; then
 	while [[ ${1:-} != *bsng-rmtree* ]]; do shift; done
 	shift
-	exec rm -rf -- "$1"
+	p=${1/\/data\/backup\/ordi/${FAKE_REMOTE_ROOT}}
+	exec rm -rf -- "${p}"
 fi
 # rsync distant : pas de vrai sudo dans un test
 if [[ $* == *rsync*--version* ]]; then
@@ -175,6 +188,17 @@ if [[ $* == *bsng-rmtree* ]]; then
 	shift
 	set -- "${1//\/data\/backup\/ordi/${FAKE_SRV_TO}}"
 	exec rm -rf -- "$1"
+fi
+# assistant de verrou : même ramenage de chemin, puis mkdir atomique
+if [[ $* == *bsng-lock* ]]; then
+	while [[ ${1:-} != *bsng-lock* ]]; do shift; done
+	shift
+	action=$1
+	shift
+	[[ ${action} == acquire ]] || exit 2
+	p=${1//\/data\/backup\/ordi/${FAKE_SRV_TO}}
+	mkdir -p -- "${p}/.backupsystem" 2>/dev/null || true
+	exec mkdir -- "${p}/.backupsystem/lock"
 fi
 # le « serveur » est la même machine, mais avec une autre racine : on la ramène
 cmd="$*"
