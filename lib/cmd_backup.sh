@@ -937,9 +937,10 @@ backup_meta() {
 	fi
 	mkdir -p -- "${meta}"
 
-	# Le lien d'accès (ssh ou point de montage) est rappelé ici : c'est par lui
-	# que cette partie est écrite, et il ne se déduit pas du chemin du snapshot.
-	_run_ctx "sauvegarde des métadonnées du système" "${DEST_TRANSPORT_DESC:-?}"
+	# Emplacement exact de la partie : « hôte:chemin » en ssh (la référence
+	# utilisable telle quelle), le chemin local sinon. Le montage seul ne dit
+	# pas où le dossier vit quand les deux vues diffèrent.
+	_run_ctx "sauvegarde des métadonnées du système" "$(dest_target "${meta}")"
 
 	# fichiers système utiles
 	if [[ -f /etc/os-release ]]; then

@@ -82,6 +82,9 @@ assert_eq "0" "${RC}" "backup (meta + spécifique) avec gestionnaires simulés :
 snap=$(find "${DEST}" -mindepth 3 -maxdepth 3 -type d -path '*/snapshots/*' | sort | head -1)
 [[ -n ${snap} ]] || fail "aucun snapshot créé"
 
+# la ligne nomme l'emplacement exact du dossier des métadonnées
+assert_contains "${snap}/meta" "${OUTPUT}" "lien exact des métadonnées dans la sortie"
+
 mise_list="${snap}/meta/packages/mise.list"
 assert_exists "${mise_list}"
 assert_contains "mise install rire@1.2.3 zzz@0.9" "$(cat "${mise_list}")" \
