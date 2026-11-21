@@ -886,8 +886,15 @@ backup_full() {
 		args+=("--link-dest=$(dest_path "$(snap_dir "${prev}")/full")")
 	fi
 	if ((${OPT_DRY_RUN:-0} == 0)); then
-		mkdir -p -- "${dir}/full"
-		snap_fix_modes "${dir}"
+		if dest_is_remote; then
+			# la destination du transfert se crée SUR le serveur (une seule fois :
+			# rsync crée ensuite full/ à l'intérieur)
+			repo_mkdir "snapshots/${id}" 700 ||
+				die "${EX_BACKUP}" "snapshot impossible sur le serveur : $(dest_path "${dir}")"
+		else
+			mkdir -p -- "${dir}/full"
+			snap_fix_modes "${dir}"
+		fi
 	fi
 	_progress_count_enable "${id}-full"
 	if [[ -n ${PROGRESS_COUNT_FILE} ]]; then
@@ -989,8 +996,13 @@ backup_specific() {
 			args+=("--rsync-path=$(dest_rsync_path)" -e "$(dest_ssh_cmd)" --stderr=errors)
 		fi
 		if ((${OPT_DRY_RUN:-0} == 0)); then
-			mkdir -p -- "${dest}"
-			snap_fix_modes "${dir}"
+			if dest_is_remote; then
+				repo_mkdir "snapshots/${id}/${rel}" 700 ||
+					die "${EX_BACKUP}" "partie impossible sur le serveur : $(dest_path "${dest}")"
+			else
+				mkdir -p -- "${dest}"
+				snap_fix_modes "${dir}"
+			fi
 		fi
 		_progress_count_enable "${id}-specific-${src}"
 		if [[ -n ${PROGRESS_COUNT_FILE} ]]; then
@@ -1123,6 +1135,15 @@ backup_meta() {
 	local dir meta
 	dir=$(snap_dir "${id}")
 	meta=${dir}/meta
+	local meta_stage=0
+	if dest_is_remote; then
+		# Les métadonnées sont COLLECTÉES ici (commandes locales) : elles
+		# s'écrivent dans le répertoire volatil du run, puis rejoignent le dépôt
+		# par le transport. Écrire directement dans ${dir} demanderait un montage.
+		meta=${run_dir}/meta
+		meta_stage=1
+		mkdir -p -- "${meta}"
+	fi
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		ui_dry "collecte des métadonnées système dans ${meta}"
 		return 0
@@ -1302,12 +1323,26 @@ backup_meta() {
 	# laisserait croire que le run n'a presque rien écrit.
 	BACKUP_META_BYTES=$(dest_size_bytes "${meta}" 2>/dev/null) || BACKUP_META_BYTES=0
 	[[ ${BACKUP_META_BYTES} =~ ^[0-9]+$ ]] || BACKUP_META_BYTES=0
+
+	if ((meta_stage != 0)); then
+		repo_put_tree "${meta}" "snapshots/${id}/meta" || {
+			log_error "dépôt de la partie meta impossible : $(dest_path "${dir}/meta")"
+			return 1
+		}
+	fi
+	return 0
 }
 
 # Calcule checksums.sha256 à la racine du snapshot (chemins relatifs, triés).
 # Coût : lecture complète du snapshot. À la demande (CHECKSUMS ou --checksums).
 backup_checksums() {
 	local id=$1 dir tmp
+	if dest_is_remote; then
+		# Calculer les empreintes demande de LIRE tous les fichiers : en ssh cela
+		# voudrait dire rapatrier le snapshot entier. Refus nommé plutôt que
+		# silence : un snapshot sans empreintes doit se savoir.
+		die "${EX_CONFIG}" "CHECKSUMS en transport ssh : le calcul demande de lire tout le snapshot. Monter le volume pour ce run, ou désactiver CHECKSUMS."
+	fi
 	dir=$(snap_dir "${id}")
 	tmp="${dir}/.checksums.$$.tmp"
 	log_info "calcul des empreintes SHA-256 du snapshot (lecture complète)"

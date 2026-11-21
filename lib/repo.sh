@@ -135,6 +135,94 @@ repo_file_exists() {
 # Dépose un fichier local dans le dépôt. $3 = mode final (600 par défaut).
 # Le groupe de logs est appliqué quand LOG_GROUP est défini : les journaux et
 # manifestes sont lisibles par ce groupe, jamais les données.
+# Liste récursive d'un sous-arbre du dépôt : une ligne par entrée,
+# « <taille>\t<chemin relatif au sous-arbre>» pour les fichiers, « - » pour les
+# répertoires. Un seul aller-retour en ssh (rsync --list-only), un seul find en
+# local — et JAMAIS un parcours du montage.
+repo_list_files() {
+	local rel=$1
+	local target
+	target=$(repo_rel "${rel}") || return 1
+	if ! dest_is_remote; then
+		[[ -d ${target} ]] || return 1
+		(
+			cd -- "${target}" || exit 1
+			find . -mindepth 1 \( -type d -printf '-\t%P\n' \) -o \
+				\( -type f -printf '%s\t%P\n' \)
+		)
+		return
+	fi
+	local out rc=0
+	# LC_ALL=C : sans lui, rsync groupe les tailles (« 1,234 ») et l'arithmétique
+	# du plafond d'échantillon casse en silence.
+	out=$(LC_ALL=C rsync --list-only -r --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+		-- "$(dest_target "${target}")/" 2>/dev/null) || rc=$?
+	if ((rc != 0)); then
+		# 23/24 = chemin absent ; tout le reste est une vraie panne (ssh, droits)
+		case ${rc} in
+		23 | 24) return 1 ;;
+		*) die "${EX_BACKUP}" "lecture du dépôt impossible (code ${rc}) : $(dest_path "${target}")" ;;
+		esac
+	fi
+	# « drwxr-xr-x 4096 2026/11/21 12:00:00 . » puis « -rw-r--r-- 120 … chemin »
+	# Colonnes : perms, taille, date, heure, puis le NOM — qui peut contenir des
+	# espaces, donc on reprend la ligne après la quatrième colonne.
+	printf '%s\n' "${out}" | awk '
+		NF >= 5 {
+			name = $5
+			if (NF > 5) {
+				if (match($0, /[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +/)) {
+					name = substr($0, RLENGTH + 1)
+				}
+			}
+			if (name == "." || name == "./") next
+			if (substr($1, 1, 1) == "d") printf "-\t%s\n", name
+			else printf "%s\t%s\n", $2, name
+		}'
+}
+
+# Récupère un sous-arbre du dépôt dans un répertoire local (restauration,
+# archive) : rsync depuis le serveur, ou copie locale. Les attributs sont
+# conservés — c'est la même exigence que pour la sauvegarde.
+repo_fetch_tree() {
+	local rel=$1 to=$2
+	local target
+	target=$(repo_rel "${rel}") || return 1
+	mkdir -p -- "${to}" || return 1
+	if ! dest_is_remote; then
+		[[ -d ${target} ]] || return 1
+		rsync -aHAX --numeric-ids -- "${target}/" "${to}/" || return $?
+		return 0
+	fi
+	rsync -aHAX --numeric-ids --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+		-- "$(dest_target "${target}")/" "${to}/" || return $?
+	return 0
+}
+
+# Dépose un ARBRE local dans le dépôt (partie « meta », staging d'un snapshot).
+# Même contrat que repo_put : copie locale ou rsync root côté serveur.
+repo_put_tree() {
+	local src=$1 rel=$2
+	[[ -d ${src} ]] || return 1
+	local target
+	target=$(repo_rel "${rel}") || return 1
+	if ! dest_is_remote; then
+		mkdir -p -- "${target}" || return 1
+		cp -a -- "${src}/." "${target}/" || return 1
+		if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+			log_share "${target}"
+		fi
+		return 0
+	fi
+	local -a args=(-aHAX --numeric-ids --mkpath)
+	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+		args+=(--chown=":${CFG[LOG_GROUP]}")
+	fi
+	rsync "${args[@]}" --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+		-- "${src}/" "$(dest_target "${target}")/" || return $?
+	return 0
+}
+
 # Crée un répertoire DU DÉPÔT (chemin relatif, ou absolu sous la destination).
 # Local : mkdir + mode. SSH : le serveur n'a pas à recevoir une nouvelle règle
 # sudo — rsync crée les parents manquants (--mkpath) et pose le mode demandé,
@@ -182,7 +270,10 @@ repo_put() {
 	fi
 	local errf rc=0
 	errf=$(mktemp)
-	rsync "${args[@]}" --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+	# --mkpath : le serveur crée les parents manquants. Sans lui, l'ordre des
+	# écritures devenait une contrainte (créer le dossier AVANT d'y déposer un
+	# fichier) — et une contrainte que le code n'imposait pas.
+	rsync "${args[@]}" --mkpath --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
 		-- "${src}" "$(dest_target "$(repo_rel "${rel}")")" 2>"${errf}" || rc=$?
 	if ((rc != 0)) && [[ -s ${errf} ]]; then
 		# la bannière du serveur commence par « # » : trier avant de crier

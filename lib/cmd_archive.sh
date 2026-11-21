@@ -46,8 +46,20 @@ cmd_archive() {
 	# --acls/--xattrs : sans eux, capacités de fichier (security.capability) et
 	# attributs utilisateur disparaissent de l'archive — donc des copies cloud.
 	# tar + zstd sur un snapshot complet : long, donc indiqué.
+	# En ssh le snapshot est rapatrié d'abord : tar a besoin de l'arbre, et le
+	# transport est le seul chemin d'accès. Le temporaire est libéré ensuite.
+	local tar_root=${SNAP_ROOT} stage=""
+	if dest_is_remote; then
+		stage=$(mktemp -d) || die "${EX_PREFLIGHT}" "répertoire temporaire impossible"
+		repo_fetch_tree "snapshots/${id}" "${stage}/${id}" || {
+			rm -rf -- "${stage}"
+			die "${EX_BACKUP}" "rapatriement du snapshot ${id} impossible"
+		}
+		tar_root=${stage}
+	fi
 	ui_run_with_spinner "archive ${id}" \
-		run_cmd "" "tar ${id}" tar -C "${SNAP_ROOT}" --acls --xattrs --xattrs-include='*' -I 'zstd -T0 -10' -cf "${file}" "${id}" || rc=$?
+		run_cmd "" "tar ${id}" tar -C "${tar_root}" --acls --xattrs --xattrs-include='*' -I 'zstd -T0 -10' -cf "${file}" "${id}" || rc=$?
+	[[ -n ${stage} ]] && rm -rf -- "${stage}"
 	if ((rc != 0)); then
 		die "${EX_CLOUD}" "échec de création de l'archive."
 	fi

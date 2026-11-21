@@ -31,8 +31,8 @@ cmd_verify() {
 	parts=$(snap_manifest_get "${id}" PARTS) || parts=""
 	files=$(snap_manifest_get "${id}" FILES) || files="0"
 
-	if [[ ! -f ${dir}/manifest.env ]]; then
-		problems+=("manifeste absent (${dir}/manifest.env)")
+	if ! repo_file_exists "snapshots/${id}/manifest.env"; then
+		problems+=("manifeste absent ($(dest_path "${dir}/manifest.env"))")
 	fi
 	if [[ ${status} != "success" && ${status} != "success_warnings" ]]; then
 		problems+=("statut du manifeste : ${status}")
@@ -44,7 +44,7 @@ cmd_verify() {
 		local -a part_list=()
 		read -r -a part_list <<<"${parts//,/ }"
 		for part in "${part_list[@]}"; do
-			if [[ ! -d ${dir}/${part} ]]; then
+			if ! repo_dir_exists "snapshots/${id}/${part}"; then
 				problems+=("partie annoncée mais absente : ${part}")
 			fi
 		done
@@ -55,7 +55,116 @@ cmd_verify() {
 	local -i used_checksums=0
 	local -i claimed=0
 
-	if ((${OPT_CHECKSUMS:-0} != 0)); then
+	if dest_is_remote; then
+		# Transport ssh : les fichiers du snapshot ne sont pas lisibles ici. On
+		# choisit l'échantillon sur la LISTE du dépôt (avec les tailles), on ne
+		# rapatrie que du petit — plafond assumé et annoncé — puis on vérifie
+		# localement. Un contrôle complet des empreintes reste possible : il
+		# suffit de monter le volume et de relancer, le transport local lit tout.
+		local listing=""
+		listing=$(repo_list_files "snapshots/${id}") || listing=""
+		if [[ -z ${listing} ]]; then
+			problems+=("lecture du dépôt impossible : $(dest_path "${dir}")")
+		fi
+		local -i sample=${OPT_SAMPLE_ARG:-100}
+		((sample > 0)) || sample=100
+		local -i cap_file=8388608 cap_total=33554432 pulled=0 total=0
+		local picked
+		picked=$(mktemp)
+		if ((${OPT_CHECKSUMS:-0} != 0)); then
+			if ! repo_file_exists "snapshots/${id}/checksums.sha256"; then
+				rm -f -- "${picked}"
+				die "${EX_PREFLIGHT}" "le snapshot ${id} n'a pas d'empreintes : relancer 'backup --checksums' pour en produire."
+			fi
+			# les empreintes d'abord : l'échantillon porte sur leurs entrées
+			local sumcopy
+			sumcopy=$(mktemp)
+			repo_get "snapshots/${id}/checksums.sha256" "${sumcopy}" ||
+				problems+=("empreintes illisibles : $(dest_path "${dir}/checksums.sha256")")
+			shuf -n "${sample}" -- "${sumcopy}" 2>/dev/null >"${sumcopy}.sample" || : >"${sumcopy}.sample"
+			local line size path
+			while IFS= read -r line; do
+				path=${line#*  }
+				[[ -n ${path} ]] || continue
+				size=$(printf '%s
+' "${listing}" | awk -F'\t' -v p="${path}" '$2 == p { print $1; exit }')
+				[[ -n ${size} && ${size} != "-" ]] || continue
+				((size > cap_file)) && continue
+				((total + size > cap_total)) && break
+				printf '%s
+' "${path}" >>"${picked}"
+				total=$((total + size))
+				pulled=$((pulled + 1))
+			done <"${sumcopy}.sample"
+			claimed=$(wc -l <"${sumcopy}.sample" | tr -d ' ')
+			if ((pulled > 0)); then
+				local stage
+				stage=$(mktemp -d)
+				local errf="" err=""
+				errf=$(mktemp)
+				if rsync -a --files-from="${picked}" --rsync-path="$(dest_rsync_path)" \
+					-e "$(dest_ssh_cmd)" -- "$(dest_target "$(repo_rel "snapshots/${id}")")/" "${stage}/" \
+					2>"${errf}"; then
+					rm -f -- "${errf}"
+					grep -F -f <(sed 's/^/  /' "${picked}") "${sumcopy}" >"${stage}/.verif.sha256" 2>/dev/null || : >"${stage}/.verif.sha256"
+					if ! (cd -- "${stage}" && LC_ALL=C sha256sum -c --quiet -- .verif.sha256) 2>&1 |
+						grep -E 'FAILED' >/dev/null; then
+						checked=${pulled}
+					else
+						failed=$((failed + 1))
+						problems+=("empreintes : au moins un fichier de l'échantillon diffère")
+						checked=${pulled}
+					fi
+				else
+					failed=$((failed + 1))
+					err=$(grep -v '^#' "${errf}" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -1)
+					problems+=("rapatriement de l'échantillon impossible : ${err:-code $?}")
+					rm -f -- "${errf}"
+				fi
+				rm -rf -- "${stage}"
+			fi
+			rm -f -- "${sumcopy}" "${sumcopy}.sample"
+			used_checksums=1
+			log_info "échantillon rapatrié : ${pulled} fichier(s), $(printf '%s' "${total}" | numfmt --to=iec 2>/dev/null || printf '%s o' "${total}") — un contrôle complet des empreintes demande le montage du volume."
+		else
+			# sans empreintes : on rapatrie un échantillon et on le lit
+			local size path
+			while IFS=$'\t' read -r size path; do
+				[[ ${size} == "-" ]] && continue
+				((size > cap_file)) && continue
+				((total + size > cap_total)) && break
+				((pulled >= sample)) && break
+				printf '%s\n' "${path}" >>"${picked}"
+				total=$((total + size))
+				pulled=$((pulled + 1))
+			done < <(printf '%s\n' "${listing}" | shuf -n 400)
+			if ((pulled > 0)); then
+				local stage errf err=""
+				stage=$(mktemp -d)
+				errf=$(mktemp)
+				if rsync -a --files-from="${picked}" --rsync-path="$(dest_rsync_path)" \
+					-e "$(dest_ssh_cmd)" -- "$(dest_target "$(repo_rel "snapshots/${id}")")/" "${stage}/" \
+					2>"${errf}"; then
+					rm -f -- "${errf}"
+					while IFS= read -r path; do
+						checked=$((checked + 1))
+						if ! cat -- "${stage}/${path}" >/dev/null 2>&1; then
+							failed=$((failed + 1))
+							problems+=("illisible : ${path}")
+						fi
+					done <"${picked}"
+				else
+					local prc=$?
+					failed=$((failed + 1))
+					err=$(grep -v '^#' "${errf}" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -1)
+					problems+=("rapatriement de l'échantillon impossible (code ${prc}) : ${err:-sans message}")
+					rm -f -- "${errf}"
+				fi
+				rm -rf -- "${stage}"
+			fi
+		fi
+		rm -f -- "${picked}"
+	elif ((${OPT_CHECKSUMS:-0} != 0)); then
 		if [[ ! -f ${sumfile} ]]; then
 			die "${EX_PREFLIGHT}" "le snapshot ${id} n'a pas d'empreintes : relancer 'backup --checksums' pour en produire."
 		fi

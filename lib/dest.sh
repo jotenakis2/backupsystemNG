@@ -5,6 +5,9 @@
 # contrôles d'espace / recouvrement, puis préflight commun aux sauvegardes.
 
 DEST_RAW=""
+# 1 quand la destination n'a AUCUNE vue locale (ssh sans DESTINATION) : le
+# chemin manipulé est alors celui du serveur, et rien ne doit être lu ici.
+DEST_NO_LOCAL=0
 DEST_META=""
 DEST_REPO=""
 SNAP_ROOT=""
@@ -31,6 +34,15 @@ ctx_load() {
 	fi
 
 	DEST_RAW=${CFG[DESTINATION]}
+	# En ssh, DESTINATION peut être vide : la destination EST la racine vue par
+	# le serveur, et il n'existe alors aucune vue locale à interroger. Le reste du
+	# code continue de raisonner sur une seule arborescence — c'est ce qui rend la
+	# règle vérifiable : plus personne ne doit toucher le chemin localement.
+	DEST_NO_LOCAL=0
+	if [[ -z ${DEST_RAW} ]] && dest_is_remote; then
+		DEST_RAW=$(dest_remote_root)
+		DEST_NO_LOCAL=1
+	fi
 	DEST_RAW=${DEST_RAW%/}
 	DEST_META=${DEST_RAW}/.backupsystem
 	HOST_RAW=$(uname -n)
@@ -505,6 +517,13 @@ dest_verify_fs() {
 # « dernier snapshot ».
 dest_assert_written() {
 	local dir=$1
+	if dest_is_remote; then
+		# en ssh c'est le dépôt qui répond, pas le montage : la question est
+		# « le serveur voit-il le snapshot ? », et la réponse vient du transport.
+		repo_dir_exists "$(repo_rel "${dir}")" ||
+			die "${EX_BACKUP}" "le dépôt n'a pas reçu le snapshot : $(dest_path "${dir}") (serveur injoignable ou droits ?)"
+		return 0
+	fi
 	if [[ ! -d ${dir} ]]; then
 		die "${EX_BACKUP}" "le dépôt a disparu pendant la sauvegarde : ${dir} (montage perdu ?)"
 	fi
@@ -599,7 +618,9 @@ EOF
 	}
 	rm -f -- "${stage}"
 	_DEST_IDENTITY_CACHE=""
-	chmod 600 -- "${identity}"
+	# le mode est déjà posé par repo_put ; en ssh le fichier vit sur le serveur et
+	# un chmod local échouerait sur un chemin qui n'existe pas ici.
+	dest_is_remote || chmod 600 -- "${identity}"
 	if ((force != 0)); then
 		log_info "identité mise à jour : ${identity}"
 	else
@@ -950,6 +971,15 @@ dest_mount_target() {
 
 dest_free_bytes() {
 	local path=$1 bytes
+	if dest_is_remote; then
+		# l'espace qui compte est celui du SERVEUR : c'est son disque qui reçoit
+		# les données, pas celui du poste.
+		bytes=$(dest_rsh_quiet df -P -B1 -- "$(dest_path "${path}")" 2>/dev/null |
+			awk 'NR==2 { print $4 }') || return 1
+		[[ ${bytes} =~ ^[0-9]+$ ]] || return 1
+		printf '%s\n' "${bytes}"
+		return 0
+	fi
 	bytes=$(df -P -B1 -- "${path}" 2>/dev/null | awk 'NR==2 { print $4 }') || return 1
 	[[ ${bytes} =~ ^[0-9]+$ ]] || return 1
 	printf '%s\n' "${bytes}"
@@ -1015,7 +1045,9 @@ dest_preflight() {
 
 	dest_verify_identity
 
-	if [[ ! -w ${DEST_RAW} ]]; then
+	# l'inscriptibilité du chemin local ne dit rien du serveur : en ssh le
+	# premier dépôt échouerait de toute façon, avec le message du serveur.
+	if ! dest_is_remote && [[ ! -w ${DEST_RAW} ]]; then
 		die "${EX_PREFLIGHT}" "destination non inscriptible : ${DEST_RAW}"
 	fi
 

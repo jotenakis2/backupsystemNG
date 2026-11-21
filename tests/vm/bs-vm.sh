@@ -16,6 +16,9 @@ CPUS=${CPUS:-4}
 DISK_SIZE=${DISK_SIZE:-10G}
 PORT=${PORT:-8765}
 MAX_BOOT_MIN=${MAX_BOOT_MIN:-40}
+# Paquets du seed : les cas qui ont besoin d'un serveur ssh ou d'un montage
+# réel passent leur propre liste au lieu de modifier celle-ci.
+PACKAGES=${PACKAGES:-rsync, zstd, tar, curl, ca-certificates, python3, make}
 
 die() { printf 'erreur: %s\n' "$*" >&2; exit 1; }
 
@@ -50,7 +53,7 @@ GUEST_B64=$(base64 -w0 "$GUEST")
 {
     printf '#cloud-config\n'
     printf 'package_update: true\n'
-    printf 'packages: [rsync, zstd, tar, curl, ca-certificates, python3, make]\n'
+    printf 'packages: [%s]\n' "$PACKAGES"
     printf 'write_files:\n'
     printf '  - path: /root/bs-bootstrap.sh\n'
     printf '    permissions: "0755"\n'

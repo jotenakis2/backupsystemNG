@@ -367,7 +367,16 @@ config_validate() {
 	key=DESTINATION
 	value=${CFG[${key}]:-}
 	if [[ -z ${value} ]]; then
-		errs+=("${key} est vide (chemin de destination requis)")
+		# En transport ssh, DESTINATION n'a plus à être un chemin de CE système :
+		# la destination est celle que voit le serveur. La laisser vide est une
+		# configuration valide, à condition que SSH_PATH dise où écrire.
+		if [[ ${CFG[DEST_TRANSPORT]:-} == ssh ]]; then
+			if [[ -z ${CFG[SSH_PATH]:-} ]]; then
+				errs+=("DESTINATION et SSH_PATH sont vides : le transport ssh ne sait pas où écrire")
+			fi
+		else
+			errs+=("${key} est vide (chemin de destination requis)")
+		fi
 	elif ! is_abs "${value}"; then
 		errs+=("${key} doit être un chemin absolu : ${value}")
 	elif [[ ${value} == "/" ]]; then

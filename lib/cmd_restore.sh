@@ -112,8 +112,8 @@ restore_tree() {
 	local src=$1
 	local dest=$2
 	local desc=$3
-	if [[ ! -d ${src} ]]; then
-		die "${EX_PREFLIGHT}" "partie absente du snapshot : ${src}"
+	if ! repo_dir_exists "$(repo_rel "${src}")"; then
+		die "${EX_PREFLIGHT}" "partie absente du snapshot : $(dest_path "${src}")"
 	fi
 	local -a args
 	read -r -a args <<<"$(_restore_flags "${dest}")"
@@ -124,12 +124,19 @@ restore_tree() {
 	if ((${OPT_PROGRESS:-0} != 0)); then
 		args+=(--info=progress2)
 	fi
-	log_info "${desc} : ${src}/ → ${dest}/"
+	log_info "${desc} : $(dest_path "${src}")/ → ${dest}/"
 	mkdir -p -- "${dest}"
 	local rc=0
+	# En ssh la source est lue SUR le serveur : un seul transfert, avec les mêmes
+	# attributs, sans jamais monter quoi que ce soit.
+	local -a netargs=()
+	if dest_is_remote; then
+		src="$(dest_target "$(repo_rel "${src}")")"
+		netargs=(--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)")
+	fi
 	# Une restauration dure : elle doit montrer qu'elle avance.
 	ui_run_with_spinner "${desc}" run_cmd "${RESTORE_LOG}" "${desc}" \
-		nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${src}/" "${dest}/" || rc=$?
+		nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${netargs[@]}" "${src}/" "${dest}/" || rc=$?
 	if ((rc == 24)); then
 		return 0
 	fi
@@ -279,7 +286,8 @@ restore_one() {
 	if [[ /${rel}/ == */../* ]]; then
 		die "${EX_USAGE}" "chemin refusé (composant ..) : ${rel}"
 	fi
-	if [[ ! -e ${part_root}/${rel} ]]; then
+	if ! repo_file_exists "$(repo_rel "${part_root}")/${rel}" &&
+		! repo_dir_exists "$(repo_rel "${part_root}")/${rel}"; then
 		die "${EX_PREFLIGHT}" "chemin absent du snapshot : ${rel}"
 	fi
 	local -a args
@@ -287,7 +295,14 @@ restore_one() {
 	args+=(--numeric-ids -R)
 	log_info "restauration ciblée : ${rel} → ${dest}/"
 	local rc=0
-	run_cmd "${RESTORE_LOG}" "restauration de ${rel}" nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${part_root}/./${rel}" "${dest}/" || rc=$?
+	local -a netargs=()
+	local src="${part_root}/./${rel}"
+	if dest_is_remote; then
+		src="$(dest_target "$(repo_rel "${part_root}")")/./${rel}"
+		netargs=(--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)")
+	fi
+	run_cmd "${RESTORE_LOG}" "restauration de ${rel}" nice -n "${CFG[NICENESS]}" \
+		rsync "${args[@]}" "${netargs[@]}" "${src}" "${dest}/" || rc=$?
 	return "${rc}"
 }
 
@@ -314,7 +329,12 @@ cmd_restore() {
 	id=${SNAP_ID}
 	snap=$(snap_dir "${id}")
 
-	mkdir -p -- "${LOG_DIR}"
+	# en ssh les journaux du dépôt se créent par le transport
+	if dest_is_remote; then
+		repo_mkdir "${LOG_DIR}" 700 || log_warn "dossier de journaux du dépôt inaccessible : $(dest_path "${LOG_DIR}")"
+	else
+		mkdir -p -- "${LOG_DIR}"
+	fi
 	local runid
 	runid=$(snap_ts)
 	RESTORE_LOG_DEST=${LOG_DIR}/restore-${runid}.log
@@ -424,7 +444,7 @@ cmd_restore() {
 				fi
 				restore_target "${dest}" "${OPT_IN_PLACE:-0}"
 				dest=${RESTORE_TARGET}
-				if [[ ! -d ${snap}/${rel} ]]; then
+				if ! repo_dir_exists "$(repo_rel "${snap}/${rel}")"; then
 					log_warn "partie absente du snapshot : ${rel}, ignorée"
 					continue
 				fi

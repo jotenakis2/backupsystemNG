@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# shellcheck enable=all
+# shellcheck shell=bash
+# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans les conditions
+# shellcheck source=../lib.sh
+#
+# Cas : transport ssh SANS aucune vue locale de la destination.
+#
+# L'invariant, c'est la règle du chantier : si `DESTINATION` désigne un chemin
+# qui n'existe pas sur cette machine, tout doit fonctionner quand même — parce
+# que le dépôt vit sur le SERVEUR et que rien ne doit plus le lire par un
+# montage. Le chemin absent n'est pas une tolérance : c'est le témoin. S'il
+# apparaît à la fin, c'est qu'une ligne a encore touché le disque local.
+#
+# Le faux serveur est une arborescence réelle du bac à sable : le faux rsync
+# exécute donc de VRAIS transferts (contrairement au cas 29, qui inspecte
+# l'argv). Sans cela, les manifestes n'arriveraient pas et les commandes de
+# lecture testeraient le vide.
+source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
+
+sandbox_init
+
+# lib.sh ne connaît que l'échec : un succès est silencieux par défaut, mais ici
+# l'invariant mérite d'être lu dans la sortie du cas.
+ok() { printf 'ok: %s\n' "$*"; }
+
+ABSENT=/chemin/qui/n/existe/pas
+SERVER=${TS}/server
+mkdir -p -- "${SERVER}"
+fake_bin="${TS}/bin"
+mkdir -p -- "${fake_bin}"
+
+# Faux ssh : ramène la racine du serveur dans le bac à sable, neutralise sudo
+# (aucun mot de passe dans un test) et répond aux sondes du préflight.
+cat >"${fake_bin}/ssh" <<'FAKE'
+#!/bin/sh
+# POSIX strict (dash en CI) : [[ ]] y échoue sans arrêter le script et la sortie
+# d'erreur partirait dans le canal de rsync — « protocol version mismatch ».
+# dest_rsh appelle : ssh <options> <hôte> -- <commande...> : les arguments de la
+# commande arrivent séparément, il faut les RECOLLER.
+args=""
+seen_host=0
+skip=0
+for a in "$@"; do
+	# Les options de ssh s'arrêtent au nom d'hôte : au-delà, « -n » ou « -T »
+	# appartiennent à la commande distante (findmnt !). Les avaler faisait
+	# échouer chaque sonde.
+	if [ "$seen_host" = 0 ]; then
+		if [ "$skip" = 1 ]; then
+			skip=0
+			continue
+		fi
+		case $a in
+		-o | -i | -p | -l)
+			skip=1
+			continue
+			;;
+		-*) continue ;;
+		*)
+			seen_host=1
+			continue
+			;;
+		esac
+	fi
+	[ "$a" = "--" ] && continue
+	args="$args $a"
+done
+cmd=$(printf '%s\n' "$args" | sed -e 's/^ *//' -e 's#/data/backup/ordi#__SERVER__#g')
+
+case $cmd in
+*bsng-lock*)
+	rest=${cmd#*bsng-lock }
+	set -- $rest
+	[ "$1" = acquire ] || exit 2
+	mkdir -p -- "$2/.backupsystem" 2>/dev/null || true
+	exec mkdir -- "$2/.backupsystem/lock"
+	;;
+*bsng-rmtree*)
+	set -- ${cmd#*bsng-rmtree }
+	exec rm -rf -- "$1"
+	;;
+*"rsync --version"*)
+	printf 'rsync  version 3.5.0  protocol version 32\n'
+	exit 0
+	;;
+esac
+cmd=${cmd#sudo }
+exec sh -c "$cmd"
+FAKE
+sed -i "s#__SERVER__#${SERVER}#g" "${fake_bin}/ssh"
+
+# Faux rsync : vrai travail, chemins du serveur ramenés dans le bac à sable.
+cat >"${fake_bin}/rsync" <<'FAKE'
+#!/usr/bin/env bash
+args=()
+skip=0
+for a in "$@"; do
+	if ((skip)); then
+		skip=0
+		continue
+	fi
+	case $a in
+	--rsync-path=*) continue ;;
+	-e)
+		skip=1
+		continue
+		;;
+	olivier@nas.test:*)
+		a=${a#olivier@nas.test:}
+		a=${a/\/data\/backup\/ordi/__SERVER__}
+		;;
+	esac
+	args+=("$a")
+done
+exec /usr/bin/rsync "${args[@]}"
+FAKE
+sed -i "s#__SERVER__#${SERVER}#g" "${fake_bin}/rsync"
+chmod +x -- "${fake_bin}/ssh" "${fake_bin}/rsync"
+export PATH="${fake_bin}:${PATH}"
+
+# --- configuration : la destination locale n'existe pas, et n'existera pas ----
+bsng -c "${CONF}" config set SSH_HOST olivier@nas.test >/dev/null
+bsng -c "${CONF}" config set SSH_PATH /data/backup/ordi >/dev/null
+bsng -c "${CONF}" config set SSH_RSYNC_PATH "sudo /usr/bin/rsync" >/dev/null
+bsng -c "${CONF}" config set DEST_TRANSPORT ssh >/dev/null
+bsng -c "${CONF}" config set FULL_SOURCE "${TS}/source" >/dev/null
+bsng -c "${CONF}" config set SOURCES "${TS}/source/dossier" >/dev/null
+bsng -c "${CONF}" config set MIN_FREE 1M >/dev/null
+
+mkdir -p -- "${TS}/source/dossier"
+printf 'contenu\n' >"${TS}/source/dossier/fichier.txt"
+printf 'autre\n' >"${TS}/source/racine.txt"
+
+# `init` sur un chemin absent de CE système : c'est le cœur du cas.
+run_capture bsng -c "${CONF}" init --destination "${ABSENT}" --yes
+assert_eq "0" "${RC}" "init sur un chemin local absent : ${OUTPUT}"
+case ${OUTPUT} in
+*"destination absente"*) fail "init a réclamé un montage local : ${OUTPUT}" ;;
+*) ok "init n'exige aucune vue locale" ;;
+esac
+
+# --- campagne complète, comme sur un vrai dépôt ------------------------------
+run_capture bsng -c "${CONF}" backup --only full,specific,meta --yes
+assert_eq "0" "${RC}" "sauvegarde complète sans vue locale : ${OUTPUT}"
+sleep 1
+run_capture bsng -c "${CONF}" backup --only specific --yes
+assert_eq "0" "${RC}" "seconde sauvegarde : ${OUTPUT}"
+
+run_capture bsng -c "${CONF}" list
+assert_eq "0" "${RC}" "liste : ${OUTPUT}"
+assert_contains "STATUT" "${OUTPUT}" "la liste montre les snapshots du serveur"
+
+run_capture bsng -c "${CONF}" list --json
+assert_eq "0" "${RC}" "liste JSON : ${OUTPUT}"
+
+run_capture bsng -c "${CONF}" verify --snapshot latest --sample 5
+assert_eq "0" "${RC}" "vérification par le transport : ${OUTPUT}"
+
+rm -rf -- "${TS}/restore"
+run_capture bsng -c "${CONF}" restore --snapshot latest --part specific \
+	--source "${TS}/source/dossier" --to "${TS}/restore" --mkdir
+assert_eq "0" "${RC}" "restauration depuis le serveur : ${OUTPUT}"
+if [[ ! -d ${TS}/restore ]] || [[ -z $(find "${TS}/restore" -mindepth 1 -maxdepth 2 -print -quit 2>/dev/null) ]]; then
+	printf 'DIAG restauration : %s\n' "$(printf '%s' "${OUTPUT}" | tr '\n' '|' | cut -c1-700)"
+printf 'DIAG arbre serveur : %s\n' "$(find "${SERVER}" -maxdepth 4 -type d -printf '%P ' 2>/dev/null)"
+printf 'DIAG contenu specific : %s\n' "$(find "${SERVER}" -path '*specific*' -maxdepth 9 -printf '%P ' 2>/dev/null | cut -c1-300)"
+	printf 'DIAG journaux restore : %s\n' "$(ls "${TS}" 2>/dev/null)"
+fi
+if [[ -f ${TS}/restore/fichier.txt ]] || [[ -f ${TS}/restore${TS}/source/dossier/fichier.txt ]]; then
+	ok "fichier restauré intact"
+else
+	fail "fichier restauré absent : $(find "${TS}/restore" -maxdepth 6 -printf '%p ' 2>/dev/null)"
+fi
+
+run_capture bsng -c "${CONF}" prune --keep-last 1 --yes
+assert_eq "0" "${RC}" "rétention : ${OUTPUT}"
+run_capture bsng -c "${CONF}" delete logs --yes
+assert_eq "0" "${RC}" "suppression des journaux : ${OUTPUT}"
+
+# --- l'invariant -------------------------------------------------------------
+if [[ -e ${ABSENT} ]]; then
+	fail "le chemin local ${ABSENT} a été créé : une ligne lit encore le disque du poste"
+else
+	ok "aucune écriture sur le chemin local absent"
+fi
+if [[ -d ${SERVER}/.backupsystem ]] && compgen -G "${SERVER}/$(hostname -s)*/snapshots/*" >/dev/null; then
+	ok "le dépôt existe côté serveur"
+else
+	fail "dépôt serveur incomplet : $(find "${SERVER}" -maxdepth 3 -type d -printf '%p ' 2>/dev/null)"
+fi

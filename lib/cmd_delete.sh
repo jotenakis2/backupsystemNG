@@ -100,7 +100,7 @@ delete_restore() {
 }
 
 delete_logs() {
-	[[ -d ${LOG_DIR} ]] || {
+	repo_dir_exists "$(repo_rel "${LOG_DIR}")" || {
 		ui_info "aucun log"
 		return 0
 	}

@@ -188,6 +188,13 @@ cmd_init() {
 	fi
 
 	DEST_RAW=${CFG[DESTINATION]}
+	# ssh sans DESTINATION : la destination est la racine du serveur, et il n'y a
+	# aucune vue locale à créer ni à interroger.
+	DEST_NO_LOCAL=0
+	if [[ -z ${DEST_RAW} ]] && dest_is_remote; then
+		DEST_RAW=$(dest_remote_root)
+		DEST_NO_LOCAL=1
+	fi
 	DEST_RAW=${DEST_RAW%/}
 	DEST_META=${DEST_RAW}/.backupsystem
 	HOST_RAW=$(uname -n)
@@ -196,20 +203,27 @@ cmd_init() {
 	SNAP_ROOT=${DEST_REPO}/snapshots
 	LOG_DIR=${DEST_META}/logs
 
-	if [[ ! -d ${DEST_RAW} ]]; then
-		if [[ -n ${OPT_DESTINATION:-} || ${OPT_FORCE:-0} -ne 0 ]]; then
-			_init_do "création de ${DEST_RAW}" mkdir -p -- "${DEST_RAW}"
-		else
-			die "${EX_PREFLIGHT}" "destination absente : ${DEST_RAW}. Monter le volume, ou relancer avec --destination pour la créer."
+	# En ssh, le chemin local n'est qu'une étiquette : le dépôt appartient au
+	# serveur. On ne le crée pas et on ne teste pas son écriture — c'est
+	# exactement ce qui permet à DESTINATION de désigner un chemin absent.
+	if [[ -z ${CFG[DESTINATION]:-} ]] || ! dest_is_remote; then
+		if [[ ! -d ${DEST_RAW} ]]; then
+			if [[ -n ${OPT_DESTINATION:-} || ${OPT_FORCE:-0} -ne 0 ]]; then
+				_init_do "création de ${DEST_RAW}" mkdir -p -- "${DEST_RAW}"
+			else
+				die "${EX_PREFLIGHT}" "destination absente : ${DEST_RAW}. Monter le volume, ou relancer avec --destination pour la créer."
+			fi
 		fi
-	fi
-	if [[ -d ${DEST_RAW} && ! -w ${DEST_RAW} ]]; then
-		die "${EX_PREFLIGHT}" "destination non inscriptible : ${DEST_RAW}"
+		if [[ -d ${DEST_RAW} && ! -w ${DEST_RAW} ]]; then
+			die "${EX_PREFLIGHT}" "destination non inscriptible : ${DEST_RAW}"
+		fi
 	fi
 
 	# --- empreinte du système de fichiers ---------------------------------
 	local fs_mount="" fs_uuid="" fs_device=""
-	if [[ -d ${DEST_RAW} ]]; then
+	# en ssh l'empreinte vient du serveur (dest_fs_read interroge findmnt à
+	# distance) : le chemin local n'a pas besoin d'exister.
+	if [[ -d ${DEST_RAW} ]] || dest_is_remote; then
 		dest_fs_read "${DEST_RAW}" || die "${EX_PREFLIGHT}" "impossible de déterminer le système de fichiers de ${DEST_RAW}."
 		fs_mount=${DEST_FS_MOUNT}
 		fs_uuid=${DEST_FS_UUID}
@@ -248,9 +262,18 @@ cmd_init() {
 	fi
 
 	if ((dry == 0)); then
-		mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
-		chmod 700 -- "${DEST_META}" "${LOG_DIR}" "${DEST_REPO}" "${SNAP_ROOT}" 2>/dev/null || true
-		log_share "${LOG_DIR}"
+		if dest_is_remote; then
+			# les dossiers du dépôt se créent SUR le serveur, par le transport
+			local d
+			for d in "${DEST_META}" "${LOG_DIR}" "${SNAP_ROOT}"; do
+				repo_mkdir "${d}" 700 ||
+					die "${EX_BACKUP}" "dossier du dépôt impossible : $(dest_path "${d}")"
+			done
+		else
+			mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
+			chmod 700 -- "${DEST_META}" "${LOG_DIR}" "${DEST_REPO}" "${SNAP_ROOT}" 2>/dev/null || true
+			log_share "${LOG_DIR}"
+		fi
 	fi
 
 	# --- récapitulatif -------------------------------------------------

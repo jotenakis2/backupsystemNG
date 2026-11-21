@@ -139,10 +139,15 @@ snap_prev_with_part() {
 	local id=$1 part=$2
 	local -a all=() earlier=()
 	mapfile -t all < <(snap_list)
-	local item status
+	local item status parts
 	for item in "${all[@]}"; do
 		[[ ${item} < ${id} ]] || continue
-		[[ -d $(snap_dir "${item}")/${part} ]] || continue
+		# La référence se choisit sur ce que le MANIFESTE déclare : un dossier de
+		# partie peut exister sans que le snapshot soit allé au bout, et un
+		# snapshot interrompu ne doit pas servir de --link-dest. Le manifeste est
+		# en outre le seul document lisible des deux côtés sans monter le dépôt.
+		parts=$(snap_manifest_get "${item}" PARTS 2>/dev/null) || parts=""
+		[[ ,${parts}, == *",${part},"* ]] || continue
 		status=$(snap_manifest_get "${item}" STATUS 2>/dev/null || true)
 		case ${status} in
 		success | success_warnings) earlier+=("${item}") ;;
@@ -153,21 +158,38 @@ snap_prev_with_part() {
 }
 
 snap_parts() {
-	local id=$1 dir
-	dir=$(snap_dir "${id}")
-	[[ -d ${dir} ]] || return 1
-	[[ -d ${dir}/full ]] && printf 'full\n'
-	[[ -d ${dir}/specific ]] && printf 'specific\n'
-	[[ -d ${dir}/meta ]] && printf 'meta\n'
+	local id=$1 part
+	repo_dir_exists "snapshots/${id}" || return 1
+	for part in full specific meta; do
+		repo_dir_exists "snapshots/${id}/${part}" && printf '%s\n' "${part}"
+	done
 	return 0
 }
 
+# Manifeste d'un snapshot, une fois par processus et par snapshot : en ssh
+# chaque lecture est un transfert, et une commande demande trois ou quatre clés
+# du même fichier (statut, parties, avertissements). Le cache ne garde que les
+# lectures réussies — un manifeste écrit plus tard dans le même processus ne
+# serait de toute façon pas relu.
+declare -gA _SNAP_MANIFEST_TEXT=()
+
+_snap_manifest_text() {
+	local id=$1
+	if [[ -n ${_SNAP_MANIFEST_TEXT[${id}]:-} ]]; then
+		printf '%s\n' "${_SNAP_MANIFEST_TEXT[${id}]}"
+		return 0
+	fi
+	local text
+	text=$(repo_cat "snapshots/${id}/manifest.env") || return 1
+	[[ -n ${text} ]] || return 1
+	_SNAP_MANIFEST_TEXT[${id}]=${text}
+	printf '%s\n' "${text}"
+}
+
 snap_manifest_get() {
-	local id=$1 key=$2 file
-	file=$(snap_dir "${id}")/manifest.env
-	[[ -f ${file} ]] || return 1
-	local value
-	value=$(sed -n "s/^${key}=//p" "${file}" | head -n1)
+	local id=$1 key=$2 text value
+	text=$(_snap_manifest_text "${id}") || return 1
+	value=$(printf '%s\n' "${text}" | sed -n "s/^${key}=//p" | head -n1)
 	[[ -n ${value} ]] || return 1
 	printf '%s\n' "${value}"
 }
