@@ -64,6 +64,11 @@ assert_eq "0" "${RC}" "backup (meta + spécifique) : ${OUTPUT}"
 snap=$(find "${DEST}" -mindepth 3 -maxdepth 3 -type d -path '*/snapshots/*' | sort | head -1)
 [[ -n ${snap} ]] || fail "aucun snapshot créé"
 
+# la ligne « fichiers » sépare les données des métadonnées, et les deux
+# s'additionnent pour donner le total du manifeste
+assert_contains "(+ " "${OUTPUT}" "part des métadonnées annoncée"
+assert_contains " métadonnées)" "${OUTPUT}" "part des métadonnées nommée"
+
 # la ligne nomme l'emplacement exact du dossier des métadonnées
 assert_contains "${snap}/meta" "${OUTPUT}" "lien exact des métadonnées dans la sortie"
 

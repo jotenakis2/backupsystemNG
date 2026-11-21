@@ -168,7 +168,9 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
   que quelques dizaines de mégaoctets. Une ligne « métadonnées » mesure la
   partie `meta` à part : elle n'écrit pas par rsync (paquets, crontabs,
   services, capacités), donc elle n'apparaissait nulle part et laissait croire
-  que le run n'avait presque rien écrit.
+  que le run n'avait presque rien écrit. La ligne « fichiers » sépare de même
+  les fichiers de données des métadonnées — `423 022 (+ 512 métadonnées)` — les
+  deux s'additionnant pour donner le total du manifeste.
 - Le titre de début et de fin de run est en gras + couleur. Aucun caractère
   n'est ajouté : hors TTY ou en `--no-color`, la ligne reste exactement le
   texte d'avant, et le journal (qui passe par `_log_file`) ne reçoit jamais

@@ -1556,7 +1556,7 @@ cmd_backup() {
 	parts_str=$(printf '%s,' "${done_parts[@]}")
 	parts_str=${parts_str%,}
 
-	local -i files=0
+	local -i files=0 meta_file_count=0
 	if ((rc == 0)); then
 		# Par NFS, ce parcours prend des minutes : il doit être visible, et rester
 		# muet sur la sortie standard pour ne pas casser la ligne du spinner.
@@ -1565,13 +1565,23 @@ cmd_backup() {
 		if ! dest_is_remote && [[ ! -t 1 ]]; then
 			log_info "comptage des fichiers du snapshot — en cours (parcours du montage)"
 		fi
-		local cf
+		local cf cf2
 		cf=$(mktemp "${BSNG_RUN_DIR:-/tmp}/count.XXXXXX" 2>/dev/null) || cf=$(mktemp)
 		ui_run_with_spinner "comptage des fichiers du snapshot" \
 			dest_count_files "${dir}" "${cf}" || true
 		files=$(cat "${cf}" 2>/dev/null) || files=0
 		rm -f -- "${cf}"
 		[[ ${files} =~ ^[0-9]+$ ]] || files=0
+		# Part des métadonnées dans ce total : arbre meta/ seul (les journaux ne
+		# sont livrés qu'après, ils n'y sont pas encore). L'arbre est petit, pas
+		# besoin d'indicateur d'activité.
+		if [[ -d ${dir}/meta ]]; then
+			cf2=$(mktemp "${BSNG_RUN_DIR:-/tmp}/count.XXXXXX" 2>/dev/null) || cf2=$(mktemp)
+			dest_count_files "${dir}/meta" "${cf2}" || true
+			meta_file_count=$(cat "${cf2}" 2>/dev/null) || meta_file_count=0
+			rm -f -- "${cf2}"
+			[[ ${meta_file_count} =~ ^[0-9]+$ ]] || meta_file_count=0
+		fi
 	fi
 
 	if ((rc != 0)); then
@@ -1616,7 +1626,13 @@ cmd_backup() {
 	ui_blank
 	log_ok "snapshot ${id} créé"
 	ui_kv "durée" "${duration}s"
-	ui_kv "fichiers" "$(_fmt_thousands "${files}")"
+	if ((meta_file_count > 0)); then
+		# Le total inclut meta/ : on affiche la part de données et la part de
+		# métadonnées, qui s'additionnent pour donner le total du manifeste.
+		ui_kv "fichiers" "$(_fmt_thousands "$((files - meta_file_count))") (+ $(_fmt_thousands "${meta_file_count}") métadonnées)"
+	else
+		ui_kv "fichiers" "$(_fmt_thousands "${files}")"
+	fi
 	ui_kv "taille apparente" "$(fmt_bytes "${size}")"
 	if ((BACKUP_RSYNCED != 0)); then
 		# Le chiffre qui compte sur un dépôt dédupliqué : ce que ce run a
