@@ -557,6 +557,25 @@ Cost is one full read of the snapshot per backup:
 Exit code `10` if a check fails, which makes verification usable from a timer or
 monitoring.
 
+## Repairing a restored system: chroot
+
+A restore only puts files back. Acting on them (reinstalling a bootloader,
+resetting a password, fixing packages) needs a shell **inside** that tree, with
+`/proc`, `/sys`, `/dev` and `/dev/pts` in place.
+
+```bash
+sudo backupsystem restore --snapshot latest --part full --to /mnt/restore --mkdir --chroot
+sudo backupsystem chroot --to /mnt/restore          # come back later
+sudo backupsystem chroot --to /mnt/restore --shell /bin/sh
+```
+
+- the tool mounts the pseudo-filesystems and **unmounts them on exit** (Ctrl-C
+  included): you chain commands inside the shell, not outside;
+- `/etc/resolv.conf` is not copied: the tree stays as restored;
+- refuses a target that is not a system (no `/bin/sh`), `root`, or a tree with
+  filesystems already mounted under it (`--force` to override);
+- warns when the restored architecture differs from the machine's.
+
 ## Automation: systemd, not cron
 
 Units are **generated** by the CLI (a single source of truth) and installed

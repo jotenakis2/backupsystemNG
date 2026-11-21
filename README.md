@@ -594,6 +594,25 @@ Le coût est une lecture intégrale du snapshot, une fois par sauvegarde :
 Code de sortie `10` si un contrôle échoue, ce qui rend la vérification
 utilisable depuis un timer ou un monitoring.
 
+## Réparer un système restauré : chroot
+
+Une restauration rend les fichiers ; pour agir dessus (réinstaller un amorceur,
+remettre un mot de passe, réparer des paquets), il faut un shell **dans** cet
+arbre, avec `/proc`, `/sys`, `/dev` et `/dev/pts` en place.
+
+```bash
+sudo backupsystem restore --snapshot latest --part full --to /mnt/restore --mkdir --chroot
+sudo backupsystem chroot --to /mnt/restore          # y revenir plus tard
+sudo backupsystem chroot --to /mnt/restore --shell /bin/sh
+```
+
+- les pseudo-systèmes sont montés par l'outil, et **démontés à la sortie** (y
+  compris sur Ctrl-C) : on enchaîne ses commandes dans le shell, pas dehors ;
+- `/etc/resolv.conf` n'est pas copié : l'arbre reste tel qu'il a été restauré ;
+- refus si la cible n'est pas un système (`/bin/sh` absent), si c'est `/`, ou si
+  des systèmes de fichiers y sont déjà montés (`--force` pour passer outre) ;
+- avertissement si l'architecture restaurée n'est pas celle de la machine.
+
 ## Automatisation : systemd, pas de cron
 
 Les unités sont **générées** par la CLI (une seule source de vérité) et

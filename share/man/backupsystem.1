@@ -87,6 +87,13 @@ Supprime sauvegardes, journaux ou configuration.
 .B verify
 Contrôle l'intégrité d'un snapshot (échantillon ou empreintes enregistrées).
 .TP
+.B chroot
+Entre dans un système restauré (\fB\-\-to DIR\fR) : monte /proc, /sys, /dev et
+/dev/pts pour la durée de la session, puis démonte à la sortie. Sert à réparer
+un arbre restauré (amorceur, comptes, paquets). \fB\-\-shell\fR choisit
+l'interpréteur. Refuse la racine, un répertoire sans /bin/sh, et un arbre qui
+porte déjà des montages sans \fB\-\-force\fR.
+.TP
 .B schedule
 Génère et installe les unités
 .BR systemd
