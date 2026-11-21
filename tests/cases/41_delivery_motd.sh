@@ -30,10 +30,14 @@ while (($#)); do
 	*) shift; break ;;
 	esac
 done
-[[ ${1:-} == -- ]] && shift
+case ${1:-} in --) shift ;; esac
 cmd="$*"
 cmd=${cmd#sudo }
-exec sh -c "$cmd"
+printf 'CMD=[%s]\n' "${cmd}" >>"${FAKE_LOG:-/dev/null}"
+sh -c "$cmd"
+rc=$?
+printf 'RC=[%s]\n' "${rc}" >>"${FAKE_LOG:-/dev/null}"
+exit "${rc}"
 FAKE
 chmod +x -- "${TS}/bin/ssh"
 export FAKE_LOG=${TS}/ssh.args
