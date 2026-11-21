@@ -70,6 +70,27 @@ except Exception:
     print("erreur")'
 }
 
+# Identifiant du snapshot le plus récent (tri lexicographique = chronologique).
+latest_id() {
+    "$BS" --config "$1" list --json 2>/dev/null | python3 -c 'import json,sys
+try:
+    s = json.load(sys.stdin).get("snapshots", [])
+    print(sorted(x["id"] for x in s)[-1] if s else "")
+except Exception:
+    print("")'
+}
+
+# Exécute une commande et remonte sa ligne « contrôle » en marqueur : c'est là
+# que verify annonce le volume couvert.
+run_capture_mark() {
+    local m=$1
+    shift
+    local out line
+    out=$("$@" 2>&1)
+    line=$(printf '%s\n' "$out" | sed -n 's/.*contrôle *//p' | head -1)
+    mark "${m}=${line:-?}"
+}
+
 # ------------------------------------------------------------------ préparatifs
 
 prepare_source() {
@@ -156,7 +177,36 @@ scenario() { # scenario <nom> <transport> <destination>
     expect 0 "${name}_LIST" "$BS" --config "$cfg" list
     expect 0 "${name}_JSON" "$BS" --config "$cfg" list --json
     expect 0 "${name}_LATEST" "$BS" --config "$cfg" list --snapshot latest
-    expect 0 "${name}_VERIFY" "$BS" --config "$cfg" verify --snapshot latest --sample 40
+
+    # --- verify : intégrité par défaut, refus sans empreintes -----------------
+    # CHECKSUMS reste false dans cette phase : verify doit REFUSER (4), pas se
+    # rabattre sur la lisibilité.
+    expect 4 "${name}_VERIFY_SANS" "$BS" --config "$cfg" verify --snapshot latest
+    expect 0 "${name}_HEALTH" "$BS" --config "$cfg" verify --snapshot latest --health
+
+    # --- CHECKSUMS=random borné par le budget ---------------------------------
+    expect 0 "${name}_CKR" "$BS" --config "$cfg" config set CHECKSUMS random
+    expect 0 "${name}_BUDGET" "$BS" --config "$cfg" config set CHECKSUM_SAMPLE 1M
+    sleep 1
+    expect 0 "${name}_B3" "$BS" --config "$cfg" backup --only specific --yes
+    expect 0 "${name}_VERIFY_R" "$BS" --config "$cfg" verify --snapshot latest
+    mark "${name}_ECHANTILLON=$(wc -l <"$dest/$(hostname -s)/snapshots/$(latest_id "$cfg")/checksums.sha256" 2>/dev/null)"
+    run_capture_mark "${name}_COUVERTURE" "$BS" --config "$cfg" verify --snapshot latest
+
+    # --- CHECKSUMS=full : contrôle complet, puis corruption détectée ----------
+    expect 0 "${name}_CKF" "$BS" --config "$cfg" config set CHECKSUMS full
+    sleep 1
+    expect 0 "${name}_B4" "$BS" --config "$cfg" backup --only full,specific --yes
+    expect 0 "${name}_VERIFY_F" "$BS" --config "$cfg" verify --snapshot latest
+    id=$(latest_id "$cfg")
+    fautif=$(find "$dest/$(hostname -s)/snapshots/$id/specific" -type f 2>/dev/null | head -1)
+    if [[ -n $fautif ]]; then
+        printf 'corrompu\n' >>"$fautif"
+        expect 10 "${name}_VERIFY_CORROMPU" "$BS" --config "$cfg" verify --snapshot latest
+    else
+        mark "${name}_VERIFY_CORROMPU=ko(aucun fichier)"
+    fi
+    expect 0 "${name}_CKOFF" "$BS" --config "$cfg" config set CHECKSUMS false
 
     rm -rf "/tmp/r-${name}"
     expect 0 "${name}_RESTORE" "$BS" --config "$cfg" restore \
