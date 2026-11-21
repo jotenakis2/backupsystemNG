@@ -178,6 +178,18 @@ scenario() { # scenario <nom> <transport> <destination>
     expect 0 "${name}_JSON" "$BS" --config "$cfg" list --json
     expect 0 "${name}_LATEST" "$BS" --config "$cfg" list --snapshot latest
 
+    rm -rf "/tmp/r-${name}"
+    expect 0 "${name}_RESTORE" "$BS" --config "$cfg" restore \
+        --snapshot latest --part specific --source "$SRC/sub" --to "/tmp/r-${name}" --mkdir
+    if cmp -s "$SRC/sub/a.txt" "/tmp/r-${name}/srv/src/sub/a.txt" 2>/dev/null ||
+        cmp -s "$SRC/sub/a.txt" "/tmp/r-${name}/a.txt" 2>/dev/null; then
+        mark "${name}_RESTORE_CMP=ok"
+    else
+        mark "${name}_RESTORE_CMP=ko"
+        find "/tmp/r-${name}" -maxdepth 3 -printf 'MARKER:RESTTREE %p\n' >/dev/console 2>/dev/null
+    fi
+    rm -rf "/tmp/r-${name}"
+
     # --- verify : intégrité par défaut, refus sans empreintes -----------------
     # CHECKSUMS reste false dans cette phase : verify doit REFUSER (4), pas se
     # rabattre sur la lisibilité.
@@ -207,18 +219,6 @@ scenario() { # scenario <nom> <transport> <destination>
         mark "${name}_VERIFY_CORROMPU=ko(aucun fichier)"
     fi
     expect 0 "${name}_CKOFF" "$BS" --config "$cfg" config set CHECKSUMS false
-
-    rm -rf "/tmp/r-${name}"
-    expect 0 "${name}_RESTORE" "$BS" --config "$cfg" restore \
-        --snapshot latest --part specific --source "$SRC/sub" --to "/tmp/r-${name}" --mkdir
-    if cmp -s "$SRC/sub/a.txt" "/tmp/r-${name}/srv/src/sub/a.txt" 2>/dev/null ||
-        cmp -s "$SRC/sub/a.txt" "/tmp/r-${name}/a.txt" 2>/dev/null; then
-        mark "${name}_RESTORE_CMP=ok"
-    else
-        mark "${name}_RESTORE_CMP=ko"
-        find "/tmp/r-${name}" -maxdepth 3 -printf 'MARKER:RESTTREE %p\n' >/dev/console 2>/dev/null
-    fi
-    rm -rf "/tmp/r-${name}"
 
     expect 0 "${name}_PRUNE" "$BS" --config "$cfg" prune --keep-last 1 --yes
     mark "${name}_AFTER_PRUNE=$(count_snapshots "$cfg")"

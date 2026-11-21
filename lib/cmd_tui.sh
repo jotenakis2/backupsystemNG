@@ -162,9 +162,15 @@ _tui_backup() {
 	if [[ -n ${tag} ]]; then
 		args+=(--tag "${tag}")
 	fi
-	if _tui_confirm "Calculer les empreintes SHA-256 (plus lent) ?"; then
-		args+=(--checksums)
-	fi
+	# CHECKSUMS a trois états : le libellé dit ce que « selon la configuration »
+	# veut dire, pour que le choix reste lisible sans ouvrir le fichier.
+	local ck
+	ck=$(_tui_choose "Empreintes SHA-256 ?" \
+		"${TUI_INFO}  Selon la configuration (${CFG[CHECKSUMS]:-false})" \
+		"${TUI_VERIFY}  Toutes, pour ce run (--checksums)") || return 0
+	case ${ck#*  } in
+	"Toutes, pour ce run (--checksums)") args+=(--checksums) ;;
+	esac
 	if _tui_confirm "Simulation seulement (--dry-run) ?"; then
 		args+=(--dry-run)
 	fi
@@ -304,16 +310,19 @@ _tui_verify() {
 	choice=$(_tui_choose "Quel snapshot vérifier ?" "${items[@]}") || return 0
 	id=${choice#*  }
 
+	# Le contrat de verify : l'intégrité est le DÉFAUT, --health est le contrôle
+	# léger. Le menu suit cet ordre, et ne propose plus --checksums qui n'existe
+	# plus côté verify (il faisait doublon avec le défaut).
 	local mode
 	mode=$(_tui_choose "Quel niveau de contrôle ?" \
-		"${TUI_INFO}  Structure + lecture d'un échantillon" \
-		"${TUI_VERIFY}  Empreintes SHA-256 complètes" \
-		"${TUI_VERIFY}  Empreintes sur 200 fichiers") || return 0
+		"${TUI_VERIFY}  Intégrité : empreintes SHA-256" \
+		"${TUI_VERIFY}  Intégrité, 200 empreintes" \
+		"${TUI_INFO}  Structure + lisibilité (--health)") || return 0
 
 	local -a args=(verify --snapshot "${id}")
 	case ${mode#*  } in
-	"Empreintes SHA-256 complètes") args+=(--checksums) ;;
-	"Empreintes sur 200 fichiers") args+=(--checksums --sample 200) ;;
+	"Intégrité, 200 empreintes") args+=(--sample 200) ;;
+	"Structure + lisibilité (--health)") args+=(--health) ;;
 	esac
 
 	_tui_run "vérification" "${args[@]}"
