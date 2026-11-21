@@ -50,9 +50,10 @@ jobs:
           # rien.
           BSNG_ARTIFACTS: /tmp/bsng-ci
           # Les cas passent l'essentiel de leur temps à attendre (rsync, délais,
-          # pty) : sur un runner à 2 vCPU, 2 tâches laissent les cœurs froids.
-          # Mesuré : 250 s à 2, ~145 s en sursouscription. À re-mesurer si le
-          # runner change.
+          # pty) : sur un runner à 2 vCPU, la sursouscription aide un peu.
+          # Mesuré sur ce runner : 250 s à 2 tâches, 232 s à 4. Les durées du
+          # runner varient de ±40 % d'un run à l'autre — ne pas lire un écart
+          # de 20 s comme un résultat.
           BSNG_JOBS: 4
         run: ./check.sh --tests
 
