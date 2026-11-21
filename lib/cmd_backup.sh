@@ -1119,7 +1119,7 @@ backup_cleanup_failed() {
 			log_error "suppression impossible : ${dir} (code ${rc}) — à retirer à la main"
 			return 0
 		fi
-		log_warn_row "snapshot incomplet supprimé" "${dir} (logs conservés dans ${LOG_DIR})"
+		log_warn_row "snapshot incomplet supprimé" "${dir}"
 	fi
 	return 0
 }
