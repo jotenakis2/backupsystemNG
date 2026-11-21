@@ -34,31 +34,36 @@ snap_list() {
 
 # Supprime les dossiers de snapshots incomplets (sans manifeste).
 # À appeler verrou tenu : aucun autre run ne peut être en cours.
+#
+# Passe par les primitives du dépôt : en transport ssh, un « find » sur
+# ${SNAP_ROOT} interrogerait le montage — exactement la dépendance qu'on
+# supprime. Coût : une requête de listing, puis une par dossier candidat (il y
+# en a peu : les snapshots valides sont écartés au premier test).
 snap_clean_incomplete() {
-	[[ -d ${SNAP_ROOT} ]] || return 0
-	local dir
-	while IFS= read -r dir; do
-		if [[ ! -f ${dir}/manifest.env ]]; then
-			# La suppression d'un snapshot complet dure : sans indicateur, le
-			# terminal paraît figé. Dire après, pas avant : le message décrit ce
-			# qui a eu lieu.
-			local rc=0
-			ui_run_with_spinner "suppression du snapshot interrompu $(basename -- "${dir}")" \
-				dest_rm_tree "${dir}" || rc=$?
-			if ((rc != 0)); then
-				# un snapshot sans manifeste est ignoré par list/prune : ne pas
-				# empêcher la sauvegarde du jour à cause d'un reste de la veille
-				log_warn_row "snapshot interrompu non supprimé" \
-					"$(dest_path "${dir}") — il sera repris au prochain run"
-			else
-				# Vue du serveur en ssh : c'est là que le snapshot vit, et le
-				# montage local n'est qu'un accès (vocation à disparaître).
-				log_warn_row "snapshot interrompu supprimé" "$(dest_path "${dir}")"
-			fi
+	local type name
+	while IFS=$'\t' read -r type name; do
+		[[ ${type} == d ]] || continue
+		repo_file_exists "snapshots/${name}/manifest.env" && continue
+		# La suppression d'un snapshot complet dure : sans indicateur, le
+		# terminal paraît figé. Dire après, pas avant : le message décrit ce
+		# qui a eu lieu.
+		local rc=0
+		ui_run_with_spinner "suppression du snapshot interrompu ${name}" \
+			dest_rm_tree "$(snap_dir "${name}")" || rc=$?
+		if ((rc != 0)); then
+			# un snapshot sans manifeste est ignoré par list/prune : ne pas
+			# empêcher la sauvegarde du jour à cause d'un reste de la veille
+			log_warn_row "snapshot interrompu non supprimé" \
+				"$(dest_path "$(snap_dir "${name}")") — il sera repris au prochain run"
+		else
+			# Vue du serveur en ssh : c'est là que le snapshot vit, et le
+			# montage local n'est qu'un accès (vocation à disparaître).
+			log_warn_row "snapshot interrompu supprimé" "$(dest_path "$(snap_dir "${name}")")"
 		fi
-	done < <(find "${SNAP_ROOT}" -mindepth 1 -maxdepth 1 -type d)
+	done < <(repo_list snapshots)
 	return 0
 }
+
 
 snap_latest() {
 	local v
