@@ -508,28 +508,45 @@ Details:
 
 ## Verification
 
-`verify` checks a snapshot without depending on the current state of the
-sources:
+`verify` reads the snapshot, never the live system: a snapshot is a point in
+time, so a machine that keeps changing never makes a verification "fail".
+
+Two checks, and they do not say the same thing:
+
+- **`verify`** — integrity. It compares the snapshot against
+  `checksums.sha256`, written at backup time. This is the only mode that
+  detects silent corruption. **Without checksums it refuses** (exit 4) and names
+  the two remedies: `backup --checksums` to produce them, `verify --health` for
+  the light check. Falling back silently to readability would return
+  "verified" for something else entirely.
+- **`verify --health`** — structure and readability: consistent manifest,
+  `STATUS=success`, announced parts present, and real reads of a sample.
+  Catches a failing disk, an NFS returning errors, a part directory that
+  vanished. Does not catch silent corruption — and the report says so.
 
 ```bash
-sudo backupsystem verify                              # structure + sample read
-sudo backupsystem verify --snapshot 2026-11-09T03-00-00+0100
-sudo backupsystem verify --checksums                  # all SHA-256 checksums
-sudo backupsystem verify --checksums --sample 200     # 200 random checksums
-sudo backupsystem verify --json
+sudo backupsystem verify                          # integrity (needs checksums)
+sudo backupsystem verify --health                 # structure + sample read
+sudo backupsystem verify --sample 200             # 200 fingerprints
+sudo backupsystem verify --snapshot 2026-11-09T03-00-00+0100 --json
 ```
 
-Three levels:
+Fingerprints are controlled by `CHECKSUMS`: `false` (default), `random`
+(a 100-file sample; verify reports the partial coverage), `full` (every file).
+`backup --checksums` forces `full` for one run.
 
-1. **Structure**: readable manifest, `STATUS=success`, announced parts actually
-   present.
-2. **Content without checksums**: real read of 100 random files — detects I/O
-   errors, unreadable files, a disk starting to fail. Does not detect silent
-   corruption.
-3. **Content with checksums**: `backup --checksums` (or `CHECKSUMS="true"`)
-   writes `checksums.sha256` into the snapshot; `verify --checksums` recomputes
-   and compares. This is the only mode that detects silent corruption. Cost: a
-   full read of the snapshot on each backup — hence the opt-in.
+Cost is one full read of the snapshot per backup:
+
+- **local**: around 2 GiB/s (measured on an Apple Silicon laptop); a spinning
+  disk is slower, the nature of the check does not change;
+- **network mount (NFS, CIFS)**: the link speed, since the whole snapshot
+  crosses the network — at 70 MiB/s, about 14 s per GiB;
+- **ssh transport**: the computation runs **on the server**, through the
+  `bsng-verify` helper installed by `prepare-nas.sh` — no data comes back, and
+  it reads at the server's disk speed. That is what makes `CHECKSUMS` usable
+  without mounting anything.
+
+`doctor` prints that cost for the configured destination.
 
 Exit code `10` if a check fails, which makes verification usable from a timer or
 monitoring.

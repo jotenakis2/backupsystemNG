@@ -110,6 +110,12 @@ _doc_ssh_chain() {
 	# par NFS et prend des heures. Il refuse un chemin vide (code 2) : c'est la
 	# réponse attendue, et la preuve que le sudo distant fonctionne.
 	if have_cmd ssh; then
+		# empreintes : sans cet assistant, CHECKSUMS est impossible en ssh
+		if dest_rsh sudo -n /usr/local/sbin/bsng-verify >/dev/null 2>&1; then
+			_doc_row OK "transport ssh · empreintes" "bsng-verify disponible (CHECKSUMS possible)"
+		else
+			_doc_row WARN "transport ssh · empreintes" "bsng-verify absent : CHECKSUMS indisponible en ssh (sudo bash prepare-nas.sh --apply)"
+		fi
 		if dest_rsh sudo -n /usr/local/sbin/bsng-rmtree >/dev/null 2>&1; then
 			_doc_row OK "suppression distante" "bsng-rmtree disponible en root"
 		else
@@ -243,6 +249,21 @@ cmd_doctor() {
 			_doc_row OK "destination" "${dest}"
 		else
 			_doc_row FAIL "destination" "absente : ${dest}"
+		fi
+		# Coût des empreintes : une information, pas un avertissement. Le nombre
+		# n'est pas une promesse — c'est l'ordre de grandeur du calcul, et surtout
+		# l'endroit où la lecture a lieu.
+		if dest_is_remote; then
+			_doc_row OK "coût des empreintes" "calcul et contrôle sur le disque du serveur : rien sur le réseau"
+		else
+			case $(dest_transport) in
+			mountpoint)
+				_doc_row OK "coût des empreintes" "lecture complète À TRAVERS LE RÉSEAU : dure le temps du snapshot"
+				;;
+		*)
+				_doc_row OK "coût des empreintes" "lecture locale complète (~2 Gio/s ; disque lent : moins)"
+				;;
+			esac
 		fi
 		if dest_is_initialized; then
 			dest_identity_fs

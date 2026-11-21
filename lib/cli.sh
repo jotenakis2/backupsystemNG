@@ -483,7 +483,7 @@ COMMANDES
   archive     crée une archive tar.zst d'un snapshot
   push        envoie une archive vers un remote rclone
   delete      supprime sauvegardes, logs ou configuration
-  verify      contrôle l'intégrité d'un snapshot
+  verify      contrôle l'intégrité d'un snapshot (empreintes SHA-256)
   schedule    génère et installe les timers systemd (système, root)
   doctor      vérifie l'installation et la destination
   config      affiche / vérifie / modifie la configuration (help <clé> : type et valeurs)
@@ -506,7 +506,8 @@ OPTIONS GLOBALES
 SAUVEGARDE
   --only PARTS         parties à traiter : full, specific, meta, all
   --tag NAME           suffixe lisible ajouté à l'identifiant du snapshot
-  --checksums          calcule les empreintes SHA-256 du snapshot (plus lent)
+  --checksums          force le calcul des empreintes SHA-256 pour ce run
+                       (équivaut à CHECKSUMS=full ; en ssh, calcul sur le serveur)
   --break-lock         lève un verrou resté d'un run interrompu (voir plus bas)
 
 VERROU
@@ -518,9 +519,14 @@ VERROU
   sûr qu'aucune sauvegarde ne tourne (run tué, machine relancée).
 
 VÉRIFICATION
+  verify compare le snapshot à ses empreintes : c'est un contrôle d'INTÉGRITÉ.
+  Sans empreintes il refuse (code 4) et nomme les remèdes. --health est le
+  contrôle léger, il ne lit que la structure et la lisibilité.
+
   --snapshot REF       latest (défaut), identifiant exact ou préfixe unique
-  --checksums          vérifie toutes les empreintes enregistrées
-  --sample N           limite le contrôle à N fichiers (lecture ou empreintes)
+  --health             structure + lisibilité seulement (aucune empreinte)
+  --sample N           en --health : nombre de fichiers lus ; avec empreintes :
+                       nombre d'empreintes contrôlées (0 = toutes)
 
 INITIALISATION
   --destination DIR    destination à créer et/ou configurer

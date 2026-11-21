@@ -68,6 +68,14 @@ ctx_load() {
 dest_transport() { printf '%s\n' "${CFG[DEST_TRANSPORT]:-mountpoint}"; }
 dest_is_remote() { [[ $(dest_transport) == ssh ]]; }
 
+# Assistant d'empreintes côté serveur : installe par prepare-nas.sh, autorise
+# en root par sudo. Il lit le disque du NAS, donc rien ne traverse le reseau.
+readonly DEST_VERIFY_HELPER=/usr/local/sbin/bsng-verify
+
+dest_verify_helper() {
+	dest_rsh_quiet sudo "${DEST_VERIFY_HELPER}" "$@"
+}
+
 # Racine de la destination telle que la voit le SERVEUR. Le montage local peut
 # pointer ailleurs : /media/NAS/backup/ordi ici, /media/diskusb/data/backup/ordi
 # là-bas. Vide : les deux chemins sont identiques.

@@ -79,6 +79,12 @@ case $cmd in
 	set -- ${cmd#*bsng-rmtree }
 	exec rm -rf -- "$1"
 	;;
+*bsng-verify*)
+	# l'assistant RÉEL, avec la racine du serveur factice
+	rest=${cmd#*bsng-verify }
+	set -- $rest
+	BSNG_VERIFY_ROOT=__SERVER__ exec bash "__HELPER__" "$@"
+	;;
 *"rsync --version"*)
 	printf 'rsync  version 3.5.0  protocol version 32\n'
 	exit 0
@@ -87,7 +93,8 @@ esac
 cmd=${cmd#sudo }
 exec sh -c "$cmd"
 FAKE
-sed -i "s#__SERVER__#${SERVER}#g" "${fake_bin}/ssh"
+sed -i -e "s#__SERVER__#${SERVER}#g" \
+	-e "s#__HELPER__#${BSNG_ROOT}/share/nas/bsng-verify.sh#g" "${fake_bin}/ssh"
 
 # Faux rsync : vrai travail, chemins du serveur ramenés dans le bac à sable.
 cat >"${fake_bin}/rsync" <<'FAKE'
@@ -171,6 +178,36 @@ if [[ -f ${TS}/restore/fichier.txt ]] || [[ -f ${TS}/restore${TS}/source/dossier
 else
 	fail "fichier restauré absent : $(find "${TS}/restore" -maxdepth 6 -printf '%p ' 2>/dev/null)"
 fi
+
+# --- empreintes : calculées et contrôlées SUR le serveur -------------------
+run_capture bsng -c "${CONF}" config set CHECKSUMS full
+assert_eq "0" "${RC}" "CHECKSUMS=full : ${OUTPUT}"
+run_capture bsng -c "${CONF}" backup --only specific --yes
+assert_eq "0" "${RC}" "sauvegarde avec empreintes par le serveur : ${OUTPUT}"
+
+latest_srv=$(find "${SERVER}" -maxdepth 4 -type d -name 'snapshots' -printf '%p\n' | head -1)
+dernier=$(find "${latest_srv}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort | tail -1)
+if [[ -n ${dernier} && -f ${latest_srv}/${dernier}/checksums.sha256 ]]; then
+	ok "checksums.sha256 écrit par le serveur"
+else
+	fail "checksums.sha256 absent côté serveur : $(find "${SERVER}" -name 'checksums.sha256' 2>/dev/null | head -2)"
+fi
+
+run_capture bsng -c "${CONF}" verify --snapshot latest
+assert_eq "0" "${RC}" "verify par le serveur : ${OUTPUT}"
+assert_contains "SHA-256" "${OUTPUT}" "le rapport parle d'empreintes"
+
+# un octet de plus dans un fichier du SNAPSHOT : verify doit le nommer
+fautif=$(find "${latest_srv}/${dernier}/specific" -type f 2>/dev/null | head -1)
+if [[ -n ${fautif} ]]; then
+	printf 'corrompu\n' >>"${fautif}"
+	run_capture bsng -c "${CONF}" verify --snapshot latest
+	assert_eq "10" "${RC}" "corruption détectée par le serveur : ${OUTPUT}"
+	assert_contains "FAILED" "${OUTPUT}" "le fichier fautif est nommé"
+else
+	fail "aucun fichier dans le snapshot pour le test de corruption"
+fi
+run_capture bsng -c "${CONF}" config set CHECKSUMS false
 
 run_capture bsng -c "${CONF}" prune --keep-last 1 --yes
 assert_eq "0" "${RC}" "rétention : ${OUTPUT}"

@@ -1337,15 +1337,30 @@ backup_meta() {
 # Coût : lecture complète du snapshot. À la demande (CHECKSUMS ou --checksums).
 backup_checksums() {
 	local id=$1 mode=${2:-full} dir tmp
+	local -i sample=${BSNG_CHECKSUM_SAMPLE:-100}
 	if dest_is_remote; then
-		# Calculer les empreintes demande de LIRE tous les fichiers : en ssh cela
-		# voudrait dire rapatrier le snapshot entier. Refus nommé plutôt que
-		# silence : un snapshot sans empreintes doit se savoir.
-		die "${EX_CONFIG}" "CHECKSUMS en transport ssh : le calcul demande de lire tout le snapshot. Monter le volume pour ce run, ou désactiver CHECKSUMS."
+		# En ssh, le calcul tourne SUR le serveur (bsng-verify) : la lecture se fait
+		# sur son disque, aucune donnée ne remonte. Sans l'assistant, on refuse en
+		# le nommant — un snapshot sans empreintes doit se savoir.
+		dir=$(snap_dir "${id}")
+		local -a extra=()
+		[[ ${mode} == random ]] && extra=(--sample "${sample}")
+		local hout hrc=0
+		hout=$(dest_verify_helper record "$(dest_path "${dir}")" "${extra[@]}" 2>&1) || hrc=$?
+		if ((hrc != 0)) || [[ ${hout} != *CHECKED=* ]]; then
+			die "${EX_BACKUP}" "empreintes impossibles en ssh : ${DEST_VERIFY_HELPER} a répondu ${hrc} (${hout:-sans message}). Installer l'assistant sur le serveur : sudo bash prepare-nas.sh --apply (ou désactiver CHECKSUMS)."
+		fi
+		local hcount
+		hcount=$(printf '%s\n' "${hout}" | sed -n 's/^CHECKED=//p' | head -1)
+		if [[ ${mode} == random ]]; then
+			_run_ctx "empreintes SHA-256" "$(plural "${hcount}" fichier) (échantillon, calcul serveur)"
+		else
+			_run_ctx "empreintes SHA-256" "$(plural "${hcount}" fichier) (calcul serveur)"
+		fi
+		return 0
 	fi
 	dir=$(snap_dir "${id}")
 	tmp="${dir}/.checksums.$$.tmp"
-	local -i sample=${BSNG_CHECKSUM_SAMPLE:-100}
 	case ${mode} in
 	random) log_info "calcul des empreintes SHA-256 d'un ÉCHANTILLON de ${sample} fichiers (CHECKSUMS=random)" ;;
 	*) log_info "calcul des empreintes SHA-256 du snapshot (lecture complète)" ;;

@@ -554,17 +554,36 @@ sudo backupsystem verify --checksums --sample 200     # 200 empreintes au hasard
 sudo backupsystem verify --json
 ```
 
-Trois niveaux :
+Deux contrôles, et ils ne disent pas la même chose :
 
-1. **Structure** : manifeste lisible, `STATUS=success`, parties annoncées
-   réellement présentes.
-2. **Contenu sans empreintes** : lecture réelle de 100 fichiers au hasard —
-   détecte les erreurs d'E/S, les fichiers illisibles, un disque qui commence à
-   lâcher. Ne détecte pas une corruption silencieuse.
-3. **Contenu avec empreintes** : `backup --checksums` (ou `CHECKSUMS="true"`)
-   écrit `checksums.sha256` dans le snapshot ; `verify --checksums` recalcule et
-   compare. C'est le seul mode qui détecte une corruption silencieuse. Coût :
-   une lecture complète du snapshot à chaque sauvegarde — d'où l'opt-in.
+- **`verify`** — intégrité. Il compare le snapshot à `checksums.sha256`, écrit
+  au moment de la sauvegarde. C'est le seul mode qui détecte une corruption
+  silencieuse. **Sans empreintes il refuse** (code 4) et nomme les deux
+  remèdes : `backup --checksums` pour en produire, `verify --health` pour le
+  contrôle léger. Un repli silencieux sur la lisibilité donnerait un
+  « vérifié » qui ne parle pas de la même chose.
+- **`verify --health`** — structure et lisibilité : manifeste cohérent,
+  `STATUS=success`, parties annoncées présentes, et lecture réelle de fichiers.
+  Détecte un disque qui lâche, une NFS qui rend des erreurs, un dossier de
+  partie disparu. Ne détecte pas une corruption silencieuse — et le rapport le
+  dit : « structure + lisibilité (--health) ».
+
+Les empreintes se règlent par `CHECKSUMS` : `false` (défaut), `random`
+(échantillon de 100 fichiers, couverture partielle annoncée par verify), `full`
+(tous les fichiers). `backup --checksums` force `full` pour un run.
+
+Le coût est une lecture intégrale du snapshot, une fois par sauvegarde :
+
+- **local** : de l'ordre de 2 Gio/s (mesuré sur un MacBook Pro Apple Silicon) ;
+  un disque mécanique est plus lent, sans changer la nature du contrôle ;
+- **point de montage réseau (NFS, CIFS)** : la vitesse du lien, puisque tout le
+  snapshot traverse le réseau — à 70 Mio/s, comptez ~14 s par Gio ;
+- **transport ssh** : le calcul tourne **sur le serveur**, avec l'assistant
+  `bsng-verify` installé par `prepare-nas.sh` — rien ne remonte, et la lecture
+  se fait à la vitesse de son disque. C'est ce qui rend `CHECKSUMS` utilisable
+  sans monter le volume.
+
+`doctor` affiche ce coût pour la destination configurée.
 
 Code de sortie `10` si un contrôle échoue, ce qui rend la vérification
 utilisable depuis un timer ou un monitoring.
