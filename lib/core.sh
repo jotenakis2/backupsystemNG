@@ -82,6 +82,14 @@ bsng_run_dir() {
 	if [[ ${BSNG_TESTING:-0} == 1 ]]; then
 		candidates=("${TMPDIR:-/tmp}/backupsystem-test" "/tmp/backupsystem-test-${UID}")
 	fi
+	# Dernier recours : /tmp inscriptible n'est pas garanti (montage en lecture
+	# seule, tmpfs plein). On bascule dans le home du compte qui exécute le run
+	# (/root/tmp pour root) plutôt que de réécrire les journaux sur le dépôt.
+	local fallback_suffix=""
+	if [[ ${BSNG_TESTING:-0} == 1 ]]; then
+		fallback_suffix="-test"
+	fi
+	candidates+=("${HOME:-/root}/tmp/backupsystem${fallback_suffix}")
 	local dir owner
 	for dir in "${candidates[@]}"; do
 		# Un répertoire prévisible en /tmp, écrit par root : si un autre compte l'a
