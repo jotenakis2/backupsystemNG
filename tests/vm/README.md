@@ -62,7 +62,7 @@ unités (`TIMERS=2`, `TIMER_ENABLED=enabled`) ainsi qu'un `doctor` et un `list`
 - La TUI : elle exige un terminal et Gum.
 - `push` avec un vrai remote rclone : seul le refus sans rclone est testé.
 - Un disque externe ou un NAS : la destination est un dossier local assumé
-  (`--allow-local`), donc l'identité de volume n'est pas éprouvée sur un vrai
+  (`--transport local`), donc l'identité de volume n'est pas éprouvée sur un vrai
   montage.
 
 ## Sondes ciblées

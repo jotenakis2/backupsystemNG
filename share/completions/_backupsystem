@@ -124,7 +124,7 @@ _backupsystem() {
 		'--no-capabilities[ne pas rejouer les capacités de fichier]' \
 		'--mkdir[créer la destination de restauration]' \
 		'--strict[doctor : échouer sur un avertissement]' \
-		'--allow-local[accepter une destination sur le système de fichiers racine]' \
+		'--transport[mode d’accès à la destination]:mode:(mountpoint local ssh)' \
 		'--reinit[réenregistrer l’identité du volume]' \
 		'--no-prune[ne pas élaguer après la sauvegarde]' \
 		'--no-enable[installer sans activer les unités]' \
@@ -191,7 +191,7 @@ _backupsystem() {
 					DESTINATION|ARCHIVE_DIR|RESTORE_DIR_ROOT|RESTORE_DIR_SPECIFIC)
 						_files -/ ;;
 					DEST_TRANSPORT)
-						_values local ssh ;;
+						_values mountpoint local ssh ;;
 					SSH_HOST|SSH_OPTS|SSH_RSYNC_PATH|SSH_PATH)
 						_message 'valeur libre' ;;
 					FULL_SOURCE|SOURCES)

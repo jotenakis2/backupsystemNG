@@ -160,6 +160,30 @@ cmd_init() {
 		fi
 	fi
 
+	if [[ -n ${OPT_TRANSPORT:-} ]]; then
+		# Le transport décrit la destination, comme son empreinte : il se fixe à
+		# l'initialisation, et la validation se fait sur une copie de travail pour
+		# qu'un refus ne laisse pas une configuration incohérente derrière lui.
+		if ((dry == 0)); then
+			local tstage=${conf_file}.stage.$$
+			local terrs=''
+			cp -- "${conf_file}" "${tstage}" 2>/dev/null ||
+				die "${EX_CONFIG}" "impossible de préparer une copie de travail : ${conf_file}"
+			if ! terrs=$( (config_set DEST_TRANSPORT "${OPT_TRANSPORT}" "${tstage}" \
+				&& config_load "${tstage}" && config_validate) 2>&1 ); then
+				rm -f -- "${tstage}"
+				[[ -n ${terrs} ]] && printf '%s\n' "${terrs}" >&2
+				die "${EX_CONFIG}" "transport refusé : ${OPT_TRANSPORT} (configuration inchangée)"
+			fi
+			cp -- "${tstage}" "${conf_file}"
+			rm -f -- "${tstage}"
+			config_load "${conf_file}"
+			log_info "transport configuré : ${CFG[DEST_TRANSPORT]}"
+		else
+			CFG[DEST_TRANSPORT]=${OPT_TRANSPORT}
+		fi
+	fi
+
 	DEST_RAW=${CFG[DESTINATION]}
 	DEST_RAW=${DEST_RAW%/}
 	DEST_META=${DEST_RAW}/.backupsystem
@@ -188,16 +212,21 @@ cmd_init() {
 		fs_uuid=${DEST_FS_UUID}
 		fs_device=${DEST_FS_DEVICE}
 	fi
+	# Le transport déclaré décide de ce qu'on exige ici. « mountpoint » promet un
+	# volume monté : on le vérifie AVANT d'écrire l'identité, sinon un NAS absent
+	# donnerait un dépôt « initialisé » sur le disque système.
 	local kind="mounted"
-	if [[ ${fs_mount} == "/" ]]; then
-		# BSNG_ALLOW_LOCAL : même sens que --allow-local, par environnement. Les
-		# tests et la CI posent source et destination sur un seul périphérique ;
-		# sans cet équivalent ils devraient répéter le drapeau dans chaque cas.
-		if ((${OPT_ALLOW_LOCAL:-0} == 0)) && [[ ${BSNG_ALLOW_LOCAL:-0} != 1 ]]; then
-			die "${EX_PREFLIGHT}" "destination sur le système de fichiers racine (${DEST_RAW} → /). Monter le volume attendu, ou assumer explicitement une sauvegarde locale avec --allow-local."
-		fi
+	case ${CFG[DEST_TRANSPORT]:-mountpoint} in
+	local)
 		kind="local"
-	fi
+		if [[ ${fs_mount} == "/" ]]; then
+			log_warn "destination sur le système de fichiers racine (${DEST_RAW} → /) : une panne du disque système emporte la sauvegarde avec lui"
+		fi
+		;;
+	mountpoint)
+		dest_expect_mounted "${DEST_RAW}"
+		;;
+	esac
 
 	if dest_is_initialized && ((${OPT_REINIT:-0} == 0)); then
 		# l'identité existante doit correspondre, sinon --reinit est requis

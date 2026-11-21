@@ -7,7 +7,7 @@ run() { local n=$1; shift; "$@" >/tmp/x 2>&1; local rc=$?; mark "${n}_RC=${rc}";
 
 mark "COMBO_START"
 mkdir -p "$DEST"
-run init "$BS" init --destination "$DEST" --allow-local --yes
+run init "$BS" init --destination "$DEST" --transport local --yes
 run set_full "$BS" config set FULL_SOURCE /
 run set_sources "$BS" config set SOURCES "/etc"
 run set_free "$BS" config set MIN_FREE 200M

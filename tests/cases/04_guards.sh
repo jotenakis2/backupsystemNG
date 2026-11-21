@@ -76,17 +76,20 @@ assert_eq "0" "${RC}" "init --reinit"
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "backup après reinit"
 
-# --- destination sur / : refusée sans --allow-local ----------------------
+# --- transport mountpoint : un dossier non monté est refusé --------------
+# Le bac à sable n'est pas un point de montage : c'est exactement ce que ce
+# mode doit refuser, avant d'écrire quoi que ce soit sur le disque racine.
 target=$(findmnt -n -o TARGET -T "${TS}" 2>/dev/null) || target=""
 if [[ ${target} == "/" ]]; then
-	# BSNG_ALLOW_LOCAL est posé par le bac à sable : on l'écarte pour que la
-	# garde s'applique comme sur une machine où source et destination sont
-	# sur des disques distincts.
-	BSNG_ALLOW_LOCAL=0
-	run_capture "${BSNG_BIN}" --no-color init --config-dir "${TS}/etc2" --destination "${TS}/local-dest"
-	assert_eq "4" "${RC}" "destination sur / sans --allow-local => code 4"
-	assert_contains "allow-local" "${OUTPUT}" "message allow-local"
-	BSNG_ALLOW_LOCAL=1
+	mkdir -p -- "${TS}/pas-un-montage"
+	run_capture "${BSNG_BIN}" --no-color init --config-dir "${TS}/etc2" \
+		--destination "${TS}/pas-un-montage" --yes
+	assert_eq "4" "${RC}" "mountpoint sans montage => code 4"
+	assert_contains "n'est pas un point de montage" "${OUTPUT}" "message explicite"
+	# Le même dossier, déclaré local, passe : c'est le choix explicite.
+	run_capture "${BSNG_BIN}" --no-color init --config-dir "${TS}/etc3" \
+		--destination "${TS}/pas-un-montage" --transport local --yes
+	assert_eq "0" "${RC}" "même dossier accepté en transport local"
 fi
 
 # --- chevauchement destination/source ------------------------------------

@@ -2,6 +2,24 @@
 
 ## 2.0.0 — non publiée
 
+### Transport de la destination : trois modes
+
+`DEST_TRANSPORT` valait `local` ou `ssh`, et `local` mélangeait deux situations
+très différentes : un disque branché, et un montage réseau. Il prend maintenant
+trois valeurs :
+
+- `mountpoint` (défaut) : `DESTINATION` doit être un point de montage, vérifié
+  avant le verrou. Un NAS absent est refusé au lieu d'écrire dans le répertoire
+  vide qui reste sur le disque racine.
+- `local` : chemin de ce système, montage ou pas ; avertissement si la
+  destination est sur le système de fichiers racine.
+- `ssh` : inchangé.
+
+`--allow-local` et `BSNG_ALLOW_LOCAL` disparaissent : choisir `local` **est**
+l'aveu explicite, et `init --transport MODE` l'enregistre avec la destination.
+Un `DEST_TRANSPORT=local` dont la destination est un point de montage est
+converti une fois en `mountpoint` (même comportement, plus la garde).
+
 ### Corrections issues de l'audit du 20/11
 
 - `delete config` ne vide plus le répertoire de configuration : il retire les

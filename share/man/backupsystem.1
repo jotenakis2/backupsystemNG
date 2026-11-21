@@ -151,9 +151,15 @@ Les plus structurantes :
 Racine du dépôt.
 .TP
 .B DEST_TRANSPORT
-.B local
-ou
-.BR ssh .
+.BR mountpoint " (défaut), " local " ou " ssh .
+.I mountpoint
+exige que
+.B DESTINATION
+soit un point de montage, vérifié avant le verrou.
+.I local
+accepte n'importe quel chemin de ce système, montage ou non.
+.I ssh
+écrit les données depuis le serveur.
 .TP
 .B FULL_SOURCE ", " SOURCES
 Racine de la partie complète, arbres de la partie spécifique.
@@ -171,12 +177,24 @@ Lorsque vrai, un refus de propriété par la destination fait échouer le run et
 supprimer le snapshot : un snapshot qui ne rend pas les droits ne restaure pas
 un système.
 .SH TRANSPORT
+.B DEST_TRANSPORT
+dit comment la destination est atteinte.
+.PP
+En transport
+.BR mountpoint ,
+.B DESTINATION
+doit être un point de montage : un volume absent est refusé au lieu de laisser
+écrire dans le répertoire vide qui reste sur le disque racine. C'est le mode des
+NAS et des disques externes.
+.PP
 En transport
 .BR local ,
-rsync écrit à travers
 .B DESTINATION
-depuis cette machine : chaque attribut est une requête au serveur, refusable
-sur un montage réseau.
+est un chemin de ce système, montage ou pas ; un avertissement signale une
+destination sur le système de fichiers racine.
+.PP
+Dans les deux cas, rsync écrit depuis cette machine : chaque attribut est une
+requête au serveur, refusable sur un montage réseau.
 .PP
 En transport
 .BR ssh ,

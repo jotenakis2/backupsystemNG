@@ -86,7 +86,7 @@ _config_known_init() {
 config_key_type() {
 	local key=$1 v=${CFG[$1]:-}
 	case ${key} in
-	DEST_TRANSPORT) printf 'local | ssh' ;;
+	DEST_TRANSPORT) printf 'local | mountpoint | ssh' ;;
 	UI_TAG_STYLE) printf 'plain | bracket' ;;
 	ATTR_FAILURES_FATAL | BACKUP_FULL | BACKUP_METADATA | CHECKSUMS | EXCLUDE_BUILD_DIRS | EXCLUDE_SIZES | LOG_EXCLUSIONS | SELINUX_RELABEL | REQUIRE_MOUNTPOINT)
 		printf 'true | false'
@@ -153,7 +153,7 @@ config_defaults() {
 	CFG[CAP_ROOTS]=""             # vide : seuls les emplacements de binaires connus
 	CFG[SELINUX_RELABEL]="false"  # restauration : relancer restorecon sur l'arbre restauré
 	CFG[LOG_GROUP]=""             # vide : journaux root:root 600
-	CFG[DEST_TRANSPORT]="local"   # local | ssh
+	CFG[DEST_TRANSPORT]="mountpoint" # local | mountpoint | ssh
 	CFG[SSH_HOST]=""              # user@hôte, requis si DEST_TRANSPORT=ssh
 	CFG[SSH_OPTS]=""              # options ssh supplémentaires
 	CFG[SSH_PATH]=""              # racine de DESTINATION vue par le serveur
@@ -253,6 +253,22 @@ config_file_path() {
 	fi
 }
 
+# « local » signifiait « pas ssh », montage compris : la valeur ne distinguait
+# pas un disque branché d'un volume monté. Une destination qui est un point de
+# montage devient « mountpoint » — comportement identique partout, plus la garde
+# contre un montage absent. Écrit une fois dans le fichier, puis stable.
+config_migrate_transport() {
+	local file=${1:-${BSNG_CONFIG_FILE}}
+	[[ ${CFG[DEST_TRANSPORT]:-} == "local" ]] || return 0
+	local dest=${CFG[DESTINATION]:-}
+	[[ -n ${dest} ]] || return 0
+	mountpoint -q -- "${dest%/}" 2>/dev/null || return 0
+	CFG[DEST_TRANSPORT]="mountpoint"
+	log_warn "DEST_TRANSPORT=local sur un point de montage : converti en mountpoint (protection contre un montage absent)"
+	config_set DEST_TRANSPORT mountpoint "${file}" >/dev/null 2>&1 || true
+	return 0
+}
+
 config_load() {
 	local file=${1:-$(config_file_path)}
 	local line lineno=0
@@ -324,6 +340,11 @@ config_load() {
 		_WARNED_DEPRECATED=1
 		log_warn "REQUIRE_MOUNTPOINT est obsolète et ignoré : l'empreinte du système de fichiers enregistrée par 'init' la remplace."
 	fi
+	# Migration des valeurs obsolètes, sur le fichier réel uniquement : une copie
+	# de travail de « init » ne doit pas provoquer d'écriture.
+	if [[ ${file} == "$(config_file_path)" || ${file} == "${OPT_CONFIG:-}" ]]; then
+		config_migrate_transport "${file}"
+	fi
 	return 0
 }
 
@@ -361,8 +382,8 @@ config_validate() {
 	*) errs+=("UI_TAG_STYLE doit valoir plain ou bracket : ${CFG[UI_TAG_STYLE]}") ;;
 	esac
 
-	case ${CFG[DEST_TRANSPORT]:-local} in
-	local) ;;
+	case ${CFG[DEST_TRANSPORT]:-mountpoint} in
+	local | mountpoint) ;;
 	ssh)
 		if [[ -z ${CFG[SSH_HOST]:-} ]]; then
 			errs+=("SSH_HOST est requis quand DEST_TRANSPORT=ssh (ex. olivier@192.168.50.85)")
@@ -372,7 +393,7 @@ config_validate() {
 		fi
 		;;
 	*)
-		errs+=("DEST_TRANSPORT doit valoir local ou ssh : ${CFG[DEST_TRANSPORT]}")
+		errs+=("DEST_TRANSPORT doit valoir local, mountpoint ou ssh : ${CFG[DEST_TRANSPORT]}")
 		;;
 	esac
 

@@ -8,7 +8,7 @@ run() { local n=$1; shift; "$@" >/tmp/x 2>&1; local rc=$?; mark "${n}_RC=${rc}";
 mark "SIMPLE_START"
 df -h / | tail -1 | sed 's/^/MARKER:DF /' > /dev/console
 mkdir -p "$DEST"
-run init "$BS" init --destination "$DEST" --allow-local --yes
+run init "$BS" init --destination "$DEST" --transport local --yes
 run set_full "$BS" config set FULL_SOURCE /
 run set_free "$BS" config set MIN_FREE 200M
 run backup_full "$BS" backup --only full --yes

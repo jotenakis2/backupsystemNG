@@ -30,11 +30,10 @@ case ${OUTPUT} in
 *) fail "une ligne vide doit séparer le titre du bloc de contexte : ${OUTPUT}" ;;
 esac
 mp=$(findmnt -n -o TARGET -T "${DEST}" 2>/dev/null) || mp="?"
-if [[ ${mp} == "/" ]]; then
-	assert_contains "local (/)" "${OUTPUT}" "transport local annoncé"
-else
-	assert_contains "point de montage (${mp})" "${OUTPUT}" "point de montage annoncé"
-fi
+# Le bac à sable est initialisé en transport local : la ligne annonce le mode
+# DÉCLARÉ (local) et le point de montage qui le porte. Elle ne déduit plus le
+# mode de la topologie — c'est la configuration qui le dit.
+assert_contains "local (${mp})" "${OUTPUT}" "transport déclaré annoncé"
 
 TAGW=7      # largeur de l'étiquette, espace de séparation compris
 LABEL_COL=9 # 1-based : première colonne du libellé

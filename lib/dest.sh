@@ -53,7 +53,7 @@ ctx_load() {
 #         qui posent propriétaire, groupe, ACL et xattrs — d'où -A et -X
 #         réellement utilisables, et plus de couche d'identité NFS entre les deux.
 
-dest_transport() { printf '%s\n' "${CFG[DEST_TRANSPORT]:-local}"; }
+dest_transport() { printf '%s\n' "${CFG[DEST_TRANSPORT]:-mountpoint}"; }
 dest_is_remote() { [[ $(dest_transport) == ssh ]]; }
 
 # Racine de la destination telle que la voit le SERVEUR. Le montage local peut
@@ -209,11 +209,12 @@ dest_check_transport() {
 		if [[ -z ${mp} ]]; then
 			mp="?"
 		fi
-		if [[ ${mp} == "/" ]]; then
-			DEST_TRANSPORT_DESC="local (/)"
-		else
-			DEST_TRANSPORT_DESC="point de montage (${mp})"
-		fi
+		# La ligne dit ce qui a été DÉCLARÉ, pas ce que le noyau constate : un
+		# « mountpoint » dont le volume est absent est refusé plus tôt.
+		case $(dest_transport) in
+		mountpoint) DEST_TRANSPORT_DESC="point de montage (${mp})" ;;
+		*) DEST_TRANSPORT_DESC="local (${mp})" ;;
+		esac
 		return 0
 	fi
 	need_cmd ssh || die "${EX_CONFIG}" "transport ssh demandé mais ssh est absent"
@@ -454,7 +455,25 @@ dest_assert_written() {
 	return 0
 }
 
+# Le mode « mountpoint » est une promesse faite à l'utilisateur, pas un détail
+# d'implémentation : sans contrôle, une NFS absente laisse écrire dans le
+# répertoire vide qui reste sur le disque racine. Le dépôt paraîtrait sain, il
+# serait sur le mauvais disque — et c'est exactement le scénario qu'on veut
+# rendre impossible.
+dest_expect_mounted() {
+	local path=${1:-${DEST_RAW}}
+	[[ $(dest_transport) == "mountpoint" ]] || return 0
+	if [[ -z ${path} || ${path} == "/" ]]; then
+		die "${EX_PREFLIGHT}" "la racine n'est pas une destination : choisir un volume monté (DEST_TRANSPORT=mountpoint), ou passer DEST_TRANSPORT à local pour une sauvegarde sur le disque système."
+	fi
+	if ! mountpoint -q -- "${path}" 2>/dev/null; then
+		die "${EX_PREFLIGHT}" "destination attendue montée : ${path} n'est pas un point de montage (DEST_TRANSPORT=mountpoint). Monter le volume, ou passer DEST_TRANSPORT à local si c'est un disque local."
+	fi
+	return 0
+}
+
 dest_verify_identity() {
+	dest_expect_mounted
 	if ! dest_is_initialized; then
 		die "${EX_PREFLIGHT}" "destination non initialisée : ${DEST_RAW}. Lancer 'backupsystem init --destination ${DEST_RAW}'."
 	fi

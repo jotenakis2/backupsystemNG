@@ -98,7 +98,7 @@ sudo backupsystem restore --snapshot latest --part full \
 Sauvegarde locale assumée (même disque, sans montage) :
 
 ```bash
-sudo backupsystem init --destination /var/backups --allow-local
+sudo backupsystem init --destination /var/backups --transport local
 ```
 
 ### Initialisation avec le transport SSH
@@ -248,7 +248,7 @@ L'intention est donc déclarée **une seule fois**, au moment de l'init :
 sudo backupsystem init --destination /mnt/backup
 
 # dossier local sur /, assumé (même disque que le système)
-sudo backupsystem init --destination /var/backups --allow-local
+sudo backupsystem init --destination /var/backups --transport local
 ```
 
 Changer la destination d'un dépôt **déjà configuré** n'est pas une
@@ -313,9 +313,18 @@ système sans `/home`.
 
 ## Transport : le montage, ou rsync sur le serveur
 
-`DEST_TRANSPORT` décide **qui écrit les données**.
+`DEST_TRANSPORT` dit **comment la destination est atteinte** — et, pour `local`
+et `mountpoint`, qui écrit les données.
 
-| | `local` (défaut) | `ssh` |
+- `mountpoint` (défaut) : `DESTINATION` doit être un point de montage, vérifié
+  avant chaque verrou. Un NAS non monté est refusé au lieu d'être écrit dans le
+  répertoire vide qui reste sur le disque racine.
+- `local` : chemin de ce système, montage ou pas (dossier sur `/`, disque
+  branché). Aucune exigence de montage ; avertissement si c'est le disque
+  système.
+- `ssh` : les données sont écrites par un rsync qui tourne sur le serveur.
+
+| | `mountpoint` (défaut), `local` | `ssh` |
 |---|---|---|
 | qui écrit | rsync sur cette machine, à travers `DESTINATION` | rsync lancé **sur le serveur** (`SSH_HOST`) |
 | propriétaire / groupe | une requête NFS par entrée, refusable (`chown`/`chgrp` en `EINVAL`) | appels système locaux du serveur |

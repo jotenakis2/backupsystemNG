@@ -77,10 +77,10 @@ run doctor_pre "$BS" doctor
 
 # 2. initialisation sur un dossier local assumé
 mkdir -p "$DEST"
-run init "$BS" init --destination "$DEST" --allow-local --yes
+run init "$BS" init --destination "$DEST" --transport local --yes
 
 # 3. seconde initialisation sans --reinit : doit refuser
-run init_again "$BS" init --destination "$DEST" --allow-local --yes
+run init_again "$BS" init --destination "$DEST" --transport local --yes
 
 # 4. configuration
 run conf_path "$BS" config path

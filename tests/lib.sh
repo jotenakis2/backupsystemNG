@@ -52,11 +52,6 @@ run_capture() {
 	set -e
 }
 
-# Le bac à sable vit sur un seul système de fichiers (tmpfs en CI, /home
-# ailleurs) : la garde « destination sur / » refuserait chaque init. Équivalent
-# par environnement de --allow-local, pour ne pas le répéter partout.
-export BSNG_ALLOW_LOCAL=1
-
 sandbox_init() {
 	CFG_DIR=${TS}/etc
 	DEST=${TS}/dest
@@ -76,12 +71,12 @@ sandbox_init() {
 
 	mkdir -p -- "${DEST}"
 
-	# --allow-local : le bac à sable vit sur UN système de fichiers (tmpfs en CI,
-	# /home ailleurs). Sans lui, la garde « destination sur / » refuse le dépôt
-	# dès que source et destination partagent le même périphérique — ce qui est
-	# le cas par construction ici.
+	# --transport local : le bac à sable vit sur UN système de fichiers (tmpfs en
+	# CI, /home ailleurs), qui n'est pas un point de montage. C'est exactement ce
+	# que ce mode déclare — et il n'y a plus de variable d'environnement pour
+	# contourner une garde.
 	"${BSNG_BIN}" --no-color init --config-dir "${CFG_DIR}" --destination "${DEST}" \
-		--allow-local >/dev/null
+		--transport local >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set FULL_SOURCE "${ROOT_SRC}" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set SOURCES "${HOME_SRC}" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set MIN_FREE "1M" >/dev/null

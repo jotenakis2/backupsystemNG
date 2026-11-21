@@ -31,7 +31,6 @@ parse_args() {
 	OPT_IN_PLACE=0
 	OPT_MKDIR=0
 	OPT_STRICT=0
-	OPT_ALLOW_LOCAL=0
 	OPT_REINIT=0
 	OPT_CONFIG=""
 	OPT_CONFIG_DIR_SET=0
@@ -49,6 +48,7 @@ parse_args() {
 	OPT_KEEP_WEEKLY=""
 	OPT_KEEP_MONTHLY=""
 	OPT_DESTINATION=""
+	OPT_TRANSPORT=""
 	OPT_DAILY="02:00"
 	OPT_CALENDAR=""
 	OPT_PRUNE_CALENDAR="Sun *-*-* 04:00:00"
@@ -134,10 +134,6 @@ parse_args() {
 			;;
 		--strict)
 			OPT_STRICT=1
-			shift
-			;;
-		--allow-local)
-			OPT_ALLOW_LOCAL=1
 			shift
 			;;
 		--reinit)
@@ -243,6 +239,11 @@ parse_args() {
 		--destination)
 			_need_value "${arg}" "$#"
 			OPT_DESTINATION=$2
+			shift 2
+			;;
+		--transport)
+			_need_value "${arg}" "$#"
+			OPT_TRANSPORT=$2
 			shift 2
 			;;
 		--only=*)
@@ -502,7 +503,10 @@ VÉRIFICATION
 
 INITIALISATION
   --destination DIR    destination à créer et/ou configurer
-  --allow-local        autorise une destination sur le système de fichiers /
+  --transport MODE     comment la destination est atteinte :
+                       mountpoint (défaut) exige un volume monté, local accepte
+                       un chemin sur ce système (montage ou pas), ssh écrit
+                       depuis le serveur sans rien monter
   --reinit             réenregistre l'empreinte du système de fichiers
                        (destination déplacée sur un autre disque)
 

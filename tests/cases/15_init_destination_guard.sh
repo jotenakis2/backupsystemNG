@@ -13,8 +13,8 @@ sandbox_init
 
 avant=$(grep '^DESTINATION=' "${CONF}")
 
-# la garde doit parler : on rend le bac à sable « normal » pour cet appel
-BSNG_ALLOW_LOCAL=0
+# la garde doit parler : la racine n'est pas une destination, quel que soit
+# le transport — c'est la validation de configuration qui la refuse.
 run_capture bsng init --destination / --yes
 assert_eq "3" "${RC}" "racine refusée => code 3"
 assert_contains "configuration inchangée" "${OUTPUT}" "message explicite"
@@ -33,11 +33,10 @@ if [[ -d /dev ]]; then
 	assert_eq "${avant}" "$(grep '^DESTINATION=' "${CONF}")" "configuration toujours intacte"
 fi
 
-BSNG_ALLOW_LOCAL=1
-
 # Une destination valide doit, elle, être enregistrée.
 autre=${TS}/dest2
 mkdir -p -- "${autre}"
+# Le bac à sable est en transport local : un dossier non monté est acceptable.
 run_capture bsng init --destination "${autre}" --yes
 assert_eq "0" "${RC}" "destination valide acceptée"
 assert_contains "${autre}" "$(grep '^DESTINATION=' "${CONF}")" "nouvelle destination écrite"
