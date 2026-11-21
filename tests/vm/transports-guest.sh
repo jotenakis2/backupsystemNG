@@ -111,8 +111,9 @@ prepare_ssh() {
     chown -R olivier:olivier /home/olivier/.ssh
     chmod 700 /home/olivier/.ssh
     chmod 600 /home/olivier/.ssh/authorized_keys
-    printf 'olivier ALL=(ALL) NOPASSWD: ALL\n' >/etc/sudoers.d/99-olivier-test
-    chmod 440 /etc/sudoers.d/99-olivier-test
+    # AUCUNE règle générale : l'accès root du serveur doit venir uniquement de
+    # prepare-nas.sh (rsync + les deux assistants). Une règle « ALL » masquerait
+    # un sudoers incomplet, qui est précisément ce qu'on veut éprouver.
     systemctl enable --now ssh >>"$LOG" 2>&1
     # le script de préparation du NAS, celui que l'utilisateur lance pour de vrai
     SUDO_USER=olivier BSNG_RM_ROOT=/srv/ssh-repo \
