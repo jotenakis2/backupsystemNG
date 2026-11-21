@@ -43,7 +43,24 @@ say "0. contrôles"
 host=$(hostname)
 info "hôte           : ${host}"
 info "utilisateur    : ${USER_NAME} (celui qui se connecte en ssh)"
-command -v apt-get >/dev/null || die "apt-get absent : ce script vise Debian/Ubuntu"
+# Le script vise n'importe quel serveur Linux raisonnable : Debian/Ubuntu (apt),
+# Fedora/RHEL (dnf/yum), Arch (pacman). Il ne connaissait qu'apt-get, donc il
+# refusait un NAS Fedora avant même de regarder s'il avait rsync.
+pkg_install() {
+	# pkg_install <paquet...> : installe si le gestionnaire est connu
+	if command -v apt-get >/dev/null; then
+		run apt-get update -qq
+		run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
+	elif command -v dnf >/dev/null; then
+		run dnf install -y "$@"
+	elif command -v yum >/dev/null; then
+		run yum install -y "$@"
+	elif command -v pacman >/dev/null; then
+		run pacman -S --noconfirm "$@"
+	else
+		die "aucun gestionnaire de paquets connu (apt-get, dnf, yum, pacman) : installer rsync à la main"
+	fi
+}
 # « . /etc/os-release » dans une substitution masquait son code de retour
 os_release=$(uname -s)
 if . /etc/os-release; then
@@ -61,9 +78,8 @@ if command -v rsync >/dev/null; then
 	rsync_ver=$(rsync --version | head -1)
 	info "déjà installé : ${rsync_ver}"
 else
-	info "absent : installation par apt-get"
-	run apt-get update -qq
-	run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends rsync
+	info "absent : installation par le gestionnaire de paquets de la distribution"
+	pkg_install rsync
 	((APPLY)) || info "après installation, rsync sera dans ${RSYNC}"
 fi
 if ((APPLY)) && [[ -x ${RSYNC} ]]; then

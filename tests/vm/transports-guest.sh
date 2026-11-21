@@ -123,8 +123,15 @@ prepare_mount() {
 # exerce le vrai chemin (ssh, sudo rsync, assistants root, verrou mkdir).
 prepare_ssh() {
     export DEBIAN_FRONTEND=noninteractive
-    apt-get -qq update >>"$LOG" 2>&1
-    apt-get -qq install -y openssh-server sudo rsync e2fsprogs >>"$LOG" 2>&1
+    # Debian ou Fedora : la campagne est la même, seul le gestionnaire change.
+    if command -v apt-get >/dev/null; then
+        apt-get -qq update >>"$LOG" 2>&1
+        DEBIAN_FRONTEND=noninteractive apt-get -qq install -y \
+            openssh-server sudo rsync e2fsprogs >>"$LOG" 2>&1
+    else
+        dnf -q install -y openssh-server sudo rsync e2fsprogs >>"$LOG" 2>&1 ||
+            dnf -q install -y openssh-server sudo rsync >>"$LOG" 2>&1
+    fi
     id olivier >/dev/null 2>&1 || useradd -m -s /bin/bash olivier
     mkdir -p /root/.ssh /home/olivier/.ssh
     [[ -f /root/.ssh/id_ed25519 ]] || ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/id_ed25519
@@ -135,7 +142,8 @@ prepare_ssh() {
     # AUCUNE règle générale : l'accès root du serveur doit venir uniquement de
     # prepare-nas.sh (rsync + les deux assistants). Une règle « ALL » masquerait
     # un sudoers incomplet, qui est précisément ce qu'on veut éprouver.
-    systemctl enable --now ssh >>"$LOG" 2>&1
+    # Debian nomme l'unité « ssh », Fedora « sshd »
+    systemctl enable --now sshd >>"$LOG" 2>&1 || systemctl enable --now ssh >>"$LOG" 2>&1
     # le script de préparation du NAS, celui que l'utilisateur lance pour de vrai
     SUDO_USER=olivier BSNG_RM_ROOT=/srv/ssh-repo \
         bash /root/backupsystemNG/share/nas/prepare-nas.sh --apply >>"$LOG" 2>&1
