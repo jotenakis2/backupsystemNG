@@ -95,6 +95,13 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
   d'un shell parent et ne plus correspondre à la fenêtre : avec une valeur trop
   grande, le repli était sauté et le terminal coupait les longues valeurs à la
   dure, au lieu de les replier sous la colonne des valeurs.
+- Les journaux d'un run — journal du run, journal rsync, progression, relevé des
+  exclusions — s'écrivent **en local** (`/tmp/backupsystem/`, tmpfs) pendant tout
+  le transfert, puis sont livrés au dépôt à la fin, sur échec ou sur `Ctrl+C`,
+  avec un indicateur d'activité (quelques mégaoctets sur un réseau lent). Sur un
+  NAS, chaque ligne écrite pendant le transfert était une opération réseau en
+  concurrence avec rsync ; le journal rsync en produit des dizaines de milliers.
+  Si la livraison échoue, le message donne le chemin local conservé.
 - `Ctrl+C` et `SIGTERM` interrompent proprement : la ligne d'avancement est
   effacée, le snapshot en cours est supprimé, le verrou libéré, et le run sort
   en code 9 (annulé) — sans courriel d'échec. Auparavant le shell sortait sur

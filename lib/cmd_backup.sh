@@ -14,6 +14,13 @@ BACKUP_ATTR_FAILURES=0
 # montre pas. Zéro est une information (run entièrement dédupliqué).
 BACKUP_LITERAL=0
 BACKUP_RSYNCED=0
+# Journaux du run : écrits en local (répertoire de run volatil) pendant tout le
+# transfert, puis livrés au dépôt à la fin — sur un NAS, chaque ligne de rsync
+# écrite pendant le transfert est une opération réseau qui vole du débit.
+BSNG_LOG_LOCAL=""
+BSNG_EXCL_LOCAL=""
+BSNG_PROGRESS_LOCAL=""
+BSNG_LOGS_FLUSHED=0
 # Compteur d'entrées traitées : rsync écrit une ligne par élément dans un fichier
 # local, que le spinner relit (aucune requête au serveur, aucun calcul réseau).
 PROGRESS_COUNT_FILE=""
@@ -264,8 +271,12 @@ _backup_exclusions_report() {
 	if ((${#hidden[@]} == 0)); then
 		return 0
 	fi
-	local out=${dir}/logs/exclusions.txt
-	log_share "$(dirname -- "${out}")"
+	# Le relevé s'écrit en local pendant le run (comme les journaux) ; il rejoint
+	# le snapshot avec eux, à la fin. Repli : directement dans le snapshot.
+	local out=${BSNG_EXCL_LOCAL:-${dir}/logs/exclusions.txt}
+	if [[ ${out} == "${dir}/logs/exclusions.txt" ]]; then
+		log_share "$(dirname -- "${out}")"
+	fi
 	if [[ ! -f ${out} ]]; then
 		{
 			printf '# Entrées écartées par les filtres rsync.\n'
@@ -1183,23 +1194,33 @@ cmd_backup() {
 	done
 	local dir
 	dir=$(snap_dir "${id}")
-	RSYNC_LOG=${LOG_DIR}/${id}.rsync.log
+	# Journaux et fichiers volatils : en local pendant le run, livrés à la fin.
+	# Repli sur le dépôt si le répertoire de run n'est pas inscriptible.
+	local run_dir=""
+	if ((dry == 0)); then
+		run_dir=$(bsng_run_dir) || run_dir=""
+	fi
+	if [[ -n ${run_dir} ]]; then
+		BSNG_LOG_LOCAL=${run_dir}/${id}.log
+		BSNG_EXCL_LOCAL=${run_dir}/${id}.exclusions.txt
+		RSYNC_LOG=${run_dir}/${id}.rsync.log
+	else
+		BSNG_LOG_LOCAL=${LOG_DIR}/${id}.log
+		BSNG_EXCL_LOCAL=${dir}/logs/exclusions.txt
+		RSYNC_LOG=${LOG_DIR}/${id}.rsync.log
+	fi
 	# identifiant figé : l'alerte d'échec (piège EXIT) le cite
 	BSNG_RUN_ID=${id}
 
-	# Progression live : fichier volatile LOCAL, jamais sur le dépôt (sur un
-	# NAS, chaque ligne écrite pendant le transfert coûte une opération
-	# réseau). Il est recopié dans le snapshot à la fin, pour le post-mortem.
+	# Progression live : fichier volatile LOCAL, jamais sur le dépôt.
 	PROGRESS_FILE=""
-	if ((dry == 0)); then
-		local run_dir
-		run_dir=$(bsng_run_dir) || run_dir=""
-		if [[ -n ${run_dir} ]]; then
-			PROGRESS_FILE=${run_dir}/${id}.progress
-			: >"${PROGRESS_FILE}" 2>/dev/null || PROGRESS_FILE=""
-			log_share "${run_dir}" "${PROGRESS_FILE}"
-		fi
+	if [[ -n ${run_dir} ]]; then
+		PROGRESS_FILE=${run_dir}/${id}.progress
+		: >"${PROGRESS_FILE}" 2>/dev/null || PROGRESS_FILE=""
 	fi
+	# Le suivi est coupé pendant la livraison des journaux ; le chemin doit donc
+	# survivre à part, sinon `progress.txt` ne serait jamais copié.
+	BSNG_PROGRESS_LOCAL=${PROGRESS_FILE}
 
 	if ((dry == 0)); then
 		mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
@@ -1208,8 +1229,7 @@ cmd_backup() {
 		# 700 root bloquait l'accès même quand logs/ était en 2750
 		log_share "${DEST_META}" "${DEST_REPO}" "${SNAP_ROOT}" "${LOG_DIR}" "${LOG_DIR}"/*.log
 		: >>"${RSYNC_LOG}" 2>/dev/null || true
-		log_share "${RSYNC_LOG}"
-		log_open "${LOG_DIR}/${id}.log"
+		log_open "${BSNG_LOG_LOCAL}" noshare
 	fi
 	# heure locale pour l'humain ; le manifeste garde la valeur UTC
 	log_title "${BSNG_APP} ${BSNG_VERSION} — démarrage ${started_local}"
@@ -1333,21 +1353,6 @@ cmd_backup() {
 		}
 	fi
 
-	# logs du run copiés dans le snapshot (utile en cas de restauration)
-	if [[ -d ${dir}/logs ]]; then
-		log_share "${dir}" "${dir}/logs"
-		cp -a -- "${LOG_DIR}/${id}.log" "${dir}/logs/backup.log" 2>/dev/null || true
-		log_share "${dir}/logs/backup.log"
-		if [[ -n ${RSYNC_LOG} && -f ${RSYNC_LOG} ]]; then
-			cp -a -- "${RSYNC_LOG}" "${dir}/logs/rsync.log" 2>/dev/null || true
-			log_share "${dir}/logs/rsync.log"
-		fi
-		if [[ -n ${PROGRESS_FILE} && -f ${PROGRESS_FILE} ]]; then
-			cp -a -- "${PROGRESS_FILE}" "${dir}/logs/progress.txt" 2>/dev/null || true
-			log_share "${dir}/logs/progress.txt"
-		fi
-	fi
-
 	local -i duration=$((SECONDS))
 	local parts_str
 	parts_str=$(printf '%s,' "${done_parts[@]}")
@@ -1375,6 +1380,9 @@ cmd_backup() {
 		local size=0
 		size=$(snap_size_bytes "${id}") || size=0
 		snap_write_manifest "${id}" "failed" "${parts_str}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" "" "" || true
+		# Les journaux partent avant la suppression : c'est là qu'on lit la
+		# cause de l'échec.
+		_flush_logs
 		backup_cleanup_failed "${id}"
 		die "${EX_BACKUP}" "sauvegarde interrompue : ${LOG_DIR}/${id}.log"
 	fi
@@ -1436,8 +1444,8 @@ cmd_backup() {
 			_log_file INFO "avertissement code ${wc} : ${wtext}"
 		done
 		if [[ -f ${RSYNC_LOG} ]]; then
-			ui_kv "journal rsync" "${RSYNC_LOG}"
-			_log_file INFO "journal rsync : ${RSYNC_LOG}"
+			ui_kv "journal rsync" "${LOG_DIR}/${id}.rsync.log"
+			_log_file INFO "journal rsync : ${LOG_DIR}/${id}.rsync.log"
 		fi
 	fi
 	if [[ ${checksums} == "yes" ]]; then
@@ -1455,12 +1463,90 @@ cmd_backup() {
 		send_email "${id}" || true
 	fi
 
+	# Journaux livrés au dépôt avant le titre de fin (et donc avant que le
+	# shell ne rende la main) : le chemin annoncé dans le récapitulatif existe.
+	_flush_logs
+
 	BSNG_RUN_OK=1
 
 	ui_blank
 	log_title "${BSNG_APP} ${BSNG_VERSION} — fin ${finished_local}"
 
 	return "${EX_OK}"
+}
+
+# Envoie un fichier local à sa place sur le dépôt. Local : copie par le
+# montage. ssh : le rsync du serveur (root), qui pose propriétaire, groupe et
+# droits comme pour un transfert. Non nul si le fichier n'est pas arrivé.
+_deliver_file() {
+	local src=$1 dst=$2
+	[[ -f ${src} && ${src} != "${dst}" ]] || return 0
+	local mode=600
+	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+		mode=640
+	fi
+	if dest_is_remote; then
+		local -a args=(-a "--chmod=F${mode}")
+		if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+			args+=(--chown=":${CFG[LOG_GROUP]}")
+		fi
+		rsync "${args[@]}" --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+			-- "${src}" "${CFG[SSH_HOST]}:$(dest_path "${dst}")"
+		return
+	fi
+	cp -f -- "${src}" "${dst}" || return 1
+	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+		log_share "${dst}"
+	fi
+	return 0
+}
+
+# Livraison proprement dite (appelée sous le suivi d'activité : quelques Mo sur
+# un réseau lent, comme un petit transfert).
+_flush_logs_do() {
+	local id=${BSNG_RUN_ID}
+	local dir
+	dir=$(snap_dir "${id}")
+	local rc=0
+	_deliver_file "${BSNG_LOG_LOCAL}" "${LOG_DIR}/${id}.log" || rc=1
+	if [[ -n ${RSYNC_LOG:-} ]]; then
+		_deliver_file "${RSYNC_LOG}" "${LOG_DIR}/${id}.rsync.log" || rc=1
+	fi
+	# Copies dans le snapshot, s'il existe encore (un run échoué l'a supprimé).
+	if [[ -d ${dir}/logs ]]; then
+		_deliver_file "${BSNG_LOG_LOCAL}" "${dir}/logs/backup.log" || rc=1
+		if [[ -n ${RSYNC_LOG:-} ]]; then
+			_deliver_file "${RSYNC_LOG}" "${dir}/logs/rsync.log" || rc=1
+		fi
+		if [[ -n ${BSNG_PROGRESS_LOCAL:-} ]]; then
+			_deliver_file "${BSNG_PROGRESS_LOCAL}" "${dir}/logs/progress.txt" || rc=1
+		fi
+		if [[ -n ${BSNG_EXCL_LOCAL:-} ]]; then
+			_deliver_file "${BSNG_EXCL_LOCAL}" "${dir}/logs/exclusions.txt" || rc=1
+		fi
+	fi
+	return "${rc}"
+}
+
+# Livre une seule fois les journaux du run. Appelé avant le titre de fin, sur
+# échec, et dans le piège EXIT (Ctrl+C) : idempotent.
+_flush_logs() {
+	((BSNG_LOGS_FLUSHED != 0)) && return 0
+	BSNG_LOGS_FLUSHED=1
+	((${OPT_DRY_RUN:-0} == 0)) || return 0
+	[[ -n ${BSNG_RUN_ID:-} && -n ${BSNG_LOG_LOCAL:-} ]] || return 0
+	# Le suivi écrit dans le fichier de progression : le couper pendant qu'on le
+	# recopie évite de copier un fichier en cours d'écriture.
+	local saved_progress=${PROGRESS_FILE:-}
+	local rc=0
+	PROGRESS_FILE=""
+	ui_run_with_spinner "envoi des journaux vers le dépôt" _flush_logs_do || rc=$?
+	PROGRESS_FILE=${saved_progress}
+	if ((rc != 0)); then
+		log_warn_row "journaux non copiés vers le dépôt" \
+			"conservés dans ${BSNG_LOG_LOCAL}"
+	fi
+	return 0
 }
 
 # Liste des utilisateurs avec un shell de connexion.
@@ -1516,10 +1602,12 @@ _send_mail() {
 	return 0
 }
 
-# Courriel de fin de run réussi : le journal complet.
+# Courriel de fin de run réussi : le journal complet (le fichier local, encore
+# présent au moment de l'envoi — la livraison au dépôt vient après).
 send_email() {
 	local id=$1
-	_send_mail "[${HOST_RAW}] ${BSNG_APP} ${id}" "${LOG_DIR}/${id}.log" \
+	local log=${BSNG_LOG_LOCAL:-${LOG_DIR}/${id}.log}
+	_send_mail "[${HOST_RAW}] ${BSNG_APP} ${id}" "${log}" \
 		"du courriel" "courriel envoyé"
 }
 
@@ -1529,7 +1617,7 @@ _backup_mail_failure() {
 	local rc=$1
 	[[ -n ${CFG[EMAIL]:-} ]] || return 0
 	local id=${BSNG_RUN_ID:-inconnu}
-	local log="${LOG_DIR}/${id}.log"
+	local log=${BSNG_LOG_LOCAL:-${LOG_DIR}/${id}.log}
 	local body
 	body=$(mktemp) || return 0
 	{
@@ -1575,10 +1663,12 @@ _backup_exit() {
 		UI_SPINNER_ACTIVE=0
 	fi
 	if ((BSNG_INTERRUPTED != 0)) && ((${BSNG_RUN_OK:-0} == 0)); then
-		# Interruption, pas échec : aucun courriel d'alerte. Le snapshot en
-		# cours est supprimé comme après un échec de partie.
+		# Interruption, pas échec : aucun courriel d'alerte. Les journaux sont
+		# livrés avant de supprimer le snapshot — la cause de l'arrêt reste
+		# lisible sur le dépôt.
 		log_warn_row "run interrompu" \
 			"SIG${BSNG_INTERRUPT_SIGNAL} — le snapshot en cours est supprimé"
+		_flush_logs
 		if [[ -n ${BSNG_RUN_ID:-} ]]; then
 			backup_cleanup_failed "${BSNG_RUN_ID}"
 		fi
@@ -1589,6 +1679,9 @@ _backup_exit() {
 		((${BSNG_MAIL_ARMED:-0} != 0)) && ((${BSNG_RUN_OK:-0} == 0)); then
 		_backup_mail_failure "${rc}"
 	fi
+	# Filet de sécurité : tout chemin de sortie non prévu (die au préflight,
+	# sortie inattendue) livre les journaux s'ils ne l'ont pas été.
+	_flush_logs
 	dest_unlock
 	return 0
 }

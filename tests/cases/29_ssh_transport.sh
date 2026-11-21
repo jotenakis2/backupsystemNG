@@ -67,9 +67,10 @@ FAKE
 chmod +x -- "${fake_bin}/ssh" "${fake_bin}/rsync"
 export PATH="${fake_bin}:${PATH}"
 # argv du dernier TRANSFERT : les mesures de taille passent aussi par le rsync
-# du serveur (--list-only --stats) et seraient prises pour le transfert.
+# du serveur (--list-only --stats), et la livraison des journaux par un rsync
+# sans --stats également. Seul le transfert porte --stats.
 last_transfer() {
-	grep -v -- '--list-only' "${FAKE_RSYNC_LOG}" | tail -1
+	grep -v -- '--list-only' "${FAKE_RSYNC_LOG}" | grep -- '--stats' | tail -1
 }
 
 export FAKE_SSH_LOG="${TS}/ssh.log" FAKE_RSYNC_LOG="${TS}/rsync.log"

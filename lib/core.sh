@@ -42,8 +42,12 @@ log_share() {
 }
 
 # Journalisation : console (sauf --quiet) + fichier (si ouvert).
+# $2 = « share » (défaut) applique LOG_GROUP au fichier et à son répertoire ;
+# un journal volatil hors dépôt s'ouvre avec « noshare » (inutile, et cela
+# rendrait le répertoire de run traversable par le groupe).
 log_open() {
 	local file=$1
+	local share=${2:-share}
 	local dir=${file%/*}
 	# Même règle que _log_file : un journal qu'on ne peut pas créer (dépôt
 	# démonté, droits) ne doit pas tuer le run — sinon la sauvegarde meurt sur
@@ -55,7 +59,9 @@ log_open() {
 		return 0
 	fi
 	BSNG_LOG_FILE=${file}
-	log_share "${dir}" "${file}"
+	if [[ ${share} == share ]]; then
+		log_share "${dir}" "${file}"
+	fi
 }
 
 log_close() {

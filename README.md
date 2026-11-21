@@ -30,7 +30,9 @@ sauvegarde par snapshots (hardlinks).
   rclone).
 - **Garde-fous** : identité du dépôt, verrou, contrôle d'espace libre, refus des
   cibles dangereuses, `--dry-run`, codes de sortie exploitables.
-- **Journalisation** dans le dépôt, `--json`, `doctor`, courriel optionnel.
+- **Journalisation** : les journaux du run s'écrivent en local pendant le
+  transfert (tmpfs) et ne rejoignent le dépôt qu'à la fin — ou à l'arrêt, échec
+  compris. `--json`, `doctor`, courriel optionnel.
 - **Indicateur d'activité** pendant chaque transfert rsync : volume écrit, débit
   instantané, fichiers traités (cumulés et débit /s).
 - **TUI Gum** avec glyphes Nerd Font (`backupsystem tui`), repli ASCII.
