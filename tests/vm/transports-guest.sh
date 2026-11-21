@@ -128,9 +128,14 @@ prepare_ssh() {
         apt-get -qq update >>"$LOG" 2>&1
         DEBIAN_FRONTEND=noninteractive apt-get -qq install -y \
             openssh-server sudo rsync e2fsprogs >>"$LOG" 2>&1
-    else
+    elif command -v dnf >/dev/null; then
         dnf -q install -y openssh-server sudo rsync e2fsprogs >>"$LOG" 2>&1 ||
             dnf -q install -y openssh-server sudo rsync >>"$LOG" 2>&1
+    else
+        zypper --non-interactive install --no-recommends \
+            openssh-server sudo rsync e2fsprogs >>"$LOG" 2>&1 ||
+            zypper --non-interactive install --no-recommends \
+                openssh-server sudo rsync >>"$LOG" 2>&1
     fi
     id olivier >/dev/null 2>&1 || useradd -m -s /bin/bash olivier
     mkdir -p /root/.ssh /home/olivier/.ssh

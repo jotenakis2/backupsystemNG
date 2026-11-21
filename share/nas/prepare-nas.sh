@@ -53,12 +53,14 @@ pkg_install() {
 		run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
 	elif command -v dnf >/dev/null; then
 		run dnf install -y "$@"
+	elif command -v zypper >/dev/null; then
+		run zypper --non-interactive install --no-recommends "$@"
 	elif command -v yum >/dev/null; then
 		run yum install -y "$@"
 	elif command -v pacman >/dev/null; then
 		run pacman -S --noconfirm "$@"
 	else
-		die "aucun gestionnaire de paquets connu (apt-get, dnf, yum, pacman) : installer rsync à la main"
+		die "aucun gestionnaire de paquets connu (apt-get, dnf, zypper, yum, pacman) : installer rsync à la main"
 	fi
 }
 # « . /etc/os-release » dans une substitution masquait son code de retour
