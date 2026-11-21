@@ -40,8 +40,8 @@ assert_contains "journal rsync" "${OUTPUT}" "journal détaillé nommé dans le r
 assert_contains "données écrites" "${OUTPUT}" "octets écrits par rsync"
 assert_contains "1.2 KiB" "${OUTPUT}" "volume écrit formaté"
 
-# --- la cause exacte : chemin COMPLET, pas le basename -------------------
-assert_contains "/home/x/ghost.txt" "${OUTPUT}" "chemin complet dans la sortie"
+# --- la cause exacte : basename dans la sortie, chemin complet au journal --
+assert_contains "ghost.txt" "${OUTPUT}" "fichier disparu nommé dans la sortie"
 
 id=$(latest_id)
 log="${DEST}/.backupsystem/logs/${id}.log"

@@ -53,13 +53,15 @@ ui_init_early() {
 # Largeur du terminal, échec si l'on n'écrit pas dans un terminal : un journal,
 # un pager ou un fichier ne doivent jamais voir de retour à la ligne ajouté.
 _ui_cols() {
-	local c=${COLUMNS:-}
-	if [[ ! ${c} =~ ^[0-9]+$ ]]; then
-		c=""
-		if [[ -t 1 ]]; then
-			c=$(tput cols 2>/dev/null || true)
-		fi
+	local c=""
+	# La largeur RÉELLE du terminal d'abord : COLUMNS peut être héritée d'un
+	# shell parent (exportée) et ne plus correspondre à la fenêtre. Une valeur
+	# trop grande fait alors sauter le repli, et le terminal coupe la ligne à
+	# la dure — au lieu de la replier sous la colonne des valeurs.
+	if [[ -t 1 ]]; then
+		c=$(tput cols 2>/dev/null) || c=""
 	fi
+	[[ ${c} =~ ^[0-9]+$ ]] || c=${COLUMNS:-}
 	[[ ${c} =~ ^[0-9]+$ ]] || return 1
 	printf '%s' "${c}"
 }

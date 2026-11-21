@@ -51,7 +51,10 @@ _backup_add_warning() {
 		fi
 		;;
 	esac
-	log_warn "${desc} : ${msg}"
+	# Journal seulement : la ligne affichée est déjà écrite par l'appelant
+	# (bilan de partie ou avertissement dédié), avec la source/destination que
+	# ce préfixe répétait — deux fois la même information, dont une très longue.
+	_log_file WARN "${desc} : ${msg}"
 }
 
 # Sens d'un code d'avertissement, pour le récapitulatif : « code 24 » seul ne
@@ -169,11 +172,11 @@ _rsync_part() {
 				log_error "un snapshot qui ne rend pas les droits ne restaure pas un système : run abandonné, snapshot supprimé."
 				return "${EX_BACKUP}"
 			fi
-			_part_result "${C_YELLOW}" "[WARN]" "${label}" "${bilan} — droits partiels"
+			_part_result "${C_YELLOW}" "[WARN]" "${label}" "${bilan} — droits partiels (ATTR_FAILURES_FATAL désactivé)"
 			_backup_add_warning "23" "${desc}" "transfert partiel (code 23 : ${nattr} entrée(s) sans propriétaire ni groupe d'origine — ATTR_FAILURES_FATAL désactivé)."
 			return 0
 		fi
-		_part_result "${C_YELLOW}" "[WARN]" "${label}" "${bilan} — transfert partiel"
+		_part_result "${C_YELLOW}" "[WARN]" "${label}" "${bilan} — transfert partiel (fichiers illisibles ou attributs étendus refusés)"
 		_backup_add_warning "23" "${desc}" "transfert partiel (code 23 : fichiers illisibles ou attributs étendus refusés), snapshot cohérent au mieux."
 		return 0
 		;;
@@ -182,28 +185,33 @@ _rsync_part() {
 		# construction de la liste et leur envoi (WAL SQLite, cache, socket…). Ce
 		# n'est pas « modifiés pendant la copie » — le dire de travers envoyait
 		# chercher une modification qui n'a jamais eu lieu.
-		# Chemins COMPLETS : un basename seul ne permet pas de retrouver le
-		# fichier, et c'est justement ce qu'on vient chercher dans le journal.
+		# La ligne de bilan nomme les fichiers par leur basename (elle doit tenir
+		# sur une ligne) ; le journal reçoit les chemins complets, qui seuls
+		# permettent de les retrouver.
 		local -a gone=()
 		if [[ -r ${RSYNC_LOG} ]]; then
 			mapfile -t gone < <(tail -c +"$((from + 1))" -- "${RSYNC_LOG}" 2>/dev/null |
 				sed -n 's/.*file has vanished: "\([^"]*\)".*/\1/p')
 		fi
-		local glist="" g
+		local glist="" short="" g
 		if ((${#gone[@]} > 0)); then
-			glist=" : "
 			local -i shown=0
 			for g in "${gone[@]}"; do
 				((shown >= 5)) && break
 				glist+="${g}, "
+				short+="${g##*/}, "
 				shown=$((shown + 1))
 			done
 			glist="${glist%, }"
+			short="${short%, }"
 			if ((${#gone[@]} > 5)); then
 				glist+=" … et $(plural "$((${#gone[@]} - 5))" "autre fichier" "autres fichiers")"
+				short+=" …"
 			fi
+			glist=" : ${glist}"
+			short=" : ${short}"
 		fi
-		_part_result "${C_YELLOW}" "[WARN]" "${label}" "${bilan} — fichiers disparus pendant la copie${glist}"
+		_part_result "${C_YELLOW}" "[WARN]" "${label}" "${bilan} — fichiers disparus pendant la copie${short}"
 		_backup_add_warning "24" "${desc}" "transfert partiel (code 24 : fichiers disparus entre la liste et l'envoi)${glist}, snapshot cohérent au mieux."
 		return 0
 		;;

@@ -83,6 +83,18 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
 
 ### Modifications
 
+- La ligne de bilan d'une partie porte la cause, pas la commande : « droits
+  partiels (ATTR_FAILURES_FATAL désactivé) », « transfert partiel (fichiers
+  illisibles ou attributs étendus refusés) », « fichiers disparus pendant la
+  copie : <basenames> ». L'avertissement « rsync … : transfert partiel » qui
+  doublait cette ligne sur la console disparaît ; le journal garde la version
+  complète, avec la source, la destination et les **chemins complets** des
+  fichiers disparus (le basename ne permet pas de les retrouver, mais il tient
+  sur une ligne à l'écran).
+- La largeur réelle du terminal est lue avant `COLUMNS`, qui peut être héritée
+  d'un shell parent et ne plus correspondre à la fenêtre : avec une valeur trop
+  grande, le repli était sauté et le terminal coupait les longues valeurs à la
+  dure, au lieu de les replier sous la colonne des valeurs.
 - `Ctrl+C` et `SIGTERM` interrompent proprement : la ligne d'avancement est
   effacée, le snapshot en cours est supprimé, le verrou libéré, et le run sort
   en code 9 (annulé) — sans courriel d'échec. Auparavant le shell sortait sur
