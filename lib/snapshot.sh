@@ -58,9 +58,11 @@ snap_clean_incomplete() {
 				# un snapshot sans manifeste est ignoré par list/prune : ne pas
 				# empêcher la sauvegarde du jour à cause d'un reste de la veille
 				log_warn_row "snapshot interrompu non supprimé" \
-				"${dir} — il sera repris au prochain run"
+					"$(dest_path "${dir}") — il sera repris au prochain run"
 			else
-				log_warn_row "snapshot interrompu supprimé" "${dir}"
+				# Vue du serveur en ssh : c'est là que le snapshot vit, et le
+				# montage local n'est qu'un accès (vocation à disparaître).
+				log_warn_row "snapshot interrompu supprimé" "$(dest_path "${dir}")"
 			fi
 		fi
 	done < <(find "${SNAP_ROOT}" -mindepth 1 -maxdepth 1 -type d)

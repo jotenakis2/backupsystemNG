@@ -103,7 +103,7 @@ list_parts() {
 	fi
 
 	ui_kv "snapshot" "${id}"
-	ui_kv "chemin" "${snap}"
+	ui_kv "chemin" "$(dest_path "${snap}")"
 	local part
 	while IFS= read -r part; do
 		local size

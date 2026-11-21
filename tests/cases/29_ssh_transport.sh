@@ -140,6 +140,13 @@ while (($#)); do
 done
 [[ ${1:-} == -- ]] && shift
 if [[ $* == *rsync*--version* ]]; then printf 'rsync  version 3.4.1\n'; exit 0; fi
+# assistant de suppression : chemin ramené dans la vue locale avant rm
+if [[ $* == *bsng-rmtree* ]]; then
+	while [[ ${1:-} != *bsng-rmtree* ]]; do shift; done
+	shift
+	set -- "${1//\/data\/backup\/ordi/${FAKE_SRV_TO}}"
+	exec rm -rf -- "$1"
+fi
 # le « serveur » est la même machine, mais avec une autre racine : on la ramène
 cmd="$*"
 cmd=${cmd//\/data\/backup\/ordi/${FAKE_SRV_TO}}
@@ -159,3 +166,18 @@ assert_eq "0" "${RC}" "second backup avec SSH_PATH : ${OUTPUT}"
 argv3=$(last_transfer)
 assert_contains "olivier@nas.test:/data/backup/ordi/${HOST_SAFE}/snapshots/" "${argv3}" "cible écrite dans la vue serveur"
 assert_contains "--link-dest=/data/backup/ordi/${HOST_SAFE}/snapshots/" "${argv3}" "référence --link-dest dans la vue serveur"
+
+# --- 6. les messages nomment le chemin du SERVEUR, pas le montage local ----
+# Le montage n'est qu'un accès : le snapshot vit côté serveur, et un message qui
+# affiche le chemin du montage perd son sens le jour où il n'y en a plus.
+mkdir -p -- "${SNAPS}/2020-01-01T00-00-00Z/full"
+run_capture bsng backup --only full
+assert_eq "0" "${RC}" "backup avec un snapshot interrompu : ${OUTPUT}"
+line=$(printf '%s\n' "${OUTPUT}" | grep 'snapshot interrompu supprimé' | head -1) || line=""
+[[ -n ${line} ]] || fail "le nettoyage du snapshot interrompu devrait être annoncé : ${OUTPUT}"
+assert_contains "/data/backup/ordi/${HOST_SAFE}/snapshots/2020-01-01T00-00-00Z" "${line}" \
+	"chemin du snapshot vu du serveur"
+case ${line} in
+*"${DEST}"*) fail "le chemin du montage local ne doit pas apparaître : ${line}" ;;
+*) : ;;
+esac

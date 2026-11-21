@@ -35,7 +35,7 @@ _delete_entries() {
 }
 
 delete_backups() {
-	ui_info "suppression de tous les snapshots de ${DEST_REPO}"
+	ui_info "suppression de tous les snapshots de $(dest_path "${DEST_REPO}")"
 	ui_confirm "Supprimer ${DEST_REPO} ?" || die "${EX_CANCELLED}" "suppression annulée."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		ui_dry "rm -rf ${DEST_REPO}"
