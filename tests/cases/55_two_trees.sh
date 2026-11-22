@@ -34,7 +34,7 @@ assert_eq "system" "$(sed -n 's/^PARTS=//p' "${SYSSNAPS}/${id_sys}/manifest.env"
 assert_missing "${SYSSNAPS}/${id_sys}/data"
 
 # arbre data : la partie data + son résumé, jamais la partie system
-assert_exists "${DATASNAPS}/${id_sys}/data${HOME_SRC}/alice/notes.txt"
+assert_exists "${DATASNAPS}/${id_sys}/data/alice/notes.txt"
 assert_exists "${DATASNAPS}/${id_sys}/manifest.env"
 assert_exists "${DATASNAPS}/${id_sys}/meta/summary.env"
 assert_contains "TREES=1" "$(cat -- "${DATASNAPS}/${id_sys}/meta/summary.env")" \

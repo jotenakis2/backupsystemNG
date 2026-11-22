@@ -51,12 +51,9 @@ _excl_match() {
 
 # Un chemin est-il l'un des arbres de données (partie data) ou sous l'un d'eux ?
 _is_source_tree() {
-	local abs=$1 src
-	for src in ${CFG[DATA_PATHS]:-}; do
-		src=${src%/}
-		[[ ${abs} == "${src}" || ${abs} == "${src}"/* ]] && return 0
-	done
-	return 1
+	# Les entrées de DATA_PATHS sont relatives à DATA_ROOT : les comparer brutes
+	# à un chemin absolu ne pouvait pas répondre.
+	data_covers "$1"
 }
 
 # Sous-volumes btrfs sous la racine système : les instantanés (snapper,
@@ -337,17 +334,11 @@ cmd_doctor() {
 			fi
 		done
 
-		# cohérence : /home exclu du système mais absent des arbres de données
-		if [[ $(system_source) == "/" ]] && is_true "${CFG[BACKUP_SYSTEM]}" && [[ -f ${CFG[EXCLUDE_SYSTEM]} ]] && grep -qxF '/home/*' "${CFG[EXCLUDE_SYSTEM]}"; then
-			local -i has_home=0
-			for src in "${srcs[@]}"; do
-				if [[ ${src} == "/home" ]]; then
-					has_home=1
-				fi
-			done
-			if ((has_home == 0)); then
-				_doc_row WARN "/home coverage" "/home is excluded from the system part and missing from DATA_PATHS: nothing covers /home"
-			fi
+		# cohérence : /home exclu du système mais couvert par aucune entrée de
+		# DATA_PATHS. L'exclusion de /home ne se lit plus dans la liste
+		# EXCLUDE_SYSTEM (le code la calcule) : on interroge la couverture.
+		if [[ $(system_source) == "/" ]] && is_true "${CFG[BACKUP_SYSTEM]}" && [[ -d /home ]] && ! data_covers /home; then
+			_doc_row WARN "/home coverage" "/home is excluded from the system part and no DATA_PATHS entry covers it: nothing backs up /home"
 		fi
 
 		if dest_is_initialized; then

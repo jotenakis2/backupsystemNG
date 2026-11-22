@@ -131,12 +131,12 @@ bsng -c "${CONF}" config set SSH_PATH /data/backup/ordi >/dev/null
 bsng -c "${CONF}" config set SSH_RSYNC_PATH "sudo /usr/bin/rsync" >/dev/null
 bsng -c "${CONF}" config set DEST_TRANSPORT ssh >/dev/null
 export BSNG_SYSTEM_SOURCE="${TS}/source"
-bsng -c "${CONF}" config set DATA_PATHS "${TS}/source/dossier" >/dev/null
-bsng -c "${CONF}" config set MIN_FREE 1M >/dev/null
-
 mkdir -p -- "${TS}/source/dossier"
 printf 'contenu\n' >"${TS}/source/dossier/fichier.txt"
 printf 'autre\n' >"${TS}/source/racine.txt"
+bsng -c "${CONF}" config set DATA_ROOT "${TS}/source" >/dev/null
+bsng -c "${CONF}" config set DATA_PATHS "dossier" >/dev/null
+bsng -c "${CONF}" config set MIN_FREE 1M >/dev/null
 
 # `init` sur un chemin absent de CE système : c'est le cœur du cas.
 run_capture bsng -c "${CONF}" init --destination "${ABSENT}" --yes

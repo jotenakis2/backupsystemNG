@@ -65,7 +65,7 @@ run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "backup avec caches"
 id=$(latest_id)
 SYSTREE="${SYSSNAPS}/${id}/system"
-DATATREE="${DATASNAPS}/${id}/data${HOME_SRC}"
+DATATREE="${DATASNAPS}/${id}/data"
 
 # --- les caches ne sont pas sauvegardés -----------------------------------
 assert_missing "${SYSTREE}/var/cache/pkg/a"
@@ -140,10 +140,10 @@ bsng config set EXCLUDE_BUILD_DIRS false >/dev/null
 run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "backup avec EXCLUDE_BUILD_DIRS=false"
 id2=$(latest_id)
-assert_exists "${DATASNAPS}/${id2}/data${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
+assert_exists "${DATASNAPS}/${id2}/data/alice/code/app/target/debug/deps/app.o"
 # les listes d'exclusion restent maîtresses
-assert_missing "${DATASNAPS}/${id2}/data${HOME_SRC}/alice/app/GPUCache/f"
-assert_missing "${DATASNAPS}/${id2}/data${HOME_SRC}/alice/.local/share/containers/storage/overlay/abc/diff/f"
+assert_missing "${DATASNAPS}/${id2}/data/alice/app/GPUCache/f"
+assert_missing "${DATASNAPS}/${id2}/data/alice/.local/share/containers/storage/overlay/abc/diff/f"
 
 # une valeur douteuse ne doit pas « éteindre » le réglage en silence
 conf_put EXCLUDE_BUILD_DIRS "peut-etre"
@@ -154,8 +154,8 @@ bsng config set EXCLUDE_BUILD_DIRS true >/dev/null
 run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "backup avec EXCLUDE_BUILD_DIRS=true"
 id3=$(latest_id)
-assert_missing "${DATASNAPS}/${id3}/data${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
-assert_exists "${DATASNAPS}/${id3}/data${HOME_SRC}/alice/Documents/target/budget.txt"
+assert_missing "${DATASNAPS}/${id3}/data/alice/code/app/target/debug/deps/app.o"
+assert_exists "${DATASNAPS}/${id3}/data/alice/Documents/target/budget.txt"
 
 # --- LOG_EXCLUSIONS=false : plus de relevé des exclusions -----------------
 bsng config set LOG_EXCLUSIONS false >/dev/null

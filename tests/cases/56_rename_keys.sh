@@ -18,7 +18,8 @@ sandbox_init
 
 # --- 1. toutes les clés renommées sont atteignables ----------------------
 declare -A expected=(
-	[DATA_PATHS]="${HOME_SRC}"
+	[DATA_ROOT]="${HOME_SRC}"
+	[DATA_PATHS]="."
 	[EXCLUDE_SYSTEM]="${CFG_DIR}/exclude-system.txt"
 	[EXCLUDE_DATA]="${CFG_DIR}/exclude-data.txt"
 	[RSYNC_ARGS_SYSTEM]="-HXS"

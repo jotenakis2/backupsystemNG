@@ -21,6 +21,7 @@ CAP_ROOTS
 CHECKSUM_SAMPLE
 CHECKSUMS
 DATA_PATHS
+DATA_ROOT
 DESTINATION
 DEST_TRANSPORT
 EMAIL
@@ -52,6 +53,7 @@ SSH_PATH
 SSH_RSYNC_PATH
 UI_TAG_STYLE
 UMASK
+WARN_UNCOVERED_HOME
 KEYS
 }
 
@@ -144,7 +146,7 @@ config_key_type() {
 	DEST_TRANSPORT) printf 'local | mountpoint | ssh' ;;
 	UI_TAG_STYLE) printf 'plain | bracket' ;;
 	CHECKSUMS) printf 'false | random | full' ;;
-	ATTR_FAILURES_FATAL | BACKUP_SYSTEM | BACKUP_DATA | EXCLUDE_BUILD_DIRS | EXCLUDE_SIZES | LOG_EXCLUSIONS | SELINUX_RELABEL | REQUIRE_MOUNTPOINT)
+	ATTR_FAILURES_FATAL | BACKUP_SYSTEM | BACKUP_DATA | EXCLUDE_BUILD_DIRS | EXCLUDE_SIZES | LOG_EXCLUSIONS | SELINUX_RELABEL | REQUIRE_MOUNTPOINT | WARN_UNCOVERED_HOME)
 		printf 'true | false'
 		;;
 	NICENESS) printf 'integer 0-19' ;;
@@ -153,10 +155,11 @@ config_key_type() {
 	IONICE_ARGS) printf '"" | -c2 -n7 | -c3' ;;
 	SSH_RSYNC_PATH) printf 'remote command, e.g. sudo /usr/bin/rsync' ;;
 	KEEP_LAST | KEEP_DAILY | KEEP_WEEKLY | KEEP_MONTHLY | EXCLUDE_DU_TIMEOUT) printf 'integer' ;;
-	DESTINATION | EXCLUDE_SYSTEM | EXCLUDE_DATA | SSH_PATH | ARCHIVE_DIR | RESTORE_DIR_SYSTEM | RESTORE_DIR_DATA)
+	DESTINATION | EXCLUDE_SYSTEM | EXCLUDE_DATA | SSH_PATH | ARCHIVE_DIR | RESTORE_DIR_SYSTEM | RESTORE_DIR_DATA | DATA_ROOT)
 		printf 'absolute path'
 		;;
-	DATA_PATHS | CAP_ROOTS) printf 'space-separated paths' ;;
+	DATA_PATHS) printf 'relative paths under DATA_ROOT' ;;
+	CAP_ROOTS) printf 'space-separated paths' ;;
 	*)
 		case ${v} in
 		/?*) printf 'path' ;;
@@ -202,7 +205,11 @@ config_defaults() {
 	CFG[MIN_FREE]="10GiB"
 	# Arbres de données : la famille data, et elle seule. Le système, lui, n'a
 	# pas de source réglable : c'est / par construction.
-	CFG[DATA_PATHS]="/home"
+	# DATA_ROOT est la racine RÉELLE des arbres (un home, un volume de données) ;
+	# DATA_PATHS en nomme les entrées, RELATIVES à elle, séparées par des espaces.
+	# "." désigne la racine elle-même : c'est le défaut, /home entier.
+	CFG[DATA_ROOT]="/home"
+	CFG[DATA_PATHS]="."
 	CFG[EXCLUDE_DATA]="${BSNG_CONFIG_DIR}/exclude-data.txt"
 	CFG[EXCLUDE_SYSTEM]="${BSNG_CONFIG_DIR}/exclude-system.txt"
 	CFG[EXCLUDE_BUILD_DIRS]="true"
@@ -245,6 +252,9 @@ config_defaults() {
 	CFG[MAIL_COMMAND]="mail"
 	CFG[UMASK]="0077"
 	CFG[UI_TAG_STYLE]="plain"   # plain | bracket (polices à ligatures)
+	# Nommer les comptes de /home que ni le système (qui exclut /home) ni la
+	# famille data ne couvrent. Un compte oublié ne se voit nulle part ailleurs.
+	CFG[WARN_UNCOVERED_HOME]="true"
 }
 
 # Découpe KEY=VALUE sans exécution.
@@ -423,6 +433,193 @@ config_load() {
 	return 0
 }
 
+# --- arbres de données ------------------------------------------------------
+# DATA_ROOT est le chemin ABSOLU de la racine des données ; DATA_PATHS en nomme
+# les entrées, RELATIVES. "." désigne la racine elle-même.
+#
+# Les chemins rendus ici sont LEXICAUX : la validation a déjà prouvé que chaque
+# entrée existe et reste sous la racine, et un lien symbolique doit être copié
+# sous SON nom (celui que rsync voit), pas sous la cible qu'il désigne.
+data_root_path() {
+	local root=${CFG[DATA_ROOT]:-}
+	printf '%s\n' "${root%/}"
+}
+
+# Écriture canonique d'une entrée : le préfixe « ./ » et les « / » de fin sont
+# FACULTATIFS. « mbanjieu », « ./mbanjieu » et « mbanjieu/ » désignent le même
+# chemin, et « . » seul désigne la racine. Aucune forme n'est exigée, aucune
+# n'est refusée : seule la forme canonique sert à résoudre, à comparer et à
+# nommer l'arbre dans le snapshot.
+data_entry_norm() {
+	local rel=$1
+	while [[ ${rel} == "./"* ]]; do
+		rel=${rel#./}
+	done
+	rel=${rel//\/\//\/}
+	while [[ ${rel} == *"/./"* ]]; do
+		rel=${rel//\/.\//\/}
+	done
+	while [[ ${rel} == */ ]]; do
+		rel=${rel%/}
+	done
+	printf '%s\n' "${rel:-.}"
+}
+
+data_entry_abs() {
+	local root rel
+	root=$(data_root_path)
+	rel=$(data_entry_norm "$1")
+	if [[ ${rel} == "." ]]; then
+		printf '%s\n' "${root}"
+	else
+		printf '%s/%s\n' "${root}" "${rel}"
+	fi
+}
+
+# Chemin d'une entrée ABSOLUE relativement à DATA_ROOT ; "." si c'est la racine.
+# Rend 1 quand le chemin est HORS de DATA_ROOT : aucun arbre ne lui correspond,
+# et inventer « data/tmp/x » pour « /tmp/x » rangerait la sauvegarde n'importe où.
+data_entry_rel() {
+	local abs=$1 root
+	root=$(data_root_path)
+	if [[ -n ${root} && ${abs} == "${root}" ]]; then
+		printf '.\n'
+	elif [[ -n ${root} && ${abs} == "${root}/"* ]]; then
+		printf '%s\n' "${abs#"${root}/"}"
+	else
+		return 1
+	fi
+}
+
+# Répertoire du snapshot pour un arbre absolu : data/ quand l'entrée est la
+# racine, data/<rel> sinon. Le chemin relatif est la seule chose qui compte :
+# /home en dur dans le dépôt rendait deux DATA_ROOT incompatibles.
+data_tree_rel() {
+	local rel
+	rel=$(data_entry_rel "$1") || return 1
+	if [[ ${rel} == "." ]]; then
+		printf 'data\n'
+	else
+		printf 'data/%s\n' "${rel%/}"
+	fi
+}
+
+# data_paths_check_sources — les entrées EXISTENT-elles vraiment ?
+#
+# Faits du disque, contrôlés au moment d'écrire ou de lire la famille data, jamais
+# au chargement : un volume débranché ne doit pas empêcher d'inventorier, de
+# vérifier ou d'élaguer des sauvegardes déjà écrites. Une ligne par problème,
+# chacune nommant l'entrée ; code 1 s'il y en a.
+data_paths_check_sources() {
+	local root root_real e norm abs real
+	local -a entries=()
+	local -i bad=0 i=0
+	root=$(data_root_path)
+	if [[ ! -d ${root} ]]; then
+		printf 'DATA_ROOT does not exist: %s\n' "${root}"
+		return 1
+	fi
+	root_real=$(realpath -e -- "${root}" 2>/dev/null) || root_real=${root}
+	read -r -a entries <<<"${CFG[DATA_PATHS]:-}"
+	for ((i = 0; i < ${#entries[@]}; i++)); do
+		e=${entries[i]}
+		[[ -n ${e} ]] || continue
+		norm=$(data_entry_norm "${e}")
+		abs=$(data_entry_abs "${norm}")
+		if [[ ! -e ${abs} ]]; then
+			printf "DATA_PATHS entry '%s' does not exist under DATA_ROOT (%s)%s\n" \
+				"${e}" "${root}" "$(_data_paths_space_hint "${root}" "${i}" "${entries[@]}")"
+			bad=1
+			continue
+		fi
+		real=$(realpath -e -- "${abs}" 2>/dev/null) || real=${abs}
+		if [[ ${real} != "${root_real}" && ${real} != "${root_real}/"* ]]; then
+			printf "DATA_PATHS entry '%s' resolves outside DATA_ROOT (%s): %s\n" \
+				"${e}" "${root}" "${real}"
+			bad=1
+		fi
+	done
+	return "${bad}"
+}
+
+# Une entrée de DATA_PATHS couvre-t-elle PATH (chemin absolu) ?
+data_covers() {
+	local abs=$1 src
+	while IFS= read -r src; do
+		[[ -n ${src} ]] || continue
+		[[ ${abs} == "${src}" || ${abs} == "${src}/"* ]] && return 0
+	done < <(config_sources)
+	return 1
+}
+
+# Validation de DATA_PATHS relativement à ROOT. Une ligne par entrée fautive,
+# chacune nommant l'entrée : « chemin invalide » ne dit pas laquelle corriger.
+_data_paths_errors() {
+	local root=$1
+	local raw=${CFG[DATA_PATHS]:-}
+	local -a entries=()
+	local -a resolved=()
+	local e norm real abs
+	if [[ -z ${raw} ]]; then
+		# Deux lignes : le fait, puis la sortie. Une liste vide n'est pas « pas
+		# de données » — elle serait découverte à la restauration, quand il est
+		# trop tard.
+		printf 'DATA_PATHS is empty: nothing to back up.\nuse "." to cover all of DATA_ROOT (%s), or set BACKUP_DATA=false to skip the data family.\n' "${root}"
+		return 0
+	fi
+	read -r -a entries <<<"${raw}"
+	local -i i=0 j=0 n=0
+	n=${#entries[@]}
+	for ((i = 0; i < n; i++)); do
+		e=${entries[i]}
+		[[ -n ${e} ]] || continue
+		# « ./ » et « / » final sont facultatifs : la forme canonique porte le
+		# contrôle, le message nomme ce qui a été écrit.
+		norm=$(data_entry_norm "${e}")
+		if [[ ${e} == /* ]]; then
+			printf "DATA_PATHS entry '%s' must be relative to DATA_ROOT (%s): absolute paths are refused\n" "${e}" "${root}"
+			continue
+		fi
+		if [[ /${norm}/ == */../* ]]; then
+			printf "DATA_PATHS entry '%s' must not contain '..'\n" "${e}"
+			continue
+		fi
+		resolved+=("${norm}")
+	done
+	# Deux entrées dont l'une contient l'autre stockeraient le même arbre deux
+	# fois. "." contient tout, y compris lui-même.
+	n=${#resolved[@]}
+	for ((i = 0; i < n; i++)); do
+		for ((j = i + 1; j < n; j++)); do
+			if [[ ${resolved[i]} == "." || ${resolved[j]} == "." ||
+				${resolved[j]} == "${resolved[i]}/"* || ${resolved[i]} == "${resolved[j]}/"* ]]; then
+				printf "DATA_PATHS entries '%s' and '%s' overlap: one contains the other, so the same tree would be stored twice\n" \
+					"${resolved[i]}" "${resolved[j]}"
+			fi
+		done
+	done
+	return 0
+}
+
+# DATA_PATHS ne sait pas porter une espace : « Mes Documents » devient deux
+# entrées, dont aucune n'existe. Le refus doit le dire — mais seulement quand
+# la réunion des mots voisins EST un répertoire : l'annoncer à chaque entrée
+# absente d'une liste à plusieurs entrées ferait chercher une espace partout.
+_data_paths_space_hint() {
+	local root=$1 idx=$2
+	shift 2
+	local -a parts=("$@")
+	local joined=${parts[idx]} k
+	for ((k = idx + 1; k < ${#parts[@]}; k++)); do
+		joined+=" ${parts[k]}"
+		if [[ -e ${root}/${joined} ]]; then
+			printf " (a folder name containing a space cannot be expressed here: '%s' is a directory — entries are space-separated, name its parent instead)" "${joined}"
+			return 0
+		fi
+	done
+	return 0
+}
+
 # Validations sémantiques. $1 = "strict" (défaut) ou "relaxed".
 config_validate() {
 	local mode=${1:-strict}
@@ -461,7 +658,7 @@ config_validate() {
 	*) errs+=("CHECKSUMS must be false, random or full: ${CFG[CHECKSUMS]:-}") ;;
 	esac
 
-	for key in ATTR_FAILURES_FATAL BACKUP_SYSTEM BACKUP_DATA SELINUX_RELABEL; do
+	for key in ATTR_FAILURES_FATAL BACKUP_SYSTEM BACKUP_DATA SELINUX_RELABEL WARN_UNCOVERED_HOME; do
 		value=${CFG[${key}]:-}
 		if ! is_true "${value}" && ! [[ ${value,,} == "false" || ${value,,} == "non" || ${value,,} == "n" || ${value,,} == "no" || ${value,,} == "off" || ${value} == 0 ]]; then
 			errs+=("${key} must be true or false: ${value}")
@@ -536,20 +733,36 @@ config_validate() {
 		errs+=("${key} must be an octal mask (e.g. 0077): ${value}")
 	fi
 
-	key=DATA_PATHS
+	# DATA_ROOT : racine absolue des arbres de données, qui existe, et jamais
+	# "/" — la racine entière n'est pas une famille de données, et l'exclure du
+	# système viderait la sauvegarde système.
+	key=DATA_ROOT
 	value=${CFG[${key}]:-}
 	if [[ -z ${value} ]]; then
-		errs+=("${key} is empty (at least one directory to back up, or set BACKUP_DATA=false)")
-	else
-		local -a srcs=()
-		mapfile -t srcs < <(split_list "${value}")
-		local src
-		for src in "${srcs[@]}"; do
-			if ! is_abs "${src}"; then
-				errs+=("${key}: non-absolute path '${src}'")
-			fi
-		done
+		errs+=("${key} is empty (absolute path to the data trees root, e.g. /home)")
+	elif ! is_abs "${value}"; then
+		errs+=("${key} must be an absolute path: ${value}")
+	elif [[ ${value} == "/" ]]; then
+		errs+=("${key} cannot be the root / (name the tree that holds the data, e.g. /home)")
 	fi
+	# Son EXISTENCE n'est pas vérifiée ici : c'est un fait du disque, pas du
+	# fichier. Un volume débranché ferait sinon échouer list, verify et prune —
+	# l'inventaire et le nettoyage des sauvegardes — au motif qu'une SOURCE est
+	# absente. Le contrôle a lieu au moment d'écrire ou de lire la famille data
+	# (data_paths_check_sources).
+
+	# DATA_PATHS : entrées RELATIVES à DATA_ROOT. Chaque refus nomme l'entrée.
+	# Sans famille data (BACKUP_DATA=false), la liste n'est ni utilisée ni
+	# validée : c'est la sortie que le message de liste vide propose.
+	local -a dperrs=()
+	if is_true "${CFG[BACKUP_DATA]:-true}"; then
+		mapfile -t dperrs < <(_data_paths_errors "${CFG[DATA_ROOT]:-}")
+		if ((${#dperrs[@]} > 0)); then
+			errs+=("${dperrs[@]}")
+		fi
+	fi
+	# Une entrée ne peut pas être validée sans sa racine : le dire une fois,
+	# plutôt que de faire croire que les entrées sont bonnes.
 
 	for key in EXCLUDE_DATA EXCLUDE_SYSTEM ARCHIVE_DIR RESTORE_DIR_SYSTEM RESTORE_DIR_DATA; do
 		value=${CFG[${key}]:-}
@@ -640,22 +853,22 @@ config_set() {
 }
 
 config_sources() {
-	local -a srcs=() uniq=()
-	mapfile -t srcs < <(split_list "${CFG[DATA_PATHS]:-}")
-	local src
-	for src in "${srcs[@]}"; do
-		[[ -n ${src} ]] || continue
-		# un chemin source ne garde pas de slash final (sauf la racine)
-		if [[ ${src} != "/" ]]; then
-			src=${src%/}
-		fi
-		in_array "${src}" "${uniq[@]}" || uniq+=("${src}")
+	local raw=${CFG[DATA_PATHS]:-}
+	local -a rels=() uniq=()
+	local rel abs
+	read -r -a rels <<<"${raw}"
+	for rel in "${rels[@]}"; do
+		[[ -n ${rel} ]] || continue
+		abs=$(data_entry_abs "${rel}")
+		in_array "${abs}" "${uniq[@]}" || uniq+=("${abs}")
 	done
+	((${#uniq[@]} > 0)) || return 0
 	printf '%s\n' "${uniq[@]}"
 }
 
-# Chemin de sauvegarde d'une source /srv/data -> data/srv/data
+# Chemin de l'arbre dans le snapshot pour un chemin ABSOLU de la famille data :
+# data/ pour la racine elle-même, data/<rel> sinon. Le chemin est RELATIF à
+# DATA_ROOT : c'est lui, et lui seul, qui nomme l'arbre dans le dépôt.
 source_rel() {
-	local src=$1
-	printf 'data%s\n' "${src}"
+	data_tree_rel "$1"
 }

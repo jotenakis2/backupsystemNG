@@ -50,7 +50,7 @@ if command -v setfattr >/dev/null 2>&1 && command -v getfattr >/dev/null 2>&1; t
 		mkdir -p -- "${TS}/xattr-out"
 		run_capture tar -C "${TS}/xattr-out" --xattrs --xattrs-include='*' -xf "${TS}/out/${HOST_SAFE}-data-${id2}.tar.zst"
 		assert_eq "0" "${RC}" "extraction de l'archive"
-		cible="${TS}/xattr-out/${id2}/data${HOME_SRC}/alice/avec-xattr.txt"
+		cible="${TS}/xattr-out/${id2}/data/alice/avec-xattr.txt"
 		assert_exists "${cible}"
 		run_capture getfattr -n user.backup --only-values "${cible}"
 		# getfattr préfixe parfois d'un avertissement sur les chemins absolus

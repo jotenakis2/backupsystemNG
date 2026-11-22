@@ -387,6 +387,51 @@ restore_one() {
 	return "${rc}"
 }
 
+# Racine d'un snapshot data : meta/root.conf, écrit à la sauvegarde.
+#
+# Sans ce fichier, la destination ne se déduit pas : deviner /home restaurerait
+# au mauvais endroit un snapshot venu d'un DATA_ROOT=/srv, et sans un mot.
+RESTORE_DATA_ROOT=""
+restore_data_root() {
+	local snap=$1 text root
+	text=$(repo_cat "$(repo_rel "${snap}/meta/root.conf")" 2>/dev/null) || text=""
+	root=$(printf '%s\n' "${text}" | sed -n 's/^DATA_ROOT=//p' | head -n1)
+	if [[ -z ${root} ]]; then
+		die "${EX_PREFLIGHT}" "snapshot has no recorded data root (meta/root.conf: DATA_ROOT= is missing): refusing to guess where its trees belong. Take a new data snapshot with this version; --to is not enough, the snapshot does not say where its paths start."
+	fi
+	if ! is_abs "${root}"; then
+		die "${EX_PREFLIGHT}" "snapshot records an invalid data root (meta/root.conf): ${root}"
+	fi
+	RESTORE_DATA_ROOT=${root}
+	RESTORE_DATA_ROOT=${RESTORE_DATA_ROOT%/}
+	[[ -n ${RESTORE_DATA_ROOT} ]] || RESTORE_DATA_ROOT=/
+	return 0
+}
+
+# Entrées du snapshot data, relatives à RESTORE_DATA_ROOT. La liste écrite à la
+# sauvegarde fait foi ; à défaut (root.conf d'une version antérieure), ce que
+# l'arbre contient la donne.
+declare -ga RESTORE_DATA_ENTRIES=()
+restore_data_entries() {
+	local snap=$1 text line type name
+	RESTORE_DATA_ENTRIES=()
+	text=$(repo_cat "$(repo_rel "${snap}/meta/root.conf")" 2>/dev/null) || text=""
+	line=$(printf '%s\n' "${text}" | sed -n 's/^DATA_PATHS=//p' | head -n1)
+	if [[ -n ${line} ]]; then
+		local -a raw=()
+		read -r -a raw <<<"${line}"
+		local r
+		for r in "${raw[@]}"; do
+			[[ -n ${r} ]] && RESTORE_DATA_ENTRIES+=("$(data_entry_norm "${r}")")
+		done
+		return 0
+	fi
+	while IFS=$'\t' read -r type name; do
+		[[ ${type} == d && -n ${name} ]] && RESTORE_DATA_ENTRIES+=("${name}")
+	done < <(repo_list "$(snap_rel "${snap}")/data")
+	return 0
+}
+
 cmd_restore() {
 	require_root
 	need_cmd rsync
@@ -465,9 +510,6 @@ cmd_restore() {
 			log_warn "this snapshot has a system part without ${excluded} (saved in the ${excluded} part): also restore --part ${excluded} if you want those trees"
 		fi
 	fi
-
-	local -a srcs=()
-	mapfile -t srcs < <(config_sources)
 
 	# --to avec plusieurs cibles n'a pas de sens
 	if [[ -n ${OPT_TO:-} && ${OPT_PART} == "all" ]]; then
@@ -572,50 +614,70 @@ cmd_restore() {
 				fi
 				;;
 			data)
-				local src rel dest
+				local rel tree dest srcpath
 				local -a selected=()
+				# La racine du SNAPSHOT, jamais celle de la configuration : un
+				# snapshot pris avec DATA_ROOT=/srv doit atterrir sous /srv,
+				# même si la machine lit aujourd'hui une autre racine.
+				restore_data_root "${snap}"
+				restore_data_entries "${snap}"
 				if [[ -n ${OPT_SOURCE:-} ]]; then
-					in_array "${OPT_SOURCE}" "${srcs[@]}" || die "${EX_USAGE}" "source not configured: ${OPT_SOURCE}"
-					selected=("${OPT_SOURCE}")
+					# « ./alice » et « alice/ » valent « alice » : la comparaison
+					# porte sur la forme canonique, comme partout ailleurs.
+					local want=${OPT_SOURCE}
+					[[ ${want} == /* ]] || want=$(data_entry_norm "${want}")
+					for rel in "${RESTORE_DATA_ENTRIES[@]}"; do
+						srcpath=${RESTORE_DATA_ROOT}
+						[[ ${rel} == "." ]] || srcpath+="/${rel}"
+						if [[ ${want} == "${srcpath}" || ${want} == "${rel}" ]]; then
+							selected+=("${rel}")
+						fi
+					done
+					if ((${#selected[@]} == 0)); then
+						die "${EX_USAGE}" "source not in this snapshot: ${OPT_SOURCE} (recorded entries: ${RESTORE_DATA_ENTRIES[*]})"
+					fi
 				else
-					selected=("${srcs[@]}")
+					selected=("${RESTORE_DATA_ENTRIES[@]}")
 				fi
 				if ((${#selected[@]} == 0)); then
-					log_warn "no data path configured, part skipped"
+					log_warn "no data path recorded in this snapshot, part skipped"
 					continue
 				fi
-				# Plusieurs sources dans un même --to mélangeaient leurs arbres : /srv et
-				# /opt se retrouvaient côte à côte au même niveau. Une cible par source,
-				# ou --source.
+				# Plusieurs entrées dans un même --to mélangeraient leurs arbres.
 				if [[ -n ${OPT_TO:-} ]] && ((${#selected[@]} > 1)); then
-					die "${EX_USAGE}" "--to with $(plural "${#selected[@]}" "data path" "data paths"): restore one source at a time with --source, or without --to (one target per source)."
+					die "${EX_USAGE}" "--to with $(plural "${#selected[@]}" "data path" "data paths"): restore one entry at a time with --source, or without --to (one target per entry)."
 				fi
-				for src in "${selected[@]}"; do
-					rel=$(source_rel "${src}")
-					if [[ ${#selected[@]} -eq 1 ]]; then
-						dest=${OPT_TO:-${CFG[RESTORE_DIR_DATA]}}
+				for rel in "${selected[@]}"; do
+					# Le snapshot range les arbres sous leur chemin RELATIF :
+					# data/ pour la racine elle-même, data/<rel> sinon.
+					if [[ ${rel} == "." ]]; then
+						tree=data
+						srcpath=${RESTORE_DATA_ROOT}
+						dest=${RESTORE_DATA_ROOT}
 					else
-						local base
-						base=$(basename -- "${src}")
-						# deux sources de même nom écraseraient la même cible
-						local other count=0
-						for other in "${selected[@]}"; do
-							if [[ $(basename -- "${other}") == "${base}" ]]; then
-								count=$((count + 1))
-							fi
-						done
-						if ((count > 1)); then
-							die "${EX_USAGE}" "sources with the same name '${base}': restore them one by one with --source and --to."
-						fi
-						dest=${OPT_TO:-${CFG[RESTORE_DIR_DATA]}/${base}}
+						tree="data/${rel}"
+						srcpath="${RESTORE_DATA_ROOT}/${rel}"
+						dest="${RESTORE_DATA_ROOT}/${rel}"
+					fi
+					if [[ -n ${OPT_TO:-} ]]; then
+						dest=${OPT_TO}
+					elif [[ ${OPT_PART} == "all" ]]; then
+						# Restauration COMPLÈTE : on construit une image ailleurs, et
+						# la racine de données du snapshot est celle de la machine
+						# vivante. La partie data va donc dans son propre répertoire
+						# (RESTORE_DIR_DATA), comme avant — la poser sous la racine
+						# restaurée demanderait d'accepter une cible non vide, ce qui
+						# est une autre étape.
+						dest=${CFG[RESTORE_DIR_DATA]}
+						[[ ${rel} == "." ]] || dest="${dest}/${rel}"
+					fi
+					if ! repo_dir_exists "$(repo_rel "${snap}/${tree}")"; then
+						log_warn "part missing from the snapshot: ${tree}, skipped"
+						continue
 					fi
 					restore_target "${dest}" "${OPT_IN_PLACE:-0}"
 					dest=${RESTORE_TARGET}
-					if ! repo_dir_exists "$(repo_rel "${snap}/${rel}")"; then
-						log_warn "part missing from the snapshot: ${rel}, skipped"
-						continue
-					fi
-					restore_tree "${snap}/${rel}" "${dest}" "data restore of ${src}" || rc=$?
+					restore_tree "${snap}/${tree}" "${dest}" "data restore of ${srcpath}" || rc=$?
 				done
 				;;
 			*)

@@ -75,6 +75,7 @@ _warning_code_text() {
 	24) printf "files vanished between the list and the transfer" ;;
 	linkdest) printf '%s' "--link-dest reference not found: deduplication lost" ;;
 	partial) printf "data family not requested" ;;
+	coverage) printf "/home account not fully covered by the data family" ;;
 	*) printf "see the run log" ;;
 	esac
 }
@@ -781,26 +782,100 @@ _backup_packages_tools() {
 	return 0
 }
 
-# DATA_PATHS situées à l'intérieur de la racine système : les copier dans la
-# partie system alors que la partie data les couvre déjà stockerait deux fois le
-# même arbre. On calcule l'exclusion au lieu de demander à l'utilisateur de
-# tenir une liste à jour — mais seulement quand la partie data est réellement
-# demandée : sinon `--only system` laisserait /home de côté.
+# L'arbre système exclut, SANS EXCEPTION, /home EN ENTIER et chaque entrée de
+# DATA_PATHS résolue (union des deux). /home appartient à la famille data ; une
+# racine de données hors /home (DATA_ROOT=/srv, DATA_PATHS=".") ne doit pas non
+# plus être copiée deux fois.
+#
+# Les motifs sont ANCRÉS à la racine du transfert (préfixe « / ») : c'est ce qui
+# distingue « /home » de tout répertoire nommé home ailleurs, et
+# « /srv/profiles » de /opt/srv/profiles. Le motif porte sur le répertoire
+# lui-même (pas « /home/* ») : /home n'a rien à faire dans l'arbre système, pas
+# même vide.
 _system_overlap_excludes() {
-	local base src rel
+	local base rel src
 	base=$(system_source)
 	base=${base%/}
-	for src in ${CFG[DATA_PATHS]:-}; do
+	local -a pats=(/home)
+	while IFS= read -r src; do
+		[[ -n ${src} ]] || continue
 		if [[ -n ${base} && ${src} == "${base}/"* ]]; then
-			rel=${src#"${base}"/}
+			rel=${src#"${base}/"}
 		elif [[ -z ${base} && ${src} == /?* ]]; then
 			rel=${src#/}
 		else
+			# Hors de la racine système : rien à exclure. Et si l'entrée EST la
+			# racine système, l'exclure viderait la sauvegarde.
 			continue
 		fi
-		[[ -n ${rel} ]] || continue
-		printf '%s\n' "--exclude=/${rel}/*"
-	done
+		[[ -n ${rel} ]] && pats+=("/${rel%/}")
+	done < <(config_sources)
+	local p
+	for p in "${pats[@]}"; do
+		printf '%s\n' "${p}"
+	done | awk '!seen[$0]++ { print "--exclude=" $0 }'
+}
+
+# Comptes de /home, vus depuis la racine système : en production /home, dans le
+# harnais une racine factice — c'est le /home du système sauvegardé, pas celui
+# de la machine qui exécute les tests.
+_system_home_dir() {
+	printf '%s/home\n' "$(system_source)"
+}
+
+# Avertissements de couverture. Le système exclut /home ET les entrées de
+# DATA_PATHS : ce qui reste sous /home et qu'aucune entrée ne couvre n'est donc
+# sauvegardé par personne, et rien ne le dit aujourd'hui. Une ligne par compte,
+# une fois par run, jamais fatal. WARN_UNCOVERED_HOME=false tait tout.
+#
+# $1 : 1 si la famille data fait partie du run, 0 pour `--only system`.
+_coverage_warnings() {
+	local -i data_requested=${1:-1}
+	is_true "${CFG[WARN_UNCOVERED_HOME]:-true}" || return 0
+	local home
+	home=$(_system_home_dir)
+	[[ -d ${home} ]] || return 0
+	local -a srcs=()
+	mapfile -t srcs < <(config_sources)
+	local e listing reason
+	if ((data_requested == 0)); then
+		# `--only system` (ou BACKUP_DATA=false) : /home et CHAQUE entrée passent
+		# à la trappe. Un bloc qui les nomme dit mieux qu'une ligne par compte ce
+		# que ce run ne sauvegarde pas.
+		if [[ -n ${OPT_ONLY_RAW:-} ]]; then
+			reason=" (--only system)"
+		else
+			reason=" (BACKUP_DATA=false)"
+		fi
+		listing=${home}
+		for e in "${srcs[@]}"; do
+			[[ ${e} == "${home}" ]] && continue
+			[[ ,${listing}, == *",${e},"* ]] && continue
+			listing+=", ${e}"
+		done
+		log_warn "no data family in this run: ${listing} will not be backed up at all${reason}."
+		_backup_add_warning "partial" "families requested: ${OPT_PARTS}" \
+			"no data family in this run: ${listing} will not be backed up at all."
+		return 0
+	fi
+	local acct covered
+	while IFS= read -r acct; do
+		[[ -n ${acct} ]] || continue
+		data_covers "${acct}" && continue
+		# Partiellement couvert : une entrée est SOUS ce compte. Nommer ce qui
+		# est couvert, pas seulement que « ce n'est pas complet ».
+		covered=""
+		for e in "${srcs[@]}"; do
+			[[ ${e} == "${acct}/"* ]] && covered+="${covered:+, }${e}"
+		done
+		if [[ -n ${covered} ]]; then
+			log_warn "account ${acct##*/}: only ${covered} is covered by the data family; the rest of ${acct} is in no backup."
+		else
+			log_warn "account ${acct##*/}: ${acct} is in no backup (no DATA_PATHS entry covers it)."
+		fi
+		_backup_add_warning "coverage" "coverage of ${acct}" \
+			"account ${acct##*/} is not fully covered by the data family."
+	done < <(find "${home}" -mindepth 1 -maxdepth 1 -type d ! -name 'lost+found' -print 2>/dev/null | sort)
 	return 0
 }
 
@@ -836,7 +911,16 @@ _progress_count_enable() {
 	fi
 	# nom unique par run : deux exécutions (ou un test parallèle) ne doivent pas
 	# compter les entrées l'une de l'autre.
-	PROGRESS_COUNT_FILE=${dir}/$(printf '%s' "${tag}" | tr -c 'A-Za-z0-9._-' '_').count
+	# Le libellé porte le chemin complet de la source : sur un bac à sable ou un
+	# home profond il dépasse NAME_MAX (255 octets) et la création échouait en
+	# silence pour les parties data — « files written » disparaissait du bilan.
+	# On garde donc un préfixe lisible et une empreinte du libellé entier.
+	local safe
+	safe=$(printf '%s' "${tag}" | tr -c 'A-Za-z0-9._-' '_')
+	if ((${#safe} > 80)); then
+		safe="${safe:0:63}-$(printf '%s' "${tag}" | cksum | cut -d' ' -f1)"
+	fi
+	PROGRESS_COUNT_FILE=${dir}/${safe}.count
 	: >"${PROGRESS_COUNT_FILE}" 2>/dev/null || PROGRESS_COUNT_FILE=""
 	return 0
 }
@@ -959,7 +1043,9 @@ backup_data() {
 		if [[ ${src} == "/" ]]; then
 			die "${EX_USAGE}" "source / belongs to the 'system' family, not to 'data'."
 		fi
-		rel=$(source_rel "${src}")
+		if ! rel=$(source_rel "${src}"); then
+			die "${EX_USAGE}" "data path outside DATA_ROOT ($(data_root_path)): ${src}"
+		fi
 		dest=${dir}/${rel}
 		_log_file INFO "data part destination: ${dest}"
 
@@ -1056,9 +1142,12 @@ _capability_dirs() {
 	for h in "${base}/home"/* "${base}/root"; do
 		[[ -d ${h} ]] && homes+=("${h}")
 	done
-	# DATA_PATHS peut désigner /home (ses enfants sont des comptes) ou
-	# directement le compte : un répertoire portant .config ou .local est un compte.
-	for s in ${CFG[DATA_PATHS]:-}; do
+	# Les entrées de DATA_PATHS, RÉSOLUES : la racine (ses enfants sont des
+	# comptes) ou directement le compte : un répertoire portant .config ou
+	# .local est un compte.
+	local -a dsrcs=()
+	mapfile -t dsrcs < <(config_sources)
+	for s in "${dsrcs[@]}"; do
 		if [[ ! -d ${s} ]]; then
 			continue
 		elif [[ -d ${s}/.config || -d ${s}/.local ]]; then
@@ -1382,9 +1471,15 @@ backup_meta_data() {
 	local -a srcs=()
 	mapfile -t srcs < <(config_sources)
 	local -i trees=${#srcs[@]} i=1
-	local collected=ok src
+	local collected=ok src trel
 	for src in "${srcs[@]}"; do
-		if ! repo_dir_exists "$(snap_rel "${id}")/$(source_rel "${src}")"; then
+		# Un arbre hors de DATA_ROOT n'a pas de chemin dans le snapshot : la
+		# collection est partielle, et le résumé le dit (COLLECTED=partial).
+		if ! trel=$(source_rel "${src}"); then
+			collected=partial
+			continue
+		fi
+		if ! repo_dir_exists "$(snap_rel "${id}")/${trel}"; then
 			collected=partial
 		fi
 	done
@@ -1405,6 +1500,14 @@ backup_meta_data() {
 			i=$((i + 1))
 		done
 	} >"${stage}/summary.env"
+	# La racine du snapshot est écrite à côté du résumé : à la restauration, la
+	# destination se déduit d'elle. Sans ce fichier, un snapshot data ne dit pas
+	# d'où viennent ses arbres — deviner /home serait faux dès le premier
+	# DATA_ROOT=/srv.
+	{
+		printf 'DATA_ROOT=%s\n' "$(data_root_path)"
+		printf 'DATA_PATHS=%s\n' "${CFG[DATA_PATHS]:-}"
+	} >"${stage}/root.conf"
 	repo_put_tree "${stage}" "$(snap_rel "${id}")/meta" || {
 		rm -rf -- "${stage}"
 		log_error "cannot store the data metadata: $(dest_path "$(snap_dir "${id}")/meta")"
@@ -1607,6 +1710,22 @@ cmd_backup() {
 		OPT_PARTS=$(printf '%s\n' "${conf_fams[*]}")
 	fi
 
+	# Les entrées de DATA_PATHS sont des faits du DISQUE : on les contrôle
+	# maintenant, avant d'écrire quoi que ce soit, et seulement si la famille data
+	# est de ce run. Un volume débranché fait donc échouer LA sauvegarde, pas
+	# l'inventaire des sauvegardes déjà faites.
+	if [[ -n ${OPT_PARTS} ]] && grep -qx 'data' <<<"${OPT_PARTS}"; then
+		local -a src_errs=()
+		mapfile -t src_errs < <(data_paths_check_sources)
+		if ((${#src_errs[@]} > 0)); then
+			local e
+			for e in "${src_errs[@]}"; do
+				log_error "${e}"
+			done
+			die "${EX_CONFIG}" "no data written: $(plural "${#src_errs[@]}" "entry" "entries") unusable (DATA_ROOT, DATA_PATHS)"
+		fi
+	fi
+
 	local -i dry=${OPT_DRY_RUN:-0}
 	local started started_local
 	started=$(now_utc)
@@ -1738,20 +1857,39 @@ cmd_backup() {
 		die "${EX_USAGE}" "no family selected: without --only, BACKUP_SYSTEM and BACKUP_DATA are both false."
 	fi
 
-	# Règle simple et sans exception : la partie system ne copie JAMAIS les
-	# arbres de DATA_PATHS. Ils appartiennent à la partie data, un point c'est
-	# tout — une exclusion qui dépend des familles demandées rend le contenu d'un
-	# snapshot imprévisible.
+	# Une famille éteinte par la configuration ne se demande pas : `--only data`
+	# avec BACKUP_DATA=false produirait un snapshot data VIDE, qui ressemble à
+	# une sauvegarde. C'est une erreur d'usage, pas un run sans données.
+	if [[ -n ${OPT_ONLY_RAW:-} ]]; then
+		local fam_check
+		for fam_check in "${fams[@]}"; do
+			case ${fam_check} in
+			system)
+				is_true "${CFG[BACKUP_SYSTEM]:-true}" ||
+					die "${EX_USAGE}" "BACKUP_SYSTEM=false: the system family is disabled in the configuration (set BACKUP_SYSTEM=true, or drop --only system)."
+				;;
+			data)
+				is_true "${CFG[BACKUP_DATA]:-true}" ||
+					die "${EX_USAGE}" "BACKUP_DATA=false: the data family is disabled in the configuration (set BACKUP_DATA=true, or drop --only data)."
+				;;
+			esac
+		done
+	fi
+
+	# Règle simple et sans exception : la partie system ne copie JAMAIS /home ni
+	# les arbres de DATA_PATHS. Ils appartiennent à la partie data, un point
+	# c'est tout — une exclusion qui dépend des familles demandées rend le
+	# contenu d'un snapshot imprévisible.
 	SYSTEM_OVERLAP=()
 	mapfile -t SYSTEM_OVERLAP < <(_system_overlap_excludes)
-	data_requested=0
+	local -i data_requested=0
 	for part in "${fams[@]}"; do
 		[[ ${part} == data ]] && data_requested=1
 	done
 	# Chaque famille a sa liste : la partie system reçoit les exclusions
-	# calculées (recouvrement des sources) plus le fichier EXCLUDE_SYSTEM ; la
-	# partie data a son propre fichier. Les annoncer séparément évite de laisser
-	# croire qu'une seule liste s'applique aux deux.
+	# calculées (/home + entrées de DATA_PATHS) plus le fichier EXCLUDE_SYSTEM ;
+	# la partie data a son propre fichier. Les annoncer séparément évite de
+	# laisser croire qu'une seule liste s'applique aux deux.
 	local excluded_list=""
 	if ((${#SYSTEM_OVERLAP[@]} > 0)); then
 		SYSTEM_EXCLUDES_FLAG="data"
@@ -1763,10 +1901,8 @@ cmd_backup() {
 	if [[ -n ${PROGRESS_FILE} ]]; then
 		_run_ctx progress "tail -f ${PROGRESS_FILE}"
 	fi
-	if ((${#SYSTEM_OVERLAP[@]} > 0)) && ((data_requested == 0)); then
-		log_warn "the data family is not requested: these trees will not be backed up at all in this run"
-		_backup_add_warning "partial" "families requested: ${OPT_PARTS}" "data family not requested: DATA_PATHS trees are excluded from the system part and therefore not backed up."
-	fi
+	# Couverture de /home : jamais fatal, une ligne par compte, une fois.
+	_coverage_warnings "${data_requested}"
 
 	# Une famille appartient à UN arbre. Un run sans --only produit donc DEUX
 	# snapshots de même identifiant, avec deux manifestes — le même instant, une

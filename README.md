@@ -184,9 +184,17 @@ Important points:
 - `DESTINATION`: may be a mount (NAS) **or** a local directory. Spaces are
   accepted in the path.
 - `MIN_FREE`: minimum free space before starting, otherwise immediate abort.
-- `DATA_PATHS`: one or more directories, space-separated (a path containing
-  spaces is not expressible here; use a mount or a symbolic link). Duplicates
-  are ignored, nested sources are reported (redundant storage).
+- `DATA_ROOT`: absolute root of the data trees (default `/home`). It must
+  exist and can never be `/`: the whole root is not a data family.
+- `DATA_PATHS`: the trees of the data family, named **relative** to
+  `DATA_ROOT`, space-separated (default `.`, the root itself — the whole of
+  `/home`). The `./` prefix and a trailing `/` are optional: `mbanjieu`,
+  `./mbanjieu` and `mbanjieu/` are the same tree. Each entry must exist, stay
+  inside `DATA_ROOT` (symlinks resolved), must not use `..`, and no entry may
+  contain another. A directory name containing a space is not expressible: the
+  refusal says so.
+- Duplicates are ignored; two entries where one contains the other are
+  **refused** (the same tree would be stored twice).
 - There is no source key for the system family: it is always `/`. To back up a
   system that is not running, mount it, chroot into it and run the tool there.
 - `EXCLUDE_SYSTEM` / `EXCLUDE_DATA`: rsync pattern lists, created by `init`.
@@ -296,10 +304,11 @@ NFS/CIFS, exFAT), the comparison uses the device and the mount point.
 
 ## Source overlap: code excludes it, not you
 
-When `DATA_PATHS` falls under the system root — the usual case, `/home` under
-`/` — the system part automatically excludes those trees (`--exclude=/home/*`):
-without that, every file in the home would be stored twice in the same
-snapshot.
+The system part **always** excludes `/home` entirely and every `DATA_PATHS`
+entry, with patterns **anchored** to the transfer root (`--exclude=/home`,
+`--exclude=/srv/profiles`): without that, every file in the home would be stored
+twice — and an unanchored pattern would also skip `/opt/srv/profiles` for
+`/srv/profiles`.
 
 The exclusion is **computed** from the configuration, not maintained by hand in
 `exclude-system.txt`, and it always applies: a system snapshot never contains
@@ -307,8 +316,14 @@ the trees of the data part, whatever families are requested. Snapshot contents
 are therefore predictable.
 
 Assumed corollary: `backup --only system` backs up nothing from `/home`. The run
-says so — warning in the output and `WARNINGS=` in the manifest — rather than
-producing a system backup without user files without a word.
+says so, naming `/home` and every entry — warning in the output and `WARNINGS=`
+in the manifest — rather than producing a system backup without user files
+without a word.
+
+What nothing covers is named too, one line per account, never fatal: a fully
+covered account stays silent, a partially covered one says what is covered
+(`/home/user1/Documents` only, for instance), an uncovered account is named.
+`WARN_UNCOVERED_HOME=false` silences these lines.
 
 The manifest records it (`SYSTEM_EXCLUDES=data`), and `restore --part system`
 warns that the part is then complementary: restoring `system` alone yields a

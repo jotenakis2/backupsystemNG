@@ -33,7 +33,8 @@ mkdir -p -- "${HOME_SRC}/alice/.local/bin" "${HOME_SRC}/alice/bin" \
 	"${HOME_SRC}/alice/.local/share/containers/storage/overlay/abc/diff/usr/bin"
 
 CFG[BSNG_SYSTEM_SOURCE]=${ROOT_SRC}
-CFG[DATA_PATHS]=${HOME_SRC}
+CFG[DATA_ROOT]=${HOME_SRC}
+CFG[DATA_PATHS]="."
 CFG[CAP_ROOTS]=""
 
 found=$(_capability_dirs)

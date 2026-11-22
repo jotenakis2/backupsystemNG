@@ -15,9 +15,9 @@ assert_contains "snapshot" "${OUTPUT}" "message final"
 id1=$(latest_id)
 assert_exists "${SYSSNAPS}/${id1}/system/etc/motd"
 assert_exists "${SYSSNAPS}/${id1}/system/var/log/syslog"
-assert_exists "${DATASNAPS}/${id1}/data${HOME_SRC}/alice/notes.txt"
+assert_exists "${DATASNAPS}/${id1}/data/alice/notes.txt"
 assert_exists "${SYSSNAPS}/${id1}/manifest.env"
-assert_missing "${DATASNAPS}/${id1}/data${HOME_SRC}/alice/.cache/junk.bin"
+assert_missing "${DATASNAPS}/${id1}/data/alice/.cache/junk.bin"
 assert_eq "success" "$(sed -n 's/^STATUS=//p' "${SYSSNAPS}/${id1}/manifest.env")" "statut du manifeste"
 
 # --- second snapshot : déduplication par hardlinks ------------------------
@@ -37,10 +37,10 @@ sleep 1
 run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "troisième backup"
 id3=$(latest_id)
-assert_exists "${DATASNAPS}/${id3}/data${HOME_SRC}/alice/docs/a.txt"
-assert_missing "${DATASNAPS}/${id3}/data${HOME_SRC}/alice/notes.txt"
-assert_exists "${DATASNAPS}/${id1}/data${HOME_SRC}/alice/notes.txt"
-assert_exists "${DATASNAPS}/${id2}/data${HOME_SRC}/alice/notes.txt"
+assert_exists "${DATASNAPS}/${id3}/data/alice/docs/a.txt"
+assert_missing "${DATASNAPS}/${id3}/data/alice/notes.txt"
+assert_exists "${DATASNAPS}/${id1}/data/alice/notes.txt"
+assert_exists "${DATASNAPS}/${id2}/data/alice/notes.txt"
 
 # --- restauration complète ----------------------------------------------
 mkdir -p -- "${TS}/restore-system"

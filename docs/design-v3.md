@@ -70,6 +70,16 @@ error naming its replacement (omit the flag).
   `meta/summary.env` carrying counters (`USER_TIMERS=0`, `FLATPAK_USER=0`, …) and
   `COLLECTED=ok|partial|failed`. A zero is information; a missing file is a
   defect.
+- **Load-time vs disk-time validation.** The configuration file is checked for
+  what it *says*: `DATA_ROOT` absolute and not `/`, `DATA_PATHS` entries
+  relative, no `..`, no nesting, not empty. What it *points at* — the root and
+  the entries existing, an entry resolving outside the root through a symlink —
+  is checked when the data family is written or read. Otherwise an unplugged
+  volume would make `list`, `verify` and `prune` fail, i.e. deny access to the
+  backups because a *source* is missing.
+- `DATA_PATHS=""` is refused: an empty list is not "no data", it is a
+  configuration left unfinished. `.` means the whole root; `BACKUP_DATA=false`
+  means no data family. The message names both.
 - Data metadata is read **from the filesystem**, never through a live session:
   `~/.config/systemd/user/*.timer`, `~/.local/share/flatpak/app/*`, version files
   of mise/nvm/rbenv. No `systemctl --user`, which needs an open session and a
@@ -84,7 +94,7 @@ Renamed:
 
 | old | new | default |
 |---|---|---|
-| `SOURCES` | `DATA_PATHS` | `"/home"` |
+| `SOURCES` | `DATA_PATHS` | `"."` (relative to `DATA_ROOT`) |
 | `EXCLUDE_FULL` | `EXCLUDE_SYSTEM` | `/etc/backupsystemNG/exclude-system.txt` |
 | `EXCLUDE_SPECIFIC` | `EXCLUDE_DATA` | `/etc/backupsystemNG/exclude-data.txt` |
 | `RSYNC_ARGS_FULL` | `RSYNC_ARGS_SYSTEM` | `"-HXS"` |

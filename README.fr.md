@@ -192,10 +192,18 @@ Points importants :
 - `DESTINATION` : peut être un montage (NAS) **ou** un dossier local. Les
   espaces sont acceptés dans le chemin.
 - `MIN_FREE` : espace libre minimal avant de démarrer, sinon abandon immédiat.
-- `DATA_PATHS` : un ou plusieurs dossiers, séparés par des espaces (un chemin
-  contenant des espaces n'est pas exprimable ici ; utiliser un montage ou un
-  lien symbolique). Les doublons sont ignorés, les sources imbriquées sont
-  signalées (stockage redondant).
+- `DATA_ROOT` : racine **absolue** des arbres de données (défaut `/home`). Elle
+  doit exister et ne peut jamais valoir `/` : la racine entière n'est pas une
+  famille de données.
+- `DATA_PATHS` : les arbres de la famille data, nommés **relativement** à
+  `DATA_ROOT`, séparés par des espaces (défaut `.`, la racine elle-même — donc
+  tout `/home`). Le préfixe `./` et le `/` final sont facultatifs : `mbanjieu`,
+  `./mbanjieu` et `mbanjieu/` désignent le même arbre. Chaque entrée doit
+  exister, rester sous `DATA_ROOT` (liens résolus), ne pas utiliser `..`, et
+  aucune ne peut en contenir une autre. Un nom de dossier contenant une espace
+  n'est pas exprimable : le refus le dit.
+- Les doublons sont ignorés ; deux entrées imbriquées sont **refusées** (le même
+  arbre serait stocké deux fois).
 - Aucune clé de source pour la famille système : c'est `/` par construction.
   Pour sauvegarder un système à l'arrêt, le monter, y entrer par chroot et y
   lancer l'outil.
@@ -315,10 +323,11 @@ montage.
 
 ## Recouvrement des sources : le code l'exclut, pas vous
 
-Quand `DATA_PATHS` tombe sous la racine système — le cas courant, `/home` sous
-`/` — la partie system exclut automatiquement ces arbres
-(`--exclude=/home/*`) : sans cela, chaque fichier du home serait stocké deux
-fois dans le même snapshot.
+La partie system exclut **toujours** `/home` en entier et chaque entrée de
+`DATA_PATHS`, par des motifs **ancrés** à la racine du transfert
+(`--exclude=/home`, `--exclude=/srv/profiles`) : sans cela, chaque fichier du
+home serait stocké deux fois, et un motif non ancré écarterait aussi
+`/opt/srv/profiles` pour `/srv/profiles`.
 
 L'exclusion est **calculée** à partir de la configuration, pas tenue à la main
 dans `exclude-system.txt`, et elle s'applique **toujours** : un snapshot système
@@ -326,8 +335,14 @@ ne contient jamais les arbres de la partie data, quelles que soient les familles
 demandées. Le contenu d'un snapshot reste ainsi prévisible.
 
 Corollaire assumé : `backup --only system` ne sauvegarde rien de `/home`. Le run
-le dit — avertissement dans la sortie et `WARNINGS=` dans le manifeste — plutôt
-que de produire une sauvegarde système sans fichiers utilisateur sans un mot.
+le dit en nommant `/home` et chaque entrée — avertissement dans la sortie et
+`WARNINGS=` dans le manifeste — plutôt que de produire une sauvegarde système
+sans fichiers utilisateur sans un mot.
+
+Ce que rien ne couvre est nommé aussi, une ligne par compte, jamais fatal :
+un compte entièrement couvert reste silencieux, un compte partiellement couvert
+dit ce qui l'est (`/home/user1/Documents` seul, par exemple), un compte non
+couvert est nommé. `WARN_UNCOVERED_HOME=false` tait ces lignes.
 
 Le manifeste l'inscrit (`SYSTEM_EXCLUDES=data`), et `restore --part system`
 avertit que la partie est alors complémentaire : restaurer `system` seul donne un

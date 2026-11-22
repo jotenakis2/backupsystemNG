@@ -26,8 +26,14 @@ trees. Bootable machine.
 .TP
 .B data
 the trees listed in
-.BR DATA_PATHS
-(default
+.BR DATA_PATHS ,
+relative to
+.BR DATA_ROOT
+(defaults:
+.B DATA_ROOT=/home
+and
+.BR DATA_PATHS=. ,
+the whole of
 .IR /home ).
 .RE
 .PP
@@ -249,11 +255,45 @@ accepts any path on this system, mounted or not.
 .I ssh
 writes the data from the server.
 .TP
-.B DATA_PATHS
-Trees of the data family (default
+.B DATA_ROOT
+Absolute root of the data trees (default
 .IR /home ).
+It must exist and can never be
+.IR / .
+.TP
+.B DATA_PATHS
+Trees of the data family, named RELATIVE to
+.BR DATA_ROOT ,
+space-separated (default
+.BR "." ,
+the root itself, so the whole of
+.IR /home ).
+The
+.B ./
+prefix and a trailing
+.B /
+are optional:
+.BR mbanjieu ,
+.B ./mbanjieu
+and
+.B mbanjieu/
+are the same entry. An entry must exist, must stay inside
+.BR DATA_ROOT ,
+must not use
+.BR .. ,
+and no entry may contain another. A directory name containing a space cannot
+be expressed; the refusal says so.
 There is no source key for the system family: it is always
 .IR / .
+.TP
+.B WARN_UNCOVERED_HOME
+Name the accounts of
+.B /home
+that neither the system part (which excludes
+.BR /home )
+nor the data part covers (default
+.BR true ).
+Never fatal, one line per account.
 .TP
 .B RSYNC_ARGS_SYSTEM ", " RSYNC_ARGS_DATA
 Extra rsync options. The base options

@@ -599,6 +599,16 @@ BACKUP
                        (same as CHECKSUMS=full; over ssh, computed on the server)
   --break-lock         clear a lock left behind by an interrupted run (see below)
 
+DATA FAMILY
+  The system part excludes /home and every DATA_PATHS entry; the data part
+  copies them. Defaults, which back up the whole of /home and nothing else:
+    DATA_ROOT="/home"  absolute root of the data trees (must exist, never /)
+    DATA_PATHS="."     entries relative to DATA_ROOT, space-separated;
+                       "." is DATA_ROOT itself. "./x" and "x/" mean "x".
+  The system part and the data part therefore never copy the same tree, and
+  accounts of /home that no entry covers are named (WARN_UNCOVERED_HOME=false
+  silences it). See 'config help DATA_ROOT' and 'config help DATA_PATHS'.
+
 LOCK
   One run at a time per repository. With the ssh transport the lock is a
   directory created on the server: it does not clear itself, unlike a flock. It

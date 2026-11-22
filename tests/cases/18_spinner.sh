@@ -115,7 +115,7 @@ fi
 n=$(find "${DATASNAPS}" -mindepth 1 -maxdepth 1 -type d | wc -l)
 assert_eq "6" "${n}" "six snapshots créés"
 id=$(latest_id data)
-assert_exists "${DATASNAPS}/${id}/data${HOME_SRC}/alice/notes.txt"
+assert_exists "${DATASNAPS}/${id}/data/alice/notes.txt"
 
 # --- progression : fichier volatile local, recopié dans le snapshot --------
 run_capture bsng backup --only data

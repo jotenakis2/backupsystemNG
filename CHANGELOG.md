@@ -29,6 +29,29 @@ changent tous les jours.
   préfixe le nom par elle, et `delete --snapshot REF` supprime le seul snapshot
   demandé (il effaçait tout le dépôt).
 
+### /home hors du système, `DATA_ROOT` et couverture
+
+La partie système exclut **toujours** `/home` en entier et chaque entrée de
+`DATA_PATHS`, par des motifs ancrés (`--exclude=/home`). Une racine de données
+hors `/home` en sort donc aussi, et rien n'est copié deux fois.
+
+- `DATA_ROOT` (nouvelle clé, défaut `/home`) : racine **absolue** des arbres de
+  données. Refusée si elle vaut `/` ou n'existe pas.
+- `DATA_PATHS` (défaut `.`) : entrées **relatives** à `DATA_ROOT`, séparées par
+  des espaces ; `.` désigne la racine. Le préfixe `./` et le `/` final sont
+  facultatifs (`mbanjieu`, `./mbanjieu`, `mbanjieu/` : même arbre). Sont refusés,
+  en nommant l'entrée : chemin absolu, `..`, entrée inexistante, entrée qui sort
+  de `DATA_ROOT` une fois les liens résolus, deux entrées dont l'une contient
+  l'autre. Une espace dans un nom de dossier est refusée en le disant.
+  `DATA_PATHS=""` est une erreur, pas « pas de données ».
+- Le snapshot range chaque arbre sous son chemin relatif
+  (`snapshots/data/<id>/data/<rel>`) et enregistre sa racine dans
+  `meta/root.conf` ; la restauration en déduit sa destination (`--to` reste
+  prioritaire) et refuse de deviner quand ce fichier manque.
+- `WARN_UNCOVERED_HOME` (défaut `true`) : les comptes de `/home` que ni le
+  système ni la famille data ne couvrent sont nommés, une ligne par compte,
+  jamais fatal ; `--only system` nomme `/home` et chaque entrée d'un bloc.
+
 ### Migration
 
 Les snapshots d'une génération antérieure sont refusés à l'ouverture (restaurer,

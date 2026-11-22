@@ -15,18 +15,22 @@ assert_eq "4" "${RC}" "destination non initialisée => code 4"
 assert_contains "not initialized" "${OUTPUT}" "message explicite"
 bsng config set DESTINATION "${DEST}" >/dev/null
 
-# --- source absente : rien ne doit être supprimé -------------------------
+# --- entrée de données absente : refus avant toute écriture --------------
 run_capture bsng backup --only system
 assert_eq "0" "${RC}" "backup de référence"
 ref_id=$(latest_id)
 
-bsng config set DATA_PATHS "${TS}/inexistant" >/dev/null
+# Le fichier est édité à la main : `config set` refuse déjà une entrée qui
+# n'existe pas (code 2), mais une configuration arrivée par un autre chemin
+# (copie, restauration) doit être refusée elle aussi — code 3, entrée nommée.
+cp -- "${CONF}" "${TS}/conf.save"
+printf 'DATA_PATHS="inexistant"\n' >>"${CONF}"
 run_capture bsng backup --only data
-assert_eq "4" "${RC}" "source absente => code 4"
-assert_contains "source directory missing" "${OUTPUT}" "message source absente"
+cp -- "${TS}/conf.save" "${CONF}"
+assert_eq "3" "${RC}" "entrée absente => code 3"
+assert_contains "DATA_PATHS entry 'inexistant' does not exist" "${OUTPUT}" "message nommant l'entrée"
 assert_exists "${SYSSNAPS}/${ref_id}/system/etc/motd"
 assert_eq "${ref_id}" "$(latest_id)" "latest ne doit pas bouger"
-bsng config set DATA_PATHS "${HOME_SRC}" >/dev/null
 
 # --- espace libre insuffisant --------------------------------------------
 bsng config set MIN_FREE "9000T" >/dev/null
@@ -93,7 +97,8 @@ if [[ ${target} == "/" ]]; then
 fi
 
 # --- chevauchement destination/source ------------------------------------
-bsng config set DATA_PATHS "${DEST}" >/dev/null
+bsng config set DATA_ROOT "${DEST}" >/dev/null
+bsng config set DATA_PATHS "." >/dev/null
 run_capture bsng backup --only data
 assert_eq "4" "${RC}" "destination dans la source => code 4"
 assert_contains "recursion" "${OUTPUT}" "message récursion"

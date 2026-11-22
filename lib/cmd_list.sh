@@ -154,7 +154,7 @@ list_parts() {
 
 	local src rel
 	while IFS= read -r src; do
-		rel=$(source_rel "${src}")
+		rel=$(source_rel "${src}") || continue
 		# existence par le dépôt, jamais par un chemin local : en ssh, le
 		# montage n'existe pas (même règle que le reste du module).
 		if repo_dir_exists "$(repo_rel "${snap}/${rel}")"; then

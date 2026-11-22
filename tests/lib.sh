@@ -80,7 +80,10 @@ sandbox_init() {
 	# La racine système est « / » par construction : le harnais sauvegarde une
 	# racine factice, et c'est la seule exception prévue (BSNG_TESTING=1).
 	export BSNG_SYSTEM_SOURCE="${ROOT_SRC}"
-	"${BSNG_BIN}" --no-color --config "${CONF}" config set DATA_PATHS "${HOME_SRC}" >/dev/null
+	# La racine des données est le home du bac à sable ; "." en désigne la
+	# racine elle-même (DATA_PATHS ne porte plus que des entrées relatives).
+	"${BSNG_BIN}" --no-color --config "${CONF}" config set DATA_ROOT "${HOME_SRC}" >/dev/null
+	"${BSNG_BIN}" --no-color --config "${CONF}" config set DATA_PATHS "." >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set MIN_FREE "1M" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set EMAIL "" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set EXCLUDE_SYSTEM "${CFG_DIR}/exclude-system.txt" >/dev/null
@@ -94,6 +97,20 @@ sandbox_init() {
 	SNAPS=${REPO}/snapshots
 	SYSSNAPS=${SNAPS}/system
 	DATASNAPS=${SNAPS}/data
+}
+
+# Écrit une clé directement dans le fichier de configuration, sans passer par
+# `config set` — qui valide la valeur avant de l'écrire, et refuse donc ce que
+# ces cas veulent tester : un fichier déjà cassé, ou un couple
+# DATA_ROOT/DATA_PATHS qu'on change d'un seul geste.
+conf_put() {
+	local key=$1 value=$2
+	KEY="${key}" VAL="${value}" awk '
+		BEGIN { k = ENVIRON["KEY"]; v = ENVIRON["VAL"]; done = 0 }
+		$0 ~ "^[[:space:]]*" k "=" { printf "%s=\"%s\"\n", k, v; done = 1; next }
+		{ print }
+		END { if (!done) printf "%s=\"%s\"\n", k, v }
+	' "${CONF}" >"${CONF}.tmp" && mv -f -- "${CONF}.tmp" "${CONF}"
 }
 
 # Lance backupsystemNG avec la configuration du bac à sable.
