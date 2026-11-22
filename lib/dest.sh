@@ -52,8 +52,12 @@ ctx_load() {
 	fi
 	DEST_RAW=${DEST_RAW%/}
 	DEST_META=${DEST_RAW}/.backupsystem
+	# HOST_RAW reste le nom RÉEL de la machine : il sert au verrou (savoir si son
+	# détenteur est mort), au courriel et au manifeste. HOST_SAFE nomme le
+	# répertoire du dépôt et suit HOST_LABEL, parce qu'une même machine peut avoir
+	# deux configurations — deux racines de données — et donc deux dépôts.
 	HOST_RAW=$(uname -n)
-	HOST_SAFE=$(sanitize_host "${HOST_RAW}")
+	HOST_SAFE=$(sanitize_host "${CFG[HOST_LABEL]:-${HOST_RAW}}")
 	DEST_REPO=${DEST_RAW}/${HOST_SAFE}
 	SNAP_ROOT=${DEST_REPO}/snapshots
 	# Défaut neutre : chaque commande choisit son arbre explicitement ensuite.
@@ -582,6 +586,20 @@ dest_verify_identity() {
 	if [[ -n ${host} && ${host} != "${HOST_RAW}" ]]; then
 		log_warn "the destination was initialized by '${host}', current host '${HOST_RAW}'."
 	fi
+	# L'étiquette nomme le dépôt : si elle a changé, l'outil ne travaille plus dans
+	# le même répertoire, et le dire est la seule façon d'éviter un dépôt neuf créé
+	# en silence à côté de l'ancien.
+	local label root
+	label=$(dest_identity_value host_label) || label=""
+	# L'identité est celle de la DESTINATION, pas du dépôt : deux étiquettes y
+	# cohabitent légitimement (deux racines de données, un même disque). On nomme
+	# donc l'écart sans refuser — sinon la seconde configuration serait impossible,
+	# et un refus ferait chercher une panne là où il n'y a qu'un choix.
+	if [[ -n ${label} && ${label} != "${HOST_SAFE}" ]]; then
+		log_warn "this destination was initialized under the label '${label}'; this run uses '${HOST_SAFE}', so it works in ${DEST_RAW}/${HOST_SAFE}. Set HOST_LABEL=\"${label}\" to reach the other repository."
+	fi
+	# Une racine de données différente, c'est une AUTRE famille data : deux racines
+	# dans un même dépôt rendraient 'latest' ambigu.
 	dest_identity_fs
 	dest_verify_fs
 	return 0
@@ -617,6 +635,7 @@ dest_write_identity() {
   "schema": ${BSNG_DEST_SCHEMA},
   "uuid": "$(json_escape "${uuid}")",
   "hostname": "$(json_escape "${HOST_RAW}")",
+  "host_label": "$(json_escape "${HOST_SAFE}")",
   "created_utc": "$(json_escape "${created}")",
   "fs_uuid": "$(json_escape "${DEST_FS_UUID}")",
   "mountpoint": "$(json_escape "${DEST_FS_MOUNT}")",

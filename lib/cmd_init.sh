@@ -206,7 +206,7 @@ cmd_init() {
 	DEST_RAW=${DEST_RAW%/}
 	DEST_META=${DEST_RAW}/.backupsystem
 	HOST_RAW=$(uname -n)
-	HOST_SAFE=$(sanitize_host "${HOST_RAW}")
+	HOST_SAFE=$(sanitize_host "${CFG[HOST_LABEL]:-${HOST_RAW}}")
 	DEST_REPO=${DEST_RAW}/${HOST_SAFE}
 	SNAP_ROOT=${DEST_REPO}/snapshots
 	LOG_DIR=${DEST_META}/logs

@@ -30,6 +30,7 @@ EXCLUDE_DATA
 EXCLUDE_DU_TIMEOUT
 EXCLUDE_SIZES
 EXCLUDE_SYSTEM
+HOST_LABEL
 IONICE_ARGS
 KEEP_DAILY
 KEEP_LAST
@@ -158,6 +159,7 @@ config_key_type() {
 	DESTINATION | EXCLUDE_SYSTEM | EXCLUDE_DATA | SSH_PATH | ARCHIVE_DIR | RESTORE_DIR_SYSTEM | RESTORE_DIR_DATA | DATA_ROOT)
 		printf 'absolute path'
 		;;
+	HOST_LABEL) printf 'repository directory name (default: short hostname)' ;;
 	DATA_PATHS) printf 'relative paths under DATA_ROOT' ;;
 	CAP_ROOTS) printf 'space-separated paths' ;;
 	*)
@@ -209,6 +211,11 @@ config_defaults() {
 	# DATA_PATHS en nomme les entrées, RELATIVES à elle, séparées par des espaces.
 	# "." désigne la racine elle-même : c'est le défaut, /home entier.
 	CFG[DATA_ROOT]="/home"
+	# Nom du répertoire de dépôt sous la destination. Vide = nom court de la
+	# machine. Configurable parce qu'une même machine peut avoir DEUX
+	# configurations (deux racines de données) : sans étiquette distincte, les
+	# deux écriraient dans le même dépôt.
+	CFG[HOST_LABEL]=""
 	CFG[DATA_PATHS]="."
 	CFG[EXCLUDE_DATA]="${BSNG_CONFIG_DIR}/exclude-data.txt"
 	CFG[EXCLUDE_SYSTEM]="${BSNG_CONFIG_DIR}/exclude-system.txt"
@@ -736,6 +743,17 @@ config_validate() {
 	# DATA_ROOT : racine absolue des arbres de données, qui existe, et jamais
 	# "/" — la racine entière n'est pas une famille de données, et l'exclure du
 	# système viderait la sauvegarde système.
+	# HOST_LABEL ne nomme QUE le répertoire du dépôt : il doit rester un seul
+	# composant de chemin, sinon il écrirait ailleurs que dans la destination.
+	key=HOST_LABEL
+	value=${CFG[HOST_LABEL]:-}
+	if [[ -n ${value} ]]; then
+		if [[ ${value} == "." || ${value} == ".." || ${value} == */* || ${value} == *" "* ||
+			! ${value} =~ ^[A-Za-z0-9._-]{1,64}$ ]]; then
+			errs+=("${key} must be a single path component ([A-Za-z0-9._-], 64 max): ${value}")
+		fi
+	fi
+
 	key=DATA_ROOT
 	value=${CFG[${key}]:-}
 	if [[ -z ${value} ]]; then

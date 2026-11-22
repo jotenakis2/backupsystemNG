@@ -139,6 +139,11 @@ for instance `DATA_ROOT=/home` and `DATA_ROOT=/srv` — and without a distinct
 label both would write into the same repository. Validation: a single path
 component (`[A-Za-z0-9._-]{1,64}`, no `/`, no space, not `.` or `..`).
 
+`identity.json` belongs to the **destination**, not to the repository: two labels
+share it, so it records the label of the first `init` and a run under another
+label is *warned*, never refused — refusing would make the second configuration
+impossible, which is the very case the key exists for.
+
 The label is part of the destination identity recorded at `init`
 (`identity.json`), together with `DATA_ROOT`. Changing either after init is
 refused by `config set` — a repository is bound to one (label, data root) pair.

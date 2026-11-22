@@ -88,6 +88,12 @@ sandbox_init() {
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set EMAIL "" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set EXCLUDE_SYSTEM "${CFG_DIR}/exclude-system.txt" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set EXCLUDE_DATA "${CFG_DIR}/exclude-data.txt" >/dev/null
+	# L'identité du dépôt enregistre la racine de données : elle est écrite par
+	# init, donc il faut la relire APRÈS que le bac à sable a posé DATA_ROOT.
+	# Sans ce second init, chaque cas verrait l'avertissement « racine changée »,
+	# qui est un vrai avertissement mais pas celui qu'on veut tester ici.
+	"${BSNG_BIN}" --no-color init --config-dir "${CFG_DIR}" --destination "${DEST}" \
+		--transport local >/dev/null
 
 	HOST_SAFE=$(uname -n)
 	HOST_SAFE=${HOST_SAFE//[^A-Za-z0-9._-]/_}
