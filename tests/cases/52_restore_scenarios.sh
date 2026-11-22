@@ -77,7 +77,7 @@ EOF
 PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/bt" --mkdir --part full --layout=smart --dry-run
 assert_eq "0" "${RC}" "btrfs : décision acceptée (dry-run)"
 assert_contains "subvolume /@" "${OUTPUT}" "la racine btrfs est reconnue comme sous-volume"
-assert_contains "(/@home)" "${OUTPUT}" "le sous-volume de /home est monté avec son option"
+assert_contains "(subvol=/@home)" "${OUTPUT}" "le sous-volume de /home est monté avec subvol="
 if grep -q '^.*/ (btrfs).*introuvable' <<<"${OUTPUT}"; then
 	fail "la racine btrfs a été sautée"
 fi

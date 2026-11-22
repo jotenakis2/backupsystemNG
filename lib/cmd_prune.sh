@@ -89,6 +89,12 @@ _prune_repair_latest() {
 cmd_prune() {
 	ctx_load
 	dest_verify_identity
+	# prune SUPPRIME des snapshots : sans le verrou, il décide sur une liste
+	# pendant qu'une sauvegarde écrit, et peut effacer le snapshot qui vient de
+	# se terminer. Même verrou que backup, même code de sortie en cas de conflit.
+	require_root
+	dest_lock
+	trap 'dest_unlock' EXIT INT TERM
 
 	local last_raw=${OPT_KEEP_LAST:-${CFG[KEEP_LAST]}}
 	local daily_raw=${OPT_KEEP_DAILY:-${CFG[KEEP_DAILY]}}
@@ -108,10 +114,18 @@ cmd_prune() {
 		die "${EX_USAGE}" "empty retention policy: at least one --keep-* must be greater than zero."
 	fi
 
+	# Une seule liste, et elle est ordonnée sur l'instant UTC : les deux calculs
+	# partent du même état, donc aucun snapshot ne peut changer de camp entre eux.
+	local listfile
+	listfile=$(mktemp "${BSNG_RUN_DIR:-/tmp}/prune.XXXXXX") || \
+		die "${EX_PREFLIGHT}" "cannot create a temporary file for the snapshot list"
+	snap_order_newest_first >"${listfile}"
+
 	local -a keep=() doomed=() all=()
-	mapfile -t keep < <(snap_keep_set "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}")
-	mapfile -t doomed < <(snap_prune_plan "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}")
-	mapfile -t all < <(snap_list)
+	mapfile -t keep < <(snap_keep_set "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}" "${listfile}")
+	mapfile -t doomed < <(snap_prune_plan "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}" "${listfile}")
+	mapfile -t all <"${listfile}"
+	rm -f -- "${listfile}"
 
 	if ((${#all[@]} == 0)); then
 		ui_ok "nothing to prune (no snapshot)"

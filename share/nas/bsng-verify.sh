@@ -84,6 +84,7 @@ find_files() {
 case ${action} in
 record)
 	tmp=$(mktemp .checksums.XXXXXX) || exit 1
+	rc=0
 	total=0
 	if ((budget > 0)); then
 		# Tirage aléatoire jusqu'à épuisement du BUDGET d'octets, plafond par
@@ -102,11 +103,28 @@ record)
 				total=$((total + size))
 			done <"${lignes}.melange"
 		} | sort -z | xargs -0 -r sha256sum >"${tmp}"
+		rc=$?
 		rm -f -- "${lignes}" "${lignes}.melange"
 	elif ((sample > 0)); then
 		find_files | shuf -z -n "${sample}" | sort -z | xargs -0 -r sha256sum >"${tmp}"
+		rc=$?
 	else
 		find_files | sort -z | xargs -0 -r sha256sum >"${tmp}"
+		rc=$?
+	fi
+	# Un fichier illisible sort de sha256sum sans ligne d'empreinte : le fichier
+	# serait publié amputé, et « check » certifierait un snapshot dont une partie
+	# n'a jamais été hachée. On refuse plutôt que de mentir sur l'intégrité.
+	if ((rc != 0)); then
+		printf 'bsng-verify: checksum computation failed (code %s), refusing to publish a partial list\n' "${rc}" >&2
+		rm -f -- "${tmp}"
+		exit 1
+	fi
+	# Une liste vide n'est pas une preuve non plus.
+	if [[ ! -s ${tmp} ]]; then
+		printf 'bsng-verify: no file could be hashed, refusing to publish an empty list\n' >&2
+		rm -f -- "${tmp}"
+		exit 1
 	fi
 	chmod 0600 -- "${tmp}" 2>/dev/null || true
 	mv -f -- "${tmp}" checksums.sha256 || {

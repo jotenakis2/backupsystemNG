@@ -79,8 +79,13 @@ printf 'ancien\n' >"${TS}/restore-nodelete/extra.txt"
 run_capture bsng restore --snapshot "${id1}" --part full --to "${TS}/restore-nodelete" --delete
 assert_eq "2" "${RC}" "restore --delete refusé"
 assert_contains "--delete is not supported in restore" "${OUTPUT}" "message restore --delete"
+# Le dossier n'est pas vide : la restauration l'exige désormais (--force pour
+# l'accepter), et ne supprime toujours rien.
 run_capture bsng restore --snapshot "${id1}" --part full --to "${TS}/restore-nodelete"
-assert_eq "0" "${RC}" "restauration sans --delete"
+assert_eq "4" "${RC}" "restauration dans un dossier non vide : refus (4)"
+assert_contains "not empty" "${OUTPUT}" "le refus nomme la cause"
+run_capture bsng restore --snapshot "${id1}" --part full --to "${TS}/restore-nodelete" --force
+assert_eq "0" "${RC}" "restauration sans --delete (--force)"
 assert_exists "${TS}/restore-nodelete/extra.txt" "absence de suppression en restauration"
 
 # --- list ----------------------------------------------------------------

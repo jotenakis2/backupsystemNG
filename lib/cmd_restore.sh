@@ -81,6 +81,18 @@ restore_target() {
 			die "${EX_PREFLIGHT}" "restore to ${to}: that is the source itself, use --in-place."
 		fi
 	done < <(config_sources)
+	# Une restauration COMPLÈTE dans un dossier non vide est un piège : d'anciens
+	# fichiers survivent, un /boot -> /boot de la machine peut être suivi, et le
+	# résultat n'est ni l'ancien système ni le nouveau. Une restauration partielle
+	# (--only, --part specific) dans un dossier existant reste légitime.
+	if [[ ${to} != "/" ]] && ((in_place == 0)) && ((${OPT_DRY_RUN:-0} == 0)) &&
+		[[ -z ${OPT_ONLY:-} && (${OPT_PART} == "full" || ${OPT_PART} == "all") ]] &&
+		[[ -d ${to} ]] && [[ -n $(find "${to}" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null) ]]; then
+		if ((${OPT_FORCE:-0} == 0)); then
+			die "${EX_PREFLIGHT}" "restore directory not empty: ${to} — merge would leave stale files. Use --force to accept it, or another --to."
+		fi
+		log_warn "restore directory not empty (--force): ${to} — stale files may survive"
+	fi
 	RESTORE_TARGET=${to}
 	return 0
 }
@@ -436,7 +448,10 @@ cmd_restore() {
 	for part in "${parts[@]}"; do
 		# en mode 'all', une partie absente du snapshot est signalée puis ignorée ;
 		# en mode explicite (--part X), son absence est une erreur.
-		if [[ ${OPT_PART} == "all" && ! -d ${snap}/${part} ]]; then
+		# En ssh, ${snap}/${part} est un chemin du MONTAGE local : absent par
+		# construction dans le mode sans montage. Le tester localement faisait
+		# sauter full et meta en silence, avec un code de sortie 0.
+		if [[ ${OPT_PART} == "all" ]] && ! repo_dir_exists "$(repo_rel "${snap}/${part}")"; then
 			log_warn "part '${part}' missing from snapshot ${id}, skipped"
 			continue
 		fi

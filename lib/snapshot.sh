@@ -41,9 +41,21 @@ snap_list() {
 # en a peu : les snapshots valides sont écartés au premier test).
 snap_clean_incomplete() {
 	local type name
+	# La liste des snapshots COMPLETS vient d'une seule requête dont l'échec est
+	# fatal (_repo_rsync_rc, code 4). L'ancienne version testait chaque manifeste
+	# séparément : en ssh, ce test n'est qu'un rsync --list-only, et une coupure
+	# réseau répondait « absent » — le snapshot complet était alors supprimé.
+	# « Je n'ai pas pu demander » n'est pas « il n'y a rien ».
+	local complete
+	complete=$(repo_list_snapshots) || return 0
+	local -A is_complete=()
+	while IFS= read -r name; do
+		[[ -n ${name} ]] && is_complete["${name}"]=1
+	done <<<"${complete}"
+
 	while IFS=$'\t' read -r type name; do
 		[[ ${type} == d ]] || continue
-		repo_file_exists "snapshots/${name}/manifest.env" && continue
+		[[ -n ${is_complete[${name}]:-} ]] && continue
 		# La suppression d'un snapshot complet dure : sans indicateur, le
 		# terminal paraît figé. Dire après, pas avant : le message décrit ce
 		# qui a eu lieu.
@@ -65,6 +77,28 @@ snap_clean_incomplete() {
 }
 
 
+# snap_order_newest_first — identifiants du plus récent au plus ancien, sur
+# l'instant UTC du manifeste.
+#
+# Le tri lexicographique des identifiants dépend de l'offset local qu'ils
+# portent : au retour à l'heure d'hiver, « 02-30-00+0200 » précède
+# « 02-30-00+0100 » dans l'ordre du texte alors qu'il lui est ANTÉRIEUR. Une fois
+# par an, la rétention supprimait donc le vrai dernier snapshot et « latest »
+# désignait l'avant-dernier. Un manifeste sans STARTED_UTC (snapshot ancien)
+# retombe sur son identifiant : moins juste, jamais faux d'un cran de plus.
+snap_order_newest_first() {
+	local id utc
+	local -a pairs=()
+	while IFS= read -r id; do
+		[[ -n ${id} ]] || continue
+		utc=$(snap_manifest_get "${id}" STARTED_UTC 2>/dev/null) || utc=""
+		[[ -n ${utc} ]] || utc=${id}
+		pairs+=("${utc}"$'\t'"${id}")
+	done < <(snap_list)
+	((${#pairs[@]})) || return 0
+	printf '%s\n' "${pairs[@]}" | sort -r -k1,1 | cut -f2-
+}
+
 snap_latest() {
 	local v
 	if v=$(repo_get_latest); then
@@ -72,10 +106,10 @@ snap_latest() {
 		return 0
 	fi
 	# Pas de lien exploitable (transport ssh, ou lien absent/cassé) : le dernier
-	# snapshot valide EST le dernier. Les identifiants commencent par l'horodatage,
-	# donc le tri lexicographique est chronologique.
+	# snapshot valide est le premier de l'ordre UTC (voir snap_order_newest_first :
+	# l'identifiant seul n'est pas chronologique au changement d'heure).
 	local last
-	last=$(snap_list | tail -n 1)
+	last=$(snap_order_newest_first | head -n 1)
 	[[ -n ${last} ]] || return 1
 	printf '%s\n' "${last}"
 }
@@ -346,8 +380,16 @@ snap_is_healthy() {
 # sains (success, success_warnings) sont pris en compte.
 snap_keep_set() {
 	local -i keep_last=${1:-3} keep_daily=${2:-7} keep_weekly=${3:-4} keep_monthly=${4:-6}
+	# 5e argument : fichier de la liste ordonnée. prune le calcule UNE fois et le
+	# passe aux deux fonctions — deux listings successifs laissaient un snapshot
+	# qui finissait entre les deux passer de « à garder » à « à supprimer ».
+	local listfile=${5:-}
 	local -a all=()
-	mapfile -t all < <(snap_list | sort -r)
+	if [[ -n ${listfile} ]]; then
+		mapfile -t all <"${listfile}"
+	else
+		mapfile -t all < <(snap_order_newest_first)
+	fi
 	local -a healthy=()
 	local id
 	for id in "${all[@]}"; do
@@ -397,10 +439,16 @@ snap_keep_set() {
 # Snapshots à supprimer : tous ceux qui ne sont pas dans le plan de rétention.
 snap_prune_plan() {
 	local -i keep_last=${1:-3} keep_daily=${2:-7} keep_weekly=${3:-4} keep_monthly=${4:-6}
-	local -a keep=()
-	mapfile -t keep < <(snap_keep_set "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}")
+	local listfile=${5:-}
+	local -a keep=() all=()
+	mapfile -t keep < <(snap_keep_set "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}" "${listfile}")
+	if [[ -n ${listfile} ]]; then
+		mapfile -t all <"${listfile}"
+	else
+		mapfile -t all < <(snap_order_newest_first)
+	fi
 	local id
-	while IFS= read -r id; do
+	for id in "${all[@]}"; do
 		in_array "${id}" "${keep[@]}" || printf '%s\n' "${id}"
-	done < <(snap_list)
+	done
 }

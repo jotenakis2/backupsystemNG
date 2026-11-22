@@ -338,8 +338,16 @@ layout_mount() {
 	for ((i = 0; i < n; i++)); do
 		[[ -n ${_LAYOUT_DEVS[i]} ]] || continue
 		# Profondeur = nombre de « / » : « /boot » avant « /boot/efi ».
+		# La RACINE passe avant tout, avec une clé propre : « / » et « /boot »
+		# comptent un seul « / », et à égalité l'ordre de l'fstab décidait — un
+		# /boot monté d'abord était alors recouvert par la racine, puis démonté
+		# vide. Les données allaient dans le mauvais système de fichiers.
 		slashes=${_LAYOUT_MPS[i]//[!\/]/}
-		order+=("${#slashes}"$'\t'"${i}")
+		if [[ ${_LAYOUT_MPS[i]} == "/" ]]; then
+			order+=("0"$'\t'"${i}")
+		else
+			order+=("$(( ${#slashes} + 1 ))"$'\t'"${i}")
+		fi
 	done
 
 	local idx mp dev fs dest busy sub opt_args sub_seen=""
@@ -354,7 +362,10 @@ layout_mount() {
 		# compression, le noatime ou le ssd appartiennent au système restauré,
 		# pas à la restauration.
 		opt_args=()
-		[[ -n ${sub} ]] && opt_args=(-o "${sub}")
+		# _layout_subvol rend la VALEUR (« /@ ») : l'option de montage est
+		# « subvol=/@ », pas le chemin nu. « mount -o /@ » échoue, et le cas 52 ne
+		# le voyait pas puisqu'il n'inspectait que le texte du --dry-run.
+		[[ -n ${sub} ]] && opt_args=(-o "subvol=${sub}")
 
 		if [[ -n ${sub} ]]; then
 			case ${sub_seen} in
@@ -376,8 +387,27 @@ layout_mount() {
 
 		dest="${target%/}${mp}"
 		mkdir -p -- "${dest}" || return 1
+		# Une cible non vide peut contenir « boot -> /boot » : écrire au travers
+		# écrirait dans le vrai /boot de la machine, et setcap sur ses binaires.
+		# Un lien symbolique DANS la cible détourne l'écriture : une cible non vide
+		# contenant « boot -> /boot » ferait écrire dans le vrai /boot de la machine.
+		# On inspecte chaque composant du chemin, pas le résultat : readlink -m
+		# résout les liens des deux côtés et rendrait la comparaison toujours égale.
+		local probe comp
+		probe=$(readlink -m -- "${target}") || return 1
+		local rel=${mp#/}
+		local IFS=/
+		for comp in ${rel}; do
+			probe="${probe%/}/${comp}"
+			if [[ -L ${probe} ]]; then
+				log_error "${mp}: ${probe} is a symbolic link — refusing to write through it (symlink in the restore target)"
+				unset IFS
+				return 1
+			fi
+		done
+		unset IFS
 		if ((${OPT_DRY_RUN:-0} != 0)); then
-			ui_dry "mounting ${dev}${sub:+ (${sub})} on ${dest} (${fs})"
+			ui_dry "mounting ${dev}${sub:+ (subvol=${sub})} on ${dest} (${fs})"
 		elif mount -t "${fs}" "${opt_args[@]}" -- "${dev}" "${dest}" 2>/dev/null; then
 			_LAYOUT_MOUNTS+=("${dest}")
 			log_info "mounted ${dev}${sub:+ (${sub})} on ${dest}"
