@@ -73,8 +73,12 @@ assert_eq "4" "${RC}" "restore sans --part sur un id des deux arbres => 4"
 assert_contains "--part" "${OUTPUT}" "le refus dit d'ajouter --part"
 assert_contains "both trees" "${OUTPUT}" "le refus nomme les deux arbres"
 
+# verify, lui, ne modifie rien : sans --part il vérifie LES DEUX arbres, et le
+# dit. Restaurer, en revanche, doit choisir — c'est là que l'ambiguïté coûte.
 run_capture bsng verify --snapshot "${id_sys}" --health
-assert_eq "4" "${RC}" "verify sans --part : même règle"
+assert_eq "0" "${RC}" "verify sans --part vérifie les deux arbres"
+assert_contains "family: system" "${OUTPUT}" "l'arbre système est vérifié"
+assert_contains "family: data" "${OUTPUT}" "l'arbre data est vérifié"
 
 # --part all, lui, restaure les deux arbres (et lui seul lève l'ambiguïté).
 run_capture bsng restore --snapshot "${id_sys}" --part all --mkdir --dry-run

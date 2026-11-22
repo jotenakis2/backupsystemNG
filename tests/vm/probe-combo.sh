@@ -8,7 +8,8 @@ run() { local n=$1; shift; "$@" >/tmp/x 2>&1; local rc=$?; mark "${n}_RC=${rc}";
 mark "COMBO_START"
 mkdir -p "$DEST"
 run init "$BS" init --destination "$DEST" --transport local --yes
-run set_paths "$BS" config set DATA_PATHS "/etc"
+run set_paths "$BS" config set DATA_ROOT /srv
+run set_paths2 "$BS" config set DATA_PATHS "."
 run set_free "$BS" config set MIN_FREE 200M
 run backup_combo "$BS" backup --only system,data --yes
 

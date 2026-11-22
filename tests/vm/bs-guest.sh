@@ -85,7 +85,8 @@ run init_again "$BS" init --destination "$DEST" --transport local --yes
 # 4. configuration
 run conf_path "$BS" config path
 run conf_check "$BS" config check
-run conf_set_paths "$BS" config set DATA_PATHS "/etc /usr/local"
+run conf_set_paths "$BS" config set DATA_ROOT /srv
+run conf_paths "$BS" config set DATA_PATHS "."
 run conf_set_free "$BS" config set MIN_FREE 500M
 run conf_get "$BS" config get DATA_PATHS
 printf 'MARKER:CONF_GET_RAW=%s\n' "$("$BS" config get DATA_PATHS 2>&1 | head -1)" > /dev/console

@@ -123,7 +123,7 @@ Add `SSH_PATH` if the server does not see the same path as the local mount (see
 | `restore` | restores a snapshot, a part or a path |
 | `list` | snapshots, parts, files (`--json`) |
 | `prune` | applies the retention policy |
-| `verify` | checks snapshot integrity (structure, checksums, sample) |
+| `verify` | checks snapshot integrity (structure, checksums, sample) — **both** trees unless `--part` is given |
 | `archive` | `tar.zst` + `.sha256` of a snapshot |
 | `push` | uploads the archive to an rclone remote |
 | `delete` | deletes backups, logs, restore or configuration |

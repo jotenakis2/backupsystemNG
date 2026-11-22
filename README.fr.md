@@ -131,7 +131,7 @@ Ajouter `SSH_PATH` si le serveur ne voit pas le même chemin que le montage loca
 | `restore` | restaure un snapshot, une partie ou un chemin |
 | `list` | snapshots, parties, fichiers (`--json`) |
 | `prune` | applique la politique de rétention |
-| `verify` | contrôle l'intégrité d'un snapshot (structure, empreintes, échantillon) |
+| `verify` | contrôle l'intégrité d'un snapshot (structure, empreintes, échantillon) ; les **deux** arbres, sauf `--part` |
 | `archive` | `tar.zst` + `.sha256` d'un snapshot |
 | `push` | envoie l'archive vers un remote rclone |
 | `delete` | supprime sauvegardes, logs, restauration ou configuration |

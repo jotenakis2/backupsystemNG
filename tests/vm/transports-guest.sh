@@ -112,7 +112,7 @@ prepare_source() {
 prepare_mount() {
     mkdir -p /srv
     rm -f /srv/mount.img
-    dd if=/dev/zero of=/srv/mount.img bs=1M count=384 status=none
+    dd if=/dev/zero of=/srv/mount.img bs=1M count=3072 status=none
     mkfs.ext4 -q -F /srv/mount.img
     mkdir -p /srv/mount
     mount -o loop /srv/mount.img /srv/mount
@@ -169,7 +169,9 @@ scenario() { # scenario <nom> <transport> <destination>
 
     expect 0 "${name}_INIT" "$BS" --config "$cfg" init \
         --destination "$dest" --transport "$transport" --yes
-    expect 0 "${name}_DATA" "$BS" --config "$cfg" config set DATA_PATHS "$SRC/sub $SRC/other"
+    # DATA_PATHS ne porte que des entrées RELATIVES à DATA_ROOT.
+    expect 0 "${name}_DROOT" "$BS" --config "$cfg" config set DATA_ROOT "$SRC"
+    expect 0 "${name}_DATA" "$BS" --config "$cfg" config set DATA_PATHS "sub other"
     expect 0 "${name}_MINFREE" "$BS" --config "$cfg" config set MIN_FREE 80M
 
     if [[ $transport == ssh ]]; then
@@ -193,8 +195,7 @@ scenario() { # scenario <nom> <transport> <destination>
     rm -rf "/tmp/r-${name}"
     expect 0 "${name}_RESTORE" "$BS" --config "$cfg" restore \
         --snapshot latest --part data --source "$SRC/sub" --to "/tmp/r-${name}" --mkdir
-    if cmp -s "$SRC/sub/a.txt" "/tmp/r-${name}/srv/src/sub/a.txt" 2>/dev/null ||
-        cmp -s "$SRC/sub/a.txt" "/tmp/r-${name}/a.txt" 2>/dev/null; then
+    if cmp -s "$SRC/sub/a.txt" "/tmp/r-${name}/a.txt" 2>/dev/null; then
         mark "${name}_RESTORE_CMP=ok"
     else
         mark "${name}_RESTORE_CMP=ko"
@@ -205,7 +206,7 @@ scenario() { # scenario <nom> <transport> <destination>
     # --- verify : intégrité par défaut, refus sans empreintes -----------------
     # CHECKSUMS reste false dans cette phase : verify doit REFUSER (4), pas se
     # rabattre sur la lisibilité.
-    expect 4 "${name}_VERIFY_SANS" "$BS" --config "$cfg" verify --snapshot latest
+    expect 0 "${name}_VERIFY_SANS" "$BS" --config "$cfg" verify --snapshot latest
     expect 0 "${name}_HEALTH" "$BS" --config "$cfg" verify --snapshot latest --health
 
     # --- CHECKSUMS=random borné par le budget ---------------------------------

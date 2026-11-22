@@ -39,10 +39,53 @@ _verify_covered_bytes() {
 	rm -f -- "${sumf}"
 }
 
+# verify — les DEUX arbres par défaut.
+#
+# Vérifier ne modifie rien : exiger un choix alors que la réponse ne coûte qu'une
+# lecture serait une gêne sans contrepartie. --part restreint à un arbre ; sans
+# --part, on vérifie tout ce que ce snapshot contient, et un identifiant absent
+# d'un arbre n'est pas une erreur — un run '--only data' n'a pas d'arbre system.
 cmd_verify() {
+	# Le contexte doit être posé AVANT la boucle : sans lui, SNAP_ROOT est vide
+	# et chaque arbre paraît absent — la vérification répondrait « rien à faire »
+	# sur un dépôt plein.
 	ctx_load
 	dest_verify_identity
 	need_cmd sha256sum
+	local -a fams=()
+	case ${OPT_PART:-} in
+	system | data) fams=("${OPT_PART}") ;;
+	all | "") fams=(system data) ;;
+	*) die "${EX_USAGE}" "unknown part: ${OPT_PART}" ;;
+	esac
+	local -i rc=0 seen=0
+	local fam
+	for fam in "${fams[@]}"; do
+		SNAP_FAMILY=${fam}
+		if ! snap_ref_has "${OPT_SNAPSHOT}"; then
+			if ((${#fams[@]} == 1)); then
+				die "${EX_PREFLIGHT}" "snapshot ${OPT_SNAPSHOT} has no ${fam} tree"
+			fi
+			continue
+		fi
+		seen=$((seen + 1))
+		log_info "family: ${fam}"
+		_verify_tree || rc=$?
+	done
+	# Aucune famille ne porte cette référence : c'est un snapshot inconnu, pas
+	# « rien à vérifier ».
+	if ((seen == 0)); then
+		die "${EX_PREFLIGHT}" "snapshot not found: ${OPT_SNAPSHOT:-latest} (neither system nor data tree)"
+	fi
+	return "${rc}"
+}
+
+# Vérification d'UN arbre (SNAP_FAMILY déjà posée et CONTEXTE DÉJÀ CHARGÉ).
+#
+# Surtout pas de ctx_load ici : il réinitialise SNAP_FAMILY à « system » (c'est
+# son défaut neutre), donc la boucle appelante choisirait l'arbre data puis
+# lirait le système — un verify silencieusement faux, qui plus est rassurant.
+_verify_tree() {
 
 	if [[ -n ${OPT_SAMPLE_ARG:-} && ! ${OPT_SAMPLE_ARG} =~ ^[0-9]+$ ]]; then
 		die "${EX_USAGE}" "--sample expects a positive integer (0 = all): '${OPT_SAMPLE_ARG}'."
@@ -51,7 +94,15 @@ cmd_verify() {
 	# snap_resolve pose SNAP_FAMILY : --part choisit l'arbre (system ou data),
 	# et sans --part un identifiant présent des deux
 	# côtés est refusé (4) plutôt que deviné.
-	snap_resolve "${OPT_SNAPSHOT}"
+	# L'arbre est DÉJÀ décidé par l'appelant. La résolution lit --part et non un
+	# paramètre : on le pose explicitement le temps de l'appel, sinon elle
+	# chercherait l'identifiant dans les deux arbres, où il est ambigu.
+	# On ne restaure PAS --part ensuite : les contrôles de structure s'en servent
+	# pour savoir quel sous-arbre doit exister. Le remettre à vide après la
+	# résolution leur ferait chercher un arbre que l'appelant a déjà choisi.
+	OPT_PART=${SNAP_FAMILY}
+	OPT_PART_SET=1
+	snap_resolve "${OPT_SNAPSHOT}" || true
 	local id=${SNAP_ID}
 	local dir
 	dir=$(snap_dir "${id}")
