@@ -322,6 +322,23 @@ montage.
   sur stdout.
 - `UMASK=0077` par défaut : les sauvegardes peuvent contenir des secrets.
 
+## Restauration en deux temps : le système, puis les données
+
+Une restauration complète tient en deux commandes, et c'est volontaire : on
+restaure le **système** (il exclut `/home` par construction), on vérifie qu'il
+démarre, puis on repose les **données**.
+
+```bash
+backupsystem restore --snapshot latest --part system --to /mnt/restore-root --mkdir
+backupsystem restore --snapshot latest --part data   --to /mnt/restore-root
+```
+
+La seconde commande reconnaît une racine système restaurée à la présence de son
+`etc/` et de son `usr/` : les données reprennent alors leur **chemin absolu**
+dans cette racine (`…/restore-root/home/alice/…`), et le répertoire est créé au
+besoin. Sur une cible qui ne porte pas de système, `--to` reste littéral :
+l'arbre est posé à l'endroit demandé.
+
 ## Recouvrement des sources : le code l'exclut, pas vous
 
 La partie system exclut **toujours** `/home` en entier et chaque entrée de

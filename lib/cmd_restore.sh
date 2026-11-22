@@ -661,6 +661,23 @@ cmd_restore() {
 					fi
 					if [[ -n ${OPT_TO:-} ]]; then
 						dest=${OPT_TO}
+						# « --to » sur une racine système DÉJÀ RESTAURÉE : les données
+						# reprennent leur chemin absolu dans cette racine. Les poser à plat
+						# donnerait un système où /home/user1 n'existe pas — c'est-à-dire
+						# une restauration qui a l'air complète et ne l'est pas.
+						if [[ -d ${dest}/etc && -d ${dest}/usr ]]; then
+							dest="${dest%/}${RESTORE_DATA_ROOT}"
+							[[ ${rel} == "." ]] || dest="${dest}/${rel}"
+							log_info "target holds a restored system: data laid under ${dest}"
+							# Le système restauré n'a PAS de /home : par construction, la
+							# partie system l'exclut. Exiger --mkdir pour un répertoire que
+							# l'outil vient lui-même de rendre nécessaire serait absurde.
+							if ((${OPT_DRY_RUN:-0} != 0)); then
+								ui_dry "creating the data directory ${dest}"
+							else
+								mkdir -p -- "${dest}"
+							fi
+						fi
 					elif [[ ${OPT_PART} == "all" ]]; then
 						# Restauration COMPLÈTE : on construit une image ailleurs, et
 						# la racine de données du snapshot est celle de la machine

@@ -482,6 +482,22 @@ data_root_path() {
 	printf '%s\n' "${root%/}"
 }
 
+# La racine telle qu'elle a du SENS à l'intérieur d'une machine : c'est elle
+# qu'on écrit dans meta/root.conf et qu'on réutilise pour replacer les données
+# dans un système restauré. En production, c'est DATA_ROOT. Le harnais de test
+# sauvegarde un faux home (un répertoire temporaire) qui n'a aucun sens dans une
+# image restaurée : BSNG_DATA_ROOT_AS lui permet de déclarer la racine logique,
+# comme BSNG_SYSTEM_SOURCE le fait pour /. Réservé à BSNG_TESTING=1.
+data_root_recorded() {
+	local root
+	if [[ ${BSNG_TESTING:-0} == 1 && -n ${BSNG_DATA_ROOT_AS:-} ]]; then
+		root=${BSNG_DATA_ROOT_AS}
+	else
+		root=$(data_root_path)
+	fi
+	printf '%s\n' "${root%/}"
+}
+
 # Écriture canonique d'une entrée : le préfixe « ./ » et les « / » de fin sont
 # FACULTATIFS. « mbanjieu », « ./mbanjieu » et « mbanjieu/ » désignent le même
 # chemin, et « . » seul désigne la racine. Aucune forme n'est exigée, aucune

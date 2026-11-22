@@ -1505,7 +1505,7 @@ backup_meta_data() {
 	# d'où viennent ses arbres — deviner /home serait faux dès le premier
 	# DATA_ROOT=/srv.
 	{
-		printf 'DATA_ROOT=%s\n' "$(data_root_path)"
+		printf 'DATA_ROOT=%s\n' "$(data_root_recorded)"
 		printf 'DATA_PATHS=%s\n' "${CFG[DATA_PATHS]:-}"
 	} >"${stage}/root.conf"
 	repo_put_tree "${stage}" "$(snap_rel "${id}")/meta" || {

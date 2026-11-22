@@ -78,6 +78,13 @@ hors `/home` en sort donc aussi, et rien n'est copié deux fois.
   système ni la famille data ne couvrent sont nommés, une ligne par compte,
   jamais fatal ; `--only system` nomme `/home` et chaque entrée d'un bloc.
 
+### Restauration en deux temps
+
+`restore --part data --to DIR` reconnaît une racine système restaurée (elle porte
+`etc/` et `usr/`) et rend aux données leur chemin absolu dans cette racine ; le
+répertoire est créé au besoin, puisque le système restauré n'a pas de `/home` par
+construction. Sur une cible sans système, `--to` reste littéral.
+
 ### Migration
 
 Les snapshots d'une génération antérieure sont refusés à l'ouverture (restaurer,

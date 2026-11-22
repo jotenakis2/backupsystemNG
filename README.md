@@ -303,6 +303,22 @@ NFS/CIFS, exFAT), the comparison uses the device and the mount point.
 - Errors go to **stderr**; machine output (`--json`) stays pure on stdout.
 - `UMASK=0077` by default: backups may contain secrets.
 
+## Restoring in two steps: the system, then the data
+
+A complete restore is two commands on purpose: restore the **system** it excludes
+`/home` by construction — check that it boots, then put the **data** back.
+
+```bash
+backupsystem restore --snapshot latest --part system --to /mnt/restore-root --mkdir
+backupsystem restore --snapshot latest --part data   --to /mnt/restore-root
+```
+
+The second command recognises a restored system root by its `etc/` and `usr/`:
+the data then takes its **absolute path** back inside that root
+(`…/restore-root/home/alice/…`), and the directory is created when needed. On a
+target that does not hold a system, `--to` stays literal: the tree lands where
+you asked.
+
 ## Source overlap: code excludes it, not you
 
 The system part **always** excludes `/home` entirely and every `DATA_PATHS`
