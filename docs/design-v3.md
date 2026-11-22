@@ -106,6 +106,7 @@ New:
 | `KEEP_DATA_DAILY` | `"7"` | |
 | `KEEP_DATA_WEEKLY` | `"4"` | |
 | `KEEP_DATA_MONTHLY` | `"6"` | |
+| `HOST_LABEL` | short hostname (`hostname -s`) | repository directory name under `<destination>/` |
 | `WARN_UNCOVERED_HOME` | `"true"` | name accounts saved by nobody |
 | `SCHEDULE_SYSTEM_CALENDAR` | `"Sun *-*-* 03:00:00"` | weekly |
 | `SCHEDULE_DATA_CALENDAR` | `"*-*-* 02:00:00"` | daily, one hour before |
@@ -118,10 +119,29 @@ Unchanged: `DESTINATION`, `DEST_TRANSPORT`, `SSH_HOST`, `SSH_RSYNC_PATH`,
 `CAP_ROOTS`, `NICENESS`, `IONICE_ARGS`, `ARCHIVE_DIR`, `RCLONE_REMOTE`,
 `SELINUX_RELABEL`, `EMAIL`, `MAIL_COMMAND`, `UMASK`, `UI_TAG_STYLE`, `LOG_GROUP`.
 
-Host: `hostname -s`, not configurable. `HOST_LABEL` was considered and dropped —
-renaming a machine is a single `mv <dest>/<old> <dest>/<new>`. The lock keeps
-using the real hostname for liveness ("holder on THIS machine, pid gone"), never
-a label; mixing the two would let a live lock from another machine look dead.
+### Host label
+
+Default: the short hostname (`hostname -s`). It names the repository directory
+`<destination>/<HOST_LABEL>/` and nothing else.
+
+It must be configurable, because one machine can need **two configurations** —
+for instance `DATA_ROOT=/home` and `DATA_ROOT=/srv` — and without a distinct
+label both would write into the same repository. Validation: a single path
+component (`[A-Za-z0-9._-]{1,64}`, no `/`, no space, not `.` or `..`).
+
+The label is part of the destination identity recorded at `init`
+(`identity.json`), together with `DATA_ROOT`. Changing either after init is
+refused by `config set` — a repository is bound to one (label, data root) pair.
+Renaming deliberately means `mv <dest>/<old> <dest>/<new>` and `init --reinit`,
+or a new repository.
+
+The lock keeps using the **real hostname** for liveness ("holder on THIS machine,
+pid gone"), never the label: mixing the two would let a live lock from another
+machine look dead, and open the door to two writers.
+
+Second configuration recipe (no new mechanism): `HOST_LABEL="<host>-srv"`,
+`DATA_ROOT="/srv"`, `DATA_PATHS="."`, and `BACKUP_SYSTEM=false` so the system is
+not copied twice on the same disk.
 
 ## 5. Behaviour changes
 
@@ -183,3 +203,5 @@ on the guest harness updated to the new vocabulary at step 3 and step 7.
   owner deletes them.
 - Named data sets (`--set browsers`): the default list lives in
   `exclude-data.txt` and `DATA_PATHS`.
+- Two data roots in one snapshot: one configuration per root, distinguished by
+  `HOST_LABEL`, with `BACKUP_SYSTEM=false` on the secondary one.
