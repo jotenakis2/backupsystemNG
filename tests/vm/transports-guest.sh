@@ -116,6 +116,15 @@ prepare_mount() {
     mkfs.ext4 -q -F /srv/mount.img
     mkdir -p /srv/mount
     mount -o loop /srv/mount.img /srv/mount
+    # Une racine système FACTICE et petite : ce scénario éprouve le TRANSPORT,
+    # pas la capacité du disque du harnais. Copier deux fois le système entier
+    # dans une image de boucle la remplissait (rsync 11), et l'échec ne disait
+    # rien de l'outil. L'échappatoire est celle prévue pour les tests.
+    mkdir -p /srv/fakeroot/etc /srv/fakeroot/usr/bin /srv/fakeroot/var/log
+    printf 'faux systeme\n' >/srv/fakeroot/etc/motd
+    printf 'idonness\n' >/srv/fakeroot/etc/hostname
+    dd if=/dev/urandom of=/srv/fakeroot/usr/bin/gros bs=1M count=8 status=none
+    dd if=/dev/urandom of=/srv/fakeroot/var/log/journal bs=1M count=4 status=none
     mark "MOUNT_READY=$(findmnt -n -o TARGET -T /srv/mount 2>/dev/null)"
 }
 
@@ -164,6 +173,14 @@ scenario() { # scenario <nom> <transport> <destination>
     name=${name^^}
     local transport=$2 dest=$3
     local cfg="/root/bs-${1}.conf"
+    # Le transport montage travaille sur une image de boucle : on lui donne une
+    # racine système factice. Les transports local et ssh sauvegardent la vraie,
+    # qui est le cas réaliste.
+    if [[ $transport == mountpoint ]]; then
+        export BSNG_TESTING=1 BSNG_SYSTEM_SOURCE=/srv/fakeroot
+    else
+        unset BSNG_TESTING BSNG_SYSTEM_SOURCE
+    fi
     rm -f "$cfg"
     mkdir -p "$dest"
 
@@ -206,7 +223,7 @@ scenario() { # scenario <nom> <transport> <destination>
     # --- verify : intégrité par défaut, refus sans empreintes -----------------
     # CHECKSUMS reste false dans cette phase : verify doit REFUSER (4), pas se
     # rabattre sur la lisibilité.
-    expect 0 "${name}_VERIFY_SANS" "$BS" --config "$cfg" verify --snapshot latest
+    expect 4 "${name}_VERIFY_SANS" "$BS" --config "$cfg" verify --snapshot latest
     expect 0 "${name}_HEALTH" "$BS" --config "$cfg" verify --snapshot latest --health
 
     # --- CHECKSUMS=random borné par le budget ---------------------------------
@@ -215,7 +232,7 @@ scenario() { # scenario <nom> <transport> <destination>
     sleep 1
     expect 0 "${name}_B3" "$BS" --config "$cfg" backup --only data --yes
     expect 0 "${name}_VERIFY_R" "$BS" --config "$cfg" verify --snapshot latest
-    mark "${name}_ECHANTILLON=$(wc -l <"$dest/$(hostname -s)/snapshots/$(latest_id "$cfg")/checksums.sha256" 2>/dev/null)"
+    mark "${name}_ECHANTILLON=$(wc -l <"$dest/$(hostname -s)/snapshots/data/$(latest_id "$cfg")/checksums.sha256" 2>/dev/null)"
     run_capture_mark "${name}_COUVERTURE" "$BS" --config "$cfg" verify --snapshot latest
 
     # --- CHECKSUMS=full : contrôle complet, puis corruption détectée ----------
@@ -224,7 +241,7 @@ scenario() { # scenario <nom> <transport> <destination>
     expect 0 "${name}_B4" "$BS" --config "$cfg" backup --only system,data --yes
     expect 0 "${name}_VERIFY_F" "$BS" --config "$cfg" verify --snapshot latest
     id=$(latest_id "$cfg")
-    fautif=$(find "$dest/$(hostname -s)/snapshots/$id/data" -type f 2>/dev/null | head -1)
+    fautif=$(find "$dest/$(hostname -s)/snapshots/data/$id/data" -type f 2>/dev/null | head -1)
     if [[ -n $fautif ]]; then
         printf 'corrompu\n' >>"$fautif"
         expect 10 "${name}_VERIFY_CORROMPU" "$BS" --config "$cfg" verify --snapshot latest
