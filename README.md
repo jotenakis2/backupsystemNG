@@ -631,8 +631,10 @@ remonter : elles sont écartées et la restauration ne les touche pas.
 |---|---|
 | dossier vide, partitions d'origine présentes | `auto` propose de les monter ; `smart` l'exige |
 | racine **btrfs** avec sous-volumes | la racine est montée elle aussi (`subvol=@`), les options viennent du montage réel (`meta/mounts.txt`), pas de l'`fstab` |
-| partition **recréée** (UUID neuf) | reconnue par le type et une taille à ±5 % (`meta/disks-size.txt`) ; l'`fstab` de la destination est réécrit, l'original gardé en `fstab.avant-restauration` |
-| deux partitions de même type et taille | refus : l'outil ne devine pas laquelle est la bonne |
+| partition **recréée** (UUID neuf) | reconnue par le type et la **capacité** : les données du snapshot doivent tenir, pas la taille de la partition d'origine ; l'`fstab` de la destination est réécrit, l'original gardé en `fstab.avant-restauration` |
+| planchers de taille | `/boot` : 2 Gio quel que soit le contenu (noyaux à venir) ; ESP sur `/boot/efi` : 250 Mio ; un ESP monté sur `/boot` retombe donc sur 2 Gio. Les distributions diffèrent — `/boot`+`/boot/efi`, ESP seule, ou `/boot` seule : c'est l'`fstab` qui décide, rien n'est supposé |
+| chemin `/dev/…` explicite et absent | pas de substitution : il est refusé (conteneur LUKS/LVM à ouvrir, ou `--layout-map`) |
+| plusieurs partitions assez grandes | refus, avec la liste : l'outil ne devine pas. `--layout-map '/boot=/dev/sdb1'` tranche |
 | conteneur **LUKS/LVM fermé** (`/dev/mapper/…` absent) | refus nommant le remède (`cryptsetup open`, `vgchange -ay`) |
 | restauration **en place** (`--to / --in-place`) | rien à monter : la disposition est déjà celle du système en cours |
 | `--part specific` ou `--part meta` | pas de disposition : ce ne sont pas des systèmes |

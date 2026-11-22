@@ -593,8 +593,10 @@ are skipped.
 |---|---|
 | empty directory, original partitions present | `auto` offers to mount them; `smart` requires it |
 | **btrfs** root with subvolumes | the root is mounted too (`subvol=@`); options come from the real mount (`meta/mounts.txt`), not from `fstab` |
-| **recreated** partition (new UUID) | matched by filesystem type and size within ±5 % (`meta/disks-size.txt`); the destination's `fstab` is rewritten, the original kept as `fstab.avant-restauration` |
-| two partitions of the same type and size | refused: the tool does not guess which one is right |
+| **recreated** partition (new UUID) | matched by filesystem type and **capacity**: the snapshot's data must fit, not the original partition size; the destination's `fstab` is rewritten, the original kept as `fstab.avant-restauration` |
+| size floors | `/boot`: 2 GiB whatever it currently holds (future kernels); ESP on `/boot/efi`: 250 MiB; an ESP mounted on `/boot` therefore falls back to 2 GiB. Distributions differ — `/boot`+`/boot/efi`, ESP alone, or `/boot` alone: `fstab` decides, nothing is assumed |
+| explicit `/dev/…` path missing | no substitution: refused (LUKS/LVM container to open, or `--layout-map`) |
+| several partitions big enough | refused, with the list: the tool does not guess. `--layout-map '/boot=/dev/sdb1'` decides |
 | **closed LUKS/LVM container** (`/dev/mapper/…` missing) | refused, naming the remedy (`cryptsetup open`, `vgchange -ay`) |
 | **in-place** restore (`--to / --in-place`) | nothing to mount: the layout is already the running system's |
 | `--part specific` or `--part meta` | no layout: these are not systems |

@@ -15,11 +15,12 @@
 #                        subvol= pour btrfs) : l'fstab dit l'intention, findmnt
 #                        dit la réalité, et les deux divergent ;
 #   meta/fstab.txt       ce qui était PRÉVU ;
-#   meta/disks-size.txt  la taille de chaque partition, par point de montage :
-#                        elle seule permet de reconnaître une partition recréée.
+#   meta/disks-size.txt  la taille de chaque partition d'origine — informative :
+#                        ce n'est PAS elle qui décide, mais le volume de données.
 #
 # Une partition recréée (UUID neuf) n'est acceptée qu'à deux conditions : même
-# type de système de fichiers, et taille comparable. L'fstab de la destination
+# type de système de fichiers, et assez de place pour les DONNÉES à écrire (pas
+# pour la taille qu'avait la partition d'origine). L'fstab de la destination
 # est alors réécrit — sinon le système restauré ne redémarrerait pas — et
 # l'original est conservé.
 #
@@ -37,14 +38,27 @@ _LAYOUT_FSS=()
 _LAYOUT_DEVS=()
 _LAYOUT_OPTS=()
 _LAYOUT_STATES=()
-_LAYOUT_TABLE=""
 _LAYOUT_MOUNTS_TXT=""
 
-# Tolérance de taille pour reconnaître une partition remplacée : 5 % (plancher
-# 64 Mio). Une réinstallation à l'identique retombe dans la marge ; une
-# partition de 40 Gio à la place d'une de 900 Gio n'y tombe pas.
-LAYOUT_SIZE_TOL=${LAYOUT_SIZE_TOL:-5}
-LAYOUT_SIZE_FLOOR_MB=${LAYOUT_SIZE_FLOOR_MB:-64}
+# Ce qui compte n'est PAS la taille de la partition d'origine mais le VOLUME DE
+# DONNÉES à écrire : restaurer une racine de 100 Gio qui ne contient que 10 Gio
+# dans une partition neuve de 20 Gio est parfaitement légitime. Une partition
+# candidate doit donc simplement avoir la place, avec une marge.
+LAYOUT_HEADROOM_PCT=${LAYOUT_HEADROOM_PCT:-10}
+LAYOUT_MIN_HEADROOM_MB=${LAYOUT_MIN_HEADROOM_MB:-64}
+# Planchers par point de montage. Le contenu réel est trompeur : un /boot de
+# 30 Mio peut recevoir trois noyaux au premier mkinitcpio venu, et un ESP doit
+# absorber un chargeur complet. Les distributions diffèrent d'ailleurs : /boot
+# et /boot/efi séparés, ESP seule, ou /boot seule — on ne suppose rien, on
+# applique le plancher du point tel que l'fstab le nomme. Un ESP monté sur /boot
+# retombe donc sur le plancher de /boot, ce qui est voulu.
+LAYOUT_MIN_BOOT_MB=${LAYOUT_MIN_BOOT_MB:-2048}
+LAYOUT_MIN_ESP_MB=${LAYOUT_MIN_ESP_MB:-250}
+# Type de l'ESP : FAT sous ses variantes.
+LAYOUT_ESP_FSTYPES="vfat fat msdos fat32 exfat"
+# Correspondance explicite point→périphérique (--layout-map), qui tranche
+# toujours : « /boot=/dev/sdb1,/home=/dev/sdc1 ».
+declare -gA _LAYOUT_MAP=()
 
 # _layout_real POINT — ligne de meta/mounts.txt pour ce point de montage.
 _layout_real() {
@@ -118,27 +132,62 @@ layout_device() {
 	printf '%s\n' "${dev:-}"
 }
 
-# layout_recorded_size POINT — taille en octets relevée à la sauvegarde.
-layout_recorded_size() {
+# layout_needed_bytes POINT — volume de données à écrire pour ce point de
+# montage : la taille du sous-arbre correspondant DANS le snapshot. C'est cette
+# valeur qui décide si une partition candidate est assez grande, pas la taille
+# que la partition d'origine avait.
+layout_needed_bytes() {
 	local mp=$1
-	[[ -r ${_LAYOUT_TABLE} ]] || return 0
-	awk -v want="${mp}" '$5 == want { print $3; exit }' "${_LAYOUT_TABLE}"
+	[[ -n ${_LAYOUT_SNAPSHOT:-} ]] || return 0
+	case ${mp} in
+	/) dest_size_bytes "$(repo_rel "${_LAYOUT_SNAPSHOT}")" ;;
+	*) dest_size_bytes "$(repo_rel "${_LAYOUT_SNAPSHOT}${mp}")" ;;
+	esac
 }
 
-# layout_candidates FS SIZE — périphériques de même type, taille comparable,
-# actuellement non montés (un périphérique monté appartient au système en cours).
+# layout_required_bytes POINT FS NEEDED — ce qu'il faut RÉELLEMENT à ce point :
+# les données, la marge, et le plancher du point (fat32 pour l'ESP, noyaux pour
+# /boot). C'est cette valeur qui filtre les partitions candidates.
+layout_required_bytes() {
+	local mp=$1 fs=$2 need=${3:-0}
+	local -i margin=$((need * LAYOUT_HEADROOM_PCT / 100))
+	(((margin) < LAYOUT_MIN_HEADROOM_MB * 1024 * 1024)) && margin=$((LAYOUT_MIN_HEADROOM_MB * 1024 * 1024))
+	local -i total=$((need + margin))
+	local -i boot_floor=$((LAYOUT_MIN_BOOT_MB * 1024 * 1024))
+	local -i esp_floor=$((LAYOUT_MIN_ESP_MB * 1024 * 1024))
+	local is_esp=0 t
+	for t in ${LAYOUT_ESP_FSTYPES}; do
+		[[ ${fs} == "${t}" ]] && is_esp=1
+	done
+	case ${mp} in
+	/boot)
+		# ESP monté sur /boot, ou /boot classique : même plancher.
+		((total < boot_floor)) && total=${boot_floor}
+		;;
+	/boot/efi | /efi)
+		local -i floor=${esp_floor}
+		# Un /boot/efi qui n'est pas en FAT n'est pas un ESP : il porte
+		# probablement des noyaux, donc plancher de /boot.
+		((is_esp)) || floor=${boot_floor}
+		((total < floor)) && total=${floor}
+		;;
+	esac
+	printf '%s\n' "${total}"
+}
+
+# layout_candidates FS REQUIRED — périphériques de même type, non montés, d'au
+# moins REQUIRED octets. REQUIRED est déjà la valeur finale (données + marge +
+# plancher du point) : ajouter une marge ici la compterait deux fois, et un ESP
+# de 256 Mio se ferait refuser pour un plancher de 250.
 layout_candidates() {
-	local fs=$1 size=$2
+	local fs=$1 need=${2:-0}
 	have_cmd lsblk || return 0
-	local -i tol=$((size * LAYOUT_SIZE_TOL / 100))
-	((tol < LAYOUT_SIZE_FLOOR_MB * 1024 * 1024)) && tol=$((LAYOUT_SIZE_FLOOR_MB * 1024 * 1024))
-	local -i lo=$((size - tol)) hi=$((size + tol))
 	lsblk -bno NAME,FSTYPE,SIZE,UUID,MOUNTPOINT 2>/dev/null |
-		awk -v want="${fs}" -v lo="${lo}" -v hi="${hi}" '
+		awk -v want="${fs}" -v need="${need}" '
 			$2 != want { next }
-			$3 + 0 < lo || $3 + 0 > hi { next }
+			$3 + 0 < need { next }
 			$5 != "" { next }
-			{ print "/dev/" $1 "\t" $3 "\t" $4 }'
+			{ print "/dev/" $1 "\t" $3 "\t" $4 }' | sort -n -k2,2
 }
 
 # layout_scan FSTAB — remplit les tableaux.
@@ -153,7 +202,7 @@ layout_scan() {
 	_LAYOUT_OPTS=()
 	_LAYOUT_STATES=()
 
-	local mp spec fs opts dev size cand n_cand
+	local mp spec fs opts dev need cand n_cand
 	local -i problems=0
 	while IFS=$'\t' read -r mp spec fs opts; do
 		[[ -n ${mp} ]] || continue
@@ -174,23 +223,33 @@ layout_scan() {
 			continue
 		fi
 
-		# UUID inconnu : la partition a-t-elle été recréée ? Même type, taille
-		# comparable, UN SEUL candidat — deux candidats, on ne devine pas.
-		size=$(layout_recorded_size "${mp}")
-		if [[ -z ${size} ]]; then
+		# UUID inconnu : la partition a-t-elle été recréée ? Même type, assez de
+		# place pour les données, UN SEUL candidat — sinon on ne devine pas.
+		if [[ -n ${_LAYOUT_MAP[${mp}]:-} ]]; then
+			_LAYOUT_DEVS+=("${_LAYOUT_MAP[${mp}]}")
+			_LAYOUT_STATES+=("impose")
+			continue
+		fi
+		# Un chemin /dev/… explicite est une DÉSIGNATION, pas une identité : s'il
+		# manque, c'est le conteneur qui n'est pas ouvert, et substituer une autre
+		# partition serait trahir l'intention. Seuls UUID/LABEL/PARTUUID ouvrent
+		# droit à la recherche par capacité.
+		if [[ ${spec} == /dev/* ]]; then
 			_LAYOUT_DEVS+=("")
-			_LAYOUT_STATES+=("taille-inconnue")
+			_LAYOUT_STATES+=("absent")
 			problems+=1
 			continue
 		fi
-		cand=$(layout_candidates "${fs}" "${size}")
+		need=$(layout_needed_bytes "${mp}")
+		need=$(layout_required_bytes "${mp}" "${fs}" "${need:-0}")
+		cand=$(layout_candidates "${fs}" "${need:-0}")
 		n_cand=$(printf '%s' "${cand}" | grep -c . || true)
 		if ((n_cand == 1)); then
 			_LAYOUT_DEVS+=("$(printf '%s' "${cand}" | cut -f1)")
-			_LAYOUT_STATES+=("taille")
+			_LAYOUT_STATES+=("capacite")
 		elif ((n_cand == 0)); then
 			_LAYOUT_DEVS+=("")
-			_LAYOUT_STATES+=("absent")
+			_LAYOUT_STATES+=("trop-petit")
 			problems+=1
 		else
 			_LAYOUT_DEVS+=("")
@@ -217,10 +276,11 @@ layout_report() {
 			[[ -n ${busy} ]] && dev="${dev} (déjà monté sur ${busy})"
 			[[ -n ${sub} ]] && dev="${dev}, sous-volume ${sub}"
 			;;
-		taille) dev="${_LAYOUT_DEVS[i]} — UUID différent, reconnu par la taille" ;;
-		absent) dev="introuvable (ni UUID, ni partition de même taille et type)" ;;
-		ambigu) dev="ambigu : plusieurs partitions de même taille et type" ;;
-		taille-inconnue) dev="introuvable, et aucune taille relevée dans ce snapshot : comparaison impossible" ;;
+		capacite) dev="${_LAYOUT_DEVS[i]} — UUID différent, reconnu par sa capacité" ;;
+		impose) dev="${_LAYOUT_DEVS[i]} (imposé par --layout-map)" ;;
+		absent) dev="introuvable : ${_LAYOUT_SPECS[i]} (chemin explicite, rien à substituer)" ;;
+		trop-petit) dev="aucune partition ${_LAYOUT_FSS[i]} libre d'au moins $(fmt_bytes "$(layout_required_bytes "${_LAYOUT_MPS[i]}" "${_LAYOUT_FSS[i]}" "$(layout_needed_bytes "${_LAYOUT_MPS[i]}" || echo 0)")")" ;;
+		ambigu) dev="plusieurs partitions conviennent — --layout-map pour trancher" ;;
 		esac
 		ui_kv "${_LAYOUT_MPS[i]} (${_LAYOUT_FSS[i]})" "${dev}"
 	done
@@ -287,7 +347,7 @@ layout_mount() {
 
 		# Partition recréée : l'fstab restauré doit porter le nouveau UUID, sinon
 		# le système restauré ne redémarrera pas.
-		if [[ ${_LAYOUT_STATES[idx]} == taille ]]; then
+		if [[ ${_LAYOUT_STATES[idx]} == capacite || ${_LAYOUT_STATES[idx]} == impose ]]; then
 			local new_spec uuid
 			uuid=$(blkid -s UUID -o value -- "${dev}" 2>/dev/null) || uuid=""
 			if [[ -n ${uuid} ]]; then
@@ -387,7 +447,7 @@ layout_rewrite_fstab() {
 restore_layout() {
 	local fstab=$1 target=$2
 	local mode=${OPT_LAYOUT:-auto}
-	_LAYOUT_TABLE=${3:-}
+	_LAYOUT_SNAPSHOT=${3:-}
 	_LAYOUT_MOUNTS_TXT=${4:-}
 
 	local scan=0
@@ -419,9 +479,9 @@ restore_layout() {
 			/dev/mapper/*) hint=" — conteneur LUKS/LVM non ouvert ? (cryptsetup open / vgchange -ay)" ;;
 			esac
 			case ${_LAYOUT_STATES[i]} in
-			absent) log_warn "${_LAYOUT_MPS[i]} : ${_LAYOUT_SPECS[i]} introuvable, et aucune partition de même type et taille comparable${hint}" ;;
-			ambigu) log_warn "${_LAYOUT_MPS[i]} : plusieurs partitions correspondent — l'outil ne devine pas" ;;
-			taille-inconnue) log_warn "${_LAYOUT_MPS[i]} : ${_LAYOUT_SPECS[i]} introuvable, et aucune taille relevée dans ce snapshot${hint}" ;;
+			absent) log_warn "${_LAYOUT_MPS[i]} : ${_LAYOUT_SPECS[i]} introuvable, et désigné par son chemin — rien à substituer${hint}" ;;
+			trop-petit) log_warn "${_LAYOUT_MPS[i]} : ${_LAYOUT_SPECS[i]} introuvable, et aucune partition ${_LAYOUT_FSS[i]} libre d'au moins $(fmt_bytes "$(layout_required_bytes "${_LAYOUT_MPS[i]}" "${_LAYOUT_FSS[i]}" "$(layout_needed_bytes "${_LAYOUT_MPS[i]}" || echo 0)")")${hint}" ;;
+			ambigu) log_warn "${_LAYOUT_MPS[i]} : plusieurs partitions conviennent — l'outil ne devine pas, trancher avec --layout-map '${_LAYOUT_MPS[i]}=/dev/…'" ;;
 			esac
 		done
 		if [[ ${mode} == smart ]]; then
@@ -439,7 +499,7 @@ restore_layout() {
 		local q="Monter ces systèmes de fichiers sous ${target} et restaurer dans la disposition d'origine ?"
 		local -i i n_rewrite=0
 		for ((i = 0; i < ${#_LAYOUT_STATES[@]}; i++)); do
-			[[ ${_LAYOUT_STATES[i]} == taille ]] && n_rewrite+=1
+			[[ ${_LAYOUT_STATES[i]} == capacite ]] && n_rewrite+=1
 		done
 		((n_rewrite)) && q+=" ${n_rewrite} partition(s) recréée(s) : leur UUID sera réécrit dans l'fstab de la destination (original conservé)."
 		if ! ui_confirm "${q}"; then

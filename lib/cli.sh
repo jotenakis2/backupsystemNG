@@ -42,6 +42,7 @@ parse_args() {
 	OPT_SHELL=""
 	OPT_CHROOT=0
 	OPT_LAYOUT="auto"
+	OPT_LAYOUT_MAP=""
 	OPT_ONLY=""
 	OPT_OUTPUT=""
 	OPT_ARCHIVE=""
@@ -312,6 +313,15 @@ parse_args() {
 			OPT_TO=${arg#*=}
 			shift
 			;;
+		--layout-map=*)
+			OPT_LAYOUT_MAP=${arg#*=}
+			shift
+			;;
+		--layout-map)
+			_need_value "${arg}" "$#"
+			OPT_LAYOUT_MAP=$2
+			shift 2
+			;;
 		--layout=*)
 			OPT_LAYOUT=${arg#*=}
 			shift
@@ -453,6 +463,27 @@ parse_args() {
 	*) die "${EX_USAGE}" "--layout : auto, smart ou flat (reçu : ${OPT_LAYOUT})" ;;
 	esac
 
+	# --layout-map '/boot=/dev/sdb1,/home=/dev/sdc1' : l'opérateur désigne les
+	# périphériques, l'outil ne devine plus. Chaque entrée est vérifiée tout de
+	# suite : une faute de frappe doit se voir avant la restauration, pas pendant.
+	if [[ -n ${OPT_LAYOUT_MAP} ]]; then
+		local _pair _mp _dev
+		local IFS=,
+		for _pair in ${OPT_LAYOUT_MAP}; do
+			_mp=${_pair%%=*}
+			_dev=${_pair#*=}
+			if [[ -z ${_mp} || -z ${_dev} || ${_mp} == "${_pair}" ]]; then
+				die "${EX_USAGE}" "--layout-map : format attendu « /point=/dev/périphérique » (reçu : ${_pair})"
+			fi
+			[[ ${_mp} == /* ]] || _mp="/${_mp}"
+			if [[ ! -e ${_dev} ]]; then
+				die "${EX_PREFLIGHT}" "--layout-map : ${_dev} n'existe pas"
+			fi
+			_LAYOUT_MAP["${_mp}"]=${_dev}
+		done
+		unset IFS
+	fi
+
 	OPT_PARTS=$(normalize_parts "full specific meta")
 	OPT_ONLY=""
 	case ${CMD} in
@@ -578,6 +609,8 @@ RESTAURATION
   --source DIR         source précise pour --part specific
   --chroot             après une restauration réussie, entrer dans l'arbre
                        restauré (shell dans le système, pour le réparer)
+  --layout-map=LISTE   impose les périphériques : "/boot=/dev/sdb1,/home=/dev/sdc1"
+                       (tranche l'ambiguïté et les UUID inconnus)
   --layout=MODE        disposition des systèmes de fichiers :
                          auto  (défaut) annonce, demande, monte si validé
                          smart          exige la disposition d'origine

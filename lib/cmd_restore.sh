@@ -448,9 +448,8 @@ cmd_restore() {
 			# La sauvegarde est une image FICHIER : sans décision explicite, une
 			# restauration dans un dossier aplatit /boot/efi, /home, /var… On lit
 			# l'fstab du snapshot et on annonce — puis on monte si l'opérateur valide.
-			local fstab_snap sizes_snap mounts_snap
+			local fstab_snap mounts_snap
 			fstab_snap=$(restore_fstab_of "${snap}")
-			sizes_snap=$(restore_meta_file "${snap}" "meta/disks-size.txt")
 			mounts_snap=$(restore_meta_file "${snap}" "meta/mounts.txt")
 			if ((OPT_IN_PLACE)); then
 				# Restaurer sur / : les partitions de l'fstab sont celles qui sont DÉJÀ
@@ -458,8 +457,8 @@ cmd_restore() {
 				# construction puisque rsync écrit au travers des montages.
 				log_info "restauration en place : la disposition est déjà celle du système en cours, rien à monter"
 			elif [[ -n ${fstab_snap} ]]; then
-				restore_layout "${fstab_snap}" "${dest_root}" "${sizes_snap}" "${mounts_snap}" || true
-				rm -f -- "${fstab_snap}" "${sizes_snap}" "${mounts_snap}"
+				restore_layout "${fstab_snap}" "${dest_root}" "${snap}/full" "${mounts_snap}" || true
+				rm -f -- "${fstab_snap}" "${mounts_snap}"
 			fi
 			if [[ -n ${OPT_ONLY:-} ]]; then
 				restore_one "${snap}" "${snap}/full" "${OPT_ONLY}" "${dest_root}" || rc=$?
@@ -559,6 +558,17 @@ cmd_restore() {
 	fi
 
 	log_ok "restauration terminée (snapshot ${id})"
+	# Un système restauré dans un dossier ne démarre pas de lui-même : l'amorceur
+	# vit dans la partition EFI, et son entrée NVRAM appartient à la machine. Le
+	# dire ici évite la surprise au premier redémarrage — et le chroot est là pour
+	# ça, pas pour « réparer des fichiers ».
+	if ((${OPT_IN_PLACE:-0} == 0)) && [[ -n ${full_dest:-} ]]; then
+		local boot_hint="non restauré : GRUB/systemd-boot vit dans la partition EFI et son entrée NVRAM est propre à la machine"
+		if [[ -x ${full_dest}/bin/sh ]]; then
+			boot_hint+=" — pour le réinstaller : backupsystem chroot --to ${full_dest}"
+		fi
+		log_warn_row "amorceur" "${boot_hint}"
+	fi
 	# Le journal est livré au dépôt par le piège EXIT, juste après : le chemin
 	# annoncé est celui du dépôt, qui existe à la sortie du processus.
 	local shown_log=${RESTORE_LOG}

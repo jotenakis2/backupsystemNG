@@ -59,7 +59,7 @@ cat >"${FAUX}/lsblk" <<'FAUXLSBLK'
 # NAME FSTYPE SIZE UUID MOUNTPOINT
 printf '%s\n' \
 	'fauxbtrfs btrfs 500107862016 aaaa-btrfs /' \
-	'fauxboot ext4 1073741824 neuf-uuid-9999 '
+	'fauxboot ext4 3221225472 neuf-uuid-9999 '
 FAUXLSBLK
 chmod +x "${FAUX}/blkid" "${FAUX}/lsblk"
 
@@ -89,20 +89,68 @@ UUID=aaaa-btrfs / btrfs defaults 0 0
 UUID=2222-bbbb /boot ext4 defaults 0 2
 EOF
 # taille relevée à la sauvegarde pour /boot : 1 Gio
-printf 'fauxboot ext4 1073741824 2222-bbbb /boot\n' >"${SIZES}"
+
 
 PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/recree" --mkdir --part full --layout=smart --dry-run
 assert_eq "0" "${RC}" "partition recréée : acceptée"
-assert_contains "reconnu par la taille" "${OUTPUT}" "la reconnaissance par taille est dite"
+assert_contains "reconnu par sa capacité" "${OUTPUT}" "la reconnaissance par capacité est dite"
 assert_contains "2222-bbbb → UUID=neuf-uuid-9999" "${OUTPUT}" "la réécriture d'fstab est annoncée avec le nouvel UUID"
 
-# --- espèce ambiguë : deux partitions identiques -> refus ----------------
+# --- planchers par point de montage --------------------------------------
+# /boot exige 2 Gio quel que soit le contenu réel (noyaux à venir) ; un ESP sur
+# /boot/efi se contente de 250 Mio. Une partition plus petite que celle
+# d'origine convient dès qu'elle dépasse le plancher.
+mkdir -p -- "${SNAPS}/${id}/full/boot"
+printf 'donnees\n' >"${SNAPS}/${id}/full/boot/marqueur.txt"
+
+cat >"${FAUX}/lsblk" <<'FAUXLSBLK3'
+#!/usr/bin/env bash
+printf '%s\n' \
+	'fauxbtrfs btrfs 500107862016 aaaa-btrfs /' \
+	'petitboot ext4 134217728 neuf-uuid-7777 '
+FAUXLSBLK3
+chmod +x "${FAUX}/lsblk"
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/petit" --mkdir --part full --layout=smart --dry-run
+assert_eq "4" "${RC}" "/boot de 128 Mio : refusé (plancher 2 Gio)"
+assert_contains "2.0 GiB" "${OUTPUT}" "le plancher de /boot est nommé"
+
+cat >"${FAUX}/lsblk" <<'FAUXLSBLK5'
+#!/usr/bin/env bash
+printf '%s\n' \
+	'fauxbtrfs btrfs 500107862016 aaaa-btrfs /' \
+	'grosboot ext4 3221225472 neuf-uuid-5555 '
+FAUXLSBLK5
+chmod +x "${FAUX}/lsblk"
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/gros" --mkdir --part full --layout=smart --dry-run
+assert_eq "0" "${RC}" "/boot de 3 Gio : accepté"
+
+# ESP sur /boot/efi : 250 Mio suffisent.
+cat >"${FSTAB}" <<'EOF'
+UUID=aaaa-btrfs / btrfs defaults 0 0
+UUID=2222-bbbb /boot/efi vfat umask=0077 0 2
+EOF
+cat >"${FAUX}/lsblk" <<'FAUXLSBLK6'
+#!/usr/bin/env bash
+printf '%s\n' \
+	'fauxbtrfs btrfs 500107862016 aaaa-btrfs /' \
+	'esp vfat 268435456 neuf-uuid-4444 '
+FAUXLSBLK6
+chmod +x "${FAUX}/lsblk"
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/esp" --mkdir --part full --layout=smart --dry-run
+assert_eq "0" "${RC}" "ESP de 256 Mio sur /boot/efi : accepté"
+
+cat >"${FSTAB}" <<'EOF'
+UUID=aaaa-btrfs / btrfs defaults 0 0
+UUID=2222-bbbb /boot ext4 defaults 0 2
+EOF
+
+# --- espèce ambiguë : deux partitions qui conviennent -> refus -----------
 cat >"${FAUX}/lsblk" <<'FAUXLSBLK2'
 #!/usr/bin/env bash
 printf '%s\n' \
 	'fauxbtrfs btrfs 500107862016 aaaa-btrfs /' \
-	'disqueA2 ext4 1073741824 aaa-1111 ' \
-	'disqueB2 ext4 1073741824 bbb-2222 '
+	'disqueA2 ext4 3221225472 aaa-1111 ' \
+	'disqueB2 ext4 3221225472 bbb-2222 '
 FAUXLSBLK2
 chmod +x "${FAUX}/lsblk"
 PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/ambigu" --mkdir --part full --layout=smart --dry-run
