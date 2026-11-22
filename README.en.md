@@ -587,6 +587,21 @@ device already mounted elsewhere (the running system's ESP, for instance) makes
 `swap`, `tmpfs`, network and `bind` entries are not partitions to remount: they
 are skipped.
 
+### Restore scenarios, and what the tool does
+
+| situation | behaviour |
+|---|---|
+| empty directory, original partitions present | `auto` offers to mount them; `smart` requires it |
+| **btrfs** root with subvolumes | the root is mounted too (`subvol=@`); options come from the real mount (`meta/mounts.txt`), not from `fstab` |
+| **recreated** partition (new UUID) | matched by filesystem type and size within ±5 % (`meta/disks-size.txt`); the destination's `fstab` is rewritten, the original kept as `fstab.avant-restauration` |
+| two partitions of the same type and size | refused: the tool does not guess which one is right |
+| **closed LUKS/LVM container** (`/dev/mapper/…` missing) | refused, naming the remedy (`cryptsetup open`, `vgchange -ay`) |
+| **in-place** restore (`--to / --in-place`) | nothing to mount: the layout is already the running system's |
+| `--part specific` or `--part meta` | no layout: these are not systems |
+| not enough space in the target | refused **before** writing, with both figures (`--force` to override) |
+| brand-new disk, no partitions | out of scope: that is disk restore (repartitioning), not implemented yet |
+| interrupted restore | files already written are kept, explicit message, mounts undone |
+
 ## Repairing a restored system: chroot
 
 A restore only puts files back. Acting on them (reinstalling a bootloader,

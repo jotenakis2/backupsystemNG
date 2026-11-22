@@ -104,6 +104,19 @@ restore_fstab_of() {
 	return 0
 }
 
+# restore_meta_file SNAP REL — un fichier de meta/ dans un fichier volatil.
+# Vide si absent : l'appelant décide de ce qu'il fait sans lui.
+restore_meta_file() {
+	local snap=$1 rel=$2 tmp
+	tmp=$(mktemp "${BSNG_RUN_DIR:-/tmp}/meta.XXXXXX" 2>/dev/null) || return 0
+	if repo_cat "$(repo_rel "${snap}/${rel}")" >"${tmp}" 2>/dev/null && [[ -s ${tmp} ]]; then
+		printf '%s\n' "${tmp}"
+		return 0
+	fi
+	rm -f -- "${tmp}"
+	return 0
+}
+
 # restore_tree SRC_DIR DEST_DIR DESCRIPTION
 # Options rsync pour la CIBLE de restauration. La sauvegarde retire déjà -A/-X
 # selon la destination ; la restauration ne le faisait pas et échouait en code
@@ -403,6 +416,23 @@ cmd_restore() {
 	fi
 
 	local part rc=0 full_dest=""
+	# L'espace de la cible : un rsync qui tombe en ENOSPC laisse une restauration
+	# partielle sans que personne ne l'ait annoncé. On le dit avant.
+	if ((${OPT_DRY_RUN:-0} == 0)); then
+		local need avail
+		if need=$(snap_size_bytes "${id}") && [[ -n ${OPT_TO:-} && -d ${OPT_TO} ]]; then
+			avail=$(df -P -B1 --output=avail -- "${OPT_TO}" 2>/dev/null | tail -1 | tr -d ' ') || avail=""
+			if [[ ${avail} =~ ^[0-9]+$ ]] && ((need > avail)); then
+				local msg
+				msg="espace insuffisant dans ${OPT_TO} : $(fmt_bytes "${need}") à restaurer, $(fmt_bytes "${avail}") disponibles"
+				if ((${OPT_FORCE:-0} != 0)); then
+					log_warn "${msg} — on continue (--force)"
+				else
+					die "${EX_PREFLIGHT}" "${msg}. Libérer de la place, viser un autre --to, ou --force pour tenter quand même."
+				fi
+			fi
+		fi
+	fi
 	for part in "${parts[@]}"; do
 		# en mode 'all', une partie absente du snapshot est signalée puis ignorée ;
 		# en mode explicite (--part X), son absence est une erreur.
@@ -418,16 +448,28 @@ cmd_restore() {
 			# La sauvegarde est une image FICHIER : sans décision explicite, une
 			# restauration dans un dossier aplatit /boot/efi, /home, /var… On lit
 			# l'fstab du snapshot et on annonce — puis on monte si l'opérateur valide.
-			local fstab_snap
+			local fstab_snap sizes_snap mounts_snap
 			fstab_snap=$(restore_fstab_of "${snap}")
-			if [[ -n ${fstab_snap} ]]; then
-				restore_layout "${fstab_snap}" "${dest_root}" || true
-				rm -f -- "${fstab_snap}"
+			sizes_snap=$(restore_meta_file "${snap}" "meta/disks-size.txt")
+			mounts_snap=$(restore_meta_file "${snap}" "meta/mounts.txt")
+			if ((OPT_IN_PLACE)); then
+				# Restaurer sur / : les partitions de l'fstab sont celles qui sont DÉJÀ
+				# montées. Les remonter n'a pas de sens ; l'arbre est fidèle par
+				# construction puisque rsync écrit au travers des montages.
+				log_info "restauration en place : la disposition est déjà celle du système en cours, rien à monter"
+			elif [[ -n ${fstab_snap} ]]; then
+				restore_layout "${fstab_snap}" "${dest_root}" "${sizes_snap}" "${mounts_snap}" || true
+				rm -f -- "${fstab_snap}" "${sizes_snap}" "${mounts_snap}"
 			fi
 			if [[ -n ${OPT_ONLY:-} ]]; then
 				restore_one "${snap}" "${snap}/full" "${OPT_ONLY}" "${dest_root}" || rc=$?
 			else
 				restore_tree "${snap}/full" "${dest_root}" "restauration complète" || rc=$?
+			fi
+			# Une partition recréée porte un UUID neuf : sans réécriture, le
+			# système restauré ne redémarrerait pas. L'original est conservé.
+			if ((rc == 0)); then
+				layout_rewrite_fstab "${dest_root}/etc" || rc=$?
 			fi
 			;;
 		meta)

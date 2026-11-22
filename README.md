@@ -625,6 +625,21 @@ cours, par exemple) fait refuser `smart` : écrire au mauvais endroit serait pir
 Les entrées `swap`, `tmpfs`, réseau et `bind` ne sont pas des partitions à
 remonter : elles sont écartées et la restauration ne les touche pas.
 
+### Les scénarios de restauration, et ce que l'outil en fait
+
+| situation | comportement |
+|---|---|
+| dossier vide, partitions d'origine présentes | `auto` propose de les monter ; `smart` l'exige |
+| racine **btrfs** avec sous-volumes | la racine est montée elle aussi (`subvol=@`), les options viennent du montage réel (`meta/mounts.txt`), pas de l'`fstab` |
+| partition **recréée** (UUID neuf) | reconnue par le type et une taille à ±5 % (`meta/disks-size.txt`) ; l'`fstab` de la destination est réécrit, l'original gardé en `fstab.avant-restauration` |
+| deux partitions de même type et taille | refus : l'outil ne devine pas laquelle est la bonne |
+| conteneur **LUKS/LVM fermé** (`/dev/mapper/…` absent) | refus nommant le remède (`cryptsetup open`, `vgchange -ay`) |
+| restauration **en place** (`--to / --in-place`) | rien à monter : la disposition est déjà celle du système en cours |
+| `--part specific` ou `--part meta` | pas de disposition : ce ne sont pas des systèmes |
+| espace insuffisant dans la cible | refus **avant** d'écrire, avec les deux chiffres (`--force` pour passer outre) |
+| disque neuf, sans partitions | hors périmètre : c'est la restauration au disque (repartitionnement), pas encore implémentée |
+| restauration interrompue | fichiers déjà écrits conservés, message explicite, montages défaits |
+
 ## Réparer un système restauré : chroot
 
 Une restauration rend les fichiers ; pour agir dessus (réinstaller un amorceur,
