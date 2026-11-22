@@ -41,7 +41,7 @@ _backupsystem() {
 		return 0
 		;;
 	--part)
-		COMPREPLY=($(compgen -W "full specific meta all" -- "${cur}"))
+		COMPREPLY=($(compgen -W "system data all" -- "${cur}"))
 		return 0
 		;;
 	--transport)

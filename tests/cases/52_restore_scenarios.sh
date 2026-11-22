@@ -22,10 +22,12 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
 
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "sauvegarde de départ"
 id=$(latest_id)
-FSTAB="${SYSSNAPS}/${id}/full/etc/fstab"
+# meta/fstab.txt fait foi : c'est la copie relevée à la sauvegarde, et la
+# restauration la lit avant le fichier restauré lui-même.
+FSTAB="${SYSSNAPS}/${id}/meta/fstab.txt"
 SIZES="${SYSSNAPS}/${id}/meta/disks-size.txt"
 mkdir -p -- "${SYSSNAPS}/${id}/meta"
 
@@ -74,7 +76,7 @@ cat >"${SYSSNAPS}/${id}/meta/mounts.txt" <<'EOF'
 /home	/dev/fauxbtrfs	btrfs	rw,relatime,subvol=/@home
 EOF
 
-PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/bt" --mkdir --part full --layout=smart --dry-run
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/bt" --mkdir --part system --layout=smart --dry-run
 assert_eq "0" "${RC}" "btrfs : décision acceptée (dry-run)"
 assert_contains "subvolume /@" "${OUTPUT}" "la racine btrfs est reconnue comme sous-volume"
 assert_contains "(subvol=/@home)" "${OUTPUT}" "le sous-volume de /home est monté avec subvol="
@@ -91,7 +93,7 @@ EOF
 # taille relevée à la sauvegarde pour /boot : 1 Gio
 
 
-PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/recree" --mkdir --part full --layout=smart --dry-run
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/recree" --mkdir --part system --layout=smart --dry-run
 assert_eq "0" "${RC}" "partition recréée : acceptée"
 assert_contains "recognized by its capacity" "${OUTPUT}" "la reconnaissance par capacité est dite"
 assert_contains "2222-bbbb → UUID=neuf-uuid-9999" "${OUTPUT}" "la réécriture d'fstab est annoncée avec le nouvel UUID"
@@ -100,8 +102,8 @@ assert_contains "2222-bbbb → UUID=neuf-uuid-9999" "${OUTPUT}" "la réécriture
 # /boot exige 2 Gio quel que soit le contenu réel (noyaux à venir) ; un ESP sur
 # /boot/efi se contente de 250 Mio. Une partition plus petite que celle
 # d'origine convient dès qu'elle dépasse le plancher.
-mkdir -p -- "${SYSSNAPS}/${id}/full/boot"
-printf 'donnees\n' >"${SYSSNAPS}/${id}/full/boot/marqueur.txt"
+mkdir -p -- "${SYSSNAPS}/${id}/system/boot"
+printf 'donnees\n' >"${SYSSNAPS}/${id}/system/boot/marqueur.txt"
 
 cat >"${FAUX}/lsblk" <<'FAUXLSBLK3'
 #!/usr/bin/env bash
@@ -110,7 +112,7 @@ printf '%s\n' \
 	'petitboot ext4 134217728 neuf-uuid-7777 '
 FAUXLSBLK3
 chmod +x "${FAUX}/lsblk"
-PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/petit" --mkdir --part full --layout=smart --dry-run
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/petit" --mkdir --part system --layout=smart --dry-run
 assert_eq "4" "${RC}" "/boot de 128 Mio : refusé (plancher 2 Gio)"
 assert_contains "2.0 GiB" "${OUTPUT}" "le plancher de /boot est nommé"
 
@@ -121,7 +123,7 @@ printf '%s\n' \
 	'grosboot ext4 3221225472 neuf-uuid-5555 '
 FAUXLSBLK5
 chmod +x "${FAUX}/lsblk"
-PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/gros" --mkdir --part full --layout=smart --dry-run
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/gros" --mkdir --part system --layout=smart --dry-run
 assert_eq "0" "${RC}" "/boot de 3 Gio : accepté"
 
 # ESP sur /boot/efi : 250 Mio suffisent.
@@ -136,7 +138,7 @@ printf '%s\n' \
 	'esp vfat 268435456 neuf-uuid-4444 '
 FAUXLSBLK6
 chmod +x "${FAUX}/lsblk"
-PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/esp" --mkdir --part full --layout=smart --dry-run
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/esp" --mkdir --part system --layout=smart --dry-run
 assert_eq "0" "${RC}" "ESP de 256 Mio sur /boot/efi : accepté"
 
 cat >"${FSTAB}" <<'EOF'
@@ -153,7 +155,7 @@ printf '%s\n' \
 	'disqueB2 ext4 3221225472 bbb-2222 '
 FAUXLSBLK2
 chmod +x "${FAUX}/lsblk"
-PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/ambigu" --mkdir --part full --layout=smart --dry-run
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/ambigu" --mkdir --part system --layout=smart --dry-run
 assert_eq "4" "${RC}" "deux candidats : refus (4)"
 assert_contains "several partitions match" "${OUTPUT}" "l'ambiguïté est nommée"
 if grep -q "disqueA2" <<<"${OUTPUT}" && ! grep -q "disqueB2" <<<"${OUTPUT}"; then
@@ -166,7 +168,7 @@ UUID=aaaa-btrfs / btrfs defaults 0 0
 /dev/mapper/cryptdata /home ext4 defaults 0 2
 EOF
 rm -f -- "${SIZES}"
-PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/luks" --mkdir --part full --layout=smart --dry-run
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/luks" --mkdir --part system --layout=smart --dry-run
 assert_eq "4" "${RC}" "conteneur fermé : refus (4)"
 assert_contains "cryptsetup" "${OUTPUT}" "le remède est nommé (cryptsetup / vgchange)"
 
@@ -175,7 +177,7 @@ cat >"${FSTAB}" <<'EOF'
 UUID=aaaa-btrfs / btrfs defaults 0 0
 UUID=aaaa-btrfs /home btrfs defaults 0 0
 EOF
-PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to / --in-place --part full --dry-run
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to / --in-place --part system --dry-run
 assert_eq "0" "${RC}" "in-place : succès (dry-run)"
 assert_contains "already that of the running system" "${OUTPUT}" "l'outil explique pourquoi il ne monte rien"
 
@@ -191,7 +193,7 @@ EOF
 cat >"${FSTAB}" <<'EOF'
 UUID=aaaa-btrfs / btrfs defaults 0 0
 EOF
-PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/luks2" --mkdir --part full --layout=flat --dry-run
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/luks2" --mkdir --part system --layout=flat --dry-run
 assert_eq "0" "${RC}" "pile LUKS : la restauration reste possible (flat)"
 assert_contains "LUKS" "${OUTPUT}" "le conteneur chiffré est nommé"
 assert_contains "luksFormat" "${OUTPUT}" "le geste à faire est nommé"
@@ -203,7 +205,7 @@ sda disk  1000204886016
 sda2 part LVM2_member 999653638144
 vg0-root lvm btrfs 500000000000 /
 EOF
-PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/lvm" --mkdir --part full --layout=flat --dry-run
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/lvm" --mkdir --part system --layout=flat --dry-run
 assert_contains "vgcreate" "${OUTPUT}" "LVM : le geste (créer les volumes) est nommé"
 if grep -q "luksFormat" <<<"${OUTPUT}"; then
 	fail "LVM sans chiffrement a été annoncé comme LUKS"
@@ -214,7 +216,7 @@ cat >"${SYSSNAPS}/${id}/meta/storage.txt" <<'EOF'
 sda disk  1000204886016
 sda1 part btrfs 999653638144 /
 EOF
-run_capture bsng restore --snapshot "${id}" --to "${TS}/simple2" --mkdir --part full --layout=flat --dry-run
+run_capture bsng restore --snapshot "${id}" --to "${TS}/simple2" --mkdir --part system --layout=flat --dry-run
 assert_contains "simple partitions" "${OUTPUT}" "une pile simple est dite comme telle"
 
 printf 'scenarios : ok\n'

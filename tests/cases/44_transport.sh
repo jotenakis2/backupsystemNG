@@ -17,13 +17,13 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 sandbox_init
 
 # --- 1. transport local : un dossier non monté est acceptable ----------------
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "0" "${RC}" "transport local : sauvegarde acceptée sur un dossier simple"
 avant=$(find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
 
 # --- 2. le même dépôt déclaré « mountpoint » est refusé ---------------------
 bsng config set DEST_TRANSPORT mountpoint >/dev/null
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "4" "${RC}" "transport mountpoint sans montage => code 4"
 assert_contains "is not a mount point" "${OUTPUT}" "message qui nomme la cause"
 apres=$(find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)

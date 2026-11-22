@@ -19,9 +19,9 @@ HELPER="${BSNG_ROOT}/share/nas/bsng-verify.sh"
 
 ROOT="${TS}/serveur"
 CIBLE="${ROOT}/hote/snapshots/2026-01-01T00-00-00+0000"
-mkdir -p -- "${CIBLE}/full/etc" "${CIBLE}/meta"
-printf 'a\n' >"${CIBLE}/full/etc/motd"
-printf 'b\n' >"${CIBLE}/full/etc/hostname"
+mkdir -p -- "${CIBLE}/system/etc" "${CIBLE}/meta"
+printf 'a\n' >"${CIBLE}/system/etc/motd"
+printf 'b\n' >"${CIBLE}/system/etc/hostname"
 printf 'c\n' >"${CIBLE}/meta/run-info.txt"
 
 helper() { BSNG_VERIFY_ROOT="${ROOT}" bash "${HELPER}" "$@" 2>&1; }
@@ -42,7 +42,7 @@ assert_eq "0" "${RC}" "check intact : ${OUTPUT}"
 assert_contains "CHECKED=3" "${OUTPUT}" "contrôle complet annoncé"
 
 # --- check : un octet de trop -------------------------------------------
-printf 'x' >>"${CIBLE}/full/etc/motd"
+printf 'x' >>"${CIBLE}/system/etc/motd"
 run_capture helper check "${CIBLE}"
 assert_eq "1" "${RC}" "fichier altéré => 1 : ${OUTPUT}"
 assert_contains "FAILED" "${OUTPUT}" "l'échec est nommé"
@@ -55,16 +55,16 @@ assert_eq "1" "${RC}" "fichier absent => 1 : ${OUTPUT}"
 
 # --- --sample : échantillon borné ---------------------------------------
 SEQ="${ROOT}/hote/snapshots/2026-01-02T00-00-00+0000"
-mkdir -p -- "${SEQ}/full"
-for i in $(seq 1 40); do printf '%s\n' "${i}" >"${SEQ}/full/f${i}.txt"; done
+mkdir -p -- "${SEQ}/system"
+for i in $(seq 1 40); do printf '%s\n' "${i}" >"${SEQ}/system/f${i}.txt"; done
 run_capture helper record "${SEQ}" --sample 7
 assert_eq "0" "${RC}" "record --sample : ${OUTPUT}"
 assert_contains "CHECKED=7" "${OUTPUT}" "sept fichiers seulement"
 
 # --- --budget : le coût est borné par les OCTETS, pas par le nombre ---------
 GROS="${ROOT}/hote/snapshots/2026-01-04T00-00-00+0000"
-mkdir -p -- "${GROS}/full"
-for i in $(seq 1 12); do dd if=/dev/zero of="${GROS}/full/g${i}" bs=1M count=1 status=none; done
+mkdir -p -- "${GROS}/system"
+for i in $(seq 1 12); do dd if=/dev/zero of="${GROS}/system/g${i}" bs=1M count=1 status=none; done
 run_capture helper record "${GROS}" --budget 5000000
 assert_eq "0" "${RC}" "record --budget : ${OUTPUT}"
 assert_contains "CHECKED=4" "${OUTPUT}" "budget 5 Mo = quatre fichiers de 1 Mo"
@@ -81,7 +81,7 @@ assert_eq "2" "${RC}" "sans argument => 2 : ${OUTPUT}"
 
 # --- dossier sans empreintes --------------------------------------------
 SANS="${ROOT}/hote/snapshots/2026-01-03T00-00-00+0000"
-mkdir -p -- "${SANS}/full"
+mkdir -p -- "${SANS}/system"
 run_capture helper check "${SANS}"
 assert_eq "4" "${RC}" "sans empreintes => 4 : ${OUTPUT}"
 assert_contains "aucune empreinte" "${OUTPUT}" "la cause est nommée"

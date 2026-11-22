@@ -17,9 +17,9 @@ run_capture bash -c 'source "${BSNG_ROOT}/lib/util.sh" && src_trailing_slash /sr
 assert_eq "/srv/data/" "${OUTPUT}" "slash final ajouté"
 
 # --- bout en bout : journal rsync sans chemin doublé ----------------------
-bsng config set FULL_SOURCE "${ROOT_SRC}/" >/dev/null
-run_capture bsng backup --only full --dry-run
-assert_eq "0" "${RC}" "backup --dry-run avec FULL_SOURCE terminé par un slash"
+export BSNG_SYSTEM_SOURCE="${ROOT_SRC}/"
+run_capture bsng backup --only system --dry-run
+assert_eq "0" "${RC}" "backup --dry-run avec une racine système terminée par un slash"
 
 logf=$(find "${DEST}/.backupsystem/logs" -name '*.rsync.log' -print -quit)
 [[ -f ${logf} ]] || fail "journal rsync absent"
@@ -36,10 +36,10 @@ assert_contains "--delete" "${argv}" "--delete présent"
 assert_contains " -H" "${argv}" "options supplémentaires appliquées"
 
 # --- et le vrai transfert fonctionne toujours ----------------------------
-bsng config set FULL_SOURCE "${ROOT_SRC}" >/dev/null
-run_capture bsng backup --only full
+export BSNG_SYSTEM_SOURCE="${ROOT_SRC}"
+run_capture bsng backup --only system
 assert_eq "0" "${RC}" "backup sans slash final"
 id=$(latest_id)
-assert_exists "${SYSSNAPS}/${id}/full/etc/motd"
+assert_exists "${SYSSNAPS}/${id}/system/etc/motd"
 
 printf 'slash des sources : ok\n'

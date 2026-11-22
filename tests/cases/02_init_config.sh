@@ -8,8 +8,8 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 # --- init crée tout -------------------------------------------------------
 sandbox_init
 assert_exists "${CONF}"
-assert_exists "${CFG_DIR}/exclude-full.txt"
-assert_exists "${CFG_DIR}/exclude-specific.txt"
+assert_exists "${CFG_DIR}/exclude-system.txt"
+assert_exists "${CFG_DIR}/exclude-data.txt"
 assert_exists "${DEST}/.backupsystem/identity.json"
 assert_is_dir "${SNAPS}"
 
@@ -55,10 +55,10 @@ assert_eq "0" "${RC}" "doctor doit être vert"
 # Le code pose -a (sans lui --delete refuse de démarrer). Une valeur qui ne
 # porte que des options supplémentaires doit donc être acceptée telle quelle.
 cp -- "${CONF}" "${TS}/conf.bak"
-sed -i 's/^RSYNC_ARGS_FULL=.*/RSYNC_ARGS_FULL="-H"/' "${CONF}"
+sed -i 's/^RSYNC_ARGS_SYSTEM=.*/RSYNC_ARGS_SYSTEM="-H"/' "${CONF}"
 run_capture bsng config check
 assert_eq "0" "${RC}" "options supplémentaires seules : configuration acceptée"
-assert_eq "-H" "$(bsng config get RSYNC_ARGS_FULL)" "valeur conservée telle quelle"
+assert_eq "-H" "$(bsng config get RSYNC_ARGS_SYSTEM)" "valeur conservée telle quelle"
 cp -- "${TS}/conf.bak" "${CONF}"
 
 printf 'init/config : ok\n'

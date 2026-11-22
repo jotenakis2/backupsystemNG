@@ -16,27 +16,35 @@ through hard links
 .RB ( \-\-link\-dest ),
 so a snapshot only costs the difference from the previous one.
 .PP
-A snapshot is made of three independent parts:
+A snapshot is one FAMILY at one instant. There are two:
 .RS 4
 .TP
-.B full
+.B system
 the whole system, excluding the
-.B SOURCES
-trees.
+.B DATA_PATHS
+trees. Bootable machine.
 .TP
-.B specific
+.B data
 the trees listed in
-.BR SOURCES
+.BR DATA_PATHS
 (default
 .IR /home ).
-.TP
-.B meta
-reconstructible metadata: installed packages, file capabilities, SELinux state,
-storage stack, real mount table.
 .RE
 .PP
+A run without
+.B \-\-only
+writes both: two snapshots, same identifier.
+.B meta
+is not a part and cannot be switched off: every snapshot carries a
+.B meta/
+directory for the family it describes — reconstructible metadata for
+.BR system
+(installed packages, file capabilities, SELinux state, storage stack, real mount
+table), a counted summary for
+.BR data .
+.PP
 The repository lives in
-.IR DESTINATION /\fIHOST\fR/snapshots/\fIID\fR ;
+.IR DESTINATION /\fIHOST\fR/snapshots/\fIFAMILY\fR/\fIID\fR ;
 each snapshot carries a
 .B manifest.env
 and a
@@ -51,9 +59,8 @@ fingerprint so that a missing mount or a different disk is refused later.
 .B backup
 Creates a snapshot. Options:
 .BR \-\-only
-.IR full , specific , meta
-or
-.IR all ;
+.IR system " or " data
+(omit it for both; each family carries its own metadata);
 .BR \-\-tag
 to suffix the identifier;
 .B \-\-checksums
@@ -242,10 +249,13 @@ accepts any path on this system, mounted or not.
 .I ssh
 writes the data from the server.
 .TP
-.B FULL_SOURCE ", " SOURCES
-Root of the full part, trees of the specific part.
+.B DATA_PATHS
+Trees of the data family (default
+.IR /home ).
+There is no source key for the system family: it is always
+.IR / .
 .TP
-.B RSYNC_ARGS_FULL ", " RSYNC_ARGS_SPECIFIC
+.B RSYNC_ARGS_SYSTEM ", " RSYNC_ARGS_DATA
 Extra rsync options. The base options
 .RB ( \-a ", " \-\-delete ", " \-\-numeric\-ids ", " \-\-link\-dest )
 are always passed.
@@ -332,18 +342,27 @@ the same tree (inode comparison).
 .B BSNG_TESTING
 Set to 1 it relaxes the root requirement; reserved for the automated test suite.
 Otherwise it has no effect and must never be set in production.
+.TP
+.B BSNG_SYSTEM_SOURCE
+With
+.BR BSNG_TESTING=1
+only: the temporary directory the suite backs up in place of
+.IR / .
+Ignored in production, where the system part is
+.I /
+by construction.
 .SH FILES
 .TP
 .I /etc/backupsystemNG/backupsystemNG.conf
 Main configuration.
 .TP
-.I /etc/backupsystemNG/exclude\-full.txt ", " /etc/backupsystemNG/exclude\-specific.txt
+.I /etc/backupsystemNG/exclude\-system.txt ", " /etc/backupsystemNG/exclude\-data.txt
 rsync exclusion lists.
 .TP
 .IR DESTINATION /.backupsystem/
 Destination identity, logs, lock.
 .TP
-.IR DESTINATION /\fIHOST\fR/snapshots/\fIID\fR/meta/
+.IR DESTINATION /\fIHOST\fR/snapshots/\fIFAMILY\fR/\fIID\fR/meta/
 Packages, capabilities, SELinux state, fstab, real mount table
 .RB ( mounts.txt ),
 storage stack
@@ -353,7 +372,7 @@ and btrfs subvolume list.
 .I /tmp/backupsystem/
 Progress files of running runs (local, disposable).
 .SH EXAMPLES
-Create a full snapshot:
+Create both snapshots:
 .PP
 .RS 4
 .B backupsystem backup
@@ -363,8 +382,8 @@ Simulate, then apply a restore:
 .PP
 .RS 4
 .nf
-backupsystem restore \-\-snapshot latest \-\-part specific \-\-to /mnt/restore \-\-dry\-run
-backupsystem restore \-\-snapshot latest \-\-part specific \-\-to /mnt/restore
+backupsystem restore \-\-snapshot latest \-\-part data \-\-to /mnt/restore \-\-dry\-run
+backupsystem restore \-\-snapshot latest \-\-part data \-\-to /mnt/restore
 .fi
 .RE
 .PP
@@ -372,7 +391,7 @@ Restore into the original layout, then repair the bootloader from inside:
 .PP
 .RS 4
 .nf
-backupsystem restore \-\-snapshot latest \-\-part full \-\-to /mnt/restore \-\-mkdir \-\-layout=smart \-\-chroot
+backupsystem restore \-\-snapshot latest \-\-part system \-\-to /mnt/restore \-\-mkdir \-\-layout=smart \-\-chroot
 .fi
 .RE
 .PP

@@ -130,8 +130,8 @@ bsng -c "${CONF}" config set SSH_HOST olivier@nas.test >/dev/null
 bsng -c "${CONF}" config set SSH_PATH /data/backup/ordi >/dev/null
 bsng -c "${CONF}" config set SSH_RSYNC_PATH "sudo /usr/bin/rsync" >/dev/null
 bsng -c "${CONF}" config set DEST_TRANSPORT ssh >/dev/null
-bsng -c "${CONF}" config set FULL_SOURCE "${TS}/source" >/dev/null
-bsng -c "${CONF}" config set SOURCES "${TS}/source/dossier" >/dev/null
+export BSNG_SYSTEM_SOURCE="${TS}/source"
+bsng -c "${CONF}" config set DATA_PATHS "${TS}/source/dossier" >/dev/null
 bsng -c "${CONF}" config set MIN_FREE 1M >/dev/null
 
 mkdir -p -- "${TS}/source/dossier"
@@ -147,10 +147,10 @@ case ${OUTPUT} in
 esac
 
 # --- campagne complète, comme sur un vrai dépôt ------------------------------
-run_capture bsng -c "${CONF}" backup --only full,specific,meta --yes
+run_capture bsng -c "${CONF}" backup --only system,data --yes
 assert_eq "0" "${RC}" "sauvegarde complète sans vue locale : ${OUTPUT}"
 sleep 1
-run_capture bsng -c "${CONF}" backup --only specific --yes
+run_capture bsng -c "${CONF}" backup --only data --yes
 assert_eq "0" "${RC}" "seconde sauvegarde : ${OUTPUT}"
 
 run_capture bsng -c "${CONF}" list
@@ -160,17 +160,17 @@ assert_contains "STATUS" "${OUTPUT}" "la liste montre les snapshots du serveur"
 run_capture bsng -c "${CONF}" list --json
 assert_eq "0" "${RC}" "liste JSON : ${OUTPUT}"
 
-run_capture bsng -c "${CONF}" verify --snapshot latest --part specific --health --sample 5
+run_capture bsng -c "${CONF}" verify --snapshot latest --part data --health --sample 5
 assert_eq "0" "${RC}" "vérification par le transport : ${OUTPUT}"
 
 rm -rf -- "${TS}/restore"
-run_capture bsng -c "${CONF}" restore --snapshot latest --part specific \
+run_capture bsng -c "${CONF}" restore --snapshot latest --part data \
 	--source "${TS}/source/dossier" --to "${TS}/restore" --mkdir
 assert_eq "0" "${RC}" "restauration depuis le serveur : ${OUTPUT}"
 if [[ ! -d ${TS}/restore ]] || [[ -z $(find "${TS}/restore" -mindepth 1 -maxdepth 2 -print -quit 2>/dev/null) ]]; then
 	printf 'DIAG restauration : %s\n' "$(printf '%s' "${OUTPUT}" | tr '\n' '|' | cut -c1-700)"
 printf 'DIAG arbre serveur : %s\n' "$(find "${SERVER}" -maxdepth 4 -type d -printf '%P ' 2>/dev/null)"
-printf 'DIAG contenu specific : %s\n' "$(find "${SERVER}" -path '*specific*' -maxdepth 9 -printf '%P ' 2>/dev/null | cut -c1-300)"
+printf 'DIAG contenu data : %s\n' "$(find "${SERVER}" -path '*data*' -maxdepth 9 -printf '%P ' 2>/dev/null | cut -c1-300)"
 	printf 'DIAG journaux restore : %s\n' "$(ls "${TS}" 2>/dev/null)"
 fi
 if [[ -f ${TS}/restore/fichier.txt ]] || [[ -f ${TS}/restore${TS}/source/dossier/fichier.txt ]]; then
@@ -182,7 +182,7 @@ fi
 # --- empreintes : calculées et contrôlées SUR le serveur -------------------
 run_capture bsng -c "${CONF}" config set CHECKSUMS full
 assert_eq "0" "${RC}" "CHECKSUMS=full : ${OUTPUT}"
-run_capture bsng -c "${CONF}" backup --only specific --yes
+run_capture bsng -c "${CONF}" backup --only data --yes
 assert_eq "0" "${RC}" "sauvegarde avec empreintes par le serveur : ${OUTPUT}"
 
 latest_srv=$(find "${SERVER}" -maxdepth 4 -type d -name 'snapshots' -printf '%p\n' | head -1)
@@ -193,15 +193,15 @@ else
 	fail "checksums.sha256 absent côté serveur : $(find "${SERVER}" -name 'checksums.sha256' 2>/dev/null | head -2)"
 fi
 
-run_capture bsng -c "${CONF}" verify --snapshot latest --part specific
+run_capture bsng -c "${CONF}" verify --snapshot latest --part data
 assert_eq "0" "${RC}" "verify par le serveur : ${OUTPUT}"
 assert_contains "SHA-256" "${OUTPUT}" "le rapport parle d'empreintes"
 
 # un octet de plus dans un fichier du SNAPSHOT : verify doit le nommer
-fautif=$(find "${latest_srv}/data/${dernier}/specific" -type f 2>/dev/null | head -1)
+fautif=$(find "${latest_srv}/data/${dernier}/data" -type f 2>/dev/null | head -1)
 if [[ -n ${fautif} ]]; then
 	printf 'corrompu\n' >>"${fautif}"
-	run_capture bsng -c "${CONF}" verify --snapshot latest --part specific
+	run_capture bsng -c "${CONF}" verify --snapshot latest --part data
 	assert_eq "10" "${RC}" "corruption détectée par le serveur : ${OUTPUT}"
 	assert_contains "FAILED" "${OUTPUT}" "le fichier fautif est nommé"
 else

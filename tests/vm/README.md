@@ -31,7 +31,7 @@ tests/vm/fetch-images.sh          # image cloud Debian 13 arm64 + firmware UEFI
 tests/vm/bs-vm.sh                            # campagne complète, deux démarrages
 RUN=run2 DISK_SIZE=24G tests/vm/bs-vm.sh     # autre overlay, disque plus grand
 ACCEL=kvm tests/vm/bs-vm.sh                  # accéléré si /dev/kvm est sûr à utiliser
-GUEST=tests/vm/probe-full.sh tests/vm/bs-vm.sh   # sonde ciblée, un seul démarrage
+GUEST=tests/vm/probe-system.sh tests/vm/bs-vm.sh   # sonde ciblée, un seul démarrage
 ```
 
 Le script démarre l'invité avec `-serial file:…/serial-<n>.log`, laisse
@@ -67,7 +67,7 @@ unités (`TIMERS=2`, `TIMER_ENABLED=enabled`) ainsi qu'un `doctor` et un `list`
 
 ## Sondes ciblées
 
-`probe-full.sh` et `probe-combo.sh` isolent une question précise (la partie
-`full` seule, puis les trois parties ensemble) et impriment le contenu du
+`probe-system.sh` et `probe-combo.sh` isolent une question précise (la partie
+`system` seule, puis les deux familles ensemble) et impriment le contenu du
 snapshot et le JSON de `list`. Elles servent à trancher « défaut de l'outil »
 contre « erreur du harnais » sans relancer la campagne entière.

@@ -15,20 +15,20 @@ config_known_keys() {
 	cat <<'KEYS'
 ARCHIVE_DIR
 ATTR_FAILURES_FATAL
-BACKUP_FULL
-BACKUP_METADATA
+BACKUP_DATA
+BACKUP_SYSTEM
 CAP_ROOTS
 CHECKSUM_SAMPLE
 CHECKSUMS
+DATA_PATHS
 DESTINATION
 DEST_TRANSPORT
 EMAIL
 EXCLUDE_BUILD_DIRS
-EXCLUDE_FULL
-EXCLUDE_SPECIFIC
+EXCLUDE_DATA
 EXCLUDE_DU_TIMEOUT
 EXCLUDE_SIZES
-FULL_SOURCE
+EXCLUDE_SYSTEM
 IONICE_ARGS
 KEEP_DAILY
 KEEP_LAST
@@ -41,12 +41,11 @@ MIN_FREE
 NICENESS
 RCLONE_REMOTE
 REQUIRE_MOUNTPOINT
-RESTORE_DIR_ROOT
-RESTORE_DIR_SPECIFIC
-RSYNC_ARGS_FULL
-RSYNC_ARGS_SPECIFIC
+RESTORE_DIR_DATA
+RESTORE_DIR_SYSTEM
+RSYNC_ARGS_DATA
+RSYNC_ARGS_SYSTEM
 SELINUX_RELABEL
-SOURCES
 SSH_HOST
 SSH_OPTS
 SSH_PATH
@@ -54,6 +53,47 @@ SSH_RSYNC_PATH
 UI_TAG_STYLE
 UMASK
 KEYS
+}
+
+# Ancien nom → nouveau nom. Une configuration qui porte encore l'ancien nom est
+# REFUSÉE (fatale) : la lire comme un alias laisserait croire que la clé agit,
+# alors qu'elle a changé de sens (une partie est devenue une famille). Le refus
+# nomme l'ancien ET le nouveau — sans quoi il faut deviner quoi écrire.
+config_renamed_keys() {
+	cat <<'KEYS'
+SOURCES=DATA_PATHS
+EXCLUDE_HOME=EXCLUDE_DATA
+EXCLUDE_FULL=EXCLUDE_SYSTEM
+EXCLUDE_SPECIFIC=EXCLUDE_DATA
+RSYNC_ARGS_FULL=RSYNC_ARGS_SYSTEM
+RSYNC_ARGS_SPECIFIC=RSYNC_ARGS_DATA
+BACKUP_FULL=BACKUP_SYSTEM
+RESTORE_DIR_ROOT=RESTORE_DIR_SYSTEM
+RESTORE_DIR_SPECIFIC=RESTORE_DIR_DATA
+KEYS
+}
+
+# Clés supprimées : leur valeur est désormais fixe ou obligatoire, une ligne qui
+# les porte est refusée avec la raison (une valeur qu'on croit réglable et qui
+# ne l'est plus est un piège).
+config_removed_keys() {
+	cat <<'KEYS'
+FULL_SOURCE=the system part is always / (mount that system and chroot into it to back up another one)
+BACKUP_METADATA=metadata is mandatory and always collected with its family
+KEYS
+}
+
+declare -gA CONFIG_RENAMED=() CONFIG_REMOVED=()
+_config_alias_init() {
+	((${#CONFIG_RENAMED[@]} != 0 || ${#CONFIG_REMOVED[@]} != 0)) && return 0
+	local old new
+	while IFS='=' read -r old new; do
+		[[ -n ${old} ]] && CONFIG_RENAMED["${old}"]=${new}
+	done < <(config_renamed_keys)
+	while IFS='=' read -r old new; do
+		[[ -n ${old} ]] && CONFIG_REMOVED["${old}"]=${new}
+	done < <(config_removed_keys)
+	return 0
 }
 
 # Échec de configuration : fatal par défaut, non fatal pour `doctor`.
@@ -69,6 +109,20 @@ _config_fail() {
 config_is_known() {
 	_config_known_init
 	in_array "$1" "${CONFIG_KNOWN[@]}"
+}
+
+# Refus d'une clé renommée ou supprimée, pour les commandes qui désignent une
+# clé par son nom (config set, config get) : le message nomme le remplacement.
+config_key_refuse_alias() {
+	local key=$1
+	_config_alias_init
+	if [[ -n ${CONFIG_RENAMED[${key}]:-} ]]; then
+		die "${EX_USAGE}" "${key} was renamed ${CONFIG_RENAMED[${key}]}: use ${CONFIG_RENAMED[${key}]} instead"
+	fi
+	if [[ -n ${CONFIG_REMOVED[${key}]:-} ]]; then
+		die "${EX_USAGE}" "${key} was removed: ${CONFIG_REMOVED[${key}]}"
+	fi
+	return 0
 }
 
 # Cache de la liste des clés (évite un sous-shell par ligne de config).
@@ -90,7 +144,7 @@ config_key_type() {
 	DEST_TRANSPORT) printf 'local | mountpoint | ssh' ;;
 	UI_TAG_STYLE) printf 'plain | bracket' ;;
 	CHECKSUMS) printf 'false | random | full' ;;
-	ATTR_FAILURES_FATAL | BACKUP_FULL | BACKUP_METADATA | EXCLUDE_BUILD_DIRS | EXCLUDE_SIZES | LOG_EXCLUSIONS | SELINUX_RELABEL | REQUIRE_MOUNTPOINT)
+	ATTR_FAILURES_FATAL | BACKUP_SYSTEM | BACKUP_DATA | EXCLUDE_BUILD_DIRS | EXCLUDE_SIZES | LOG_EXCLUSIONS | SELINUX_RELABEL | REQUIRE_MOUNTPOINT)
 		printf 'true | false'
 		;;
 	NICENESS) printf 'integer 0-19' ;;
@@ -99,10 +153,10 @@ config_key_type() {
 	IONICE_ARGS) printf '"" | -c2 -n7 | -c3' ;;
 	SSH_RSYNC_PATH) printf 'remote command, e.g. sudo /usr/bin/rsync' ;;
 	KEEP_LAST | KEEP_DAILY | KEEP_WEEKLY | KEEP_MONTHLY | EXCLUDE_DU_TIMEOUT) printf 'integer' ;;
-	DESTINATION | FULL_SOURCE | EXCLUDE_FULL | EXCLUDE_SPECIFIC | SSH_PATH | ARCHIVE_DIR | RESTORE_DIR_ROOT | RESTORE_DIR_SPECIFIC)
+	DESTINATION | EXCLUDE_SYSTEM | EXCLUDE_DATA | SSH_PATH | ARCHIVE_DIR | RESTORE_DIR_SYSTEM | RESTORE_DIR_DATA)
 		printf 'absolute path'
 		;;
-	SOURCES | CAP_ROOTS) printf 'space-separated paths' ;;
+	DATA_PATHS | CAP_ROOTS) printf 'space-separated paths' ;;
 	*)
 		case ${v} in
 		/?*) printf 'path' ;;
@@ -146,10 +200,11 @@ config_defaults() {
 	CFG=()
 	CFG[DESTINATION]=""
 	CFG[MIN_FREE]="10GiB"
-	CFG[FULL_SOURCE]="/"
-	CFG[SOURCES]="/home"
-	CFG[EXCLUDE_SPECIFIC]="${BSNG_CONFIG_DIR}/exclude-specific.txt"
-	CFG[EXCLUDE_FULL]="${BSNG_CONFIG_DIR}/exclude-full.txt"
+	# Arbres de données : la famille data, et elle seule. Le système, lui, n'a
+	# pas de source réglable : c'est / par construction.
+	CFG[DATA_PATHS]="/home"
+	CFG[EXCLUDE_DATA]="${BSNG_CONFIG_DIR}/exclude-data.txt"
+	CFG[EXCLUDE_SYSTEM]="${BSNG_CONFIG_DIR}/exclude-system.txt"
 	CFG[EXCLUDE_BUILD_DIRS]="true"
 	CFG[EXCLUDE_DU_TIMEOUT]="120"
 	CFG[EXCLUDE_SIZES]="false"
@@ -162,8 +217,8 @@ config_defaults() {
 	CFG[SSH_PATH]=""              # racine de DESTINATION vue par le serveur
 	CFG[SSH_RSYNC_PATH]="sudo rsync"
 	CFG[LOG_EXCLUSIONS]="true"
-	CFG[BACKUP_FULL]="true"
-	CFG[BACKUP_METADATA]="true"
+	CFG[BACKUP_SYSTEM]="true"
+	CFG[BACKUP_DATA]="true"
 	CFG[CHECKSUMS]="false"
 	# Volume lu par CHECKSUMS=random : un BUDGET d'octets, pas un nombre de
 	# fichiers — le coût ne dépend alors ni de la taille du snapshot ni de ce que
@@ -176,16 +231,16 @@ config_defaults() {
 	# priorité d'E/S par défaut : au mieux, priorité basse — le bureau reste
 	# réactif pendant le parcours ; "" pour désactiver
 	CFG[IONICE_ARGS]="-c2 -n7"
-	CFG[RSYNC_ARGS_FULL]="-HXS"
-	CFG[RSYNC_ARGS_SPECIFIC]="-H"
+	CFG[RSYNC_ARGS_SYSTEM]="-HXS"
+	CFG[RSYNC_ARGS_DATA]="-H"
 	CFG[KEEP_LAST]="3"
 	CFG[KEEP_DAILY]="7"
 	CFG[KEEP_WEEKLY]="4"
 	CFG[KEEP_MONTHLY]="6"
 	CFG[ARCHIVE_DIR]=""
 	CFG[RCLONE_REMOTE]=""
-	CFG[RESTORE_DIR_ROOT]="/mnt/restore-root"
-	CFG[RESTORE_DIR_SPECIFIC]="/mnt/restore-home"
+	CFG[RESTORE_DIR_SYSTEM]="/mnt/restore-root"
+	CFG[RESTORE_DIR_DATA]="/mnt/restore-home"
 	CFG[EMAIL]=""
 	CFG[MAIL_COMMAND]="mail"
 	CFG[UMASK]="0077"
@@ -299,6 +354,7 @@ config_load() {
 		_config_fail "configuration file unreadable: ${file}" || return 1
 	fi
 
+	_config_alias_init
 	local -a keyval=()
 	while IFS= read -r line || [[ -n ${line} ]]; do
 		lineno=$((lineno + 1))
@@ -311,19 +367,21 @@ config_load() {
 		fi
 		local key=${keyval[0]}
 		local value=${keyval[1]}
-		# Clé obsolète : avertir une seule fois par exécution, et sur la sortie
-		# d'erreur — 'doctor' charge la configuration deux fois et '--json'
-		# exige une sortie machine intacte.
-		# EXCLUDE_HOME était le nom de la liste des arbres de SOURCES quand SOURCES
-		# valait /home. Le nom est faux dès qu'on sauvegarde /srv ou /opt : la clé
-		# s'appelle EXCLUDE_SPECIFIC, l'ancienne est lue comme alias.
-		if [[ ${key} == "EXCLUDE_HOME" ]]; then
-			if ((${_WARNED_EXCLUDE_HOME:-0} == 0)); then
-				_WARNED_EXCLUDE_HOME=1
-				ui_warn_err "renamed key: EXCLUDE_HOME → EXCLUDE_SPECIFIC (the old name is still read)"
-			fi
-			key=EXCLUDE_SPECIFIC
+		# Clé renommée ou supprimée : refusée, en nommant le remplacement. Le
+		# message est collecté comme les autres erreurs de configuration (toutes
+		# sont affichées d'un coup) ; il est fatal en mode strict et reste une
+		# ligne lisible : ancien nom, nouveau nom, fichier à corriger.
+		if [[ -n ${CONFIG_RENAMED[${key}]:-} ]]; then
+			CONFIG_ERRORS+=("${key} was renamed ${CONFIG_RENAMED[${key}]}: update this file")
+			continue
 		fi
+		if [[ -n ${CONFIG_REMOVED[${key}]:-} ]]; then
+			CONFIG_ERRORS+=("${key} was removed: ${CONFIG_REMOVED[${key}]} (delete this line)")
+			continue
+		fi
+		# Clé obsolète mais sans remplacement : avertir une seule fois par
+		# exécution, et sur la sortie d'erreur — 'doctor' charge la
+		# configuration deux fois et '--json' exige une sortie machine intacte.
 		if [[ ${key} == "ARCHIVE_COMPRESS" ]]; then
 			if ((${_WARNED_ARCHIVE_COMPRESS:-0} == 0)); then
 				_WARNED_ARCHIVE_COMPRESS=1
@@ -349,8 +407,8 @@ config_load() {
 	# les chemins d'exclusion par défaut suivent le répertoire de conf
 	local dir
 	dir=$(dirname -- "${file}")
-	if [[ -z ${CFG[EXCLUDE_SPECIFIC]} ]]; then CFG[EXCLUDE_SPECIFIC]="${dir}/exclude-specific.txt"; fi
-	if [[ -z ${CFG[EXCLUDE_FULL]} ]]; then CFG[EXCLUDE_FULL]="${dir}/exclude-full.txt"; fi
+	if [[ -z ${CFG[EXCLUDE_DATA]} ]]; then CFG[EXCLUDE_DATA]="${dir}/exclude-data.txt"; fi
+	if [[ -z ${CFG[EXCLUDE_SYSTEM]} ]]; then CFG[EXCLUDE_SYSTEM]="${dir}/exclude-system.txt"; fi
 
 	# clé obsolète : acceptée pour ne pas casser une configuration existante
 	if [[ -n ${CFG[REQUIRE_MOUNTPOINT]:-} ]] && ((${_WARNED_DEPRECATED:-0} == 0)); then
@@ -390,17 +448,6 @@ config_validate() {
 		errs+=("${key} cannot be the root /")
 	fi
 
-	key=FULL_SOURCE
-	value=${CFG[${key}]:-}
-	if ! is_abs "${value}"; then
-		errs+=("${key} must be an absolute path: ${value}")
-	elif [[ ${value} != "/" ]] && [[ ${BSNG_TESTING:-0} != 1 ]]; then
-		# Verrouillé à la racine : c'est le système en cours qu'on sauvegarde, et
-		# les relevés (fstab, lsblk, findmnt, btrfs) doivent décrire CELUI-LÀ.
-		# Un système à l'arrêt se sauvegarde en entrant dedans par chroot.
-		errs+=("FULL_SOURCE must be / (got ${value}): to back up a system that is not running, chroot into it and run the tool there")
-	fi
-
 	if ! parse_bytes "${CFG[CHECKSUM_SAMPLE]:-512M}" >/dev/null 2>&1; then
 		errs+=("CHECKSUM_SAMPLE is not a readable size: ${CFG[CHECKSUM_SAMPLE]:-}")
 	fi
@@ -414,7 +461,7 @@ config_validate() {
 	*) errs+=("CHECKSUMS must be false, random or full: ${CFG[CHECKSUMS]:-}") ;;
 	esac
 
-	for key in ATTR_FAILURES_FATAL BACKUP_FULL BACKUP_METADATA SELINUX_RELABEL; do
+	for key in ATTR_FAILURES_FATAL BACKUP_SYSTEM BACKUP_DATA SELINUX_RELABEL; do
 		value=${CFG[${key}]:-}
 		if ! is_true "${value}" && ! [[ ${value,,} == "false" || ${value,,} == "non" || ${value,,} == "n" || ${value,,} == "no" || ${value,,} == "off" || ${value} == 0 ]]; then
 			errs+=("${key} must be true or false: ${value}")
@@ -489,10 +536,10 @@ config_validate() {
 		errs+=("${key} must be an octal mask (e.g. 0077): ${value}")
 	fi
 
-	key=SOURCES
+	key=DATA_PATHS
 	value=${CFG[${key}]:-}
 	if [[ -z ${value} ]]; then
-		errs+=("${key} is empty (at least one directory to back up, or disable the specific part)")
+		errs+=("${key} is empty (at least one directory to back up, or set BACKUP_DATA=false)")
 	else
 		local -a srcs=()
 		mapfile -t srcs < <(split_list "${value}")
@@ -504,7 +551,7 @@ config_validate() {
 		done
 	fi
 
-	for key in EXCLUDE_SPECIFIC EXCLUDE_FULL ARCHIVE_DIR RESTORE_DIR_ROOT RESTORE_DIR_SPECIFIC; do
+	for key in EXCLUDE_DATA EXCLUDE_SYSTEM ARCHIVE_DIR RESTORE_DIR_SYSTEM RESTORE_DIR_DATA; do
 		value=${CFG[${key}]:-}
 		if [[ -n ${value} ]] && ! is_abs "${value}"; then
 			errs+=("${key} must be an absolute path: ${value}")
@@ -553,6 +600,7 @@ config_validate() {
 config_set() {
 	local key=$1 value=$2
 	local file=${3:-$(config_file_path)}
+	config_key_refuse_alias "${key}"
 	config_is_known "${key}" || die "${EX_USAGE}" "unknown key: ${key}"
 	if [[ -f ${file} ]]; then
 		:
@@ -593,7 +641,7 @@ config_set() {
 
 config_sources() {
 	local -a srcs=() uniq=()
-	mapfile -t srcs < <(split_list "${CFG[SOURCES]:-}")
+	mapfile -t srcs < <(split_list "${CFG[DATA_PATHS]:-}")
 	local src
 	for src in "${srcs[@]}"; do
 		[[ -n ${src} ]] || continue
@@ -606,8 +654,8 @@ config_sources() {
 	printf '%s\n' "${uniq[@]}"
 }
 
-# Chemin de sauvegarde d'une source /srv/data -> specific/srv/data
+# Chemin de sauvegarde d'une source /srv/data -> data/srv/data
 source_rel() {
 	local src=$1
-	printf 'specific%s\n' "${src}"
+	printf 'data%s\n' "${src}"
 }

@@ -152,8 +152,8 @@ export FAKE_REMOTE_ROOT="${DEST}"
 # hôte » est un état invalide (le message nomme la clé manquante)
 bsng config set SSH_HOST "olivier@nas.test" >/dev/null
 bsng config set DEST_TRANSPORT "ssh" >/dev/null
-bsng config set -- RSYNC_ARGS_FULL "-aHXS" >/dev/null
-run_capture bsng backup --only full
+bsng config set -- RSYNC_ARGS_SYSTEM "-aHXS" >/dev/null
+run_capture bsng backup --only system
 assert_eq "0" "${RC}" "backup en transport ssh : ${OUTPUT}"
 
 argv=$(cat "${FAKE_RSYNC_LOG}")
@@ -169,7 +169,7 @@ assert_contains "findmnt -n -o TARGET" "$(cat "${FAKE_SSH_LOG}")" "l'empreinte d
 
 # --- 2. serveur sur un FS qui n'a pas d'ACL : -A retiré, -X conservé --------
 export FAKE_REMOTE_FS=vfat
-run_capture bsng backup --only full
+run_capture bsng backup --only system
 assert_eq "0" "${RC}" "backup ssh sur FS sans ACL : ${OUTPUT}"
 argv2=$(last_transfer)
 assert_contains " -aHS " "${argv2}" "sur vfat, -A et -X tombent (ni ACL ni xattrs)"
@@ -200,7 +200,7 @@ case $* in
 esac
 FAKE
 chmod +x -- "${fake_bin}/ssh"
-run_capture bsng backup --only full
+run_capture bsng backup --only system
 assert_eq "3" "${RC}" "une arborescence incohérente doit arrêter le run : ${OUTPUT}"
 assert_contains "do not designate the same tree" "${OUTPUT}" "la cause est nommée"
 
@@ -245,10 +245,10 @@ chmod +x -- "${fake_bin}/ssh"
 export FAKE_SRV_TO="${DEST}"
 bsng config set SSH_PATH "/data/backup/ordi" >/dev/null
 # deux passages : le second doit dédupliquer par --link-dest
-run_capture bsng backup --only full
+run_capture bsng backup --only system
 assert_eq "0" "${RC}" "backup avec SSH_PATH : ${OUTPUT}"
 : >"${FAKE_RSYNC_LOG}"
-run_capture bsng backup --only full
+run_capture bsng backup --only system
 assert_eq "0" "${RC}" "second backup avec SSH_PATH : ${OUTPUT}"
 argv3=$(last_transfer)
 assert_contains "olivier@nas.test:/data/backup/ordi/${HOST_SAFE}/snapshots/" "${argv3}" "cible écrite dans la vue serveur"
@@ -257,8 +257,8 @@ assert_contains "--link-dest=/data/backup/ordi/${HOST_SAFE}/snapshots/" "${argv3
 # --- 6. les messages nomment le chemin du SERVEUR, pas le montage local ----
 # Le montage n'est qu'un accès : le snapshot vit côté serveur, et un message qui
 # affiche le chemin du montage perd son sens le jour où il n'y en a plus.
-mkdir -p -- "${SYSSNAPS}/2020-01-01T00-00-00Z/full"
-run_capture bsng backup --only full
+mkdir -p -- "${SYSSNAPS}/2020-01-01T00-00-00Z/system"
+run_capture bsng backup --only system
 assert_eq "0" "${RC}" "backup avec un snapshot interrompu : ${OUTPUT}"
 line=$(printf '%s\n' "${OUTPUT}" | grep 'incomplete snapshot removed' | head -1) || line=""
 [[ -n ${line} ]] || fail "le nettoyage du snapshot interrompu devrait être annoncé : ${OUTPUT}"

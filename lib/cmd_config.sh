@@ -72,6 +72,7 @@ cmd_config() {
 		local key=${ARGS[1]:-}
 		[[ -n ${key} ]] || die "${EX_USAGE}" "missing key (config get KEY)"
 		config_load
+		config_key_refuse_alias "${key}"
 		config_is_known "${key}" || die "${EX_USAGE}" "unknown key: ${key}"
 		printf '%s\n' "${CFG[${key}]:-}"
 		return "${EX_OK}"
@@ -88,6 +89,7 @@ cmd_config() {
 		local value=${ARGS[2]:-}
 		[[ -n ${key} ]] || die "${EX_USAGE}" "missing key (config set KEY VALUE)"
 		require_root
+		config_key_refuse_alias "${key}"
 		config_is_known "${key}" || die "${EX_USAGE}" "unknown key: ${key}"
 		if ((${OPT_DRY_RUN:-0} != 0)); then
 			ui_dry "${key}=\"${value}\" in $(config_file_path)"

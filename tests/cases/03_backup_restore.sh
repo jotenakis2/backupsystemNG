@@ -8,46 +8,46 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 sandbox_init
 
 # --- premier snapshot -----------------------------------------------------
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "premier backup"
 assert_contains "snapshot" "${OUTPUT}" "message final"
 
 id1=$(latest_id)
-assert_exists "${SYSSNAPS}/${id1}/full/etc/motd"
-assert_exists "${SYSSNAPS}/${id1}/full/var/log/syslog"
-assert_exists "${DATASNAPS}/${id1}/specific${HOME_SRC}/alice/notes.txt"
+assert_exists "${SYSSNAPS}/${id1}/system/etc/motd"
+assert_exists "${SYSSNAPS}/${id1}/system/var/log/syslog"
+assert_exists "${DATASNAPS}/${id1}/data${HOME_SRC}/alice/notes.txt"
 assert_exists "${SYSSNAPS}/${id1}/manifest.env"
-assert_missing "${DATASNAPS}/${id1}/specific${HOME_SRC}/alice/.cache/junk.bin"
+assert_missing "${DATASNAPS}/${id1}/data${HOME_SRC}/alice/.cache/junk.bin"
 assert_eq "success" "$(sed -n 's/^STATUS=//p' "${SYSSNAPS}/${id1}/manifest.env")" "statut du manifeste"
 
 # --- second snapshot : déduplication par hardlinks ------------------------
 sleep 1
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "second backup"
 id2=$(latest_id)
 [[ ${id1} != "${id2}" ]] || fail "deux snapshots distincts attendus"
 
-inode1=$(stat -c '%i' -- "${SYSSNAPS}/${id1}/full/etc/motd")
-inode2=$(stat -c '%i' -- "${SYSSNAPS}/${id2}/full/etc/motd")
+inode1=$(stat -c '%i' -- "${SYSSNAPS}/${id1}/system/etc/motd")
+inode2=$(stat -c '%i' -- "${SYSSNAPS}/${id2}/system/etc/motd")
 assert_eq "${inode1}" "${inode2}" "fichier inchangé = même inode (hardlink)"
 
 # --- l'historique survit à une suppression -------------------------------
 rm -f -- "${HOME_SRC}/alice/notes.txt"
 sleep 1
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "troisième backup"
 id3=$(latest_id)
-assert_exists "${DATASNAPS}/${id3}/specific${HOME_SRC}/alice/docs/a.txt"
-assert_missing "${DATASNAPS}/${id3}/specific${HOME_SRC}/alice/notes.txt"
-assert_exists "${DATASNAPS}/${id1}/specific${HOME_SRC}/alice/notes.txt"
-assert_exists "${DATASNAPS}/${id2}/specific${HOME_SRC}/alice/notes.txt"
+assert_exists "${DATASNAPS}/${id3}/data${HOME_SRC}/alice/docs/a.txt"
+assert_missing "${DATASNAPS}/${id3}/data${HOME_SRC}/alice/notes.txt"
+assert_exists "${DATASNAPS}/${id1}/data${HOME_SRC}/alice/notes.txt"
+assert_exists "${DATASNAPS}/${id2}/data${HOME_SRC}/alice/notes.txt"
 
 # --- restauration complète ----------------------------------------------
-mkdir -p -- "${TS}/restore-full"
-run_capture bsng restore --snapshot "${id1}" --part full --to "${TS}/restore-full"
-assert_eq "0" "${RC}" "restauration full"
-assert_eq "bienvenue" "$(cat "${TS}/restore-full/etc/motd")" "contenu restauré"
-assert_exists "${TS}/restore-full/var/log/syslog"
+mkdir -p -- "${TS}/restore-system"
+run_capture bsng restore --snapshot "${id1}" --part system --to "${TS}/restore-system"
+assert_eq "0" "${RC}" "restauration system"
+assert_eq "bienvenue" "$(cat "${TS}/restore-system/etc/motd")" "contenu restauré"
+assert_exists "${TS}/restore-system/var/log/syslog"
 
 # Le journal de restauration est écrit en local pendant le transfert puis livré
 # au dépôt à la sortie (même traitement que la sauvegarde).
@@ -57,34 +57,34 @@ assert_contains "restoring snapshot" "$(cat -- "${restore_log}")" "journal de re
 
 # --- restauration spécifique ---------------------------------------------
 mkdir -p -- "${TS}/restore-home"
-run_capture bsng restore --snapshot "${id1}" --part specific --to "${TS}/restore-home"
-assert_eq "0" "${RC}" "restauration specific"
+run_capture bsng restore --snapshot "${id1}" --part data --to "${TS}/restore-home"
+assert_eq "0" "${RC}" "restauration data"
 assert_eq "notes" "$(cat "${TS}/restore-home/alice/notes.txt")" "note restaurée"
 assert_eq "doc" "$(cat "${TS}/restore-home/alice/docs/a.txt")" "doc restaurée"
 
 # --- restauration ciblée -------------------------------------------------
 mkdir -p -- "${TS}/restore-one"
-run_capture bsng restore --snapshot "${id1}" --part full --only /etc/motd --to "${TS}/restore-one"
+run_capture bsng restore --snapshot "${id1}" --part system --only /etc/motd --to "${TS}/restore-one"
 assert_eq "0" "${RC}" "restauration ciblée"
 assert_exists "${TS}/restore-one/etc/motd"
 
 # --- cible relative refusée ----------------------------------------------
-run_capture bsng restore --snapshot "${id1}" --part full --to relatif
+run_capture bsng restore --snapshot "${id1}" --part system --to relatif
 assert_eq "2" "${RC}" "cible relative => code usage"
 assert_contains "must be absolute" "${OUTPUT}" "message de cible relative"
 
 # --- restauration : --delete refusé, aucune suppression côté cible ------
 mkdir -p -- "${TS}/restore-nodelete"
 printf 'ancien\n' >"${TS}/restore-nodelete/extra.txt"
-run_capture bsng restore --snapshot "${id1}" --part full --to "${TS}/restore-nodelete" --delete
+run_capture bsng restore --snapshot "${id1}" --part system --to "${TS}/restore-nodelete" --delete
 assert_eq "2" "${RC}" "restore --delete refusé"
 assert_contains "--delete is not supported in restore" "${OUTPUT}" "message restore --delete"
 # Le dossier n'est pas vide : la restauration l'exige désormais (--force pour
 # l'accepter), et ne supprime toujours rien.
-run_capture bsng restore --snapshot "${id1}" --part full --to "${TS}/restore-nodelete"
+run_capture bsng restore --snapshot "${id1}" --part system --to "${TS}/restore-nodelete"
 assert_eq "4" "${RC}" "restauration dans un dossier non vide : refus (4)"
 assert_contains "not empty" "${OUTPUT}" "le refus nomme la cause"
-run_capture bsng restore --snapshot "${id1}" --part full --to "${TS}/restore-nodelete" --force
+run_capture bsng restore --snapshot "${id1}" --part system --to "${TS}/restore-nodelete" --force
 assert_eq "0" "${RC}" "restauration sans --delete (--force)"
 assert_exists "${TS}/restore-nodelete/extra.txt" "absence de suppression en restauration"
 
@@ -99,10 +99,11 @@ assert_contains '"snapshots"' "${OUTPUT}" "structure JSON"
 assert_contains '"latest":true' "${OUTPUT}" "drapeau latest"
 
 # --- métadonnées : capacités de fichier relevées -------------------------
-# En dernier : ce snapshot ne contient que la partie meta, il ne doit donc pas
-# s'intercaler dans la chaîne de déduplication testée plus haut.
-run_capture bsng backup --only meta
-assert_eq "0" "${RC}" "backup --only meta"
+# En dernier : les métadonnées accompagnent toujours la famille écrite, donc
+# `--only system` les produit — et ce snapshot ne s'intercale pas dans la
+# chaîne de déduplication testée plus haut.
+run_capture bsng backup --only system
+assert_eq "0" "${RC}" "backup --only system"
 idm=$(latest_id)
 if command -v getcap >/dev/null 2>&1; then
 	assert_exists "${SYSSNAPS}/${idm}/meta/capabilities.txt"

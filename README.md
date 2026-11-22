@@ -8,7 +8,7 @@ backups are readable file trees, restorable with `rsync` even if
 by simple copy, or with `backupsystemNG`.
 
 Rewritten from [backupsystem](https://github.com/jotenakis2/backupsystem):
-same functions (full, specific, metadata, archive, cloud, restore), but with
+same functions (system, data, archive, cloud, restore), but with
 real history, safeguards and tests, and with the notion of snapshot backups
 (hardlinks).
 
@@ -16,12 +16,13 @@ real history, safeguards and tests, and with the notion of snapshot backups
 
 - **Timestamped snapshots** with `--link-dest`: each snapshot is complete and
   navigable; unchanged files are stored only once (hardlinks).
-- **Full backup** (`/` or a system mounted elsewhere), **specific** (one or
-  more directories) and **system metadata** (crontabs, packages, systemd
-  services, processes, disks, run fingerprint).
+- **Two families per run**: **system** (`/` minus the data trees) and **data**
+  (one or more directories), each with its own metadata. The system snapshot
+  carries crontabs, packages, systemd services, processes, disks and the run
+  fingerprint; the data snapshot carries a counted summary.
 - **Snapshot retention/pruning policy**: `--keep-last`, `--keep-daily`,
   `--keep-weekly`, `--keep-monthly`.
-- **Restore** of a snapshot, a part (`full`, `specific`, `meta`), a configured
+- **Restore** of a snapshot, a family (`system` or `data`), a configured
   source (`--source`) or a specific file/directory (`--only`, path relative to
   the snapshot root; the parent hierarchy is recreated under the target).
 - **Verification**: structure, sample read, or full SHA-256 checksums.
@@ -76,15 +77,15 @@ Optional: rclone (push), an MTA (email), `systemctl` (metadata).
 
 ```bash
 sudo backupsystem init --destination /mnt/backup
-sudo backupsystem config edit          # sources, exclusions, retention
+sudo backupsystem config edit          # data paths, exclusions, retention
 sudo backupsystem doctor
 sudo backupsystem backup --dry-run
 sudo backupsystem backup
 sudo backupsystem list
-sudo backupsystem restore --snapshot latest --part full --to /mnt/restore
+sudo backupsystem restore --snapshot latest --part system --to /mnt/restore
 
 # a single file (path relative to the snapshot root)
-sudo backupsystem restore --snapshot latest --part full \
+sudo backupsystem restore --snapshot latest --part system \
   --only etc/ssh/sshd_config --to /mnt/restore
 ```
 
@@ -117,7 +118,7 @@ Add `SSH_PATH` if the server does not see the same path as the local mount (see
 | Command | Purpose |
 |---|---|
 | `init` | creates the configuration, exclusion lists and destination identity |
-| `backup` | creates a snapshot (`--only full,specific,meta`) |
+| `backup` | creates a snapshot (`--only system|data`; omit it for both) |
 | `restore` | restores a snapshot, a part or a path |
 | `list` | snapshots, parts, files (`--json`) |
 | `prune` | applies the retention policy |
@@ -147,25 +148,26 @@ Global options: `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
         ├── system/                   # the machine: / minus the data trees
         │   ├── latest -> 2026-11-10T03-00-00+0100
         │   └── 2026-11-10T03-00-00+0100/
-        │       ├── full/             # complete root
+        │       ├── system/           # complete root
         │       ├── meta/             # crontabs, packages, services…
         │       ├── logs/
         │       └── manifest.env|json
         └── data/                     # the data trees only
             ├── latest -> 2026-11-10T03-00-00+0100
             └── 2026-11-10T03-00-00+0100/
-                ├── specific/home/    # one directory per source
+                ├── data/home/        # one directory per data path
                 ├── meta/             # summary.env (counters)
                 ├── logs/
                 └── manifest.env|json
 ```
 
 A run without `--only` writes both trees, one snapshot each, with the same
-identifier. `--part full|meta` reads the system tree, `--part specific` the data
-tree; with no `--part`, an identifier present in both trees is refused.
+identifier. `--part system` reads the system tree, `--part data` the data tree;
+with no `--part`, an identifier present in both trees is refused. `meta/` is not
+a part: it is always written, with the family it describes.
 
 A backup is therefore readable and restorable with plain `ls` and
-`rsync -a snapshot/full/ /target/`; a single file or directory can be restored
+`rsync -a snapshot/system/ /target/`; a single file or directory can be restored
 by simple copy (`cp -a`) — or with `backupsystemNG restore`.
 
 ## Configuration
@@ -182,14 +184,20 @@ Important points:
 - `DESTINATION`: may be a mount (NAS) **or** a local directory. Spaces are
   accepted in the path.
 - `MIN_FREE`: minimum free space before starting, otherwise immediate abort.
-- `FULL_SOURCE`: `/` in normal use, another path to back up a system mounted
-  elsewhere.
-- `SOURCES`: one or more directories, space-separated (a path containing spaces
-  is not expressible here; use a mount or a symbolic link).
-- `SOURCES`: duplicates are ignored, nested sources are reported (redundant
-  storage).
-- `EXCLUDE_FULL` / `EXCLUDE_SPECIFIC`: rsync pattern lists, created by `init`.
-  The legacy `EXCLUDE_HOME` key is still read as an alias (silent migration).
+- `DATA_PATHS`: one or more directories, space-separated (a path containing
+  spaces is not expressible here; use a mount or a symbolic link). Duplicates
+  are ignored, nested sources are reported (redundant storage).
+- There is no source key for the system family: it is always `/`. To back up a
+  system that is not running, mount it, chroot into it and run the tool there.
+- `EXCLUDE_SYSTEM` / `EXCLUDE_DATA`: rsync pattern lists, created by `init`.
+- `BACKUP_SYSTEM` / `BACKUP_DATA`: which families a run writes when `--only` is
+  absent (`--only` always wins).
+- Renamed keys are refused, not ignored: `SOURCES` (`DATA_PATHS`),
+  `EXCLUDE_FULL` (`EXCLUDE_SYSTEM`), `EXCLUDE_SPECIFIC` / `EXCLUDE_HOME`
+  (`EXCLUDE_DATA`), `RSYNC_ARGS_FULL` / `RSYNC_ARGS_SPECIFIC`,
+  `BACKUP_FULL` (`BACKUP_SYSTEM`), `RESTORE_DIR_ROOT` / `RESTORE_DIR_SPECIFIC`.
+  `FULL_SOURCE` and `BACKUP_METADATA` are gone: the system root is `/` by
+  construction and metadata is mandatory.
   Templates exclude reconstructible caches by default: any directory whose name
   ends in `cache`/`Cache` (`*[Cc]ache/` covers `.cache`, `GPUCache`,
   `Code Cache`, `ShaderCache`, `shadercache`, `startupCache`, `_cacache`,
@@ -201,7 +209,7 @@ Important points:
   backing them up would multiply the cost by their count. `doctor` reports it if
   the exclusion is missing. Build artifacts are not excluded by name ("target"
   is a common word; a `target` directory containing real data would be skipped)
-  but by their **marker**: on each specific backup, `backup` excludes `target/`
+  but by their **marker**: on each data backup, `backup` excludes `target/`
   directories bearing a `CACHEDIR.TAG`, i.e. those cargo created itself. A
   `target/` without the marker is backed up normally. Each skipped directory is
   named in the log (for example, `artefacts de compilation exclus
@@ -288,21 +296,22 @@ NFS/CIFS, exFAT), the comparison uses the device and the mount point.
 
 ## Source overlap: code excludes it, not you
 
-When `SOURCES` falls under `FULL_SOURCE` — the usual case, `/home` under `/` —
-the full part automatically excludes those trees (`--exclude=/home/*`): without
-that, every file in the home would be stored twice in the same snapshot.
+When `DATA_PATHS` falls under the system root — the usual case, `/home` under
+`/` — the system part automatically excludes those trees (`--exclude=/home/*`):
+without that, every file in the home would be stored twice in the same
+snapshot.
 
 The exclusion is **computed** from the configuration, not maintained by hand in
-`exclude-full.txt`, and it always applies: a full snapshot never contains the
-trees of a specific part, whatever parts are requested. Snapshot contents are
-therefore predictable.
+`exclude-system.txt`, and it always applies: a system snapshot never contains
+the trees of the data part, whatever families are requested. Snapshot contents
+are therefore predictable.
 
-Assumed corollary: `backup --only full` backs up nothing from `/home`. The run
+Assumed corollary: `backup --only system` backs up nothing from `/home`. The run
 says so — warning in the output and `WARNINGS=` in the manifest — rather than
-producing a full backup without user files without a word.
+producing a system backup without user files without a word.
 
-The manifest records it (`FULL_EXCLUDES=specific`), and `restore --part full`
-warns that the part is then complementary: restoring `full` alone yields a
+The manifest records it (`SYSTEM_EXCLUDES=data`), and `restore --part system`
+warns that the part is then complementary: restoring `system` alone yields a
 system without `/home`.
 
 ## Transport: the mount, or rsync on the server
@@ -432,7 +441,7 @@ on the restored tree. Local rules are never imported automatically:
 `semanage import` modifies system-wide policy; that is an administrator
 decision.
 
-For restoring the `full` part into a system root, there is something better than
+For restoring the `system` part into a system root, there is something better than
 `restorecon`: placing the `.autorelabel` file at the target root. On next boot,
 `selinux-autorelabel.service` relabels the entire system **with the target's
 policy** and its own `file_contexts` — whereas a `restorecon -R` run from the
@@ -460,7 +469,7 @@ tree: `getcap -r /` does not finish in two minutes where this list takes a tenth
 of a second. Container image layers and caches are excluded. Original bounds:
 `/usr/bin`, `/usr/sbin`, `/usr/lib`, `/usr/libexec`, `/usr/local/bin`,
 `/usr/local/sbin`, `/bin`, `/sbin`, `/opt`. Recorded capabilities are
-**replayed automatically** at the end of a `full` restore. `--no-capabilities`
+**replayed automatically** at the end of a `system` restore. `--no-capabilities`
 skips it.
 
 ## Exit codes
@@ -578,9 +587,9 @@ everything into one tree (no `-x`). Restoring into a directory therefore writes
 lets you choose:
 
 ```bash
-sudo backupsystem restore --to /mnt/restore --mkdir --part full          # asks
-sudo backupsystem restore --to /mnt/restore --mkdir --part full --layout=smart
-sudo backupsystem restore --to /mnt/restore --mkdir --part full --layout=flat
+sudo backupsystem restore --to /mnt/restore --mkdir --part system          # asks
+sudo backupsystem restore --to /mnt/restore --mkdir --part system --layout=smart
+sudo backupsystem restore --to /mnt/restore --mkdir --part system --layout=flat
 ```
 
 - `--layout=auto` (default): shows the layout, asks, and **mounts the existing
@@ -611,7 +620,7 @@ are skipped.
 | several partitions big enough | refused, with the list: the tool does not guess. `--layout-map '/boot=/dev/sdb1'` decides |
 | **closed LUKS/LVM container** (`/dev/mapper/…` missing) | refused, naming the remedy (`cryptsetup open`, `vgchange -ay`) |
 | **in-place** restore (`--to / --in-place`) | nothing to mount: the layout is already the running system's |
-| `--part specific` or `--part meta` | no layout: these are not systems |
+| `--part data` | no layout: data trees are not systems |
 | not enough space in the target | refused **before** writing, with both figures (`--force` to override) |
 | brand-new disk, no partitions | out of scope: that is disk restore (repartitioning), not implemented yet |
 | interrupted restore | files already written are kept, explicit message, mounts undone |
@@ -633,7 +642,7 @@ resetting a password, fixing packages) needs a shell **inside** that tree, with
 `/proc`, `/sys`, `/dev` and `/dev/pts` in place.
 
 ```bash
-sudo backupsystem restore --snapshot latest --part full --to /mnt/restore --mkdir --chroot
+sudo backupsystem restore --snapshot latest --part system --to /mnt/restore --mkdir --chroot
 sudo backupsystem chroot --to /mnt/restore          # come back later
 sudo backupsystem chroot --to /mnt/restore --shell /bin/sh
 ```
@@ -696,7 +705,7 @@ file readable by others, a warning says so.
 
 ## Known limitations
 
-- **Source** paths containing spaces are not expressible in `SOURCES`
+- **Source** paths containing spaces are not expressible in `DATA_PATHS`
   (separator = space). The destination, however, can contain them.
 - No rsync daemon: mount the NAS (NFS/SMB/SSHFS) or go through `archive` +
   `push`.
@@ -711,7 +720,7 @@ file readable by others, a warning says so.
   the archive → restore path remains faithful.
 - `-a`, `--delete`, `--numeric-ids` and `--stats` are set **by the code**:
   `RSYNC_ARGS_*` keys only carry extra options (`-H` by default, `-HXS` for the
-  full part). Do not put `-a` back — no effect, but misleading. The **specific**
+  system part). Do not put `-a` back — no effect, but misleading. The **data**
   part does not copy xattrs (`-H` vs `-HXS`): add `X` (and `A` for ACLs) if you
   depend on them. Note that `config set` currently refuses a value starting with
   "-": use `config edit`.

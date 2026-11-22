@@ -54,20 +54,28 @@ cmd_init() {
 		die "${EX_CONFIG}" "templates not found (share/backupsystemNG/templates)."
 	fi
 
-	# Migration : l'ancienne liste « exclude-home.txt » est reprise sous son
-	# nouveau nom, contenu compris — les motifs ajoutés à la main sont du travail
-	# de l'utilisateur, pas un fichier par défaut à écraser.
-	if [[ -f ${conf_dir}/exclude-home.txt && ! -f ${conf_dir}/exclude-specific.txt ]]; then
+	# Migration : les anciennes listes (exclude-home.txt, exclude-full.txt,
+	# exclude-specific.txt) sont reprises sous leur nouveau nom, contenu compris
+	# — les motifs ajoutés à la main sont du travail de l'utilisateur, pas un
+	# fichier par défaut à écraser.
+	local _old _new _old_new
+	for _old_new in "exclude-home.txt:exclude-data.txt" \
+		"exclude-specific.txt:exclude-data.txt" \
+		"exclude-full.txt:exclude-system.txt"; do
+		_old=${_old_new%%:*}
+		_new=${_old_new#*:}
+		[[ -f ${conf_dir}/${_old} && ! -f ${conf_dir}/${_new} ]] || continue
 		if ((dry != 0)); then
-			ui_dry "migrating exclude-home.txt to exclude-specific.txt"
+			ui_dry "migrating ${_old} to ${_new}"
 		else
-			cp -p -- "${conf_dir}/exclude-home.txt" "${conf_dir}/exclude-specific.txt" 2>/dev/null &&
-				log_info "exclusion list renamed: exclude-specific.txt (contents of exclude-home.txt kept)"
+			cp -p -- "${conf_dir}/${_old}" "${conf_dir}/${_new}" 2>/dev/null &&
+				log_info "exclusion list renamed: ${_new} (contents of ${_old} kept)"
 		fi
-	fi
+	done
+	unset _old _new
 
 	local name src dst
-	for name in backupsystemNG.conf exclude-full.txt exclude-specific.txt; do
+	for name in backupsystemNG.conf exclude-system.txt exclude-data.txt; do
 		src=${template_dir}/${name}
 		dst=${conf_dir}/${name}
 		if [[ ${name} == "backupsystemNG.conf" && -n ${OPT_CONFIG:-} ]]; then
@@ -103,12 +111,12 @@ cmd_init() {
 
 	# les listes d'exclusion doivent suivre le répertoire de configuration
 	local exfile
-	for exfile in EXCLUDE_FULL EXCLUDE_SPECIFIC; do
+	for exfile in EXCLUDE_SYSTEM EXCLUDE_DATA; do
 		local current=${CFG[${exfile}]:-}
 		local wanted
 		case ${exfile} in
-		EXCLUDE_FULL) wanted=${conf_dir}/exclude-full.txt ;;
-		EXCLUDE_SPECIFIC) wanted=${conf_dir}/exclude-specific.txt ;;
+		EXCLUDE_SYSTEM) wanted=${conf_dir}/exclude-system.txt ;;
+		EXCLUDE_DATA) wanted=${conf_dir}/exclude-data.txt ;;
 		esac
 		if [[ ! -f ${current} && -f ${wanted} ]]; then
 			_init_do "setting ${exfile} to ${wanted}" config_set "${exfile}" "${wanted}" "${conf_file}"

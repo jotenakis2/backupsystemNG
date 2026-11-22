@@ -459,7 +459,7 @@ parse_args() {
 	fi
 
 	# --only : répétable, séparé par des virgules ou des espaces.
-	# - backup : liste des parties (full, specific, meta, all)
+	# - backup : la ou les familles à écrire (system, data)
 	# - restore : un seul chemin relatif au snapshot
 	if ((${#_only[@]} > 0)); then
 		local raw
@@ -469,7 +469,7 @@ parse_args() {
 		OPT_ONLY_RAW=""
 	fi
 	if ((_only_given != 0)) && [[ -z ${OPT_ONLY_RAW} ]]; then
-		die "${EX_USAGE}" "--only needs at least one part (full, specific, meta, all)."
+		die "${EX_USAGE}" "--only needs at least one family (system, data)."
 	fi
 	case ${OPT_LAYOUT} in
 	auto | smart | flat) ;;
@@ -497,12 +497,17 @@ parse_args() {
 		unset IFS
 	fi
 
-	OPT_PARTS=$(normalize_parts "full specific meta")
+	# OPT_PARTS vide = « pas de --only » : les interrupteurs de la
+	# configuration décident alors des familles écrites.
+	OPT_PARTS=""
 	OPT_ONLY=""
 	case ${CMD} in
 	backup)
 		if [[ -n ${OPT_ONLY_RAW} ]]; then
-			OPT_PARTS=$(normalize_parts "${OPT_ONLY_RAW}")
+			# Jamais dans une substitution de commande : un `die` n'y tuerait
+			# que le sous-shell, et l'appelant continuerait avec une liste vide
+			# (exit 1 au lieu du code d'usage 2).
+			normalize_only "${OPT_ONLY_RAW}"
 		fi
 		;;
 	restore)
@@ -511,8 +516,16 @@ parse_args() {
 	esac
 }
 
-# Normalise et valide la liste des parties.
-normalize_parts() {
+# Normalise et valide les familles demandées par --only : system, data.
+# Résultat dans OPT_PARTS (variable globale : un échec doit arrêter le
+# processus, pas un sous-shell).
+#
+# « all » n'est plus une partie : un run sans --only écrit les deux familles,
+# c'est donc l'absence du drapeau qui dit « tout ». « meta » n'en est pas une
+# non plus : les métadonnées accompagnent toujours la famille qu'elles
+# décrivent. Les deux cas sont des erreurs d'usage qui nomment le remplacement,
+# jamais des synonymes silencieux.
+normalize_only() {
 	local raw=$1
 	raw=${raw//,/ }
 	local -a items=()
@@ -521,10 +534,13 @@ normalize_parts() {
 	local item
 	for item in "${items[@]}"; do
 		case ${item} in
-		all) out+=(full specific meta) ;;
-		full | specific | meta) out+=("${item}") ;;
+		system | data) out+=("${item}") ;;
+		all) die "${EX_USAGE}" "--only all was removed: omit --only to write both families (system and data)." ;;
+		full) die "${EX_USAGE}" "--only full was renamed: the part is called system (use --only system)." ;;
+		specific) die "${EX_USAGE}" "--only specific was renamed: the part is called data (use --only data)." ;;
+		meta) die "${EX_USAGE}" "--only meta was removed: metadata is not a part, it is always collected with its family." ;;
 		'') ;;
-		*) die "${EX_USAGE}" "unknown part: ${item} (expected: full, specific, meta, all)" ;;
+		*) die "${EX_USAGE}" "unknown family: ${item} (expected: system, data)" ;;
 		esac
 	done
 	# dédoublonne en conservant l'ordre
@@ -533,12 +549,12 @@ normalize_parts() {
 		in_array "${item}" "${uniq[@]}" || uniq+=("${item}")
 	done
 	if ((${#uniq[@]} == 0)); then
-		die "${EX_USAGE}" "no part selected (expected: full, specific, meta, all)."
+		die "${EX_USAGE}" "no family selected (expected: system, data)."
 	fi
-	printf '%s\n' "${uniq[*]}"
+	OPT_PARTS="${uniq[*]}"
 }
 
-usage_full() {
+usage_main() {
 	cat <<EOF
 ${BSNG_APP} ${BSNG_VERSION} — system backups with rsync snapshots
 
@@ -547,7 +563,7 @@ USAGE
 
 COMMANDS
   init        initialise the configuration and the destination
-  backup      create a snapshot (full, specific, metadata)
+  backup      create a snapshot (system, data, each with its metadata)
   restore     restore a snapshot into a directory
   list        list snapshots, parts or files
   prune       apply the retention policy
@@ -576,7 +592,8 @@ GLOBAL OPTIONS
       --progress       rsync progress (terminal only)
 
 BACKUP
-  --only PARTS         parts to process: full, specific, meta, all
+  --only FAMILY        family to write: system or data (omit it for both;
+                       a run without --only writes two snapshots)
   --tag NAME           readable suffix appended to the snapshot identifier
   --checksums          force SHA-256 checksums for this run
                        (same as CHECKSUMS=full; over ssh, computed on the server)
@@ -596,9 +613,8 @@ VERIFICATION
   the light check: it reads structure and readability only.
 
   --snapshot REF       latest (default), exact identifier or unique prefix
-  --part PART          which tree to read: full|meta -> system,
-                       specific -> data (required when the identifier exists
-                       in both trees)
+  --part PART          which tree to read: system or data (required when the
+                       identifier exists in both trees)
   --health             structure + readability only (no checksums)
   --sample N           with --health: number of files read; with checksums:
                        number of checksums verified (0 = all)
@@ -621,11 +637,11 @@ INITIALISATION
 
 RESTORE
   --snapshot REF       latest (default), exact identifier or unique prefix
-  --part PART          full, specific, meta or all. full|meta read the system
-                       tree, specific the data tree; all restores both trees
-                       (one snapshot of each, same identifier). Without --part,
-                       an identifier present in both trees is refused (4).
-  --source DIR         exact source for --part specific
+  --part PART          system, data or all. system reads the system tree, data
+                       the data tree; all restores both trees (one snapshot of
+                       each, same identifier). Without --part, an identifier
+                       present in both trees is refused (4).
+  --source DIR         exact source for --part data
   --chroot             after a successful restore, enter the restored tree
                        (a shell inside the system, to repair it)
   --layout-map=LIST   impose the devices: "/boot=/dev/sdb1,/home=/dev/sdc1"
@@ -646,7 +662,7 @@ RETENTION
 
 SCHEDULING (systemd system units, no cron)
   --daily HH:MM         time of the daily snapshot (default 02:00)
-  --calendar EXPR       full OnCalendar expression (replaces --daily)
+  --calendar EXPR       complete OnCalendar expression (replaces --daily)
   --prune-calendar EXPR pruning (default "Sun *-*-* 04:00:00")
   --random-delay SPAN   timer random delay (default 15m)
   --no-prune            do not install the pruning timer
@@ -655,7 +671,7 @@ SCHEDULING (systemd system units, no cron)
   --unit-dir DIR        unit directory (default /etc/systemd/system)
 
 ARCHIVE / CLOUD
-  --part PART          which tree to archive (full -> system, specific -> data)
+  --part PART          which tree to archive (system or data)
   --output DIR         archive output directory
   --archive FILE       archive to send
   --remote REMOTE      rclone destination (e.g. PCloud:backups)
@@ -682,7 +698,7 @@ main() {
 
 	case ${CMD} in
 	help)
-		usage_full
+		usage_main
 		return "${EX_OK}"
 		;;
 	version)
@@ -692,7 +708,7 @@ main() {
 	init | backup | restore | list | prune | archive | push | delete | doctor | config | schedule | verify | chroot | tui) ;;
 	*)
 		ui_err "commande inconnue : ${CMD}"
-		usage_full
+		usage_main
 		return "${EX_USAGE}"
 		;;
 	esac

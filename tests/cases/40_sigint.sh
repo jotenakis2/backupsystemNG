@@ -52,7 +52,7 @@ export PATH="${TS}/bin:${PATH}"
 # --default-signal=INT » remet la disposition par défaut avant l'exécution,
 # comme le fait un vrai Ctrl+C depuis un terminal.
 env --default-signal=INT "${BSNG_BIN}" --no-color --config "${CONF}" \
-	backup --only specific >"${TS}/out" 2>&1 &
+	backup --only data >"${TS}/out" 2>&1 &
 pid=$!
 
 # Attendre le DÉMARRAGE DU TRANSFERT, pas l'apparition du dossier : le dossier
@@ -117,7 +117,7 @@ cat >"${TS}/bin/rsync" <<'FAKE'
 exit 0
 FAKE
 chmod +x -- "${TS}/bin/rsync"
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "0" "${RC}" "un run reprend après une interruption (pas de code 8) : ${OUTPUT}"
 
 printf 'interruption : ok\n'

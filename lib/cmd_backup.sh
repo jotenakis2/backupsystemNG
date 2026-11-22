@@ -1,7 +1,7 @@
 # shellcheck enable=all
 # shellcheck shell=bash
 #
-# backup : crée un snapshot. Chaque partie est indépendante et reprend les
+# backup : crée un snapshot. Chaque famille est indépendante et reprend les
 # fichiers inchangés du snapshot précédent via --link-dest (déduplication).
 
 RSYNC_LOG=""
@@ -31,9 +31,10 @@ EXCL_READ=0
 BACKUP_WARNING_CODES=""
 declare -a BACKUP_WARNING_MSGS=()
 
-# Exclusion automatique du recouvrement FULL_SOURCE ⊃ SOURCES (voir
-# _full_overlap_excludes) : tableau d'options rsync, et drapeau inscrit dans le
-# manifeste pour que la restauration sache que `full` est complémentaire.
+# Exclusion automatique du recouvrement de la racine système ⊃ DATA_PATHS (voir
+# _system_overlap_excludes) : tableau d'options rsync, et drapeau inscrit dans
+# le manifeste pour que la restauration sache que la partie system est
+# complémentaire.
 # Une ligne du bloc de contexte : libellé sur colonne fixe, valeur ensuite. La
 # largeur se compte en caractères (ui_pad/display_width) et non en octets, sinon
 # « référence » décale la colonne d'un cran.
@@ -44,8 +45,8 @@ _run_ctx() {
 	_log_file INFO "$(printf '%s %s' "$1" "$2")"
 }
 
-FULL_OVERLAP=()
-FULL_EXCLUDES_FLAG=""
+SYSTEM_OVERLAP=()
+SYSTEM_EXCLUDES_FLAG=""
 
 _backup_add_warning() {
 	local code=$1 desc=$2 msg=$3
@@ -73,7 +74,7 @@ _warning_code_text() {
 	23) printf "partial transfer: attributes refused or unreadable files" ;;
 	24) printf "files vanished between the list and the transfer" ;;
 	linkdest) printf '%s' "--link-dest reference not found: deduplication lost" ;;
-	partial) printf "specific part not requested" ;;
+	partial) printf "data family not requested" ;;
 	*) printf "see the run log" ;;
 	esac
 }
@@ -440,7 +441,7 @@ _rsync_flags() {
 # « -A retiré » sur une valeur qui ne portait pas A est un mensonge de journal.
 _rsync_flags_requested() {
 	local letter=$1 key tok
-	for key in RSYNC_ARGS_FULL RSYNC_ARGS_SPECIFIC; do
+	for key in RSYNC_ARGS_SYSTEM RSYNC_ARGS_DATA; do
 		for tok in ${CFG[${key}]:-}; do
 			[[ ${tok} == -*${letter}* ]] && return 0
 		done
@@ -780,14 +781,16 @@ _backup_packages_tools() {
 	return 0
 }
 
-# SOURCES situées à l'intérieur de FULL_SOURCE : les copier dans la partie
-# complète alors qu'une partie spécifique les couvre déjà stockerait deux fois
-# le même arbre. On calcule l'exclusion au lieu de demander à l'utilisateur de
-# tenir une liste à jour — mais seulement quand la partie spécifique est
-# réellement demandée : sinon `--only full` laisserait /home de côté.
-_full_overlap_excludes() {
-	local base=${CFG[FULL_SOURCE]%/} src rel
-	for src in ${CFG[SOURCES]:-}; do
+# DATA_PATHS situées à l'intérieur de la racine système : les copier dans la
+# partie system alors que la partie data les couvre déjà stockerait deux fois le
+# même arbre. On calcule l'exclusion au lieu de demander à l'utilisateur de
+# tenir une liste à jour — mais seulement quand la partie data est réellement
+# demandée : sinon `--only system` laisserait /home de côté.
+_system_overlap_excludes() {
+	local base src rel
+	base=$(system_source)
+	base=${base%/}
+	for src in ${CFG[DATA_PATHS]:-}; do
 		if [[ -n ${base} && ${src} == "${base}/"* ]]; then
 			rel=${src#"${base}"/}
 		elif [[ -z ${base} && ${src} == /?* ]]; then
@@ -838,14 +841,15 @@ _progress_count_enable() {
 	return 0
 }
 
-backup_full() {
+backup_system() {
 	local id=$1 prev=$2
 	local dir
 	dir=$(snap_dir "${id}")
-	local src=${CFG[FULL_SOURCE]}
+	local src
+	src=$(system_source)
 	local src_arg
 	src_arg=$(src_trailing_slash "${src}")
-	_log_file INFO "full part destination: ${dir}/full"
+	_log_file INFO "system part destination: ${dir}/system"
 # la référence est déjà dans le bloc de contexte : la répéter ici
 	# doublait la ligne pour la même information
 
@@ -854,11 +858,11 @@ backup_full() {
 	# une seconde. Le laisser à l'utilisateur, c'était garantir le piège.
 	local -a args=(-a --delete --numeric-ids --stats)
 	local -a extra=()
-	read -r -a extra <<<"$(_rsync_flags "${CFG[RSYNC_ARGS_FULL]}")"
+	read -r -a extra <<<"$(_rsync_flags "${CFG[RSYNC_ARGS_SYSTEM]}")"
 	args+=("${extra[@]}")
-	args+=("--exclude-from=${CFG[EXCLUDE_FULL]}")
-	if ((${#FULL_OVERLAP[@]} > 0)); then
-		args+=("${FULL_OVERLAP[@]}")
+	args+=("--exclude-from=${CFG[EXCLUDE_SYSTEM]}")
+	if ((${#SYSTEM_OVERLAP[@]} > 0)); then
+		args+=("${SYSTEM_OVERLAP[@]}")
 	fi
 	if is_true "${CFG[LOG_EXCLUSIONS]:-true}"; then
 		# une ligne par entrée cachée, donc par répertoire élagué — pas par fichier
@@ -883,38 +887,38 @@ backup_full() {
 		# --link-dest est résolu par le rsync du SERVEUR : il lui faut le chemin
 		# qu'il connaît (SSH_PATH), pas celui du montage. Avec le chemin local, le
 		# serveur ne trouvait pas la référence et RECOPIAIT tout — sans un mot.
-		args+=("--link-dest=$(dest_path "$(snap_dir "${prev}")/full")")
+		args+=("--link-dest=$(dest_path "$(snap_dir "${prev}")/system")")
 	fi
 	if ((${OPT_DRY_RUN:-0} == 0)); then
 		if dest_is_remote; then
 			# la destination du transfert se crée SUR le serveur (une seule fois :
-			# rsync crée ensuite full/ à l'intérieur)
+			# rsync crée ensuite system/ à l'intérieur)
 			repo_mkdir "$(snap_rel "${id}")" 700 ||
 				die "${EX_BACKUP}" "cannot create snapshot on the server: $(dest_path "${dir}")"
 		else
-			mkdir -p -- "${dir}/full"
+			mkdir -p -- "${dir}/system"
 			snap_fix_modes "${dir}"
 		fi
 	fi
-	_progress_count_enable "${id}-full"
+	_progress_count_enable "${id}-system"
 	if [[ -n ${PROGRESS_COUNT_FILE} ]]; then
 		args+=("--log-file=${PROGRESS_COUNT_FILE}" "--log-file-format=%i")
 	fi
 	local prc=0 tgt
-	tgt=$(dest_target "${dir}/full")
+	tgt=$(dest_target "${dir}/system")
 	local -a run=()
 	read -r -a run <<<"$(_run_prefix)"
-	_rsync_part "full backup of ${src}" "rsync ${src} → ${dir}/full" "${run[@]}" rsync "${args[@]}" "${src_arg}" "${tgt}/" || prc=$?
+	_rsync_part "system backup of ${src}" "rsync ${src} → ${dir}/system" "${run[@]}" rsync "${args[@]}" "${src_arg}" "${tgt}/" || prc=$?
 	if ((prc != 0)); then
 		return "${prc}"
 	fi
 	if ((${OPT_DRY_RUN:-0} == 0)); then
-		ui_run_with_spinner "exclusion survey (full part)" \
-			_backup_exclusions_report "${src}" "full part" "${dir}"
+		ui_run_with_spinner "exclusion survey (system part)" \
+			_backup_exclusions_report "${src}" "system part" "${dir}"
 		# Le relevé tourne dans un sous-shell (le suivi le lance en tâche de
 		# fond) : sa mise à jour d'EXCL_READ y est perdue. Sans ce point
 		# d'ancrage dans le père, le relevé suivant relisait tout le journal :
-		# la partie spécifique recomptait les exclusions de la partie complète,
+		# la partie data recomptait les exclusions de la partie system,
 		# et du recevait des chemins absents de sa racine (relevé des tailles
 		# en échec).
 		EXCL_READ=$(wc -l <"${RSYNC_LOG}" 2>/dev/null) || EXCL_READ=0
@@ -938,7 +942,7 @@ _marked_build_excludes() {
 	done < <(find "${src}" -maxdepth "${depth}" -type d -name target -print0 2>/dev/null)
 }
 
-backup_specific() {
+backup_data() {
 	local id=$1 prev=$2
 	local dir
 	dir=$(snap_dir "${id}")
@@ -953,23 +957,23 @@ backup_specific() {
 		fi
 		src_seen=$((src_seen + 1))
 		if [[ ${src} == "/" ]]; then
-			die "${EX_USAGE}" "source / belongs to the 'full' part, not to 'specific'."
+			die "${EX_USAGE}" "source / belongs to the 'system' family, not to 'data'."
 		fi
 		rel=$(source_rel "${src}")
 		dest=${dir}/${rel}
-		_log_file INFO "specific part destination: ${dest}"
+		_log_file INFO "data part destination: ${dest}"
 
 		local -a args=(-a --delete --numeric-ids --stats)
 		local -a extra=()
-		read -r -a extra <<<"$(_rsync_flags "${CFG[RSYNC_ARGS_SPECIFIC]}")"
+		read -r -a extra <<<"$(_rsync_flags "${CFG[RSYNC_ARGS_DATA]}")"
 		args+=("${extra[@]}")
 		if ((${OPT_PROGRESS:-0} != 0)); then
 			args+=(--info=progress2)
 		fi
-		if [[ -f ${CFG[EXCLUDE_SPECIFIC]} ]]; then
-			args+=("--exclude-from=${CFG[EXCLUDE_SPECIFIC]}")
+		if [[ -f ${CFG[EXCLUDE_DATA]} ]]; then
+			args+=("--exclude-from=${CFG[EXCLUDE_DATA]}")
 		else
-			log_warn_row "exclusion list missing" "${CFG[EXCLUDE_SPECIFIC]}"
+			log_warn_row "exclusion list missing" "${CFG[EXCLUDE_DATA]}"
 		fi
 		if is_true "${CFG[LOG_EXCLUSIONS]:-true}"; then
 			args+=(--debug=FILTER1)
@@ -1004,7 +1008,7 @@ backup_specific() {
 				snap_fix_modes "${dir}"
 			fi
 		fi
-		_progress_count_enable "${id}-specific-${src}"
+		_progress_count_enable "${id}-data-${src}"
 		if [[ -n ${PROGRESS_COUNT_FILE} ]]; then
 			args+=("--log-file=${PROGRESS_COUNT_FILE}" "--log-file-format=%i")
 		fi
@@ -1012,14 +1016,14 @@ backup_specific() {
 		tgt=$(dest_target "${dest}")
 		local -a run=()
 		read -r -a run <<<"$(_run_prefix)"
-		_rsync_part "specific backup of ${src}" "rsync ${src} → ${dest}" "${run[@]}" rsync "${args[@]}" "$(src_trailing_slash "${src}")" "${tgt}/" || prc=$?
+		_rsync_part "data backup of ${src}" "rsync ${src} → ${dest}" "${run[@]}" rsync "${args[@]}" "$(src_trailing_slash "${src}")" "${tgt}/" || prc=$?
 		if ((prc != 0)); then
 			return "${prc}"
 		fi
 		if ((${OPT_DRY_RUN:-0} == 0)); then
-			ui_run_with_spinner "exclusion survey (specific part)" \
-				_backup_exclusions_report "${src}" "specific part" "${dir}"
-			# Même raison que pour la partie complète : le compteur de lignes
+			ui_run_with_spinner "exclusion survey (data part)" \
+				_backup_exclusions_report "${src}" "data part" "${dir}"
+			# Même raison que pour la partie system : le compteur de lignes
 			# lues doit être ancré dans le père, pas dans le sous-shell du suivi.
 			EXCL_READ=$(wc -l <"${RSYNC_LOG}" 2>/dev/null) || EXCL_READ=0
 		fi
@@ -1034,14 +1038,16 @@ backup_specific() {
 # visibles des comptes sauvegardés, mais pas ~/.local/share/containers (couches
 # d'images podman, chemins à hachage éphémère) ni ~/.cache (jetable).
 _capability_dirs() {
-	local base=${CFG[FULL_SOURCE]%/}
+	local base
+	base=$(system_source)
+	base=${base%/}
 	local -a dirs=(
 		/usr/bin /usr/sbin /usr/lib /usr/libexec
 		/usr/local/bin /usr/local/sbin /bin /sbin /opt
 	)
 	local -a homes=()
 	local h d s
-	# FULL_SOURCE n'est un compte que s'il en porte les marques ; sinon (racine
+	# La racine système n'est un compte que si elle en porte les marques ; sinon (racine
 	# d'un système) ses enfants visibles seraient /usr, /var, /media… c'est-à-dire
 	# une bonne partie du disque, destination de sauvegarde comprise
 	if [[ -n ${base} && ( -d ${base}/.config || -d ${base}/.local ) ]]; then
@@ -1050,9 +1056,9 @@ _capability_dirs() {
 	for h in "${base}/home"/* "${base}/root"; do
 		[[ -d ${h} ]] && homes+=("${h}")
 	done
-	# SOURCES peut désigner /home (ses enfants sont des comptes) ou directement
-	# le compte : un répertoire portant .config ou .local est un compte.
-	for s in ${CFG[SOURCES]:-}; do
+	# DATA_PATHS peut désigner /home (ses enfants sont des comptes) ou
+	# directement le compte : un répertoire portant .config ou .local est un compte.
+	for s in ${CFG[DATA_PATHS]:-}; do
 		if [[ ! -d ${s} ]]; then
 			continue
 		elif [[ -d ${s}/.config || -d ${s}/.local ]]; then
@@ -1155,7 +1161,7 @@ backup_meta() {
 	# pas où le dossier vit quand les deux vues diffèrent.
 	_run_ctx "system metadata backup" "$(dest_target "${meta}")"
 
-	# Fichiers système utiles. FULL_SOURCE est verrouillé sur « / » : pour
+	# Fichiers système utiles. La racine système est verrouillée sur « / » : pour
 	# sauvegarder un système à l'arrêt, on entre dedans par chroot et on lance
 	# l'outil là — les relevés ci-dessous décrivent alors le bon système.
 	if [[ -f /etc/os-release ]]; then
@@ -1352,8 +1358,8 @@ backup_meta() {
 		printf 'version=%s\n' "${BSNG_VERSION}"
 	} >"${meta}/run-info.txt"
 
-	# Volume de cette partie. Les métadonnées ne passent pas par rsync : sans
-	# cette mesure, « données écrites » ne décrirait que full/specific et
+	# Volume du dossier meta/. Les métadonnées ne passent pas par rsync : sans
+	# cette mesure, « données écrites » ne décrirait que system/data et
 	# laisserait croire que le run n'a presque rien écrit.
 	BACKUP_META_BYTES=$(dest_size_bytes "${meta}" 2>/dev/null) || BACKUP_META_BYTES=0
 	[[ ${BACKUP_META_BYTES} =~ ^[0-9]+$ ]] || BACKUP_META_BYTES=0
@@ -1531,34 +1537,29 @@ _make_snap_dirs() {
 	return 0
 }
 
-# Écrit les parties demandées DANS L'ARBRE COURANT (SNAP_FAMILY déjà posé par
-# l'appelant). $1 = id, $2 = référence --link-dest, $3.. = parties.
+# Écrit UNE famille DANS L'ARBRE COURANT (SNAP_FAMILY déjà posé par
+# l'appelant). $1 = id, $2 = référence --link-dest, $3 = famille.
+#
+# Les métadonnées ne sont pas une partie : elles sont TOUJOURS collectées, et
+# rattachées à la famille qu'elles décrivent — la machine (paquets, btrfs,
+# SELinux, services) pour system, un simple résumé pour data. Un snapshot sans
+# métadonnées serait un défaut, pas une variante.
 _backup_run_parts() {
-	local id=$1 prev=$2
-	shift 2
-	local part
-	local -i rc=0 seen=0
-	for part in "$@"; do
-		# Une ligne vide entre deux parties : chaque partie est un bloc
-		# (transfert + exclusions + artefacts), et sans séparation la ligne
-		# d'exclusions de l'une colle au premier message de la suivante.
-		((seen > 0)) && ui_blank
-		seen=1
-		case ${part} in
-		full) backup_full "${id}" "${prev}" || rc=$? ;;
-		specific) backup_specific "${id}" "${prev}" || rc=$? ;;
-		meta)
-			# meta ne décrit pas la même chose selon l'arbre : la machine
-			# (paquets, btrfs, SELinux) pour system, un simple résumé pour data.
-			if [[ ${SNAP_FAMILY} == "data" ]]; then
-				backup_meta_data "${id}" || rc=$?
-			else
-				backup_meta "${id}" || rc=$?
-			fi
-			;;
-		esac
-		((rc == 0)) || return "${rc}"
-	done
+	local id=$1 prev=$2 fam=$3
+	case ${fam} in
+	system) backup_system "${id}" "${prev}" || return $? ;;
+	data) backup_data "${id}" "${prev}" || return $? ;;
+	*) die "${EX_USAGE}" "unknown family: ${fam} (expected: system, data)" ;;
+	esac
+	# Une ligne vide : chaque bloc (transfert + relevé des exclusions, puis
+	# métadonnées) se lit séparément. Sans elle, la ligne d'exclusions colle au
+	# premier message des métadonnées.
+	ui_blank
+	if [[ ${fam} == "data" ]]; then
+		backup_meta_data "${id}" || return $?
+	else
+		backup_meta "${id}" || return $?
+	fi
 	return 0
 }
 
@@ -1567,7 +1568,7 @@ cmd_backup() {
 	# capacités (security.capability) et les xattrs ne sont pas relevés, et
 	# « btrfs subvolume list » répond « Operation not permitted ». La sauvegarde
 	# serait alors incomplète SANS le dire — exactement ce que ce dépôt refuse.
-	# La partie full et la partie meta en dépendent toutes les deux.
+	# Chaque famille en dépend, et ses métadonnées avec elle.
 	if ((EUID != 0)) && [[ ${BSNG_TESTING:-0} != 1 ]]; then
 		die "${EX_CONFIG}" "backup must run as root: without it /etc/shadow, capabilities, xattrs and the btrfs topology are not collected (sudo or pkexec)."
 	fi
@@ -1593,17 +1594,17 @@ cmd_backup() {
 	dest_verify_identity
 
 	# Sans --only explicite, ce sont les interrupteurs de la configuration
-	# qui décident des parties à produire.
+	# qui décident des familles à produire — et elles sont DEUX, avec leurs
+	# métadonnées, qui ne se demandent pas.
 	if [[ -z ${OPT_ONLY_RAW} ]]; then
-		local -a conf_parts=()
-		if is_true "${CFG[BACKUP_FULL]}"; then
-			conf_parts+=(full)
+		local -a conf_fams=()
+		if is_true "${CFG[BACKUP_SYSTEM]}"; then
+			conf_fams+=(system)
 		fi
-		conf_parts+=(specific)
-		if is_true "${CFG[BACKUP_METADATA]}"; then
-			conf_parts+=(meta)
+		if is_true "${CFG[BACKUP_DATA]}"; then
+			conf_fams+=(data)
 		fi
-		OPT_PARTS=$(printf '%s\n' "${conf_parts[*]}")
+		OPT_PARTS=$(printf '%s\n' "${conf_fams[*]}")
 	fi
 
 	local -i dry=${OPT_DRY_RUN:-0}
@@ -1716,66 +1717,60 @@ cmd_backup() {
 	read -r -a parts <<<"${OPT_PARTS}"
 	local part
 
-	# Remis à zéro AVANT tout avertissement : les codes posés plus bas (partie
-	# spécifique non demandée, --link-dest, rsync 23/24) doivent survivre.
+	# Remis à zéro AVANT tout avertissement : les codes posés plus bas (famille
+	# data non demandée, --link-dest, rsync 23/24) doivent survivre.
 	BACKUP_WARNING_CODES=""
 	BACKUP_LITERAL=0
 	BACKUP_RSYNCED=0
 	BACKUP_META_BYTES=0
 	BACKUP_WARNING_MSGS=()
 
-	# Règle simple et sans exception : la partie complète ne copie JAMAIS les
-	# arbres de SOURCES. Ils appartiennent à la partie spécifique, un point c'est
-	# tout — une exclusion qui dépend des parties demandées rend le contenu d'un
-	# snapshot imprévisible.
-	FULL_OVERLAP=()
-	mapfile -t FULL_OVERLAP < <(_full_overlap_excludes)
-	specific_requested=0
+	# Chaque demande est une FAMILLE, et chaque famille porte son arbre : le nom
+	# de la partie, le nom de l'arbre et le nom du dossier sont le même mot.
+	local -a fams=()
 	for part in "${parts[@]}"; do
-		[[ ${part} == specific ]] && specific_requested=1
+		case ${part} in
+		system | data) fams+=("${part}") ;;
+		*) die "${EX_USAGE}" "unknown family: ${part} (expected: system, data)" ;;
+		esac
 	done
-	# Chaque partie a sa liste : la complète reçoit les exclusions calculées
-	# (recouvrement des sources) plus le fichier EXCLUDE_FULL ; la spécifique a
-	# son propre fichier. Les annoncer séparément évite de laisser croire qu'une
-	# seule liste s'applique aux deux.
+	if ((${#fams[@]} == 0)); then
+		die "${EX_USAGE}" "no family selected: without --only, BACKUP_SYSTEM and BACKUP_DATA are both false."
+	fi
+
+	# Règle simple et sans exception : la partie system ne copie JAMAIS les
+	# arbres de DATA_PATHS. Ils appartiennent à la partie data, un point c'est
+	# tout — une exclusion qui dépend des familles demandées rend le contenu d'un
+	# snapshot imprévisible.
+	SYSTEM_OVERLAP=()
+	mapfile -t SYSTEM_OVERLAP < <(_system_overlap_excludes)
+	data_requested=0
+	for part in "${fams[@]}"; do
+		[[ ${part} == data ]] && data_requested=1
+	done
+	# Chaque famille a sa liste : la partie system reçoit les exclusions
+	# calculées (recouvrement des sources) plus le fichier EXCLUDE_SYSTEM ; la
+	# partie data a son propre fichier. Les annoncer séparément évite de laisser
+	# croire qu'une seule liste s'applique aux deux.
 	local excluded_list=""
-	if ((${#FULL_OVERLAP[@]} > 0)); then
-		FULL_EXCLUDES_FLAG="specific"
-		excluded_list="${FULL_OVERLAP[*]}"
+	if ((${#SYSTEM_OVERLAP[@]} > 0)); then
+		SYSTEM_EXCLUDES_FLAG="data"
+		excluded_list="${SYSTEM_OVERLAP[*]}"
 		excluded_list="${excluded_list//--exclude=/} + "
 	fi
-	_run_ctx "exclusion lists (full)" "${excluded_list}${CFG[EXCLUDE_FULL]}"
-	_run_ctx "exclusion lists (specific)" "${CFG[EXCLUDE_SPECIFIC]}"
+	_run_ctx "exclusion lists (system)" "${excluded_list}${CFG[EXCLUDE_SYSTEM]}"
+	_run_ctx "exclusion lists (data)" "${CFG[EXCLUDE_DATA]}"
 	if [[ -n ${PROGRESS_FILE} ]]; then
 		_run_ctx progress "tail -f ${PROGRESS_FILE}"
 	fi
-	if ((${#FULL_OVERLAP[@]} > 0)) && ((specific_requested == 0)); then
-		log_warn "the specific part is not requested: these trees will not be backed up at all in this run"
-		_backup_add_warning "partial" "parts requested: ${OPT_PARTS}" "specific part not requested: SOURCES trees are excluded from the full part and therefore not backed up."
+	if ((${#SYSTEM_OVERLAP[@]} > 0)) && ((data_requested == 0)); then
+		log_warn "the data family is not requested: these trees will not be backed up at all in this run"
+		_backup_add_warning "partial" "families requested: ${OPT_PARTS}" "data family not requested: DATA_PATHS trees are excluded from the system part and therefore not backed up."
 	fi
 
-	# Chaque partie appartient à UN arbre : full et meta décrivent la machine
-	# (system), specific décrit les données (data). Un run sans --only produit
-	# donc DEUX snapshots de même identifiant, avec deux manifestes.
-	local -a system_parts=() data_parts=() fams=()
-	for part in "${parts[@]}"; do
-		case ${part} in
-		specific) data_parts+=(specific) ;;
-		full | meta) system_parts+=("${part}") ;;
-		esac
-	done
-	# meta est OBLIGATOIRE dans l'arbre data (meta/summary.env) : il y est
-	# toujours collecté, même quand --only ne le nomme pas. Un zéro est une
-	# information, une absence serait un défaut.
-	if ((${#data_parts[@]} > 0)); then
-		data_parts+=(meta)
-	fi
-	((${#system_parts[@]} > 0)) && fams+=(system)
-	((${#data_parts[@]} > 0)) && fams+=(data)
-
-	if ((${#fams[@]} == 0)); then
-		die "${EX_USAGE}" "no tree selected: parts '${OPT_PARTS}' belong to no snapshot tree."
-	fi
+	# Une famille appartient à UN arbre. Un run sans --only produit donc DEUX
+	# snapshots de même identifiant, avec deux manifestes — le même instant, une
+	# famille par snapshot.
 
 	# Les dossiers des snapshots se créent AVANT les transferts : en ssh c'est
 	# le dépôt qui les crée (jamais un mkdir sur un montage absent).
@@ -1787,46 +1782,37 @@ cmd_backup() {
 		done
 	fi
 
-	# Une référence par partie, PRISE DANS L'ARBRE DE LA PARTIE : poser l'arbre
+	# Une référence par FAMILLE, PRISE DANS L'ARBRE DE LA FAMILLE : poser l'arbre
 	# avant chaque calcul, sinon le manifeste lu serait celui de l'autre famille
 	# et --link-dest pointerait sur un dossier inexistant.
-	local prev_full="" prev_specific="" candidate
-	if ((${#system_parts[@]} > 0)); then
-		SNAP_FAMILY=system
-		if candidate=$(snap_prev_with_part "${id}" full); then
-			prev_full=${candidate}
+	local prev_ref="" candidate fam
+	local -A prev_of=()
+	for fam in "${fams[@]}"; do
+		# Pose explicite : la référence appartient à CET arbre.
+		SNAP_FAMILY=${fam}
+		prev_ref=""
+		if candidate=$(snap_prev_with_part "${id}" "${fam}"); then
+			prev_ref=${candidate}
 		fi
-	fi
-	if ((${#data_parts[@]} > 0)); then
-		SNAP_FAMILY=data
-		if candidate=$(snap_prev_with_part "${id}" specific); then
-			prev_specific=${candidate}
-		fi
-	fi
-	_run_ctx "full reference" "${prev_full:-none}"
-	_run_ctx "specific reference" "${prev_specific:-none}"
+		prev_of["${fam}"]=${prev_ref}
+		_run_ctx "${fam} reference" "${prev_ref:-none}"
+	done
 
-	# une seule fois par run, quelles que soient les parties demandées
+	# une seule fois par run, quelles que soient les familles demandées
 	_rsync_flags_note
 
-	# Une ligne vide ferme le bloc de contexte : sans elle, la première partie
+	# Une ligne vide ferme le bloc de contexte : sans elle, la première famille
 	# colle à « progression » (ou à la dernière liste d'exclusions).
 	ui_blank
 	local -i tree_seen=0
-	if ((${#system_parts[@]} > 0)); then
-		# Pose explicite : les parties system s'écrivent dans CET arbre.
-		SNAP_FAMILY=system
+	for fam in "${fams[@]}"; do
+		# Pose explicite : cette famille s'écrit dans CET arbre.
+		SNAP_FAMILY=${fam}
 		((tree_seen > 0)) && ui_blank
 		tree_seen=1
-		_backup_run_parts "${id}" "${prev_full}" "${system_parts[@]}" || rc=$?
-	fi
-	if ((rc == 0)) && ((${#data_parts[@]} > 0)); then
-		# Pose explicite : les parties data (specific et son résumé) vont ici.
-		SNAP_FAMILY=data
-		((tree_seen > 0)) && ui_blank
-		tree_seen=1
-		_backup_run_parts "${id}" "${prev_specific}" "${data_parts[@]}" || rc=$?
-	fi
+		_backup_run_parts "${id}" "${prev_of[${fam}]:-}" "${fam}" || rc=$?
+		((rc == 0)) || break
+	done
 
 	if ((dry != 0)); then
 		log_ok "dry run finished: no file written (snapshot ${id})"
@@ -1898,28 +1884,16 @@ cmd_backup() {
 
 	if ((rc != 0)); then
 		# Un manifeste d'échec par arbre déjà créé : c'est la trace de ce qui a
-		# été tenté, et les journaux partent avant la suppression.
-		local -a ffams=()
-		local fam pstr
-		if ((${#system_parts[@]} > 0)); then
-			ffams+=(system)
-		fi
-		if ((${#data_parts[@]} > 0)); then
-			ffams+=(data)
-		fi
-		for fam in "${ffams[@]}"; do
+		# été tenté, et les journaux partent avant la suppression. La partie
+		# annoncée est la famille, point : les métadonnées l'accompagnent.
+		local fam size
+		for fam in "${fams[@]}"; do
 			# Pose explicite : le manifeste d'échec appartient à CET arbre.
 			SNAP_FAMILY=${fam}
 			repo_dir_exists "$(snap_rel "${id}")" || continue
-			if [[ ${fam} == system ]]; then
-				pstr=$(printf '%s,' "${system_parts[@]}")
-			else
-				pstr=$(printf '%s,' "${data_parts[@]}")
-			fi
-			pstr=${pstr%,}
-			local size=0
+			size=0
 			size=$(snap_size_bytes "${id}") || size=0
-			snap_write_manifest "${id}" "failed" "${pstr}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" "" "" || true
+			snap_write_manifest "${id}" "failed" "${fam}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" "" "" || true
 		done
 		_flush_logs
 		backup_cleanup_failed "${id}"
@@ -1949,14 +1923,10 @@ cmd_backup() {
 	# terminent ensemble mais se lisent, s'élaguent et se restaurent séparément.
 	local fam parts_str size total_size=0
 	for fam in "${fams[@]}"; do
-		# Pose explicite : manifeste, taille et latest de CET arbre.
+		# Pose explicite : manifeste, taille et latest de CET arbre. Le
+		# manifeste annonce UNE partie, celle qui porte le nom de l'arbre.
 		SNAP_FAMILY=${fam}
-		if [[ ${fam} == system ]]; then
-			parts_str=$(printf '%s,' "${system_parts[@]}")
-		else
-			parts_str=$(printf '%s,' "${data_parts[@]}")
-		fi
-		parts_str=${parts_str%,}
+		parts_str=${fam}
 		# Le dépôt peut disparaître en cours de route : un NAS Wi-Fi démonté
 		# laisse rsync sortir en 23, ce qui passerait pour un succès avec
 		# avertissements alors que le snapshot est creux. On vérifie avant de
@@ -1964,11 +1934,11 @@ cmd_backup() {
 		dest_assert_written "$(snap_dir "${id}")"
 		size=$(snap_size_bytes "${id}") || size=0
 		total_size=$((total_size + size))
-		# FULL_EXCLUDES ne décrit que la partie complète : il n'a de sens que
+		# SYSTEM_EXCLUDES ne décrit que la partie system : il n'a de sens que
 		# dans l'arbre system.
 		local excludes_flag=""
 		if [[ ${fam} == system ]]; then
-			excludes_flag=${FULL_EXCLUDES_FLAG:-}
+			excludes_flag=${SYSTEM_EXCLUDES_FLAG:-}
 		fi
 		snap_write_manifest "${id}" "${status}" "${parts_str}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" "${warnings_flag}" "${warning_codes}" "${excludes_flag}"
 		snap_set_latest "${id}"

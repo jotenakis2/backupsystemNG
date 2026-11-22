@@ -16,9 +16,10 @@ sauvegarde par snapshots (hardlinks).
 
 - **Snapshots horodatés** avec `--link-dest` : chaque snapshot est complet et
   navigable, les fichiers inchangés ne sont stockés qu'une fois (hardlinks).
-- **Sauvegarde complète** (`/` ou un système monté ailleurs), **spécifique**
-  (un ou plusieurs dossiers) et **des métadonnées du système** (crontabs,
-  paquets, services systemd, processus, disques, empreinte du run). Le relevé
+- **Deux familles par run** : **system** (`/` sans les arbres de données) et
+  **data** (un ou plusieurs dossiers), chacune avec ses métadonnées. Le snapshot
+  système porte les crontabs, paquets, services systemd, processus, disques et
+  l'empreinte du run ; le snapshot data porte un résumé chiffré. Le relevé
   des outils hors pacman (`mise`, `npm`, `cargo`, `rustup`, `pipx`, `pip`,
   `flatpak`) est fait **par compte** : un fichier `meta/packages/<outil>-<compte>.list`
   avec la commande de reconstitution, exécuté sous ce compte depuis son home.
@@ -26,7 +27,7 @@ sauvegarde par snapshots (hardlinks).
   compte dans `meta/shell/<compte>.env`, sourceable dans zsh.
 - **Politique de rétention/élagage des snapshots** : `--keep-last`,
   `--keep-daily`, `--keep-weekly`, `--keep-monthly`.
-- **Restauration** d'un snapshot, d'une partie (`full`, `specific`, `meta`),
+- **Restauration** d'un snapshot, d'une famille (`system` ou `data`),
   d'une source configurée (`--source`) ou d'un fichier/dossier précis (`--only`,
   chemin relatif à la racine du snapshot ; l'arborescence parente est recréée
   sous la cible).
@@ -88,10 +89,10 @@ sudo backupsystem doctor
 sudo backupsystem backup --dry-run
 sudo backupsystem backup
 sudo backupsystem list
-sudo backupsystem restore --snapshot latest --part full --to /mnt/restore
+sudo backupsystem restore --snapshot latest --part system --to /mnt/restore
 
 # un seul fichier (chemin relatif à la racine du snapshot)
-sudo backupsystem restore --snapshot latest --part full \
+sudo backupsystem restore --snapshot latest --part system \
   --only etc/ssh/sshd_config --to /mnt/restore
 ```
 
@@ -125,7 +126,7 @@ Ajouter `SSH_PATH` si le serveur ne voit pas le même chemin que le montage loca
 | Commande | Rôle |
 |---|---|
 | `init` | crée la configuration, les exclusions et l'identité de la destination |
-| `backup` | crée un snapshot (`--only full,specific,meta`) |
+| `backup` | crée un snapshot (`--only system|data` ; omettre pour les deux) |
 | `restore` | restaure un snapshot, une partie ou un chemin |
 | `list` | snapshots, parties, fichiers (`--json`) |
 | `prune` | applique la politique de rétention |
@@ -155,25 +156,26 @@ Options globales : `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
         ├── system/                   # la machine : / sans les arbres de données
         │   ├── latest -> 2026-11-10T03-00-00+0100
         │   └── 2026-11-10T03-00-00+0100/
-        │       ├── full/             # racine complète
+        │       ├── system/           # racine complète
         │       ├── meta/             # crontabs, paquets, services…
         │       ├── logs/
         │       └── manifest.env|json
         └── data/                     # les arbres de données seuls
             ├── latest -> 2026-11-10T03-00-00+0100
             └── 2026-11-10T03-00-00+0100/
-                ├── specific/home/    # un dossier par source
+                ├── data/home/        # un dossier par chemin de données
                 ├── meta/             # summary.env (compteurs)
                 ├── logs/
                 └── manifest.env|json
 ```
 
 Un run sans `--only` écrit les deux arbres, un snapshot chacun, de même
-identifiant. `--part full|meta` lit l'arbre system, `--part specific` l'arbre
-data ; sans `--part`, un identifiant présent des deux côtés est refusé.
+identifiant. `--part system` lit l'arbre system, `--part data` l'arbre data ;
+sans `--part`, un identifiant présent des deux côtés est refusé. `meta/` n'est
+pas une partie : il est toujours écrit, avec la famille qu'il décrit.
 
 Une sauvegarde est donc consultable et restaurable avec de simples `ls` et
-`rsync -a snapshot/full/ /cible/` ; un fichier ou un dossier se restaure par
+`rsync -a snapshot/system/ /cible/` ; un fichier ou un dossier se restaure par
 simple copie (`cp -a`) — ou avec `backupsystemNG restore`.
 
 ## Configuration
@@ -190,14 +192,22 @@ Points importants :
 - `DESTINATION` : peut être un montage (NAS) **ou** un dossier local. Les
   espaces sont acceptés dans le chemin.
 - `MIN_FREE` : espace libre minimal avant de démarrer, sinon abandon immédiat.
-- `FULL_SOURCE` : `/` en usage normal, un autre chemin pour sauvegarder un
-  système monté ailleurs.
-- `SOURCES` : un ou plusieurs dossiers, séparés par des espaces (un chemin
+- `DATA_PATHS` : un ou plusieurs dossiers, séparés par des espaces (un chemin
   contenant des espaces n'est pas exprimable ici ; utiliser un montage ou un
-  lien symbolique).
-- `SOURCES` : les doublons sont ignorés, les sources imbriquées sont signalées
-  (stockage redondant).
-- `EXCLUDE_FULL` / `EXCLUDE_SPECIFIC` : listes de motifs rsync, créées par `init`.
+  lien symbolique). Les doublons sont ignorés, les sources imbriquées sont
+  signalées (stockage redondant).
+- Aucune clé de source pour la famille système : c'est `/` par construction.
+  Pour sauvegarder un système à l'arrêt, le monter, y entrer par chroot et y
+  lancer l'outil.
+- `EXCLUDE_SYSTEM` / `EXCLUDE_DATA` : listes de motifs rsync, créées par `init`.
+- `BACKUP_SYSTEM` / `BACKUP_DATA` : les familles qu'un run écrit quand `--only`
+  est absent (`--only` l'emporte toujours).
+- Les clés renommées sont **refusées**, pas ignorées : `SOURCES`
+  (`DATA_PATHS`), `EXCLUDE_FULL` (`EXCLUDE_SYSTEM`), `EXCLUDE_SPECIFIC` /
+  `EXCLUDE_HOME` (`EXCLUDE_DATA`), `RSYNC_ARGS_FULL` / `RSYNC_ARGS_SPECIFIC`,
+  `BACKUP_FULL` (`BACKUP_SYSTEM`), `RESTORE_DIR_ROOT` / `RESTORE_DIR_SPECIFIC`.
+  `FULL_SOURCE` et `BACKUP_METADATA` ont disparu : la racine système est `/` par
+  construction et les métadonnées sont obligatoires.
   L'ancienne clé `EXCLUDE_HOME` reste lue comme alias (migration silencieuse).
   Les gabarits excluent d'office les caches reconstructibles : tout dossier dont
   le nom finit par `cache`/`Cache` (`*[Cc]ache/` couvre `.cache`, `GPUCache`,
@@ -305,21 +315,22 @@ montage.
 
 ## Recouvrement des sources : le code l'exclut, pas vous
 
-Quand `SOURCES` tombe sous `FULL_SOURCE` — le cas courant, `/home` sous `/` — la
-partie complète exclut automatiquement ces arbres (`--exclude=/home/*`) : sans
-cela, chaque fichier du home serait stocké deux fois dans le même snapshot.
+Quand `DATA_PATHS` tombe sous la racine système — le cas courant, `/home` sous
+`/` — la partie system exclut automatiquement ces arbres
+(`--exclude=/home/*`) : sans cela, chaque fichier du home serait stocké deux
+fois dans le même snapshot.
 
 L'exclusion est **calculée** à partir de la configuration, pas tenue à la main
-dans `exclude-full.txt`, et elle s'applique **toujours** : un snapshot complet ne
-contient jamais les arbres d'une partie spécifique, quelles que soient les
-parties demandées. Le contenu d'un snapshot reste ainsi prévisible.
+dans `exclude-system.txt`, et elle s'applique **toujours** : un snapshot système
+ne contient jamais les arbres de la partie data, quelles que soient les familles
+demandées. Le contenu d'un snapshot reste ainsi prévisible.
 
-Corollaire assumé : `backup --only full` ne sauvegarde rien de `/home`. Le run
+Corollaire assumé : `backup --only system` ne sauvegarde rien de `/home`. Le run
 le dit — avertissement dans la sortie et `WARNINGS=` dans le manifeste — plutôt
-que de produire une sauvegarde complète sans fichiers utilisateur sans un mot.
+que de produire une sauvegarde système sans fichiers utilisateur sans un mot.
 
-Le manifeste l'inscrit (`FULL_EXCLUDES=specific`), et `restore --part full`
-avertit que la partie est alors complémentaire : restaurer `full` seul donne un
+Le manifeste l'inscrit (`SYSTEM_EXCLUDES=data`), et `restore --part system`
+avertit que la partie est alors complémentaire : restaurer `system` seul donne un
 système sans `/home`.
 
 ## Verrou : un run à la fois
@@ -469,7 +480,7 @@ la commande de relabeling ; avec `SELINUX_RELABEL="true"` il exécute lui-même
 importées d'office : `semanage import` modifie la politique du système entier,
 c'est une décision d'administrateur.
 
-Pour une restauration de la partie `full` dans une racine système, il y a mieux
+Pour une restauration de la partie `system` dans une racine système, il y a mieux
 que `restorecon` : poser le fichier `.autorelabel` à la racine de la cible. Au
 démarrage suivant, l'unité `selinux-autorelabel.service` relabelle tout le
 système **avec la politique de la cible** et ses propres `file_contexts` — alors
@@ -497,7 +508,7 @@ un dixième de seconde. Les couches d'images de conteneurs et les caches sont
 exclus. Bornes d'origine :
 `/usr/bin`, `/usr/sbin`, `/usr/lib`, `/usr/libexec`, `/usr/local/bin`,
 `/usr/local/sbin`, `/bin`, `/sbin`, `/opt`. Les capacités relevées sont
-**rejouées automatiquement** à la fin d'une restauration `full`. `--no-capabilities` s'en passe.
+**rejouées automatiquement** à la fin d'une restauration `system`. `--no-capabilities` s'en passe.
 
 ## Codes de sortie
 
@@ -615,9 +626,9 @@ dossier écrit donc `/boot/efi` sur la racine et fond `/home` ou `/var` dans `/`
 — puis laisse choisir :
 
 ```bash
-sudo backupsystem restore --to /mnt/restore --mkdir --part full          # demande
-sudo backupsystem restore --to /mnt/restore --mkdir --part full --layout=smart
-sudo backupsystem restore --to /mnt/restore --mkdir --part full --layout=flat
+sudo backupsystem restore --to /mnt/restore --mkdir --part system          # demande
+sudo backupsystem restore --to /mnt/restore --mkdir --part system --layout=smart
+sudo backupsystem restore --to /mnt/restore --mkdir --part system --layout=flat
 ```
 
 - `--layout=auto` (défaut) : affiche la disposition, demande, et **monte les
@@ -649,7 +660,7 @@ remonter : elles sont écartées et la restauration ne les touche pas.
 | plusieurs partitions assez grandes | refus, avec la liste : l'outil ne devine pas. `--layout-map '/boot=/dev/sdb1'` tranche |
 | conteneur **LUKS/LVM fermé** (`/dev/mapper/…` absent) | refus nommant le remède (`cryptsetup open`, `vgchange -ay`) |
 | restauration **en place** (`--to / --in-place`) | rien à monter : la disposition est déjà celle du système en cours |
-| `--part specific` ou `--part meta` | pas de disposition : ce ne sont pas des systèmes |
+| `--part data` | pas de disposition : des arbres de données ne sont pas des systèmes |
 | espace insuffisant dans la cible | refus **avant** d'écrire, avec les deux chiffres (`--force` pour passer outre) |
 | disque neuf, sans partitions | hors périmètre : c'est la restauration au disque (repartitionnement), pas encore implémentée |
 | restauration interrompue | fichiers déjà écrits conservés, message explicite, montages défaits |
@@ -682,7 +693,7 @@ remettre un mot de passe, réparer des paquets), il faut un shell **dans** cet
 arbre, avec `/proc`, `/sys`, `/dev` et `/dev/pts` en place.
 
 ```bash
-sudo backupsystem restore --snapshot latest --part full --to /mnt/restore --mkdir --chroot
+sudo backupsystem restore --snapshot latest --part system --to /mnt/restore --mkdir --chroot
 sudo backupsystem chroot --to /mnt/restore          # y revenir plus tard
 sudo backupsystem chroot --to /mnt/restore --shell /bin/sh
 ```
@@ -747,7 +758,7 @@ lisible par d'autres, un avertissement le dit.
 ## Limites connues
 
 - Les chemins **source** contenant des espaces ne sont pas exprimables dans
-  `SOURCES` (séparateur = espace). La destination, elle, peut en contenir.
+  `DATA_PATHS` (séparateur = espace). La destination, elle, peut en contenir.
 - Pas de démon rsync : monter le NAS (NFS/SMB/SSHFS) ou passer par `archive` +
   `push`.
 - `--checksums` relit tout le snapshot à chaque sauvegarde : à réserver aux

@@ -348,6 +348,22 @@ require_root() {
 	die "${EX_CONFIG}" "this command must run as root (or through pkexec)."
 }
 
+# Racine de la partie système. « / » par construction : c'est le système en
+# cours qu'on sauvegarde, et les relevés (fstab, lsblk, findmnt, btrfs) doivent
+# décrire CELUI-LÀ. Un système à l'arrêt se sauvegarde en entrant dedans par
+# chroot. Seule exception, le harnais de tests (BSNG_TESTING=1), qui sauvegarde
+# une racine factice : la valeur ne peut pas venir de la configuration.
+system_source() {
+	local src=/
+	if [[ ${BSNG_TESTING:-0} == 1 && -n ${BSNG_SYSTEM_SOURCE:-} ]]; then
+		src=${BSNG_SYSTEM_SOURCE}
+	fi
+	if [[ ${src} != "/" ]]; then
+		src=${src%/}
+	fi
+	printf '%s\n' "${src}"
+}
+
 need_cmd() {
 	local cmd=$1
 	local hint=${2:-}

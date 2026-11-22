@@ -15,19 +15,19 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
 
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "sauvegarde courante"
 id=$(latest_id)
 assert_contains "SCHEMA=3" "$(cat "${SYSSNAPS}/${id}/manifest.env")" "le manifeste déclare la génération courante"
 
 # --- un snapshot d'une autre génération -----------------------------------
 vieux="2020-01-01T00-00-00+0100"
-mkdir -p -- "${SYSSNAPS}/${vieux}/full"
-printf 'SCHEMA=2\nSNAPSHOT_ID=%s\nSTARTED_UTC=2020-01-01T00:00:00Z\nPARTS=full\nSTATUS=success\n' \
+mkdir -p -- "${SYSSNAPS}/${vieux}/system"
+printf 'SCHEMA=2\nSNAPSHOT_ID=%s\nSTARTED_UTC=2020-01-01T00:00:00Z\nPARTS=system\nSTATUS=success\n' \
 	"${vieux}" >"${SYSSNAPS}/${vieux}/manifest.env"
 
 # Ouverture refusée, avec les deux numéros et le remède.
-run_capture bsng restore --snapshot "${vieux}" --to "${TS}/vieux" --mkdir --part full
+run_capture bsng restore --snapshot "${vieux}" --to "${TS}/vieux" --mkdir --part system
 assert_eq "4" "${RC}" "restore d'un snapshot d'une autre génération => 4"
 assert_contains "schema 2" "${OUTPUT}" "le message nomme le schéma lu"
 assert_contains "reads 3" "${OUTPUT}" "le message nomme le schéma attendu"
@@ -51,9 +51,9 @@ assert_exists "${SYSSNAPS}/${id}/manifest.env" "le snapshot courant survit à la
 
 # --- manifeste sans SCHEMA ------------------------------------------------
 sans="2020-01-02T00-00-00+0100"
-mkdir -p -- "${SYSSNAPS}/${sans}/full"
-printf 'SNAPSHOT_ID=%s\nSTATUS=success\nPARTS=full\n' "${sans}" >"${SYSSNAPS}/${sans}/manifest.env"
-run_capture bsng restore --snapshot "${sans}" --to "${TS}/sans" --mkdir --part full
+mkdir -p -- "${SYSSNAPS}/${sans}/system"
+printf 'SNAPSHOT_ID=%s\nSTATUS=success\nPARTS=system\n' "${sans}" >"${SYSSNAPS}/${sans}/manifest.env"
+run_capture bsng restore --snapshot "${sans}" --to "${TS}/sans" --mkdir --part system
 assert_eq "4" "${RC}" "manifeste sans SCHEMA => 4"
 assert_contains "schema missing" "${OUTPUT}" "l'absence est dite, pas interprétée"
 

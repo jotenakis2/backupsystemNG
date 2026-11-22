@@ -11,8 +11,8 @@ DEST_NO_LOCAL=0
 DEST_META=""
 DEST_REPO=""
 SNAP_ROOT=""
-# Deux arbres de snapshots sous ${SNAP_ROOT} : « system » (full + meta) et
-# « data » (specific + meta). SNAP_FAMILY dit dans lequel l'appel courant
+# Deux arbres de snapshots sous ${SNAP_ROOT} : « system » (system + meta) et
+# « data » (data + meta). SNAP_FAMILY dit dans lequel l'appel courant
 # travaille ; toute commande le pose explicitement avant d'utiliser snap_dir,
 # snap_list, snap_exists, snap_manifest_get ou repo_*_latest, car deux
 # snapshots de même identifiant peuvent exister, un par arbre.
@@ -1068,7 +1068,7 @@ source_validate() {
 dest_preflight() {
 	local -a parts=()
 	local part
-	read -r -a parts <<<"${OPT_PARTS:-full specific meta}"
+	read -r -a parts <<<"${OPT_PARTS:-system data}"
 
 	dest_verify_identity
 
@@ -1082,15 +1082,16 @@ dest_preflight() {
 
 	for part in "${parts[@]}"; do
 		case ${part} in
-		full)
-			local full_src=${CFG[FULL_SOURCE]}
-			source_validate "${full_src}"
-			dest_warn_same_device "${full_src}"
-			if [[ ! -f ${CFG[EXCLUDE_FULL]} ]]; then
-				die "${EX_PREFLIGHT}" "exclusion list missing: ${CFG[EXCLUDE_FULL]} (a full backup without exclusions is refused)."
+		system)
+			local sys_src
+			sys_src=$(system_source)
+			source_validate "${sys_src}"
+			dest_warn_same_device "${sys_src}"
+			if [[ ! -f ${CFG[EXCLUDE_SYSTEM]} ]]; then
+				die "${EX_PREFLIGHT}" "exclusion list missing: ${CFG[EXCLUDE_SYSTEM]} (a system backup without exclusions is refused)."
 			fi
 			;;
-		specific)
+		data)
 			local -a srcs=()
 			mapfile -t srcs < <(config_sources)
 			local src other
@@ -1104,8 +1105,7 @@ dest_preflight() {
 				done
 			done
 			;;
-		meta) ;;
-		*) die "${EX_USAGE}" "unknown part: ${part}" ;;
+		*) die "${EX_USAGE}" "unknown family: ${part} (expected: system, data)" ;;
 		esac
 	done
 	return 0

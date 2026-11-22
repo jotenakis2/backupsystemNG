@@ -24,7 +24,7 @@ sandbox_init
 printf 'b\n' >"${HOME_SRC}/alice/b.txt"
 
 # --- premier passage : tout est écrit -------------------------------------
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "0" "${RC}" "premier backup : ${OUTPUT}"
 assert_contains "3 files written" "${OUTPUT}" "bilan en fichiers écrits"
 if [[ ${OUTPUT} == *"entrées"* ]]; then
@@ -32,7 +32,7 @@ if [[ ${OUTPUT} == *"entrées"* ]]; then
 fi
 
 # --- second passage, rien de changé : aucun fichier écrit ------------------
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "0" "${RC}" "second backup : ${OUTPUT}"
 assert_contains "no file written" "${OUTPUT}" "run dédupliqué annoncé"
 if [[ ${OUTPUT} == *"files written"* ]]; then
@@ -41,7 +41,7 @@ fi
 
 # --- un fichier modifié : un seul fichier écrit ---------------------------
 printf 'modifié\n' >"${HOME_SRC}/alice/b.txt"
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "0" "${RC}" "troisième backup : ${OUTPUT}"
 assert_contains "1 file written" "${OUTPUT}" "un seul fichier réécrit"
 

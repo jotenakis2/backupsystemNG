@@ -56,12 +56,12 @@ __bsng_snapshots() {
 
 __bsng_config_keys() {
 	local -a keys=(
-		ARCHIVE_DIR ATTR_FAILURES_FATAL BACKUP_FULL BACKUP_METADATA CAP_ROOTS CHECKSUMS DESTINATION DEST_TRANSPORT
-		EMAIL EXCLUDE_BUILD_DIRS EXCLUDE_DU_TIMEOUT EXCLUDE_FULL EXCLUDE_SPECIFIC EXCLUDE_SIZES FULL_SOURCE
+		ARCHIVE_DIR ATTR_FAILURES_FATAL BACKUP_DATA BACKUP_SYSTEM CAP_ROOTS CHECKSUMS DATA_PATHS DESTINATION DEST_TRANSPORT
+		EMAIL EXCLUDE_BUILD_DIRS EXCLUDE_DU_TIMEOUT EXCLUDE_DATA EXCLUDE_SYSTEM EXCLUDE_SIZES
 		IONICE_ARGS KEEP_DAILY KEEP_LAST KEEP_MONTHLY KEEP_WEEKLY LOG_EXCLUSIONS LOG_GROUP
 		MAIL_COMMAND MIN_FREE NICENESS RCLONE_REMOTE
-		RESTORE_DIR_ROOT RESTORE_DIR_SPECIFIC RSYNC_ARGS_FULL RSYNC_ARGS_SPECIFIC
-		SELINUX_RELABEL SOURCES UI_TAG_STYLE SSH_HOST SSH_OPTS SSH_PATH SSH_RSYNC_PATH UMASK
+		RESTORE_DIR_DATA RESTORE_DIR_SYSTEM RSYNC_ARGS_DATA RSYNC_ARGS_SYSTEM
+		SELINUX_RELABEL UI_TAG_STYLE SSH_HOST SSH_OPTS SSH_PATH SSH_RSYNC_PATH UMASK
 	)
 	_describe -t keys 'key' keys
 }
@@ -101,8 +101,8 @@ _backupsystem() {
 		'(-c --config)'{-c,--config}'[configuration file]:file:_files' \
 		'--config-dir[configuration directory]:directory:_directories' \
 		'--destination[backup destination]:directory:_directories' \
-		'--only[parts to process]:parts:(full specific meta all)' \
-		'--part[part to restore]:part:(full specific meta all)' \
+		'--only[families to write]:family:(system data)' \
+		'--part[tree to read]:family:(system data all)' \
 		'--snapshot[snapshot reference]:snapshot:__bsng_snapshots' \
 		'--tag[snapshot tag]:tag: ' \
 		'--source[source directory of a partial restore]:directory:_directories' \
@@ -149,7 +149,7 @@ _backupsystem() {
 		restore)
 			_arguments -s -S \
 				'--snapshot:snapshot:__bsng_snapshots' \
-				'--part:partie:(full specific meta all)' \
+				'--part:famille:(system data all)' \
 				'--source:directory:_directories' \
 				'--to:directory:_directories' \
 				'--layout:disposition:(auto smart flat)'
@@ -185,7 +185,7 @@ _backupsystem() {
 				'--remote:remote:__bsng_rclone_remotes'
 			;;
 		delete)
-			_arguments -s -S '1:quoi:(logs restore backups config all)'
+			_arguments -s -S '1:quoi:(logs restore backups system data config all)'
 			;;
 		schedule)
 			_arguments -s -S '1:action:(install remove show status)'
@@ -201,15 +201,15 @@ _backupsystem() {
 					__bsng_config_keys
 				elif [[ ${words[3]} == set && CURRENT == 5 ]]; then
 					case ${words[4]:-} in
-					ATTR_FAILURES_FATAL|BACKUP_FULL|BACKUP_METADATA|CHECKSUMS|EXCLUDE_BUILD_DIRS|EXCLUDE_SIZES|LOG_EXCLUSIONS|LOG_GROUP|REQUIRE_MOUNTPOINT|SELINUX_RELABEL)
+					ATTR_FAILURES_FATAL|BACKUP_DATA|BACKUP_SYSTEM|CHECKSUMS|EXCLUDE_BUILD_DIRS|EXCLUDE_SIZES|LOG_EXCLUSIONS|LOG_GROUP|REQUIRE_MOUNTPOINT|SELINUX_RELABEL)
 						__bsng_booleans ;;
-					DESTINATION|ARCHIVE_DIR|RESTORE_DIR_ROOT|RESTORE_DIR_SPECIFIC)
+					DESTINATION|ARCHIVE_DIR|RESTORE_DIR_DATA|RESTORE_DIR_SYSTEM)
 						_files -/ ;;
 					DEST_TRANSPORT)
 						_values mountpoint local ssh ;;
 					SSH_HOST|SSH_OPTS|SSH_RSYNC_PATH|SSH_PATH)
 						_message 'valeur libre' ;;
-					FULL_SOURCE|SOURCES)
+					DATA_PATHS|EXCLUDE_SYSTEM|EXCLUDE_DATA)
 						_files -/ ;;
 					esac
 				fi

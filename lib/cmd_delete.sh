@@ -4,7 +4,7 @@
 # delete : suppressions explicites, toujours confirmées, toujours cantonnées
 # à leur racine. Aucune suppression n'est un effet de bord d'une sauvegarde.
 
-# Refuse les chemins système comme cible de vidage (RESTORE_DIR_*).
+# Refuse les chemins système comme cible de vidage (RESTORE_DIR_SYSTEM/DATA).
 _delete_critical_path() {
 	local path
 	path=$(realpath -m -- "$1")
@@ -71,11 +71,14 @@ delete_backups() {
 
 delete_part() {
 	local part=$1
-	# La partie désigne l'arbre : full|meta vivent dans system, specific dans
-	# data. Posé explicitement — sinon on supprimerait la partie d'un autre arbre.
+	# La partie porte le nom de son arbre : system vit dans snapshots/system,
+	# data dans snapshots/data. Posé explicitement — sinon on supprimerait la
+	# partie d'un autre arbre. meta n'est pas une partie : il accompagne la
+	# famille et se supprime avec elle.
 	case ${part} in
-	specific) SNAP_FAMILY=data ;;
-	*) SNAP_FAMILY=system ;;
+	data) SNAP_FAMILY=data ;;
+	system) SNAP_FAMILY=system ;;
+	*) die "${EX_USAGE}" "unknown part: ${part} (expected: system, data)" ;;
 	esac
 	local -a ids=()
 	mapfile -t ids < <(snap_list)
@@ -104,12 +107,12 @@ delete_part() {
 }
 
 delete_restore() {
-	local -a dirs=("${CFG[RESTORE_DIR_ROOT]}" "${CFG[RESTORE_DIR_SPECIFIC]}")
+	local -a dirs=("${CFG[RESTORE_DIR_SYSTEM]}" "${CFG[RESTORE_DIR_DATA]}")
 	local dir
 	for dir in "${dirs[@]}"; do
 		[[ -d ${dir} ]] || continue
 		if _delete_critical_path "${dir}"; then
-			die "${EX_PREFLIGHT}" "restore directory refused (system path): '${dir}'. Fix RESTORE_DIR_* in the configuration."
+			die "${EX_PREFLIGHT}" "restore directory refused (system path): '${dir}'. Fix RESTORE_DIR_SYSTEM / RESTORE_DIR_DATA in the configuration."
 		fi
 	done
 	ui_info "deleting the contents of the restore directories"
@@ -158,7 +161,7 @@ delete_config() {
 	local -a known=()
 	local name
 	for name in "$(basename -- "$(config_file_path)")" \
-		backupsystemNG.conf exclude-full.txt exclude-specific.txt exclude-home.txt mail.conf; do
+		backupsystemNG.conf exclude-system.txt exclude-data.txt mail.conf; do
 		[[ -f ${dir}/${name} ]] || continue
 		in_array "${name}" "${known[@]}" || known+=("${name}")
 	done
@@ -186,13 +189,13 @@ cmd_delete() {
 	require_root
 	local what=${ARGS[0]:-}
 	if [[ -z ${what} ]]; then
-		die "${EX_USAGE}" "missing target: backups, specific, full, meta, restore, logs, config, all"
+		die "${EX_USAGE}" "missing target: backups, system, data, restore, logs, config, all"
 	fi
 
 	# 'config' ne charge pas la configuration : elle peut être justement
 	# cassée, et c'est le cas où l'on veut pouvoir la supprimer.
 	case ${what} in
-	backups | specific | full | meta | all)
+	backups | system | data | all)
 		ctx_load
 		dest_verify_identity
 		;;
@@ -203,9 +206,8 @@ cmd_delete() {
 
 	case ${what} in
 	backups) delete_backups ;;
-	specific) delete_part specific ;;
-	full) delete_part full ;;
-	meta) delete_part meta ;;
+	system) delete_part system ;;
+	data) delete_part data ;;
 	restore) delete_restore ;;
 	logs) delete_logs ;;
 	config) delete_config ;;

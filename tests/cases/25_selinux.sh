@@ -45,8 +45,8 @@ printf '1\n' >"${TS}/selinux-enforce-marker"
 mkdir -p -- "${TS}/selinux"
 printf '1\n' >"${TS}/selinux/enforce"
 run_capture env SELINUX_FS="${TS}/selinux" PATH="${PATH}" \
-	"${BSNG_BIN}" --no-color --config "${CONF}" backup --only meta
-assert_eq "0" "${RC}" "backup meta avec SELinux simulé : ${OUTPUT}"
+	"${BSNG_BIN}" --no-color --config "${CONF}" backup --only system
+assert_eq "0" "${RC}" "backup system avec SELinux simulé : ${OUTPUT}"
 snap=$(find "${DEST}" -mindepth 4 -maxdepth 4 -type d -path '*/snapshots/system/*' | sort | head -1)
 assert_exists "${snap}/meta/selinux/status.txt"
 assert_contains "enforce=" "$(cat "${snap}/meta/selinux/status.txt")" "statut SELinux relevé"

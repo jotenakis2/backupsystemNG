@@ -47,19 +47,19 @@ assert_eq "-HS" "$(_rsync_flags "-HAS")" "NFS 4.2 : -A retiré, rien d'autre"
 # le journal ne doit annoncer que ce qui était réellement demandé : une valeur
 # sans A (par exemple -H) ne doit pas produire « -A retiré »
 declare -A CFG=()
-CFG[RSYNC_ARGS_FULL]="-HXS"
-CFG[RSYNC_ARGS_SPECIFIC]="-H"
+CFG[RSYNC_ARGS_SYSTEM]="-HXS"
+CFG[RSYNC_ARGS_DATA]="-H"
 _rsync_flags_requested A && fail "-HXS ne demande pas A" || true
 _rsync_flags_requested X || fail "-HXS demande X"
-CFG[RSYNC_ARGS_FULL]="-HAXS"
+CFG[RSYNC_ARGS_SYSTEM]="-HAXS"
 _rsync_flags_requested A || fail "-HAXS demande A"
 
 # --- 2. relevé des paquets : nominatif, produit par le vrai run ------------
 # Le contenu déterministe (par compte, avec des faux gestionnaires) est couvert
 # par le cas 42 ; ici on vérifie l'intégration : le run écrit des fichiers
 # suffixés du compte, et plus les anciens noms sans suffixe.
-run_capture "${BSNG_BIN}" --no-color --config "${CONF}" backup --only meta,specific
-assert_eq "0" "${RC}" "backup (meta + spécifique) : ${OUTPUT}"
+run_capture "${BSNG_BIN}" --no-color --config "${CONF}" backup --only system
+assert_eq "0" "${RC}" "backup (system, métadonnées comprises) : ${OUTPUT}"
 
 snap=$(find "${DEST}" -mindepth 4 -maxdepth 4 -type d -path '*/snapshots/system/*' | sort | head -1)
 [[ -n ${snap} ]] || fail "aucun snapshot créé"
@@ -89,6 +89,6 @@ assert_exists "${snap}/meta/packages/README"
 # --- 3. la restauration nomme le relevé ------------------------------------
 to="${TS}/restore"
 run_capture "${BSNG_BIN}" --no-color --config "${CONF}" restore \
-	--snapshot "$(basename "${snap}")" --part specific --to "${to}" --mkdir
+	--snapshot "$(basename "${snap}")" --part system --to "${to}" --mkdir
 assert_eq "0" "${RC}" "restauration : ${OUTPUT}"
 assert_contains "meta/packages/README" "${OUTPUT}" "la restauration cite le relevé"

@@ -19,7 +19,7 @@ sandbox_init
 bsng config set LOG_GROUP "$(id -gn)" >/dev/null
 for i in $(seq 1 5000); do : >"${HOME_SRC}/alice/f${i}.dat"; done
 
-bsng backup --only specific >/dev/null 2>&1 &
+bsng backup --only data >/dev/null 2>&1 &
 # Attendre que le dossier de snapshot existe : c'est là que les droits doivent
 # déjà être posés, avant toute fin de partie. Budget large (20 s) : les cas
 # tournent désormais en parallèle, et une machine chargée met plusieurs secondes
@@ -51,7 +51,7 @@ shopt -u nullglob
 [[ ${#dirs[@]} -gt 0 ]] || fail "aucun snapshot en cours à inspecter"
 assert_eq "2750" "$(stat -c %a "${dirs[0]}")" "droits posés dès la création, run encore en cours"
 
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "8" "${RC}" "un second run doit être refusé : ${OUTPUT}"
 assert_contains "already running" "${OUTPUT}" "le refus est explicite"
 
@@ -59,5 +59,5 @@ kill -CONT "${first}" 2>/dev/null || true
 wait 2>/dev/null || true
 
 # et une fois le premier terminé, un nouveau run passe
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "0" "${RC}" "après la fin du premier, un run normal démarre : ${OUTPUT}"

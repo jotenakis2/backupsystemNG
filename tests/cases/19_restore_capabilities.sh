@@ -11,7 +11,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 # restauration, puisque le relevé contient des chemins absolus.
 sandbox_init
 
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "backup de référence"
 id=$(latest_id)
 snap=${SYSSNAPS}/${id}
@@ -33,7 +33,7 @@ SETCAP_LOG=${TS}/setcap.log
 
 # --- restauration : capacités reposées sur la cible préfixée ----------------
 PATH="${TS}/fakebin:${PATH}" SETCAP_LOG="${SETCAP_LOG}" \
-	run_capture bsng restore --part full --to "${TS}/restore" --mkdir
+	run_capture bsng restore --part system --to "${TS}/restore" --mkdir
 assert_eq "0" "${RC}" "restauration"
 assert_exists "${TS}/restore/usr/bin/tool"
 assert_exists "${SETCAP_LOG}"
@@ -49,7 +49,7 @@ assert_contains "capabilities not reapplied: 1 missing file from the restore" "$
 # --- --no-capabilities : aucune tentative ---------------------------------
 : >"${SETCAP_LOG}"
 PATH="${TS}/fakebin:${PATH}" SETCAP_LOG="${SETCAP_LOG}" \
-	run_capture bsng restore --part full --to "${TS}/restore2" --mkdir --no-capabilities
+	run_capture bsng restore --part system --to "${TS}/restore2" --mkdir --no-capabilities
 assert_eq "0" "${RC}" "restauration --no-capabilities"
 assert_eq "" "$(cat "${SETCAP_LOG}")" "--no-capabilities ne doit rien reposer"
 
@@ -57,7 +57,7 @@ assert_eq "" "$(cat "${SETCAP_LOG}")" "--no-capabilities ne doit rien reposer"
 set +e
 OUTPUT=$(
 	PATH="${TS}/fakebin:${PATH}" SETCAP_LOG="${SETCAP_LOG}" \
-		"${BSNG_BIN}" --no-color --config "${CONF}" restore --part full --to "${TS}/restore3" --mkdir --dry-run 2>&1
+		"${BSNG_BIN}" --no-color --config "${CONF}" restore --part system --to "${TS}/restore3" --mkdir --dry-run 2>&1
 )
 RC=$?
 set -e
@@ -68,7 +68,7 @@ assert_eq "" "$(cat "${SETCAP_LOG}")" "aucun setcap en simulation"
 # --- sans relevé : silence ------------------------------------------------
 rm -f -- "${snap}/meta/capabilities.txt"
 PATH="${TS}/fakebin:${PATH}" SETCAP_LOG="${SETCAP_LOG}" \
-	run_capture bsng restore --part full --to "${TS}/restore4" --mkdir
+	run_capture bsng restore --part system --to "${TS}/restore4" --mkdir
 assert_eq "0" "${RC}" "restauration sans relevé"
 assert_eq "" "$(cat "${SETCAP_LOG}")" "sans capabilities.txt, rien n'est reposé"
 

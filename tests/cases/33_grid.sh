@@ -19,8 +19,8 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
 
-run_capture bsng backup --only full
-assert_eq "0" "${RC}" "backup full : ${OUTPUT}"
+run_capture bsng backup --only system
+assert_eq "0" "${RC}" "backup system : ${OUTPUT}"
 
 # --- le bloc de contexte suit une ligne vide, et annonce le transport ----
 title=${OUTPUT%%$'\n'*}
@@ -86,7 +86,7 @@ done < <(printf '%s\n' "${OUTPUT}")
 ((n_kv > 0)) || fail "aucune ligne de bloc clé/valeur dans la sortie : ${OUTPUT}"
 
 # --- la seconde ligne de référence n'existe plus --------------------------
-refs=$(printf '%s\n' "${OUTPUT}" | grep -c 'full reference' || true)
+refs=$(printf '%s\n' "${OUTPUT}" | grep -c 'system reference' || true)
 assert_eq "1" "${refs}" "la référence de la partie complète n'apparaît qu'une fois"
 
 exit 0

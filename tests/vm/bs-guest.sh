@@ -85,13 +85,12 @@ run init_again "$BS" init --destination "$DEST" --transport local --yes
 # 4. configuration
 run conf_path "$BS" config path
 run conf_check "$BS" config check
-run conf_set_source "$BS" config set FULL_SOURCE /
-run conf_set_sources "$BS" config set SOURCES "/etc /usr/local"
+run conf_set_paths "$BS" config set DATA_PATHS "/etc /usr/local"
 run conf_set_free "$BS" config set MIN_FREE 500M
-run conf_get "$BS" config get FULL_SOURCE
-printf 'MARKER:CONF_GET_RAW=%s\n' "$("$BS" config get FULL_SOURCE 2>&1 | head -1)" > /dev/console
+run conf_get "$BS" config get DATA_PATHS
+printf 'MARKER:CONF_GET_RAW=%s\n' "$("$BS" config get DATA_PATHS 2>&1 | head -1)" > /dev/console
 run conf_show "$BS" config show
-printf 'MARKER:CONF_GET=%s\n' "$("$BS" config get FULL_SOURCE 2>/dev/null)" > /dev/console
+printf 'MARKER:CONF_GET=%s\n' "$("$BS" config get DATA_PATHS 2>/dev/null)" > /dev/console
 
 # 5. diagnostic après configuration
 run doctor "$BS" doctor
@@ -99,20 +98,20 @@ run doctor_json "$BS" doctor --json
 
 # 6. simulation puis sauvegarde réelle
 run backup_dry "$BS" backup --dry-run
-run backup_full "$BS" backup --only full,specific,meta --yes
+run backup_both "$BS" backup --only system,data --yes
 sleep 1
-run backup_two "$BS" backup --only specific --yes
+run backup_two "$BS" backup --only data --yes
 sleep 1
-run backup_three "$BS" backup --only specific --yes
+run backup_three "$BS" backup --only data --yes
 
-# le snapshot qui porte réellement la partie complète (parts = "full,specific,meta")
-FULL_ID=$("$BS" list --json 2>/dev/null | python3 -c 'import json,sys
+# le snapshot qui porte réellement la partie system (PARTS=system)
+SYSTEM_ID=$("$BS" list --json 2>/dev/null | python3 -c 'import json,sys
 try:
     for s in json.load(sys.stdin).get("snapshots", []):
-        if "full" in str(s.get("parts", "")).split(","):
+        if "system" in str(s.get("parts", "")).split(","):
             print(s["id"]); break
 except Exception: pass')
-printf 'MARKER:FULL_SNAPSHOT=%s\n' "${FULL_ID}" > /dev/console
+printf 'MARKER:SYSTEM_SNAPSHOT=%s\n' "${SYSTEM_ID}" > /dev/console
 
 printf 'MARKER:SNAPSHOTS=%s\n' "$(count_snapshots)" > /dev/console
 
@@ -126,17 +125,17 @@ run verify_sample "$BS" verify --snapshot latest --sample 50
 run verify_structure "$BS" verify --snapshot latest
 
 # 9. restauration
-rm -rf /tmp/r-full /tmp/r-etc
-run restore_full "$BS" restore --snapshot "${FULL_ID:-latest}" --part full --to /tmp/r-full --mkdir
-run restore_etc "$BS" restore --snapshot latest --part specific --source /etc --to /tmp/r-etc --mkdir
-if cmp -s /etc/hostname /tmp/r-full/etc/hostname 2>/dev/null; then
+rm -rf /tmp/r-system /tmp/r-data
+run restore_system "$BS" restore --snapshot "${SYSTEM_ID:-latest}" --part system --to /tmp/r-system --mkdir
+run restore_etc "$BS" restore --snapshot latest --part data --source /etc --to /tmp/r-data --mkdir
+if cmp -s /etc/hostname /tmp/r-system/etc/hostname 2>/dev/null; then
     printf 'MARKER:RESTORE_COMPARE=identique\n' > /dev/console
 else
     printf 'MARKER:RESTORE_COMPARE=different\n' > /dev/console
 fi
 
 # les restaurations ont servi : on libère la place avant l'archive
-rm -rf /tmp/r-full /tmp/r-etc
+rm -rf /tmp/r-system /tmp/r-data
 
 # 10. archive + empreinte
 mkdir -p /tmp/arch
@@ -152,7 +151,7 @@ fi
 flock "$DEST/.backupsystem/lock" sleep 30 &
 LOCK_PID=$!
 sleep 2
-run backup_locked "$BS" backup --only specific --yes
+run backup_locked "$BS" backup --only data --yes
 kill "$LOCK_PID" 2>/dev/null
 wait "$LOCK_PID" 2>/dev/null
 

@@ -28,7 +28,7 @@ FAKE
 chmod +x -- "${TS}/bin/rsync"
 export PATH="${TS}/bin:${PATH}"
 
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "0" "${RC}" "backup avec code 24 : ${OUTPUT}"
 
 # --- le récapitulatif dit ce que le code veut dire -----------------------

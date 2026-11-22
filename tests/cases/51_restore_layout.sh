@@ -15,10 +15,12 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
 
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "sauvegarde de départ"
 id=$(latest_id)
-FSTAB="${SYSSNAPS}/${id}/full/etc/fstab"
+# Les métadonnées sont toujours collectées : meta/fstab.txt est la copie qui
+# fait foi (relevée au backup), et c'est elle que la restauration lit d'abord.
+FSTAB="${SYSSNAPS}/${id}/meta/fstab.txt"
 
 # Un fstab réaliste : racine, /boot, ESP, swap, réseau, tmpfs.
 cat >"${FSTAB}" <<'EOF'
@@ -32,7 +34,7 @@ tmpfs           /tmp         tmpfs defaults          0 0
 EOF
 
 # --- mode flat : assumé, et dit ------------------------------------------
-run_capture bsng restore --snapshot "${id}" --to "${TS}/plat" --mkdir --part full --layout=flat
+run_capture bsng restore --snapshot "${id}" --to "${TS}/plat" --mkdir --part system --layout=flat
 assert_eq "0" "${RC}" "restauration aplatie : succès"
 assert_contains "FLATTENED" "${OUTPUT}" "l'aplatissement est annoncé en clair"
 assert_contains "/boot/efi" "${OUTPUT}" "le point de montage concerné est nommé"
@@ -46,13 +48,13 @@ mkdir -p -- "${TS}/vide-bin"
 printf '#!/usr/bin/env bash\nexit 0\n' >"${TS}/vide-bin/lsblk"
 printf '#!/usr/bin/env bash\nexit 2\n' >"${TS}/vide-bin/blkid"
 chmod +x "${TS}/vide-bin/lsblk" "${TS}/vide-bin/blkid"
-PATH="${TS}/vide-bin:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/smart" --mkdir --part full --layout=smart
+PATH="${TS}/vide-bin:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/smart" --mkdir --part system --layout=smart
 assert_eq "4" "${RC}" "disposition exigée mais périphériques absents => 4"
 assert_contains "UUID=2222-bbbb" "${OUTPUT}" "le périphérique manquant est nommé"
 assert_contains "--layout=flat" "${OUTPUT}" "le refus nomme la sortie de secours"
 
 # --- mode auto, périphériques absents : plat, mais pas muet --------------
-run_capture bsng restore --snapshot "${id}" --to "${TS}/auto" --mkdir --part full
+run_capture bsng restore --snapshot "${id}" --to "${TS}/auto" --mkdir --part system
 assert_eq "0" "${RC}" "auto non interactif : succès"
 assert_contains "flattened restore" "${OUTPUT}" "l'aplatissement est dit"
 assert_contains "not found" "${OUTPUT}" "le périphérique manquant est nommé"
@@ -75,7 +77,7 @@ cat >"${FSTAB}" <<'EOF'
 UUID=1111-aaaa / ext4 defaults 0 1
 UUID=2222-bbbb /boot ext4 defaults 0 2
 EOF
-PATH="${TS}/faux-bin:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/auto2" --mkdir --part full
+PATH="${TS}/faux-bin:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/auto2" --mkdir --part system
 assert_eq "0" "${RC}" "auto résoluble non interactif : succès"
 assert_contains "non-interactive" "${OUTPUT}" "l'absence de terminal est dite"
 assert_contains "--layout=smart" "${OUTPUT}" "le remède est nommé"

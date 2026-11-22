@@ -1,14 +1,12 @@
-# Exclusions de la partie COMPLÈTE (racine du système).
+# Exclusions de la partie DATA (dossiers listés dans DATA_PATHS).
 # Une entrée par ligne, syntaxe des motifs rsync.
-# Motif avec un "/" initial : ancré à la racine du transfert.
-# Motif sans "/" initial : correspond à la fin du chemin, à toute profondeur.
+# Sans "/" initial, un motif porte sur le NOM du dossier, à toute profondeur.
 
 # --- Toujours inclus, avant tout le reste ----------------------------------
 # L'ordre compte : une règle d'inclusion doit précéder les motifs d'exclusion.
 # Un motif de cache attrape tout nom qui FINIT par « cache » :
 #   bcache, dm-pcache        → modules du noyau : sans eux, pas de démarrage
 #   propcache, discovery_cache, elasticache → vrais paquets Python
-#   /boot/***                → noyau et initramfs, jamais écartés
 # Les caches restent écartés partout ailleurs : ils se reconstruisent.
 + /usr/lib/modules/***
 + /usr/lib/python3*/***
@@ -16,49 +14,10 @@
 + /**/site-packages/***
 + /**/venv/***
 + /**/.venv/***
-+ /boot/***
-
-# Systèmes de fichiers virtuels
-/dev/*
-/proc/*
-/sys/*
-/run/*
-/tmp/*
-/var/tmp/*
-
-# Points de montage : jamais sauvegardés, et surtout pas la destination
-/mnt/*
-/media/*
-/lost+found
-
-# Les arbres de SOURCES (par exemple /home) ne sont PAS listés ici : le code les
-# exclut lui-même de la partie complète, toujours. Un `backup --only full` ne
-# sauvegarde donc rien de ces arbres, et le dit au lieu de le faire en silence.
-
-# Caches système et données reconstructibles
-/var/cache/*
-/var/log/journal/*
-/var/lib/systemd/coredump/*
-/var/lib/docker/*
-/var/lib/containers/*
-/var/lib/libvirt/images/*
-
-# Fichiers d'échange et images disque
-# *.img n'est PAS écarté : ce motif couvre aussi l'initramfs
-# (/boot/initramfs-linux.img), sans lequel la machine ne démarre pas.
-# Écartez-le explicitement si vous stockez des images disque brutes.
-swapfile
-/swapfile
-*.tmp
-*.iso
-*.qcow2
-
 # --- Caches applicatifs : reconstructibles, jamais nécessaires -------------
-# Sans "/" initial, ces motifs portent sur le NOM du dossier, à toute
-# profondeur. Le joker final couvre d'un coup .cache, GPUCache, GpuCache,
-# Code Cache, ShaderCache, GrShaderCache, DawnCache, shadercache,
-# startupCache, GLCache, _cacache, sccache, ccache, mesa_shader_cache,
-# gpu_cache, Cache, caches…
+# Le joker final couvre d'un coup .cache, GPUCache, GpuCache, Code Cache,
+# ShaderCache, GrShaderCache, DawnCache, shadercache, startupCache, GLCache,
+# _cacache, sccache, ccache, mesa_shader_cache, gpu_cache, Cache, caches…
 *[Cc]ache/
 *[Cc]aches/
 *CACHE/
@@ -115,16 +74,15 @@ go/pkg/mod/
 .local/share/Trash/
 .Trash-*/
 
-# --- Instantanés du système (snapper, btrfs) ------------------------------
-# /.snapshots/<n>/snapshot est un instantané COMPLET de la racine : le copier
-# reviendrait à sauvegarder N copies du système (N = nombre d'instantanés), en
-# nombre de fichiers comme en octets. Un snapshot de sauvegarde contient déjà
-# l'état courant ; ses propres instantanés n'ont pas à être dupliqués.
-# Constaté en vrai : 5,6 Go copiés depuis /.snapshots/25/snapshot/usr/bin en
-# même temps que /usr/bin — le run aurait duré des jours.
-/.snapshots/*
-
-# --- Dépendances -----------------------------------------------------------
+# --- Arborescences virtuelles et dépendances -------------------------------
 .gvfs/
 node_modules/
 .steam/steam/steamapps/
+
+# --- Divers ----------------------------------------------------------------
+lost+found/
+*.tmp
+*.iso
+# *.img n'est pas écarté : l'initramfs de /boot peut porter cette
+# extension. Écartez-le explicitement si vous stockez des images.
+*.qcow2

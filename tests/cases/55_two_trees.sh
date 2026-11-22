@@ -7,10 +7,12 @@
 # Cas : deux arbres de snapshots — snapshots/system et snapshots/data.
 #
 # Un run sans --only écrit DEUX snapshots de même identifiant : le système
-# (full + meta) et les données (specific + son résumé). Chacun a son manifeste,
-# son lien `latest`, et se lit, se vérifie et se restaure séparément. En
-# lecture, c'est --part qui choisit l'arbre ; sans --part, un identifiant
-# présent des deux côtés est refusé (4) plutôt que deviné.
+# (partie system) et les données (partie data). Chacun a son manifeste, son lien
+# `latest`, et se lit, se vérifie et se restaure séparément. En lecture, c'est
+# --part qui choisit l'arbre ; sans --part, un identifiant présent des deux
+# côtés est refusé (4) plutôt que deviné.
+#
+# `meta` n'est pas une partie : chaque famille l'emporte avec elle, toujours.
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
@@ -23,45 +25,45 @@ id_sys=$(latest_id system)
 id_data=$(latest_id data)
 assert_eq "${id_sys}" "${id_data}" "même identifiant dans les deux arbres"
 
-# arbre system : full + meta, jamais specific
-assert_exists "${SYSSNAPS}/${id_sys}/full/etc/motd"
+# arbre system : la partie system + ses métadonnées, jamais la partie data
+assert_exists "${SYSSNAPS}/${id_sys}/system/etc/motd"
 assert_exists "${SYSSNAPS}/${id_sys}/manifest.env"
 assert_is_dir "${SYSSNAPS}/${id_sys}/meta"
-assert_missing "${SYSSNAPS}/${id_sys}/specific"
-assert_eq "full,meta" "$(sed -n 's/^PARTS=//p' "${SYSSNAPS}/${id_sys}/manifest.env")" \
-	"le manifeste système annonce full + meta"
+assert_eq "system" "$(sed -n 's/^PARTS=//p' "${SYSSNAPS}/${id_sys}/manifest.env")" \
+	"le manifeste système annonce la seule partie system"
+assert_missing "${SYSSNAPS}/${id_sys}/data"
 
-# arbre data : specific + son résumé, jamais full
-assert_exists "${DATASNAPS}/${id_sys}/specific${HOME_SRC}/alice/notes.txt"
+# arbre data : la partie data + son résumé, jamais la partie system
+assert_exists "${DATASNAPS}/${id_sys}/data${HOME_SRC}/alice/notes.txt"
 assert_exists "${DATASNAPS}/${id_sys}/manifest.env"
 assert_exists "${DATASNAPS}/${id_sys}/meta/summary.env"
 assert_contains "TREES=1" "$(cat -- "${DATASNAPS}/${id_sys}/meta/summary.env")" \
 	"le résumé de data compte les arbres (TREES=)"
-assert_missing "${DATASNAPS}/${id_sys}/full"
-assert_eq "specific,meta" "$(sed -n 's/^PARTS=//p' "${DATASNAPS}/${id_sys}/manifest.env")" \
-	"le manifeste data annonce specific + meta"
+assert_eq "data" "$(sed -n 's/^PARTS=//p' "${DATASNAPS}/${id_sys}/manifest.env")" \
+	"le manifeste data annonce la seule partie data"
+assert_missing "${DATASNAPS}/${id_sys}/system"
 
 # --- 2. chaque arbre a SON latest ----------------------------------------
 [[ -L ${SYSSNAPS}/latest && -L ${DATASNAPS}/latest ]] || fail "un lien latest manque par arbre"
 sleep 1
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "0" "${RC}" "backup data seul : ${OUTPUT}"
 id_data2=$(latest_id data)
 [[ ${id_data2} != "${id_data}" ]] || fail "le second backup data doit avoir un identifiant neuf"
 assert_eq "${id_data2}" "$(latest_id data)" "latest de data suit le run data"
 assert_eq "${id_sys}" "$(latest_id system)" "latest de system ne bouge pas sur un run data"
 
-# --- 3. restore --part specific lit l'arbre data -------------------------
+# --- 3. restore --part data lit l'arbre data -----------------------------
 mkdir -p -- "${TS}/restore-data"
-run_capture bsng restore --snapshot "${id_sys}" --part specific --to "${TS}/restore-data"
-assert_eq "0" "${RC}" "restore --part specific : ${OUTPUT}"
+run_capture bsng restore --snapshot "${id_sys}" --part data --to "${TS}/restore-data"
+assert_eq "0" "${RC}" "restore --part data : ${OUTPUT}"
 assert_eq "notes" "$(cat -- "${TS}/restore-data/alice/notes.txt")" "fichier de data restauré"
 assert_missing "${TS}/restore-data/etc/motd"
 
-# et --part full lit l'arbre system
+# et --part system lit l'arbre system
 mkdir -p -- "${TS}/restore-system"
-run_capture bsng restore --snapshot "${id_sys}" --part full --to "${TS}/restore-system"
-assert_eq "0" "${RC}" "restore --part full : ${OUTPUT}"
+run_capture bsng restore --snapshot "${id_sys}" --part system --to "${TS}/restore-system"
+assert_eq "0" "${RC}" "restore --part system : ${OUTPUT}"
 assert_eq "bienvenue" "$(cat -- "${TS}/restore-system/etc/motd")" "fichier système restauré"
 assert_missing "${TS}/restore-system/alice"
 
@@ -77,8 +79,8 @@ assert_eq "4" "${RC}" "verify sans --part : même règle"
 # --part all, lui, restaure les deux arbres (et lui seul lève l'ambiguïté).
 run_capture bsng restore --snapshot "${id_sys}" --part all --mkdir --dry-run
 assert_eq "0" "${RC}" "restore --part all : ${OUTPUT}"
-assert_contains "full restore" "${OUTPUT}" "l'arbre system est restauré"
-assert_contains "specific restore" "${OUTPUT}" "l'arbre data est restauré"
+assert_contains "system restore" "${OUTPUT}" "l'arbre system est restauré"
+assert_contains "data restore" "${OUTPUT}" "l'arbre data est restauré"
 
 # --- 5. list montre les deux arbres --------------------------------------
 run_capture bsng list snapshots
@@ -95,15 +97,33 @@ assert_contains '"family":"data"' "${OUTPUT}" "champ family (data) dans le JSON"
 
 # --- 6. --only choisit l'arbre, sans écrire l'autre ----------------------
 sleep 1
-run_capture bsng backup --only full,meta
-assert_eq "0" "${RC}" "backup --only full,meta : ${OUTPUT}"
+run_capture bsng backup --only system
+assert_eq "0" "${RC}" "backup --only system : ${OUTPUT}"
 id_meta=$(latest_id system)
-[[ ! -d ${DATASNAPS}/${id_meta} ]] || fail "--only full,meta ne doit pas écrire dans data"
+[[ ! -d ${DATASNAPS}/${id_meta} ]] || fail "--only system ne doit pas écrire dans data"
+# les métadonnées ne se demandent pas : elles sont là dans tous les cas
+assert_is_dir "${SYSSNAPS}/${id_meta}/meta"
 
 sleep 1
-run_capture bsng backup --only specific
-assert_eq "0" "${RC}" "backup --only specific : ${OUTPUT}"
+run_capture bsng backup --only data
+assert_eq "0" "${RC}" "backup --only data : ${OUTPUT}"
 id_spec=$(latest_id data)
-[[ ! -d ${SYSSNAPS}/${id_spec} ]] || fail "--only specific ne doit pas écrire dans system"
+[[ ! -d ${SYSSNAPS}/${id_spec} ]] || fail "--only data ne doit pas écrire dans system"
+assert_exists "${DATASNAPS}/${id_spec}/meta/summary.env"
+
+# --- 7. --only all n'est plus une partie : erreur d'usage ----------------
+# Le remplacement est nommé : omettre --only. Un synonyme silencieux ferait
+# croire que « all » désigne encore quelque chose.
+run_capture bsng backup --only all
+assert_eq "2" "${RC}" "--only all => code usage"
+assert_contains "omit --only" "${OUTPUT}" "le refus nomme le remplacement"
+
+# et meta n'est plus une partie, ni à l'écriture ni en lecture
+run_capture bsng backup --only meta
+assert_eq "2" "${RC}" "--only meta => code usage"
+assert_contains "always collected" "${OUTPUT}" "le refus dit que meta est toujours collecté"
+
+run_capture bsng restore --snapshot "${id_sys}" --part meta --to "${TS}/r-meta" --mkdir
+assert_eq "2" "${RC}" "--part meta => code usage"
 
 printf 'deux arbres : ok\n'

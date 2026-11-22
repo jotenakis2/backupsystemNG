@@ -4,8 +4,8 @@
 # Snapshots : nommage, résolution, liste, manifeste, plan de rétention.
 #
 # Deux ARBRES, un par famille :
-#   snapshots/system/<id>/{full,meta,logs}/   + manifest.env
-#   snapshots/data/<id>/{specific/<chemin>,meta,logs}/ + manifest.env
+#   snapshots/system/<id>/{system,meta,logs}/   + manifest.env
+#   snapshots/data/<id>/{data/<chemin>,meta,logs}/ + manifest.env
 # Le lien 'latest' est propre à chaque arbre : snapshots/system/latest,
 # snapshots/data/latest.
 #
@@ -39,15 +39,16 @@ snap_exists() {
 }
 
 # snap_family_for_part PART — fixe SNAP_FAMILY d'après la partie demandée :
-# full|meta décrivent la machine (system), specific décrit les données (data).
+# system décrit la machine, data décrit les arbres de données. Partie et arbre
+# portent le même nom — c'est le point de la v3.
 # Rend 1 quand la partie ne choisit pas d'arbre (vide ou « all »).
 snap_family_for_part() {
 	local part=${1:-}
 	case ${part} in
-	full | meta) SNAP_FAMILY=system ;;
-	specific) SNAP_FAMILY=data ;;
+	system) SNAP_FAMILY=system ;;
+	data) SNAP_FAMILY=data ;;
 	'' | all) return 1 ;;
-	*) die "${EX_USAGE}" "unknown part: ${part} (expected: full, specific, meta, all)" ;;
+	*) die "${EX_USAGE}" "unknown part: ${part} (expected: system, data, all)" ;;
 	esac
 	return 0
 }
@@ -74,7 +75,7 @@ snap_ref_has() {
 # SNAP_FAMILY. Rend 1 si la référence n'existe dans aucun arbre (l'appelant
 # rend alors le message « not found » de l'arbre où il a cherché).
 #
-# Règle : --part choisit l'arbre (full|meta -> system, specific -> data). Sans
+# Règle : --part choisit l'arbre (system ou data). Sans
 # --part, une référence présente dans les DEUX arbres est refusée : deux
 # snapshots différents portent le même identifiant, et deviner reviendrait à
 # lire l'un en croyant lire l'autre.
@@ -100,7 +101,7 @@ snap_pick_family() {
 	SNAP_FAMILY=data
 	snap_ref_has "${ref}" && in_data=1
 	if ((in_system != 0 && in_data != 0)); then
-		die "${EX_PREFLIGHT}" "snapshot ${ref} exists in both trees (system and data): add --part full to read the system tree, or --part specific to read the data tree."
+		die "${EX_PREFLIGHT}" "snapshot ${ref} exists in both trees (system and data): add --part system to read the system tree, or --part data to read the data tree."
 	fi
 	if ((in_system != 0)); then
 		SNAP_FAMILY=system
@@ -294,8 +295,8 @@ _snap_resolve_core() {
 		snap_ref_has "${ref}" && here=2
 		SNAP_FAMILY=${fam}
 		case ${here} in
-		1) [[ ${fam} == system ]] || other=" (it exists in the system tree: use --part full)" ;;
-		2) [[ ${fam} == data ]] || other=" (it exists in the data tree: use --part specific)" ;;
+		1) [[ ${fam} == system ]] || other=" (it exists in the system tree: use --part system)" ;;
+		2) [[ ${fam} == data ]] || other=" (it exists in the data tree: use --part data)" ;;
 		esac
 		die "${EX_PREFLIGHT}" "snapshot not found: ${ref} (${fam} tree)${other}"
 		;;
@@ -332,10 +333,10 @@ snap_previous() {
 	printf '%s\n' "${earlier[-1]}"
 }
 
-# Snapshot précédent utile pour --link-dest d'une partie donnée : le plus récent
-# de L'ARBRE COURANT qui CONTIENT cette partie et dont le manifeste atteste un
-# run abouti. L'appelant pose SNAP_FAMILY avant (system pour full, data pour
-# specific) : une référence prise dans l'autre arbre n'existe pas sur le serveur
+# Snapshot précédent utile pour --link-dest d'une famille donnée : le plus
+# récent de L'ARBRE COURANT qui CONTIENT cette famille et dont le manifeste
+# atteste un run abouti. L'appelant pose SNAP_FAMILY avant (chaque arbre porte
+# sa propre partie) : une référence prise dans l'autre arbre n'existe pas sur le serveur
 # et rsync recopierait tout. Sans cela, rsync reçoit un --link-dest inexistant,
 # se contente d'une ligne « --link-dest arg does not exist » dans son journal et
 # recopie tout — le deuxième run d'une même partie repaie l'intégralité du
@@ -362,15 +363,14 @@ snap_prev_with_part() {
 	printf '%s\n' "${earlier[-1]}"
 }
 
-# Parties présentes dans l'arbre courant. system n'en a qu'une (full), data
-# aussi (specific) ; meta n'est plus une partie au sens de v3 mais reste listée
-# quand son dossier existe, pour l'affichage.
+# Partie présente dans l'arbre courant : chaque arbre n'en porte qu'une, celle
+# qui porte son nom (system/ dans snapshots/system, data/ dans snapshots/data).
+# meta/ n'est pas une partie : il accompagne toujours la famille, et n'est donc
+# pas listé ici (cmd_list en affiche le volume à part).
 snap_parts() {
-	local id=$1 part
+	local id=$1
 	repo_dir_exists "$(snap_rel "${id}")" || return 1
-	for part in full specific meta; do
-		repo_dir_exists "$(snap_rel "${id}")/${part}" && printf '%s\n' "${part}"
-	done
+	repo_dir_exists "$(snap_rel "${id}")/${SNAP_FAMILY}" && printf '%s\n' "${SNAP_FAMILY}"
 	return 0
 }
 
@@ -419,7 +419,7 @@ snap_size_bytes() {
 snap_write_manifest() {
 	local id=$1 status=$2 parts=$3 started=$4 duration=$5 size_bytes=$6
 	local files=${7:-0} checksums=${8:-no} warnings=${9:-} warning_codes=${10:-}
-	local full_excludes=${11:-}
+	local system_excludes=${11:-}
 	local dir
 	dir=$(snap_dir "${id}")
 	# En transport ssh, tester « -d ${dir} » interrogerait le montage : c'est le
@@ -454,8 +454,8 @@ EOF
 		if [[ -n ${warning_codes} ]]; then
 			printf 'WARNING_CODES=%s\n' "${warning_codes}"
 		fi
-		if [[ -n ${full_excludes} ]]; then
-			printf 'FULL_EXCLUDES=%s\n' "${full_excludes}"
+		if [[ -n ${system_excludes} ]]; then
+			printf 'SYSTEM_EXCLUDES=%s\n' "${system_excludes}"
 		fi
 	} >"${stage}/manifest.env"
 
@@ -533,7 +533,7 @@ snap_fix_modes() {
 		[[ -n ${CFG[LOG_GROUP]:-} ]] && log_share "${dir}/${sub}"
 	done
 	# les données restent fermées : jamais le groupe, quel qu'il soit
-	for sub in full specific; do
+	for sub in system data; do
 		[[ -d ${dir}/${sub} ]] && chmod 2700 -- "${dir}/${sub}" 2>/dev/null || true
 	done
 	return 0

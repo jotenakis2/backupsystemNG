@@ -48,8 +48,8 @@ cmd_verify() {
 		die "${EX_USAGE}" "--sample expects a positive integer (0 = all): '${OPT_SAMPLE_ARG}'."
 	fi
 
-	# snap_resolve pose SNAP_FAMILY : --part choisit l'arbre (full|meta ->
-	# system, specific -> data), et sans --part un identifiant présent des deux
+	# snap_resolve pose SNAP_FAMILY : --part choisit l'arbre (system ou data),
+	# et sans --part un identifiant présent des deux
 	# côtés est refusé (4) plutôt que deviné.
 	snap_resolve "${OPT_SNAPSHOT}"
 	local id=${SNAP_ID}

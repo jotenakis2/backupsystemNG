@@ -169,8 +169,7 @@ scenario() { # scenario <nom> <transport> <destination>
 
     expect 0 "${name}_INIT" "$BS" --config "$cfg" init \
         --destination "$dest" --transport "$transport" --yes
-    expect 0 "${name}_FULLSRC" "$BS" --config "$cfg" config set FULL_SOURCE "$SRC"
-    expect 0 "${name}_SOURCES" "$BS" --config "$cfg" config set SOURCES "$SRC/sub $SRC/other"
+    expect 0 "${name}_DATA" "$BS" --config "$cfg" config set DATA_PATHS "$SRC/sub $SRC/other"
     expect 0 "${name}_MINFREE" "$BS" --config "$cfg" config set MIN_FREE 80M
 
     if [[ $transport == ssh ]]; then
@@ -182,9 +181,9 @@ scenario() { # scenario <nom> <transport> <destination>
     fi
 
     expect 0 "${name}_CHECK" "$BS" --config "$cfg" config check
-    expect 0 "${name}_B1" "$BS" --config "$cfg" backup --only full,specific,meta --yes
+    expect 0 "${name}_B1" "$BS" --config "$cfg" backup --only system,data --yes
     sleep 1
-    expect 0 "${name}_B2" "$BS" --config "$cfg" backup --only specific --yes
+    expect 0 "${name}_B2" "$BS" --config "$cfg" backup --only data --yes
     mark "${name}_SNAPSHOTS=$(count_snapshots "$cfg")"
 
     expect 0 "${name}_LIST" "$BS" --config "$cfg" list
@@ -193,7 +192,7 @@ scenario() { # scenario <nom> <transport> <destination>
 
     rm -rf "/tmp/r-${name}"
     expect 0 "${name}_RESTORE" "$BS" --config "$cfg" restore \
-        --snapshot latest --part specific --source "$SRC/sub" --to "/tmp/r-${name}" --mkdir
+        --snapshot latest --part data --source "$SRC/sub" --to "/tmp/r-${name}" --mkdir
     if cmp -s "$SRC/sub/a.txt" "/tmp/r-${name}/srv/src/sub/a.txt" 2>/dev/null ||
         cmp -s "$SRC/sub/a.txt" "/tmp/r-${name}/a.txt" 2>/dev/null; then
         mark "${name}_RESTORE_CMP=ok"
@@ -213,7 +212,7 @@ scenario() { # scenario <nom> <transport> <destination>
     expect 0 "${name}_CKR" "$BS" --config "$cfg" config set CHECKSUMS random
     expect 0 "${name}_BUDGET" "$BS" --config "$cfg" config set CHECKSUM_SAMPLE 1M
     sleep 1
-    expect 0 "${name}_B3" "$BS" --config "$cfg" backup --only specific --yes
+    expect 0 "${name}_B3" "$BS" --config "$cfg" backup --only data --yes
     expect 0 "${name}_VERIFY_R" "$BS" --config "$cfg" verify --snapshot latest
     mark "${name}_ECHANTILLON=$(wc -l <"$dest/$(hostname -s)/snapshots/$(latest_id "$cfg")/checksums.sha256" 2>/dev/null)"
     run_capture_mark "${name}_COUVERTURE" "$BS" --config "$cfg" verify --snapshot latest
@@ -221,10 +220,10 @@ scenario() { # scenario <nom> <transport> <destination>
     # --- CHECKSUMS=full : contrôle complet, puis corruption détectée ----------
     expect 0 "${name}_CKF" "$BS" --config "$cfg" config set CHECKSUMS full
     sleep 1
-    expect 0 "${name}_B4" "$BS" --config "$cfg" backup --only full,specific --yes
+    expect 0 "${name}_B4" "$BS" --config "$cfg" backup --only system,data --yes
     expect 0 "${name}_VERIFY_F" "$BS" --config "$cfg" verify --snapshot latest
     id=$(latest_id "$cfg")
-    fautif=$(find "$dest/$(hostname -s)/snapshots/$id/specific" -type f 2>/dev/null | head -1)
+    fautif=$(find "$dest/$(hostname -s)/snapshots/$id/data" -type f 2>/dev/null | head -1)
     if [[ -n $fautif ]]; then
         printf 'corrompu\n' >>"$fautif"
         expect 10 "${name}_VERIFY_CORROMPU" "$BS" --config "$cfg" verify --snapshot latest

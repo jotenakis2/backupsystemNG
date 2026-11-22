@@ -49,17 +49,17 @@ _excl_match() {
 	return 1
 }
 
-# Un chemin est-il l'une des sources (partie spécifique) ou sous l'une d'elles ?
+# Un chemin est-il l'un des arbres de données (partie data) ou sous l'un d'eux ?
 _is_source_tree() {
 	local abs=$1 src
-	for src in ${CFG[SOURCES]:-}; do
+	for src in ${CFG[DATA_PATHS]:-}; do
 		src=${src%/}
 		[[ ${abs} == "${src}" || ${abs} == "${src}"/* ]] && return 0
 	done
 	return 1
 }
 
-# Sous-volumes btrfs sous la source complète : les instantanés (snapper,
+# Sous-volumes btrfs sous la racine système : les instantanés (snapper,
 # timeshift, création manuelle) sont des sous-volumes. Sauvegardés, ils coûtent
 # des heures et de l'espace ; il faut les exclure explicitement, et le dire.
 # Chaîne ssh complète, testée étape par étape. Un run qui échoue à
@@ -132,7 +132,8 @@ _doc_ssh_chain() {
 }
 
 _doc_btrfs_snapshots() {
-	local src=${CFG[FULL_SOURCE]:-/}
+	local src
+	src=$(system_source)
 	[[ -n ${src} ]] || return 0
 	[[ $(stat -f -c %T -- "${src}" 2>/dev/null) == btrfs ]] || return 0
 	if ! have_cmd btrfs; then
@@ -173,13 +174,13 @@ _doc_btrfs_snapshots() {
 		# hors du périmètre sauvegardé : rien à dire
 		[[ ${src} == / || ${abs} == "${src%/}"/* ]] || continue
 		_is_source_tree "${abs}" && continue
-		_excl_match "${abs#"${src%/}"}" "${CFG[EXCLUDE_FULL]:-}" && continue
+		_excl_match "${abs#"${src%/}"}" "${CFG[EXCLUDE_SYSTEM]:-}" && continue
 		pending+=("${abs}")
 	done < <(printf '%s\n' "${list}" | sed -n 's/.* path //p')
 	if ((${#pending[@]} == 0)); then
 		_doc_row OK "btrfs snapshots" "subvolumes outside scope or already excluded"
 	else
-		_doc_row WARN "btrfs snapshots" "$(plural "${#pending[@]}" "unexcluded subvolume"): ${pending[*]} — add them to ${CFG[EXCLUDE_FULL]:-the configuration list}, otherwise they are backed up in full"
+		_doc_row WARN "btrfs snapshots" "$(plural "${#pending[@]}" "unexcluded subvolume"): ${pending[*]} — add them to ${CFG[EXCLUDE_SYSTEM]:-the configuration list}, otherwise they are backed up in full"
 	fi
 }
 
@@ -303,30 +304,30 @@ cmd_doctor() {
 		else
 			_doc_row WARN "free space" "unreadable"
 		fi
-		if [[ -f ${CFG[EXCLUDE_FULL]} ]]; then
-			_doc_row OK "full exclusions" "${CFG[EXCLUDE_FULL]}"
+		if [[ -f ${CFG[EXCLUDE_SYSTEM]} ]]; then
+			_doc_row OK "system exclusions" "${CFG[EXCLUDE_SYSTEM]}"
 			# /.snapshots copié, c'est N copies du système (snapper) : coût et
 			# durée multipliés sans le moindre avertissement.
-			if [[ -d /.snapshots ]] && ! grep -qE '^/\.snapshots' "${CFG[EXCLUDE_FULL]}"; then
-				_doc_row WARN "system snapshots" "/.snapshots exists and is not excluded from EXCLUDE_FULL: every snapshot would be copied"
+			if [[ -d /.snapshots ]] && ! grep -qE '^/\.snapshots' "${CFG[EXCLUDE_SYSTEM]}"; then
+				_doc_row WARN "system snapshots" "/.snapshots exists and is not excluded from EXCLUDE_SYSTEM: every snapshot would be copied"
 			fi
 		else
-			_doc_row WARN "full exclusions" "missing: ${CFG[EXCLUDE_FULL]}"
+			_doc_row WARN "system exclusions" "missing: ${CFG[EXCLUDE_SYSTEM]}"
 		fi
-		if [[ -f ${CFG[EXCLUDE_SPECIFIC]} ]]; then
-			_doc_row OK "specific exclusions" "${CFG[EXCLUDE_SPECIFIC]}"
+		if [[ -f ${CFG[EXCLUDE_DATA]} ]]; then
+			_doc_row OK "data exclusions" "${CFG[EXCLUDE_DATA]}"
 		else
-			_doc_row WARN "specific exclusions" "missing: ${CFG[EXCLUDE_SPECIFIC]}"
+			_doc_row WARN "data exclusions" "missing: ${CFG[EXCLUDE_DATA]}"
 		fi
 
 		local -a srcs=()
 		mapfile -t srcs < <(config_sources)
 		local src label
-		# une seule source = « source spécifique », plusieurs = « sources spécifiques »
+		# un seul arbre = « data path », plusieurs = « data paths »
 		if ((${#srcs[@]} > 1)); then
-			label="specific sources"
+			label="data paths"
 		else
-			label="specific source"
+			label="data path"
 		fi
 		for src in "${srcs[@]}"; do
 			if [[ -d ${src} ]]; then
@@ -336,8 +337,8 @@ cmd_doctor() {
 			fi
 		done
 
-		# cohérence : /home exclu du full mais absent des sources spécifiques
-		if [[ ${CFG[FULL_SOURCE]} == "/" ]] && is_true "${CFG[BACKUP_FULL]}" && [[ -f ${CFG[EXCLUDE_FULL]} ]] && grep -qxF '/home/*' "${CFG[EXCLUDE_FULL]}"; then
+		# cohérence : /home exclu du système mais absent des arbres de données
+		if [[ $(system_source) == "/" ]] && is_true "${CFG[BACKUP_SYSTEM]}" && [[ -f ${CFG[EXCLUDE_SYSTEM]} ]] && grep -qxF '/home/*' "${CFG[EXCLUDE_SYSTEM]}"; then
 			local -i has_home=0
 			for src in "${srcs[@]}"; do
 				if [[ ${src} == "/home" ]]; then
@@ -345,7 +346,7 @@ cmd_doctor() {
 				fi
 			done
 			if ((has_home == 0)); then
-				_doc_row WARN "/home coverage" "/home is excluded from full and missing from SOURCES: nothing covers /home"
+				_doc_row WARN "/home coverage" "/home is excluded from the system part and missing from DATA_PATHS: nothing covers /home"
 			fi
 		fi
 

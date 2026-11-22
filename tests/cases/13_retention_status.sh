@@ -23,7 +23,7 @@ exit "\${rc}"
 EOF
 chmod +x -- "${FAKEBIN}/rsync"
 
-run_capture env PATH="${FAKEBIN}:${PATH}" "${BSNG_BIN}" --no-color --config "${CONF}" backup --only full
+run_capture env PATH="${FAKEBIN}:${PATH}" "${BSNG_BIN}" --no-color --config "${CONF}" backup --only system
 assert_eq "0" "${RC}" "backup avec rsync 23"
 idw=$(latest_id)
 assert_eq "success_warnings" "$(sed -n 's/^STATUS=//p' "${SYSSNAPS}/${idw}/manifest.env")" "statut success_warnings"
@@ -37,7 +37,7 @@ assert_contains "23" "${OUTPUT}" "list affiche le code d'avertissement"
 
 # conservé par la rétention
 sleep 1
-run_capture "${BSNG_BIN}" --no-color --config "${CONF}" backup --only full
+run_capture "${BSNG_BIN}" --no-color --config "${CONF}" backup --only system
 assert_eq "0" "${RC}" "backup sain de référence"
 ids=$(latest_id)
 run_capture bsng prune --keep-last 1 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --dry-run --yes
@@ -52,10 +52,10 @@ assert_exists "${SYSSNAPS}/${ids}" "snapshot success conservé"
 # --- snapshot failed jamais seul conservé ; plan vide -> refus ------------
 rm -rf -- "${SNAPS}"
 mkdir -p -- "${SYSSNAPS}"
-mkdir -p -- "${SYSSNAPS}/2026-05-01T02-00-00Z/full"
-printf 'SCHEMA=1\nSNAPSHOT_ID=2026-05-01T02-00-00Z\nSTATUS=failed\nPARTS=full\n' >"${SYSSNAPS}/2026-05-01T02-00-00Z/manifest.env"
-mkdir -p -- "${SYSSNAPS}/2026-05-02T02-00-00Z/full"
-printf 'SCHEMA=1\nSNAPSHOT_ID=2026-05-02T02-00-00Z\nSTATUS=success\nPARTS=full\n' >"${SYSSNAPS}/2026-05-02T02-00-00Z/manifest.env"
+mkdir -p -- "${SYSSNAPS}/2026-05-01T02-00-00Z/system"
+printf 'SCHEMA=1\nSNAPSHOT_ID=2026-05-01T02-00-00Z\nSTATUS=failed\nPARTS=system\n' >"${SYSSNAPS}/2026-05-01T02-00-00Z/manifest.env"
+mkdir -p -- "${SYSSNAPS}/2026-05-02T02-00-00Z/system"
+printf 'SCHEMA=1\nSNAPSHOT_ID=2026-05-02T02-00-00Z\nSTATUS=success\nPARTS=system\n' >"${SYSSNAPS}/2026-05-02T02-00-00Z/manifest.env"
 ln -sfn -- "2026-05-02T02-00-00Z" "${SYSSNAPS}/latest"
 
 run_capture bsng prune --keep-last 1 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --yes
@@ -66,8 +66,8 @@ assert_missing "${SYSSNAPS}/2026-05-01T02-00-00Z" "snapshot failed non conservé
 # plan vide / aucun sain conservé -> refus
 rm -rf -- "${SNAPS}"
 mkdir -p -- "${SYSSNAPS}"
-mkdir -p -- "${SYSSNAPS}/2026-06-01T02-00-00Z/full"
-printf 'SCHEMA=1\nSNAPSHOT_ID=2026-06-01T02-00-00Z\nSTATUS=failed\nPARTS=full\n' >"${SYSSNAPS}/2026-06-01T02-00-00Z/manifest.env"
+mkdir -p -- "${SYSSNAPS}/2026-06-01T02-00-00Z/system"
+printf 'SCHEMA=1\nSNAPSHOT_ID=2026-06-01T02-00-00Z\nSTATUS=failed\nPARTS=system\n' >"${SYSSNAPS}/2026-06-01T02-00-00Z/manifest.env"
 ln -sfn -- "2026-06-01T02-00-00Z" "${SYSSNAPS}/latest"
 
 run_capture bsng prune --keep-last 1 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --yes

@@ -33,7 +33,7 @@ bsng config set MAIL_COMMAND "${TS}/bin/faux-mta" >/dev/null
 bsng config set MIN_FREE "9999T" >/dev/null
 
 set +e
-run_capture bsng backup --only full
+run_capture bsng backup --only system
 set -e
 [[ ${RC} != 0 ]] || fail "le run aurait dû échouer (MIN_FREE 9999T) : ${OUTPUT}"
 assert_exists "${TS}/mta.trace"
@@ -46,7 +46,7 @@ grep -q 'alerte@example.invalid' "${TS}/mta.trace" ||
 # et un run réussi n'envoie PAS d'alerte d'échec
 : >"${TS}/mta.trace"
 bsng config set MIN_FREE "1M" >/dev/null
-run_capture bsng backup --only full
+run_capture bsng backup --only system
 assert_eq "0" "${RC}" "backup réussi : ${OUTPUT}"
 if grep -q 'FAILED' "${TS}/mta.trace" 2>/dev/null; then
 	fail "aucune alerte d'échec ne doit partir sur un run réussi"

@@ -61,31 +61,31 @@ printf 'layer\n' >"${HOME_SRC}/alice/.local/share/containers/storage/overlay/abc
 printf 'index\n' >"${HOME_SRC}/alice/.local/share/containers/storage/db.sql"
 printf 'donnees\n' >"${HOME_SRC}/alice/.local/share/containers/storage/volumes/searx/_data/index.db"
 
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "backup avec caches"
 id=$(latest_id)
-FULL="${SYSSNAPS}/${id}/full"
-SPEC="${DATASNAPS}/${id}/specific${HOME_SRC}"
+SYSTREE="${SYSSNAPS}/${id}/system"
+DATATREE="${DATASNAPS}/${id}/data${HOME_SRC}"
 
 # --- les caches ne sont pas sauvegardés -----------------------------------
-assert_missing "${FULL}/var/cache/pkg/a"
-assert_missing "${FULL}/opt/app/GPUCache/f"
-assert_missing "${FULL}/opt/app/Code Cache/js/f"
-assert_exists "${FULL}/opt/app/notes.txt"
+assert_missing "${SYSTREE}/var/cache/pkg/a"
+assert_missing "${SYSTREE}/opt/app/GPUCache/f"
+assert_missing "${SYSTREE}/opt/app/Code Cache/js/f"
+assert_exists "${SYSTREE}/opt/app/notes.txt"
 
 for d in GPUCache GpuCache "Code Cache" Cache Caches Cache_Data CacheStorage CachedData cache2 shadercache _cacache; do
-	assert_missing "${SPEC}/alice/app/${d}/f"
+	assert_missing "${DATATREE}/alice/app/${d}/f"
 done
-assert_missing "${SPEC}/alice/projet/cache/obj"
-assert_missing "${SPEC}/alice/.nv/GLCache/f"
-assert_missing "${SPEC}/alice/.local/share/Trash/files/x"
-assert_missing "${SPEC}/alice/.Trash-1000/files/y"
-assert_missing "${SPEC}/alice/.cargo/registry/src/lib.rs"
-assert_missing "${SPEC}/alice/go/pkg/mod/github.com/pkg/err.go"
-assert_missing "${SPEC}/alice/code/app/target/debug/deps/app.o"
-assert_missing "${SPEC}/alice/code/app/target/CACHEDIR.TAG"
+assert_missing "${DATATREE}/alice/projet/cache/obj"
+assert_missing "${DATATREE}/alice/.nv/GLCache/f"
+assert_missing "${DATATREE}/alice/.local/share/Trash/files/x"
+assert_missing "${DATATREE}/alice/.Trash-1000/files/y"
+assert_missing "${DATATREE}/alice/.cargo/registry/src/lib.rs"
+assert_missing "${DATATREE}/alice/go/pkg/mod/github.com/pkg/err.go"
+assert_missing "${DATATREE}/alice/code/app/target/debug/deps/app.o"
+assert_missing "${DATATREE}/alice/code/app/target/CACHEDIR.TAG"
 # un target non marqué n'est PAS un artefact de compilation : il reste
-assert_exists "${SPEC}/alice/Documents/target/budget.txt"
+assert_exists "${DATATREE}/alice/Documents/target/budget.txt"
 # le message nomme ce qui est écarté : un compte seul ne dit pas quoi. La ligne
 # est dans la grille : libellé en colonne 1, compte et chemins en colonne 2.
 assert_contains "build artifacts excluded (CACHEDIR.TAG)" "${OUTPUT}" "libellé du relevé"
@@ -94,25 +94,25 @@ if [[ ${OUTPUT} == *'(s)'* ]]; then
 	fail "un message contient encore « (s) » : ${OUTPUT}"
 fi
 # podman : les couches d'images partent, les volumes et l'index restent
-assert_missing "${SPEC}/alice/.local/share/containers/storage/overlay/abc/diff/f"
-assert_exists "${SPEC}/alice/.local/share/containers/storage/db.sql"
-assert_exists "${SPEC}/alice/.local/share/containers/storage/volumes/searx/_data/index.db"
+assert_missing "${DATATREE}/alice/.local/share/containers/storage/overlay/abc/diff/f"
+assert_exists "${DATATREE}/alice/.local/share/containers/storage/db.sql"
+assert_exists "${DATATREE}/alice/.local/share/containers/storage/volumes/searx/_data/index.db"
 
 # les runtimes installés restent sauvegardés (lignes commentées dans le gabarit)
-assert_exists "${SPEC}/alice/.rustup/toolchains/1.99/bin/rustc"
-assert_exists "${SPEC}/alice/.local/share/mise/installs/node/24/bin/node"
+assert_exists "${DATATREE}/alice/.rustup/toolchains/1.99/bin/rustc"
+assert_exists "${DATATREE}/alice/.local/share/mise/installs/node/24/bin/node"
 
 # --- le relevé des exclusions est écrit dans le snapshot ------------------
 assert_exists "${SYSSNAPS}/${id}/logs/exclusions.txt"
 excl=$(cat "${SYSSNAPS}/${id}/logs/exclusions.txt")
 assert_contains "alice/app/GPUCache" "${excl}" "répertoire exclu listé"
-assert_contains "specific part" "${excl}" "section de la partie spécifique"
-assert_contains "exclusions (specific part)" "$(cat "${SYSSNAPS}/${id}/logs/backup.log")" "résumé chiffré dans le journal"
+assert_contains "data part" "${excl}" "section de la partie spécifique"
+assert_contains "exclusions (data part)" "$(cat "${SYSSNAPS}/${id}/logs/backup.log")" "résumé chiffré dans le journal"
 
 # --- sans EXCLUDE_SIZES, rien n'est mesuré : ni volume ni « non mesurées » --
 # « 0 B, 7 entrées non mesurées » laissait croire à une mesure ; par défaut la
 # ligne ne doit porter que le compte.
-excl_line=$(printf '%s\n' "${OUTPUT}" | grep 'exclusions (specific part)' | head -1) || excl_line=""
+excl_line=$(printf '%s\n' "${OUTPUT}" | grep 'exclusions (data part)' | head -1) || excl_line=""
 [[ -n ${excl_line} ]] || fail "résumé d'exclusions absent : ${OUTPUT}"
 if [[ ${excl_line} == *"0 B"* || ${excl_line} == *"non mesurée"* ]]; then
 	fail "EXCLUDE_SIZES=false : ni volume ni « non mesurée » : ${excl_line}"
@@ -120,9 +120,9 @@ fi
 
 # --- EXCLUDE_SIZES=true : le volume suit le compte -------------------------
 bsng config set EXCLUDE_SIZES true >/dev/null
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "backup avec EXCLUDE_SIZES"
-excl_line=$(printf '%s\n' "${OUTPUT}" | grep 'exclusions (specific part)' | head -1) || excl_line=""
+excl_line=$(printf '%s\n' "${OUTPUT}" | grep 'exclusions (data part)' | head -1) || excl_line=""
 case ${excl_line} in
 *"entry excluded, "* | *"entries excluded, "*) : ;;
 *) fail "EXCLUDE_SIZES=true : volume attendu après le compte : ${excl_line}" ;;
@@ -130,20 +130,20 @@ esac
 bsng config set EXCLUDE_SIZES false >/dev/null
 
 # --- le reste est intact --------------------------------------------------
-assert_exists "${SPEC}/alice/.cargo/bin/cargo-nextest"
-assert_exists "${SPEC}/alice/projet/main.c"
-assert_exists "${SPEC}/alice/notes.txt"
-assert_exists "${SPEC}/alice/docs/a.txt"
+assert_exists "${DATATREE}/alice/.cargo/bin/cargo-nextest"
+assert_exists "${DATATREE}/alice/projet/main.c"
+assert_exists "${DATATREE}/alice/notes.txt"
+assert_exists "${DATATREE}/alice/docs/a.txt"
 
 # --- réglage : rendre les target/ sauvegardés ------------------------------
 bsng config set EXCLUDE_BUILD_DIRS false >/dev/null
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "backup avec EXCLUDE_BUILD_DIRS=false"
 id2=$(latest_id)
-assert_exists "${DATASNAPS}/${id2}/specific${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
+assert_exists "${DATASNAPS}/${id2}/data${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
 # les listes d'exclusion restent maîtresses
-assert_missing "${DATASNAPS}/${id2}/specific${HOME_SRC}/alice/app/GPUCache/f"
-assert_missing "${DATASNAPS}/${id2}/specific${HOME_SRC}/alice/.local/share/containers/storage/overlay/abc/diff/f"
+assert_missing "${DATASNAPS}/${id2}/data${HOME_SRC}/alice/app/GPUCache/f"
+assert_missing "${DATASNAPS}/${id2}/data${HOME_SRC}/alice/.local/share/containers/storage/overlay/abc/diff/f"
 
 # une valeur douteuse ne doit pas « éteindre » le réglage en silence
 conf_put EXCLUDE_BUILD_DIRS "peut-etre"
@@ -151,15 +151,15 @@ run_capture bsng config check
 assert_eq "3" "${RC}" "EXCLUDE_BUILD_DIRS invalide => code 3"
 
 bsng config set EXCLUDE_BUILD_DIRS true >/dev/null
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "backup avec EXCLUDE_BUILD_DIRS=true"
 id3=$(latest_id)
-assert_missing "${DATASNAPS}/${id3}/specific${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
-assert_exists "${DATASNAPS}/${id3}/specific${HOME_SRC}/alice/Documents/target/budget.txt"
+assert_missing "${DATASNAPS}/${id3}/data${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
+assert_exists "${DATASNAPS}/${id3}/data${HOME_SRC}/alice/Documents/target/budget.txt"
 
 # --- LOG_EXCLUSIONS=false : plus de relevé des exclusions -----------------
 bsng config set LOG_EXCLUSIONS false >/dev/null
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "backup avec LOG_EXCLUSIONS=false"
 id4=$(latest_id)
 assert_missing "${SYSSNAPS}/${id4}/logs/exclusions.txt"

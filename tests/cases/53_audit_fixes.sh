@@ -19,11 +19,11 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
 
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "sauvegarde de départ"
 id=$(latest_id)
 # meta/fstab.txt fait foi pour la restauration (c'est la copie relevée au
-# backup) : écrire dans full/etc/fstab ne suffit pas.
+# backup) : écrire dans system/etc/fstab ne suffit pas.
 FSTAB="${SYSSNAPS}/${id}/meta/fstab.txt"
 
 # --- faux outils : blkid répond pour un UUID, lsblk pour un disque ---------
@@ -46,7 +46,7 @@ chmod +x "${FAUX}/blkid" "${FAUX}/lsblk"
 mkdir -p -- "${SYSSNAPS}/${id}/meta"
 printf 'UUID=aaaa-btrfs / btrfs noatime 0 0\n' >"${FSTAB}"
 printf '/\t/dev/fauxbtrfs\tbtrfs\trw,relatime,subvol=/@\n' >"${SYSSNAPS}/${id}/meta/mounts.txt"
-PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/btrfs" --mkdir --part full --layout=smart --dry-run
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/btrfs" --mkdir --part system --layout=smart --dry-run
 assert_eq "0" "${RC}" "btrfs : disposition acceptée en simulation"
 assert_contains "subvol=/@" "${OUTPUT}" "l'option de montage porte subvol=, pas le chemin nu"
 
@@ -70,7 +70,7 @@ printf '%s\n' 'fauxbtrfs btrfs 500107862016 aaaa-btrfs /' 'fauxboot ext4 3221225
 FAUXLSBLK2
 chmod +x "${FAUX}/blkid" "${FAUX}/lsblk"
 printf '/\t/dev/fauxbtrfs\tbtrfs\trw,subvol=/@\n/boot\t/dev/fauxboot\text4\trw\n' >"${SYSSNAPS}/${id}/meta/mounts.txt"
-PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/ordre" --mkdir --part full --layout=smart --dry-run
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/ordre" --mkdir --part system --layout=smart --dry-run
 assert_eq "0" "${RC}" "deux systèmes : simulation acceptée"
 # La racine doit apparaître AVANT /boot dans les montages planifiés.
 # Seules les lignes de MONTAGE comptent : la grille de disposition, elle, suit
@@ -89,7 +89,7 @@ printf 'UUID=aaaa-btrfs / btrfs subvol=/@ 0 0\nUUID=bbbb-boot /boot ext4 default
 mkdir -p -- "${TS}/piege"
 ln -sfn /etc "${TS}/piege/boot" 2>/dev/null || true
 : >"${TS}/fauxdev"
-PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/piege" --mkdir --part full \
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/piege" --mkdir --part system \
 	--layout=smart --layout-map "/boot=${TS}/fauxdev" --force --dry-run
 # Le refus doit être explicite : un code non nul sans message laisserait
 # l'opérateur devant un « mounting failed » sans cause.
@@ -105,10 +105,10 @@ rm -f -- "${DEST}/$(hostname -s)/snapshots/system/latest"
 for spec in "2027-10-31T02-30-00+0200 2027-10-31T00:30:00Z" "2027-10-31T02-30-00+0100 2027-10-31T01:30:00Z"; do
 	# shellcheck disable=SC2086 # le découpage en deux champs est voulu
 	set -- ${spec}
-	mkdir -p -- "${REPO}/$1/full"
+	mkdir -p -- "${REPO}/$1/system"
 	printf 'SCHEMA=3\nID=%s\nSTARTED_UTC=%s\nPARTS=system\nSTATUS=ok\n' "$1" "$2" >"${REPO}/$1/manifest.env"
 done
-run_capture bsng restore --snapshot latest --to "${TS}/utc" --mkdir --part full --dry-run
+run_capture bsng restore --snapshot latest --to "${TS}/utc" --mkdir --part system --dry-run
 assert_eq "0" "${RC}" "restore --snapshot latest (simulation)"
 assert_contains "2027-10-31T02-30-00+0100" "${OUTPUT}" "latest suit l'instant UTC, pas le texte de l'identifiant"
 if grep -q "2027-10-31T02-30-00+0200" <<<"${OUTPUT}"; then

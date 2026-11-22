@@ -18,8 +18,8 @@ for id in \
 	2026-03-09T02-00-00Z \
 	2026-03-16T02-00-00Z \
 	2026-03-23T02-00-00Z; do
-	mkdir -p -- "${SYSSNAPS}/${id}/full"
-	printf 'SCHEMA=1\nSNAPSHOT_ID=%s\nSTATUS=success\nPARTS=full\n' "${id}" >"${SYSSNAPS}/${id}/manifest.env"
+	mkdir -p -- "${SYSSNAPS}/${id}/system"
+	printf 'SCHEMA=1\nSNAPSHOT_ID=%s\nSTATUS=success\nPARTS=system\n' "${id}" >"${SYSSNAPS}/${id}/manifest.env"
 done
 ln -sfn -- "2026-03-23T02-00-00Z" "${SYSSNAPS}/latest"
 
@@ -41,7 +41,7 @@ assert_missing "${SYSSNAPS}/2026-02-03T02-00-00Z"
 assert_eq "2026-03-23T02-00-00Z" "$(latest_id)" "latest conservé"
 
 # --- refus sans confirmation en mode non interactif ----------------------
-mkdir -p -- "${SYSSNAPS}/2026-04-01T02-00-00Z/full"
+mkdir -p -- "${SYSSNAPS}/2026-04-01T02-00-00Z/system"
 ln -sfn -- "2026-04-01T02-00-00Z" "${SYSSNAPS}/latest"
 run_capture bsng prune --keep-last 1 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 </dev/null
 assert_eq "9" "${RC}" "sans --yes en non interactif => annulé (9)"

@@ -46,7 +46,7 @@ assert_exists "${TS}/etc-like/backupsystemNG.conf.d"
 sandbox_init
 out=$(bsng --quiet prune --dry-run 2>/dev/null || true)
 assert_eq "" "${out}" "prune --dry-run --quiet n'écrit rien"
-out=$(bsng --quiet backup --dry-run --only full 2>/dev/null || true)
+out=$(bsng --quiet backup --dry-run --only system 2>/dev/null || true)
 assert_eq "" "${out}" "backup --dry-run --quiet n'écrit rien"
 
 # --- 4. config set refuse une valeur que la validation rejettera --------
@@ -60,18 +60,18 @@ assert_eq "0" "${RC}" "config set NICENESS=10 accepté : ${OUTPUT}"
 # --- 5. --snapshot accepte un préfixe, refuse une sortie du dépôt -------
 sandbox_init
 mk_snap() {
-	mkdir -p -- "${SYSSNAPS}/$1/full" "${DATASNAPS}/$1/specific" "${SYSSNAPS}/$1/meta"
-	printf 'SCHEMA=%s\nSTARTED_UTC=%s\nSTATUS=success\nPARTS=full\n' "${BSNG_TEST_SCHEMA:-3}" "$2" >"${SYSSNAPS}/$1/manifest.env"
+	mkdir -p -- "${SYSSNAPS}/$1/system" "${DATASNAPS}/$1/data" "${SYSSNAPS}/$1/meta"
+	printf 'SCHEMA=%s\nSTARTED_UTC=%s\nSTATUS=success\nPARTS=system\n' "${BSNG_TEST_SCHEMA:-3}" "$2" >"${SYSSNAPS}/$1/manifest.env"
 }
 mk_snap 2026-03-20T02-00-00Z 2026-03-20T02:00:00Z
-run_capture bsng list files --snapshot 2026-03-20T02 --part full
+run_capture bsng list files --snapshot 2026-03-20T02 --part system
 assert_eq "0" "${RC}" "préfixe d'identifiant accepté : ${OUTPUT}"
 run_capture bsng list files --snapshot ../..
 assert_eq "2" "${RC}" "référence hors dépôt refusée : ${OUTPUT}"
 
 # --- 6. après un run, latest désigne un dossier qui existe --------------
 sandbox_init
-run_capture bsng backup --only full
+run_capture bsng backup --only system
 assert_eq "0" "${RC}" "backup complet : ${OUTPUT}"
 assert_exists "${SYSSNAPS}/latest"
 [[ -d $(readlink -f -- "${SYSSNAPS}/latest") ]] ||

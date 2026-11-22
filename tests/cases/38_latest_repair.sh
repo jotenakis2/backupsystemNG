@@ -16,8 +16,8 @@ sandbox_init
 
 mk_snap() {
 	local id=$1 start=$2
-	mkdir -p -- "${SYSSNAPS}/${id}/full" "${SYSSNAPS}/${id}/meta"
-	printf 'SCHEMA=3\nSNAPSHOT_ID=%s\nSTATUS=success\nPARTS=full\nSTARTED_UTC=%s\n' \
+	mkdir -p -- "${SYSSNAPS}/${id}/system" "${SYSSNAPS}/${id}/meta"
+	printf 'SCHEMA=3\nSNAPSHOT_ID=%s\nSTATUS=success\nPARTS=system\nSTARTED_UTC=%s\n' \
 		"${id}" "${start}" >"${SYSSNAPS}/${id}/manifest.env"
 }
 
@@ -52,7 +52,7 @@ assert_exists "${SYSSNAPS}/2026-03-20T02-00-00Z"
 assert_exists "${SYSSNAPS}/2026-03-01T02-00-00Z"
 
 # --- et le snapshot réparé est utilisable -------------------------------
-run_capture bsng list files --snapshot latest --part full
+run_capture bsng list files --snapshot latest --part system
 assert_eq "0" "${RC}" "latest utilisable après réparation : ${OUTPUT}"
 
 # --- aucun snapshot sain restant : le lien est retiré, pas laissé mort --

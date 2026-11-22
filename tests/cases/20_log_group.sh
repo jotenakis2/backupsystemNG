@@ -38,7 +38,7 @@ group=$(id -Gn | tr ' ' '\n' | sed -n '2p')
 LOG_DIR="${DEST}/.backupsystem/logs"
 
 # --- 1. sans clé : comportement d'origine ------------------------------------
-"${BSNG_BIN}" --no-color --config "${CONF}" backup --only specific >/dev/null
+"${BSNG_BIN}" --no-color --config "${CONF}" backup --only data >/dev/null
 plain=$(find "${LOG_DIR}" -name '*.log' | head -1)
 assert_exists "${plain}"
 assert_eq "600" "$(stat -c %a "${plain}")" "journal sans LOG_GROUP : mode 600 attendu"
@@ -55,7 +55,7 @@ run_capture "${BSNG_BIN}" --no-color --config "${CONF}" config check
 assert_eq "0" "${RC}" "configuration valide attendue : ${OUTPUT}"
 
 sleep 1   # identifiant de snapshot distinct (précision à la seconde)
-"${BSNG_BIN}" --no-color --config "${CONF}" backup --only specific >/dev/null
+"${BSNG_BIN}" --no-color --config "${CONF}" backup --only data >/dev/null
 
 newlog=$(find "${LOG_DIR}" -name '*.log' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
 [[ ${newlog} != "${plain}" ]] || fail "second backup : aucun journal neuf"
@@ -86,6 +86,6 @@ done
 # --- 4. retour à vide : les journaux suivants redeviennent privés -------------
 "${BSNG_BIN}" --no-color --config "${CONF}" config set LOG_GROUP "" >/dev/null
 sleep 1
-"${BSNG_BIN}" --no-color --config "${CONF}" backup --only specific >/dev/null
+"${BSNG_BIN}" --no-color --config "${CONF}" backup --only data >/dev/null
 privatelog=$(find "${LOG_DIR}" -name '*.log' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
 assert_eq "600" "$(stat -c %a "${privatelog}")" "LOG_GROUP vidé : mode 600 attendu"

@@ -39,7 +39,7 @@ bsng config set MAIL_COMMAND "${TS}/bin/faux-mail --option" >/dev/null
 
 # --- 1. succès : une ligne d'information, avant le titre de fin -----------
 export MAIL_MODE=ok
-run_capture bsng backup --only full
+run_capture bsng backup --only system
 assert_eq "0" "${RC}" "backup avec courriel : ${OUTPUT}"
 assert_contains "email sent to destinataire@example.org" "${OUTPUT}" "l'envoi est annoncé"
 grep -q -- "--option -s" "${MAIL_LOG}" || fail "les arguments de MAIL_COMMAND ne sont pas transmis"
@@ -47,7 +47,7 @@ grep -q -- "--option -s" "${MAIL_LOG}" || fail "les arguments de MAIL_COMMAND ne
 # --- 2. échec : une seule ligne, la raison, avant « fin » -----------------
 export MAIL_MODE=ko
 : >"${MAIL_LOG}"
-run_capture bsng backup --only full
+run_capture bsng backup --only system
 assert_eq "0" "${RC}" "un échec d'envoi ne fait pas échouer la sauvegarde : ${OUTPUT}"
 assert_contains "sending the email to destinataire@example.org failed" "${OUTPUT}" "l'échec est annoncé"
 assert_contains "Cannot start /usr/sbin/sendmail" "${OUTPUT}" "la raison est reprise"

@@ -32,12 +32,12 @@ run_capture bsng backup --only ""
 assert_eq "2" "${RC}" "--only vide => code usage"
 
 # --- restaurations incohérentes ------------------------------------------
-run_capture bsng backup --only full
+run_capture bsng backup --only system
 assert_eq "0" "${RC}" "backup de référence"
 run_capture bsng restore --part meta --only /etc/motd --to "${TS}/r"
-assert_eq "2" "${RC}" "--only avec une partie non full => usage"
+assert_eq "2" "${RC}" "--only avec la partie meta supprimée => usage"
 mkdir -p -- "${TS}/r"
-run_capture bsng restore --part full --only /etc/../etc/motd --to "${TS}/r"
+run_capture bsng restore --part system --only /etc/../etc/motd --to "${TS}/r"
 assert_eq "2" "${RC}" "composant .. refusé"
 
 # --- rétention non numérique ---------------------------------------------
@@ -66,7 +66,7 @@ if command -v jq >/dev/null 2>&1; then
 fi
 
 # --- --quiet : aucune sortie sur stdout ----------------------------------
-run_capture bsng backup --only full --quiet
+run_capture bsng backup --only system --quiet
 assert_eq "0" "${RC}" "backup --quiet"
 assert_eq "" "${OUTPUT}" "sortie vide en mode quiet"
 

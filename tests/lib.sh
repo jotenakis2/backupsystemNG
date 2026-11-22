@@ -77,17 +77,19 @@ sandbox_init() {
 	# contourner une garde.
 	"${BSNG_BIN}" --no-color init --config-dir "${CFG_DIR}" --destination "${DEST}" \
 		--transport local >/dev/null
-	"${BSNG_BIN}" --no-color --config "${CONF}" config set FULL_SOURCE "${ROOT_SRC}" >/dev/null
-	"${BSNG_BIN}" --no-color --config "${CONF}" config set SOURCES "${HOME_SRC}" >/dev/null
+	# La racine système est « / » par construction : le harnais sauvegarde une
+	# racine factice, et c'est la seule exception prévue (BSNG_TESTING=1).
+	export BSNG_SYSTEM_SOURCE="${ROOT_SRC}"
+	"${BSNG_BIN}" --no-color --config "${CONF}" config set DATA_PATHS "${HOME_SRC}" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set MIN_FREE "1M" >/dev/null
 	"${BSNG_BIN}" --no-color --config "${CONF}" config set EMAIL "" >/dev/null
-	"${BSNG_BIN}" --no-color --config "${CONF}" config set EXCLUDE_FULL "${CFG_DIR}/exclude-full.txt" >/dev/null
-	"${BSNG_BIN}" --no-color --config "${CONF}" config set EXCLUDE_SPECIFIC "${CFG_DIR}/exclude-specific.txt" >/dev/null
+	"${BSNG_BIN}" --no-color --config "${CONF}" config set EXCLUDE_SYSTEM "${CFG_DIR}/exclude-system.txt" >/dev/null
+	"${BSNG_BIN}" --no-color --config "${CONF}" config set EXCLUDE_DATA "${CFG_DIR}/exclude-data.txt" >/dev/null
 
 	HOST_SAFE=$(uname -n)
 	HOST_SAFE=${HOST_SAFE//[^A-Za-z0-9._-]/_}
 	REPO=${DEST}/${HOST_SAFE}
-	# Deux arbres sous snapshots/ : system (full + meta) et data (specific +
+	# Deux arbres sous snapshots/ : system (system + meta) et data (data +
 	# meta). SNAPS en est la racine ; les cas visent l'arbre qu'ils testent.
 	SNAPS=${REPO}/snapshots
 	SYSSNAPS=${SNAPS}/system

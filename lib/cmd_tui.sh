@@ -22,9 +22,8 @@ _tui_icons() {
 		TUI_GEAR="[G]"
 		TUI_DOCTOR="[D]"
 		TUI_EXIT="[Q]"
-		TUI_FULL="[F]"
-		TUI_HOME="[H]"
-		TUI_META="[M]"
+		TUI_SYS="[S]"
+		TUI_DATA="[D]"
 		TUI_ALL="[*]"
 		TUI_CHECK="[+]"
 		TUI_ERR="[!]"
@@ -44,9 +43,8 @@ _tui_icons() {
 		TUI_GEAR=$'\uf013'    # gear
 		TUI_DOCTOR=$'\uf0fa'  # medkit
 		TUI_EXIT=$'\uf08b'    # sign-out
-		TUI_FULL=$'\uf0a0'    # hdd-o
-		TUI_HOME=$'\uf015'    # home
-		TUI_META=$'\uf05a'    # info-circle
+		TUI_SYS=$'\uf0a0'     # hdd-o
+		TUI_DATA=$'\uf015'    # home
 		TUI_ALL=$'\uf00c'     # check
 		TUI_CHECK=$'\uf058'   # check-circle
 		TUI_ERR=$'\uf071'     # exclamation-triangle
@@ -138,27 +136,26 @@ _tui_paged() {
 
 _tui_backup() {
 	local choice parts tag
+	# Deux familles, chacune avec ses métadonnées — qui ne se demandent pas.
+	# « All » n'est pas une partie : c'est l'absence de --only.
 	choice=$(_tui_choose "What should be backed up?" \
-		"${TUI_ALL}  All (full + specific + metadata)" \
-		"${TUI_FULL}  Full + metadata" \
-		"${TUI_HOME}  Specific + metadata" \
-		"${TUI_FULL}  Full only" \
-		"${TUI_HOME}  Specific only" \
-		"${TUI_META}  Metadata only") || return 0
+		"${TUI_ALL}  All (system + data)" \
+		"${TUI_SYS}  System" \
+		"${TUI_DATA}  Data") || return 0
 
 	case ${choice#*  } in
-	"All (full + specific + metadata)") parts="all" ;;
-	"Full + metadata") parts="full,meta" ;;
-	"Specific + metadata") parts="specific,meta" ;;
-	"Full only") parts="full" ;;
-	"Specific only") parts="specific" ;;
-	"Metadata only") parts="meta" ;;
+	"All (system + data)") parts="" ;;
+	"System") parts="system" ;;
+	"Data") parts="data" ;;
 	*) return 0 ;;
 	esac
 
 	tag=$(_tui_input "Tag (optional): " "") || return 0
 
-	local -a args=(backup --only "${parts}")
+	local -a args=(backup)
+	if [[ -n ${parts} ]]; then
+		args+=(--only "${parts}")
+	fi
 	if [[ -n ${tag} ]]; then
 		args+=(--tag "${tag}")
 	fi
@@ -228,27 +225,24 @@ _tui_restore() {
 	fam=${row%%  *}
 	id=${row##*  }
 
-	# Le menu ne propose que les parties de l'arbre choisi : full et meta
-	# n'existent pas dans data, specific n'existe pas dans system.
+	# Le menu ne propose que la partie de l'arbre choisi : elle porte son nom.
 	local part_choice part
 	if [[ ${fam} == "data" ]]; then
 		part_choice=$(_tui_choose "Which part to restore?" \
-			"${TUI_ALL}  All (specific)" \
-			"${TUI_HOME}  Specific") || return 0
+			"${TUI_ALL}  All (data)" \
+			"${TUI_DATA}  Data") || return 0
 		case ${part_choice#*  } in
-		"All (specific)") part="all" ;;
-		"Specific") part="specific" ;;
+		"All (data)") part="all" ;;
+		"Data") part="data" ;;
 		*) return 0 ;;
 		esac
 	else
 		part_choice=$(_tui_choose "Which part to restore?" \
-			"${TUI_ALL}  All (full + metadata)" \
-			"${TUI_FULL}  Full" \
-			"${TUI_META}  Additional (metadata)") || return 0
+			"${TUI_ALL}  All (system)" \
+			"${TUI_SYS}  System") || return 0
 		case ${part_choice#*  } in
-		"All (full + metadata)") part="all" ;;
-		"Full") part="full" ;;
-		"Additional (metadata)") part="meta" ;;
+		"All (system)") part="all" ;;
+		"System") part="system" ;;
 		*) return 0 ;;
 		esac
 	fi
@@ -256,11 +250,11 @@ _tui_restore() {
 	local -a args=(restore --snapshot "${id}" --part "${part}")
 	local target=""
 
-	if [[ ${part} == "specific" ]]; then
+	if [[ ${part} == "data" ]]; then
 		local -a srcs=()
 		mapfile -t srcs < <(config_sources)
 		if ((${#srcs[@]} == 0)); then
-			_tui_fail "no specific source configured"
+			_tui_fail "no data path configured"
 			_tui_pause
 			return 0
 		fi
@@ -272,12 +266,11 @@ _tui_restore() {
 	fi
 
 	if [[ ${part} == "all" ]]; then
-		_tui_say "Restoring to the configured directories (${CFG[RESTORE_DIR_ROOT]}, ${CFG[RESTORE_DIR_SPECIFIC]})"
+		_tui_say "Restoring to the configured directories (${CFG[RESTORE_DIR_SYSTEM]}, ${CFG[RESTORE_DIR_DATA]})"
 	else
 		case ${part} in
-		full) target=${CFG[RESTORE_DIR_ROOT]} ;;
-		specific) target=${CFG[RESTORE_DIR_SPECIFIC]} ;;
-		meta) target=${CFG[RESTORE_DIR_ROOT]}/root ;;
+		system) target=${CFG[RESTORE_DIR_SYSTEM]} ;;
+		data) target=${CFG[RESTORE_DIR_DATA]} ;;
 		esac
 		target=$(_tui_input "Restore directory: " "${target}") || return 0
 		args+=(--to "${target}")
@@ -360,8 +353,8 @@ _tui_verify() {
 
 	# --part dit à verify QUEL arbre il contrôle : deux snapshots peuvent porter
 	# le même identifiant.
-	local -a args=(verify --snapshot "${id}" --part full)
-	[[ ${fam} == "data" ]] && args=(verify --snapshot "${id}" --part specific)
+	local -a args=(verify --snapshot "${id}" --part system)
+	[[ ${fam} == "data" ]] && args=(verify --snapshot "${id}" --part data)
 	case ${mode#*  } in
 	"Integrity, 200 checksums") args+=(--sample 200) ;;
 	"Structure + readability (--health)") args+=(--health) ;;
@@ -424,8 +417,8 @@ _tui_archive() {
 		return 0
 	fi
 	# --part choisit l'arbre à archiver (les deux peuvent porter le même id).
-	local arch_part="full"
-	[[ ${fam} == "data" ]] && arch_part="specific"
+	local arch_part="system"
+	[[ ${fam} == "data" ]] && arch_part="data"
 	_tui_run "archive" archive --snapshot "${id}" --part "${arch_part}" --output "${out}"
 	_tui_pause
 }

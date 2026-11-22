@@ -40,8 +40,8 @@ FAKE
 chmod +x -- "${TS}/fakebin/systemctl"
 
 run_capture env PATH="${TS}/fakebin:${PATH}" SDLOG="${SDLOG}" \
-	"${BSNG_BIN}" --no-color --config "${CONF}" backup --only meta
-assert_eq "0" "${RC}" "backup meta : ${OUTPUT}"
+	"${BSNG_BIN}" --no-color --config "${CONF}" backup --only system
+assert_eq "0" "${RC}" "backup system : ${OUTPUT}"
 
 snap=${SYSSNAPS}/$(latest_id)
 sd=${snap}/meta/systemd

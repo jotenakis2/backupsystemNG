@@ -70,7 +70,7 @@ lock=${DEST}/.backupsystem/lock
 # --- 1. verrou tenu par un AUTRE hôte : refus, et le message explique -------
 mkdir -p -- "${lock}"
 printf 'pid=4242 host=autre-machine started=2026-11-21T02:00:00Z\n' >"${lock}/owner"
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "8" "${RC}" "verrou d'un autre hôte => code 8"
 assert_contains "autre-machine" "${OUTPUT}" "le message nomme l'hôte détenteur"
 assert_contains "pid 4242" "${OUTPUT}" "le message nomme le pid"
@@ -79,7 +79,7 @@ assert_contains "run killed" "${OUTPUT}" "le message dit dans quel cas l'utilise
 assert_exists "${lock}" "le verrou n'a pas été levé tout seul"
 
 # --- 2. --break-lock le lève, et le dit ------------------------------------
-run_capture bsng backup --only specific --break-lock
+run_capture bsng backup --only data --break-lock
 assert_eq "0" "${RC}" "avec --break-lock : ${OUTPUT}"
 assert_contains "force-released" "${OUTPUT}" "--break-lock se signale"
 assert_missing "${lock}" "le verrou est relâché en fin de run"
@@ -87,7 +87,7 @@ assert_missing "${lock}" "le verrou est relâché en fin de run"
 # --- 3. détenteur de CETTE machine, pid disparu : reprise automatique ------
 mkdir -p -- "${lock}"
 printf 'pid=999999 host=%s started=2026-11-21T02:00:00Z\n' "$(uname -n)" >"${lock}/owner"
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "0" "${RC}" "pid disparu sur cette machine : reprise (${OUTPUT})"
 assert_contains "stale lock" "${OUTPUT}" "la reprise est annoncée"
 assert_missing "${lock}" "verrou relâché en fin de run"
@@ -97,7 +97,7 @@ sleep 300 &
 vivant=$!
 mkdir -p -- "${lock}"
 printf 'pid=%s host=%s started=2026-11-21T02:00:00Z\n' "${vivant}" "$(uname -n)" >"${lock}/owner"
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 kill "${vivant}" 2>/dev/null || true
 wait "${vivant}" 2>/dev/null || true
 assert_eq "8" "${RC}" "pid vivant : refus, rien à reprendre"

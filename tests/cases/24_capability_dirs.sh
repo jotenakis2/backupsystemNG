@@ -32,8 +32,8 @@ config_load "${CONF}" >/dev/null 2>&1 || true
 mkdir -p -- "${HOME_SRC}/alice/.local/bin" "${HOME_SRC}/alice/bin" \
 	"${HOME_SRC}/alice/.local/share/containers/storage/overlay/abc/diff/usr/bin"
 
-CFG[FULL_SOURCE]=${ROOT_SRC}
-CFG[SOURCES]=${HOME_SRC}
+CFG[BSNG_SYSTEM_SOURCE]=${ROOT_SRC}
+CFG[DATA_PATHS]=${HOME_SRC}
 CFG[CAP_ROOTS]=""
 
 found=$(_capability_dirs)

@@ -30,30 +30,30 @@ printf 'paquet\n' >"${ROOT_SRC}/usr/lib/python3.13/site-packages/propcache/__ini
 mkdir -p -- "${ROOT_SRC}/var/cache/pacman/pkg"
 printf 'paquet téléchargé\n' >"${ROOT_SRC}/var/cache/pacman/pkg/x.pkg"
 
-cp -- "${BSNG_ROOT}/share/templates/exclude-full.txt" "${TS}/exclude-full.txt"
-bsng config set EXCLUDE_FULL "${TS}/exclude-full.txt" >/dev/null
+cp -- "${BSNG_ROOT}/share/templates/exclude-system.txt" "${TS}/exclude-system.txt"
+bsng config set EXCLUDE_SYSTEM "${TS}/exclude-system.txt" >/dev/null
 
-run_capture bsng backup --only full
-assert_eq "0" "${RC}" "backup full : ${OUTPUT}"
+run_capture bsng backup --only system
+assert_eq "0" "${RC}" "backup system : ${OUTPUT}"
 
 snap=${SYSSNAPS}/$(latest_id)
 # --- 1. l'initramfs est dans le snapshot ---------------------------------
-assert_exists "${snap}/full/boot/initramfs-linux.img"
-assert_exists "${snap}/full/boot/initramfs-linux-fallback.img"
-assert_exists "${snap}/full/boot/vmlinuz-linux"
-assert_contains "initramfs" "$(cat "${snap}/full/boot/initramfs-linux.img")" \
+assert_exists "${snap}/system/boot/initramfs-linux.img"
+assert_exists "${snap}/system/boot/initramfs-linux-fallback.img"
+assert_exists "${snap}/system/boot/vmlinuz-linux"
+assert_contains "initramfs" "$(cat "${snap}/system/boot/initramfs-linux.img")" \
 	"le contenu de l'initramfs est intact"
 
 # --- 2. les images disque restent écartées -------------------------------
-assert_missing "${snap}/full/var/lib/libvirt/images/win.qcow2"
+assert_missing "${snap}/system/var/lib/libvirt/images/win.qcow2"
 
 # --- 2 bis. le motif de cache n'emporte ni module ni paquet --------------
-assert_exists "${snap}/full/usr/lib/modules/7.2/kernel/drivers/md/bcache/bcache.ko"
-assert_exists "${snap}/full/usr/lib/python3.13/site-packages/propcache/__init__.py"
-assert_missing "${snap}/full/var/cache/pacman/pkg/x.pkg"
+assert_exists "${snap}/system/usr/lib/modules/7.2/kernel/drivers/md/bcache/bcache.ko"
+assert_exists "${snap}/system/usr/lib/python3.13/site-packages/propcache/__init__.py"
+assert_missing "${snap}/system/var/cache/pacman/pkg/x.pkg"
 
 # --- 3. le gabarit ne réintroduit pas le motif ---------------------------
-if grep -qE '^\*\.img$' "${BSNG_ROOT}/share/templates/exclude-specific.txt"; then
+if grep -qE '^\*\.img$' "${BSNG_ROOT}/share/templates/exclude-data.txt"; then
 	fail "la liste des comptes écarte encore *.img (donc un initramfs de projet)"
 fi
 

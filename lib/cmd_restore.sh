@@ -84,11 +84,11 @@ restore_target() {
 	# Une restauration COMPLÈTE dans un dossier non vide est un piège : d'anciens
 	# fichiers survivent, un /boot -> /boot de la machine peut être suivi, et le
 	# résultat n'est ni l'ancien système ni le nouveau. Une restauration partielle
-	# (--only, --part specific) dans un dossier existant reste légitime.
+	# (--only, --part data) dans un dossier existant reste légitime.
 	# « --part all » ne compte comme complète que si l'arbre résolu est system :
-	# côté data, « all » ne restaure que specific.
+	# côté data, « all » ne restaure que la partie data.
 	local -i whole=0
-	if [[ ${OPT_PART} == "full" ]]; then
+	if [[ ${OPT_PART} == "system" ]]; then
 		whole=1
 	elif [[ ${OPT_PART} == "all" && ${SNAP_FAMILY:-system} == "system" ]]; then
 		whole=1
@@ -111,10 +111,10 @@ restore_target() {
 restore_fstab_of() {
 	local snap=$1 rel tmp
 	tmp=$(mktemp "${BSNG_RUN_DIR:-/tmp}/fstab.XXXXXX" 2>/dev/null) || return 0
-	# meta/fstab.txt est la copie relevée à la sauvegarde ; full/etc/fstab est le
-	# fichier restauré lui-même. Le second sert quand la partie meta n'a pas été
-	# sauvegardée — sans lui, l'outil aplatirait en silence.
-	for rel in "${snap}/meta/fstab.txt" "${snap}/full/etc/fstab"; do
+	# meta/fstab.txt est la copie relevée à la sauvegarde ; system/etc/fstab est le
+	# fichier restauré lui-même. Le second sert quand les métadonnées manquent à un
+	# snapshot ancien — sans lui, l'outil aplatirait en silence.
+	for rel in "${snap}/meta/fstab.txt" "${snap}/system/etc/fstab"; do
 		if repo_cat "$(repo_rel "${rel}")" >"${tmp}" 2>/dev/null && [[ -s ${tmp} ]]; then
 			printf '%s\n' "${tmp}"
 			return 0
@@ -398,11 +398,11 @@ cmd_restore() {
 	if ((${OPT_DELETE:-0} != 0)); then
 		die "${EX_USAGE}" "--delete is not supported in restore; it is supported in backup only"
 	fi
-	if [[ -n ${OPT_ONLY:-} && ${OPT_PART} != "full" ]]; then
-		die "${EX_USAGE}" "--only requires --part full (the path is relative to the root of the full snapshot)."
+	if [[ -n ${OPT_ONLY:-} && ${OPT_PART} != "system" ]]; then
+		die "${EX_USAGE}" "--only requires --part system (the path is relative to the root of the system snapshot)."
 	fi
-	if [[ -n ${OPT_SOURCE:-} && ${OPT_PART} != "specific" ]]; then
-		die "${EX_USAGE}" "--source only applies to --part specific."
+	if [[ -n ${OPT_SOURCE:-} && ${OPT_PART} != "data" ]]; then
+		die "${EX_USAGE}" "--source only applies to --part data."
 	fi
 
 	local id snap
@@ -438,11 +438,12 @@ cmd_restore() {
 	trap '_restore_on_signal TERM' TERM
 	log_info "restoring snapshot ${id} from ${snap}"
 
-	# Les parties d'un snapshot appartiennent à UN arbre : system porte full et
-	# meta, data porte specific. Une partie explicite choisit donc l'arbre.
-	# « --part all » restaure tout ce que porte cet identifiant, arbre par
-	# arbre. Sans --part, snap_resolve a déjà refusé (4) quand l'identifiant
-	# existe des deux côtés : deviner l'arbre serait pire que le demander.
+	# Chaque famille a SON arbre, et la partie porte le nom de l'arbre : system
+	# dans snapshots/system, data dans snapshots/data. Une partie explicite
+	# choisit donc l'arbre. « --part all » restaure tout ce que porte cet
+	# identifiant, arbre par arbre. Sans --part, snap_resolve a déjà refusé (4)
+	# quand l'identifiant existe des deux côtés : deviner l'arbre serait pire
+	# que le demander.
 	local -a fams=()
 	if [[ ${OPT_PART} == "all" ]]; then
 		SNAP_FAMILY=system
@@ -454,14 +455,14 @@ cmd_restore() {
 		fams=("${SNAP_FAMILY}")
 	fi
 
-	# La partie complète a pu être écrite sans les arbres déjà couverts par la
-	# partie spécifique : restaurer `full` seul donnerait un système sans /home.
+	# La partie system a pu être écrite sans les arbres déjà couverts par la
+	# partie data : restaurer `system` seul donnerait un système sans /home.
 	if [[ " ${fams[*]} " == *" system "* ]]; then
 		SNAP_FAMILY=system
 		local excluded
-		excluded=$(snap_manifest_get "${id}" FULL_EXCLUDES 2>/dev/null || true)
+		excluded=$(snap_manifest_get "${id}" SYSTEM_EXCLUDES 2>/dev/null || true)
 		if [[ -n ${excluded} ]]; then
-			log_warn "this snapshot has a full part without ${excluded} (saved in the ${excluded} part): also restore --part ${excluded} if you want those trees"
+			log_warn "this snapshot has a system part without ${excluded} (saved in the ${excluded} part): also restore --part ${excluded} if you want those trees"
 		fi
 	fi
 
@@ -470,10 +471,10 @@ cmd_restore() {
 
 	# --to avec plusieurs cibles n'a pas de sens
 	if [[ -n ${OPT_TO:-} && ${OPT_PART} == "all" ]]; then
-		die "${EX_USAGE}" "--to cannot be used with --part all (full and specific go into different directories)."
+		die "${EX_USAGE}" "--to cannot be used with --part all (system and data go into different directories)."
 	fi
 
-	local part rc=0 full_dest="" fam
+	local part rc=0 system_dest="" fam
 	# L'espace de la cible : un rsync qui tombe en ENOSPC laisse une restauration
 	# partielle sans que personne ne l'ait annoncé. On le dit avant, en sommant
 	# la taille des arbres réellement restaurés.
@@ -508,8 +509,8 @@ cmd_restore() {
 		local -a parts=()
 		if [[ ${OPT_PART} == "all" ]]; then
 			case ${SNAP_FAMILY} in
-			system) parts=(full meta) ;;
-			data) parts=(specific) ;;
+			system) parts=(system) ;;
+			data) parts=(data) ;;
 			esac
 		else
 			parts=("${OPT_PART}")
@@ -519,16 +520,16 @@ cmd_restore() {
 			# en mode explicite (--part X), son absence est une erreur.
 			# En ssh, ${snap}/${part} est un chemin du MONTAGE local : absent par
 			# construction dans le mode sans montage. Le tester localement faisait
-			# sauter full et meta en silence, avec un code de sortie 0.
+			# sauter la partie system en silence, avec un code de sortie 0.
 			if [[ ${OPT_PART} == "all" ]] && ! repo_dir_exists "$(repo_rel "${snap}/${part}")"; then
 				log_warn "part '${part}' missing from snapshot ${id}, skipped"
 				continue
 			fi
 			case ${part} in
-			full)
-				restore_target "${OPT_TO:-${CFG[RESTORE_DIR_ROOT]}}" "${OPT_IN_PLACE:-0}"
+			system)
+				restore_target "${OPT_TO:-${CFG[RESTORE_DIR_SYSTEM]}}" "${OPT_IN_PLACE:-0}"
 				local dest_root=${RESTORE_TARGET}
-				full_dest=${dest_root}
+				system_dest=${dest_root}
 				# La sauvegarde est une image FICHIER : sans décision explicite, une
 				# restauration dans un dossier aplatit /boot/efi, /home, /var… On lit
 				# l'fstab du snapshot et on annonce — puis on monte si l'opérateur valide.
@@ -542,13 +543,13 @@ cmd_restore() {
 					# construction puisque rsync écrit au travers des montages.
 					log_info "in-place restore: the layout is already that of the running system, nothing to mount"
 				elif [[ -n ${fstab_snap} ]]; then
-					restore_layout "${fstab_snap}" "${dest_root}" "${snap}/full" "${mounts_snap}" "${storage_snap}" || true
+					restore_layout "${fstab_snap}" "${dest_root}" "${snap}/system" "${mounts_snap}" "${storage_snap}" || true
 					rm -f -- "${fstab_snap}" "${mounts_snap}" "${storage_snap}"
 				fi
 				if [[ -n ${OPT_ONLY:-} ]]; then
-					restore_one "${snap}" "${snap}/full" "${OPT_ONLY}" "${dest_root}" || rc=$?
+					restore_one "${snap}" "${snap}/system" "${OPT_ONLY}" "${dest_root}" || rc=$?
 				else
-					restore_tree "${snap}/full" "${dest_root}" "full restore" || rc=$?
+					restore_tree "${snap}/system" "${dest_root}" "system restore" || rc=$?
 				fi
 				# Une partition recréée porte un UUID neuf : sans réécriture, le
 				# système restauré ne redémarrerait pas. L'original est conservé.
@@ -570,12 +571,7 @@ cmd_restore() {
 					fi
 				fi
 				;;
-			meta)
-				restore_target "${OPT_TO:-${CFG[RESTORE_DIR_ROOT]}/root}" 0
-				local dest_meta=${RESTORE_TARGET}
-				restore_tree "${snap}/meta" "${dest_meta}" "restore of the system metadata" || rc=$?
-				;;
-			specific)
+			data)
 				local src rel dest
 				local -a selected=()
 				if [[ -n ${OPT_SOURCE:-} ]]; then
@@ -585,19 +581,19 @@ cmd_restore() {
 					selected=("${srcs[@]}")
 				fi
 				if ((${#selected[@]} == 0)); then
-					log_warn "no specific source configured, part skipped"
+					log_warn "no data path configured, part skipped"
 					continue
 				fi
 				# Plusieurs sources dans un même --to mélangeaient leurs arbres : /srv et
 				# /opt se retrouvaient côte à côte au même niveau. Une cible par source,
 				# ou --source.
 				if [[ -n ${OPT_TO:-} ]] && ((${#selected[@]} > 1)); then
-					die "${EX_USAGE}" "--to with $(plural "${#selected[@]}" "specific source" "specific sources"): restore one source at a time with --source, or without --to (one target per source)."
+					die "${EX_USAGE}" "--to with $(plural "${#selected[@]}" "data path" "data paths"): restore one source at a time with --source, or without --to (one target per source)."
 				fi
 				for src in "${selected[@]}"; do
 					rel=$(source_rel "${src}")
 					if [[ ${#selected[@]} -eq 1 ]]; then
-						dest=${OPT_TO:-${CFG[RESTORE_DIR_SPECIFIC]}}
+						dest=${OPT_TO:-${CFG[RESTORE_DIR_DATA]}}
 					else
 						local base
 						base=$(basename -- "${src}")
@@ -611,7 +607,7 @@ cmd_restore() {
 						if ((count > 1)); then
 							die "${EX_USAGE}" "sources with the same name '${base}': restore them one by one with --source and --to."
 						fi
-						dest=${OPT_TO:-${CFG[RESTORE_DIR_SPECIFIC]}/${base}}
+						dest=${OPT_TO:-${CFG[RESTORE_DIR_DATA]}/${base}}
 					fi
 					restore_target "${dest}" "${OPT_IN_PLACE:-0}"
 					dest=${RESTORE_TARGET}
@@ -619,7 +615,7 @@ cmd_restore() {
 						log_warn "part missing from the snapshot: ${rel}, skipped"
 						continue
 					fi
-					restore_tree "${snap}/${rel}" "${dest}" "specific restore of ${src}" || rc=$?
+					restore_tree "${snap}/${rel}" "${dest}" "data restore of ${src}" || rc=$?
 				done
 				;;
 			*)
@@ -646,12 +642,12 @@ cmd_restore() {
 
 	# Les capacités ne traversent pas un dépôt NFS : on les repose nous-mêmes sur
 	# l'arborescence restaurée (préfixée par le dossier de restauration).
-	if ((${OPT_NO_CAPABILITIES:-0} == 0)) && [[ -n ${full_dest} ]]; then
-		restore_capabilities "${sys_snap}" "${full_dest}"
+	if ((${OPT_NO_CAPABILITIES:-0} == 0)) && [[ -n ${system_dest} ]]; then
+		restore_capabilities "${sys_snap}" "${system_dest}"
 	fi
-	if [[ -n ${full_dest} ]]; then
-		restore_selinux "${sys_snap}" "${full_dest}"
-		restore_autorelabel "${sys_snap}" "${full_dest}"
+	if [[ -n ${system_dest} ]]; then
+		restore_selinux "${sys_snap}" "${system_dest}"
+		restore_autorelabel "${sys_snap}" "${system_dest}"
 	fi
 
 	# Outils installés via mise : la configuration les demande en « latest », donc
@@ -670,10 +666,10 @@ cmd_restore() {
 	# vit dans la partition EFI, et son entrée NVRAM appartient à la machine. Le
 	# dire ici évite la surprise au premier redémarrage — et le chroot est là pour
 	# ça, pas pour « réparer des fichiers ».
-	if ((${OPT_IN_PLACE:-0} == 0)) && [[ -n ${full_dest:-} ]]; then
+	if ((${OPT_IN_PLACE:-0} == 0)) && [[ -n ${system_dest:-} ]]; then
 		local boot_hint="not restored: GRUB/systemd-boot lives in the EFI partition and its NVRAM entry is specific to the machine"
-		if [[ -x ${full_dest}/bin/sh ]]; then
-			boot_hint+=" — to reinstall it: backupsystem chroot --to ${full_dest}"
+		if [[ -x ${system_dest}/bin/sh ]]; then
+			boot_hint+=" — to reinstall it: backupsystem chroot --to ${system_dest}"
 		fi
 		log_warn_row "bootloader" "${boot_hint}"
 	fi

@@ -7,16 +7,16 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
 
-run_capture bsng backup --only full,specific
+run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "backup de référence"
 assert_exists "${SYSSNAPS}/latest"
 
 # --- suppression de la partie spécifique ---------------------------------
-run_capture bsng delete specific --yes
-assert_eq "0" "${RC}" "delete specific"
+run_capture bsng delete data --yes
+assert_eq "0" "${RC}" "delete data"
 id=$(latest_id)
-assert_missing "${DATASNAPS}/${id}/specific"
-assert_exists "${SYSSNAPS}/${id}/full/etc/motd"
+assert_missing "${DATASNAPS}/${id}/data"
+assert_exists "${SYSSNAPS}/${id}/system/etc/motd"
 
 # --- suppression des logs -------------------------------------------------
 run_capture bsng delete logs --yes

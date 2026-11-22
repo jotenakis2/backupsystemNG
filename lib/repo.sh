@@ -216,7 +216,7 @@ repo_fetch_tree() {
 	return 0
 }
 
-# Dépose un ARBRE local dans le dépôt (partie « meta », staging d'un snapshot).
+# Dépose un ARBRE local dans le dépôt (le dossier meta/, staging d'un snapshot).
 # Même contrat que repo_put : copie locale ou rsync root côté serveur.
 repo_put_tree() {
 	local src=$1 rel=$2

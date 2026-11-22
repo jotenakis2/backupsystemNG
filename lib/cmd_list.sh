@@ -144,13 +144,21 @@ list_parts() {
 		ui_kv "${part}" "$(fmt_bytes "${size}")"
 	done < <(snap_parts "${id}")
 
+	# meta/ n'est pas une partie, mais son volume est une information : il est
+	# affiché à part, sous son nom de dossier.
+	if repo_dir_exists "$(snap_rel "${id}")/meta"; then
+		local meta_size
+		meta_size=$(snap_size_bytes "$(snap_dir "${id}")/meta") || meta_size=0
+		ui_kv "metadata" "$(fmt_bytes "${meta_size}")"
+	fi
+
 	local src rel
 	while IFS= read -r src; do
 		rel=$(source_rel "${src}")
 		# existence par le dépôt, jamais par un chemin local : en ssh, le
 		# montage n'existe pas (même règle que le reste du module).
 		if repo_dir_exists "$(repo_rel "${snap}/${rel}")"; then
-			ui_kv "source (specific)" "${src}"
+			ui_kv "data path" "${src}"
 		fi
 	done < <(config_sources)
 	return "${EX_OK}"
@@ -161,14 +169,12 @@ list_files() {
 	snap_resolve "${OPT_SNAPSHOT}"
 	id=${SNAP_ID}
 	snap=$(snap_dir "${id}")
-	# Sans --part, on liste la partie NATURELLE de l'arbre résolu : full pour
-	# system, specific pour data. Un --part explicite reste prioritaire.
+	# Sans --part, on liste la partie NATURELLE de l'arbre résolu : elle porte
+	# le nom de l'arbre (system ou data). Un --part explicite reste prioritaire.
 	if ((${OPT_PART_SET:-0} != 0)) && [[ ${OPT_PART} != "all" ]]; then
 		part=${OPT_PART}
-	elif [[ ${SNAP_FAMILY} == "data" ]]; then
-		part=specific
 	else
-		part=full
+		part=${SNAP_FAMILY}
 	fi
 
 	if ! repo_dir_exists "$(repo_rel "${snap}/${part}")"; then

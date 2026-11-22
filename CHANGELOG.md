@@ -2,6 +2,41 @@
 
 ## 2.0.0 — non publiée
 
+### Deux familles, deux snapshots, schéma 3
+
+`full` devient `system`, `specific` devient `data`, et `meta` cesse d'être une
+partie : il est toujours relevé. Un run sans `--only` écrit **deux** snapshots
+sous le même identifiant, `snapshots/system/<id>` et `snapshots/data/<id>`,
+chacun avec son `latest`, son `manifest.env` et son `meta/`. C'est la
+conséquence directe de deux rétentions distinctes : une politique unique ne peut
+pas servir un système de plusieurs dizaines de gigaoctets et des données qui
+changent tous les jours.
+
+- `--only` n'accepte plus que `system` et `data` ; `--only all` est une erreur
+  d'usage qui nomme le remplacement (l'omettre).
+- `--part` choisit l'arbre en lecture : `system`, `data`, ou `all` pour les deux.
+  Un identifiant présent des deux côtés sans `--part` est refusé en nommant les
+  deux arbres.
+- Clés renommées : `SOURCES`→`DATA_PATHS`, `EXCLUDE_FULL`→`EXCLUDE_SYSTEM`,
+  `EXCLUDE_SPECIFIC`→`EXCLUDE_DATA`, `RSYNC_ARGS_FULL`→`RSYNC_ARGS_SYSTEM`,
+  `RSYNC_ARGS_SPECIFIC`→`RSYNC_ARGS_DATA`, `BACKUP_FULL`→`BACKUP_SYSTEM`,
+  `RESTORE_DIR_ROOT`→`RESTORE_DIR_SYSTEM`,
+  `RESTORE_DIR_SPECIFIC`→`RESTORE_DIR_DATA`, et `BACKUP_DATA` apparaît.
+  `FULL_SOURCE` (toujours `/`) et `BACKUP_METADATA` (le relevé est obligatoire)
+  disparaissent. Un fichier de configuration qui porte un ancien nom est **refusé**
+  en nommant le nouveau — jamais ignoré en silence.
+- `latest` et l'élagage sont **par arbre**, `list` affiche la famille, `archive`
+  préfixe le nom par elle, et `delete --snapshot REF` supprime le seul snapshot
+  demandé (il effaçait tout le dépôt).
+
+### Migration
+
+Les snapshots d'une génération antérieure sont refusés à l'ouverture (restaurer,
+vérifier, archiver) mais restent listables et supprimables : un dépôt écrit par
+une version précédente doit pouvoir être nettoyé avec le nouvel outil.
+
+## 2.0.0 — non publiée
+
 ### Verrou : distant, et `--break-lock`
 
 En transport `ssh`, le verrou n'est plus un `flock` local mais un répertoire créé

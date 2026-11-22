@@ -19,13 +19,13 @@ line_seen() {
 	local esc
 	esc=$(printf '\033')'[K'
 	while IFS= read -r seg; do
-		[[ ${seg} == *"specific backup of"* && ${seg} == *"${esc}"* ]] && return 0
+		[[ ${seg} == *"data backup of"* && ${seg} == *"${esc}"* ]] && return 0
 	done < <(printf '%s' "${out}" | tr '\r' '\n')
 	return 1
 }
 
 # --- hors terminal : aucune décoration ------------------------------------
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "0" "${RC}" "backup sans terminal"
 if line_seen "${OUTPUT}"; then
 	fail "ligne d'avancement affichée hors terminal"
@@ -52,7 +52,7 @@ run_tty() {
 }
 
 # --- pseudo-terminal : le libellé d'avancement apparaît -------------------
-run_tty "${BSNG_BIN}" --no-color --config "${CONF}" backup --only specific
+run_tty "${BSNG_BIN}" --no-color --config "${CONF}" backup --only data
 assert_eq "0" "${RC}" "backup sous pseudo-terminal"
 if ! line_seen "${OUTPUT}"; then
 	fail "ligne d'avancement absente sur un terminal"
@@ -63,20 +63,20 @@ assert_contains "B/s" "${OUTPUT}" "débit affiché sur la ligne d'avancement"
 # Les runs ci-dessus passent --no-color ; celui-ci vérifie le rendu par défaut
 # (run_tty retire NO_COLOR, que run.sh exporte pour les cas hors TTY).
 bold_blue=$(printf '\033[1m\033[34m')
-run_tty "${BSNG_BIN}" --config "${CONF}" backup --dry-run --only specific
+run_tty "${BSNG_BIN}" --config "${CONF}" backup --dry-run --only data
 assert_eq "0" "${RC}" "backup --dry-run sous pseudo-terminal"
 if [[ ${OUTPUT} != *"${bold_blue}"* ]]; then
 	fail "le titre du run devrait être en gras + bleu sur un terminal"
 fi
 # --no-color : même rendu qu'un journal, aucune séquence
-run_tty "${BSNG_BIN}" --no-color --config "${CONF}" backup --dry-run --only specific
+run_tty "${BSNG_BIN}" --no-color --config "${CONF}" backup --dry-run --only data
 assert_eq "0" "${RC}" "backup --dry-run --no-color"
 if [[ ${OUTPUT} == *"${bold_blue}"* ]]; then
 	fail "--no-color ne doit pas colorer le titre"
 fi
 
 # --- locale C : la ligne reste lisible (aucun glyphe animé en jeu) --------
-cmd=$(printf '%q ' "${BSNG_BIN}" --no-color --config "${CONF}" backup --only specific)
+cmd=$(printf '%q ' "${BSNG_BIN}" --no-color --config "${CONF}" backup --only data)
 set +e
 OUTPUT=$(LC_ALL=C TERM=xterm-256color script -qec "${cmd}" /dev/null 2>&1)
 RC=$?
@@ -87,7 +87,7 @@ if ! line_seen "${OUTPUT}"; then
 fi
 
 # --- terminal muet (TERM=dumb) : pas de ligne ----------------------------
-cmd=$(printf '%q ' "${BSNG_BIN}" --no-color --config "${CONF}" backup --only specific)
+cmd=$(printf '%q ' "${BSNG_BIN}" --no-color --config "${CONF}" backup --only data)
 set +e
 OUTPUT=$(TERM=dumb script -qec "${cmd}" /dev/null 2>&1)
 RC=$?
@@ -98,14 +98,14 @@ if line_seen "${OUTPUT}"; then
 fi
 
 # --- --quiet : silence même sur un terminal ------------------------------
-run_tty "${BSNG_BIN}" --no-color --quiet --config "${CONF}" backup --only specific
+run_tty "${BSNG_BIN}" --no-color --quiet --config "${CONF}" backup --only data
 assert_eq "0" "${RC}" "backup --quiet sous pseudo-terminal"
 if line_seen "${OUTPUT}"; then
 	fail "ligne d'avancement affichée en --quiet"
 fi
 
 # --- --progress : rsync tient le compteur, pas de ligne maison -----------
-run_tty "${BSNG_BIN}" --no-color --progress --config "${CONF}" backup --only specific
+run_tty "${BSNG_BIN}" --no-color --progress --config "${CONF}" backup --only data
 assert_eq "0" "${RC}" "backup --progress sous pseudo-terminal"
 if line_seen "${OUTPUT}"; then
 	fail "ligne d'avancement affichée en --progress (rsync affiche déjà son compteur)"
@@ -115,10 +115,10 @@ fi
 n=$(find "${DATASNAPS}" -mindepth 1 -maxdepth 1 -type d | wc -l)
 assert_eq "6" "${n}" "six snapshots créés"
 id=$(latest_id data)
-assert_exists "${DATASNAPS}/${id}/specific${HOME_SRC}/alice/notes.txt"
+assert_exists "${DATASNAPS}/${id}/data${HOME_SRC}/alice/notes.txt"
 
 # --- progression : fichier volatile local, recopié dans le snapshot --------
-run_capture bsng backup --only specific
+run_capture bsng backup --only data
 assert_eq "0" "${RC}" "backup pour la progression"
 id=$(latest_id data)
 assert_exists "${DATASNAPS}/${id}/logs/progress.txt"
