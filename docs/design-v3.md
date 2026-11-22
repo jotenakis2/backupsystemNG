@@ -205,3 +205,39 @@ on the guest harness updated to the new vocabulary at step 3 and step 7.
   `exclude-data.txt` and `DATA_PATHS`.
 - Two data roots in one snapshot: one configuration per root, distinguished by
   `HOST_LABEL`, with `BACKUP_SYSTEM=false` on the secondary one.
+
+## 9. Step 3 inventory (rename), measured
+
+Counts taken from the tree at `a48e518` (before step 2 landed); they only serve
+to size the work and to catch a forgotten corner.
+
+| token | lib/ | share/ | tests/ |
+|---|---|---|---|
+| `full` | 147 | 22 | 245 |
+| `specific` | 109 | 15 | 132 |
+| `--only` | 13 | 6 | 128 |
+| `SOURCES` / `SOURCE` | 42 | 12 | 86 |
+| `EXCLUDE_FULL` | 22 | 2 | 2 |
+| `EXCLUDE_SPECIFIC` | 18 | 2 | 1 |
+| `KEEP_LAST` | 11 | 3 | 3 |
+
+Order of the rename, so the gate can stay green between commits:
+
+1. **Configuration** — `SOURCES`→`DATA_PATHS`, `EXCLUDE_FULL`→`EXCLUDE_SYSTEM`,
+   `EXCLUDE_SPECIFIC`→`EXCLUDE_DATA`, `RSYNC_ARGS_*`, `BACKUP_FULL`→`BACKUP_SYSTEM`,
+   `RESTORE_DIR_*`, `KEEP_*`→`KEEP_SYSTEM_*`/`KEEP_DATA_*`. Old names in a config
+   file are refused with a message naming the replacement (deprecated-key
+   mechanism already exists and prints `deprecated key ignored` today).
+2. **Parts** — `full`→`system`, `specific`→`data` in code paths, manifests,
+   directory names, messages. `--only all` becomes a usage error naming the
+   replacement.
+3. **Documentation** — template, man page, both READMEs, `--help`, bash and zsh
+   completions.
+4. **Tests** — mass rename of fixtures and assertions, one commit, gate green.
+
+Two traps learned the hard way:
+
+- A message test that greps for a part name must be updated in the same commit as
+  the code, or the suite goes red for a reason unrelated to the change.
+- `--part` is also the read-side selector between the two trees (step 2): renaming
+  its values means the tree lookup changes too, not just the label.
