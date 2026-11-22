@@ -16,6 +16,10 @@ SRC=/srv/src
 : >"$LOG"
 
 mark() { printf 'MARKER:%s\n' "$*" >/dev/console; }
+# Un arrêt silencieux coûte une campagne entière à deviner où le script s'est
+# tu : on marque toujours la ligne et le code de sortie.
+BSNG_GUEST_DONE=0
+trap 'rc=$?; ((BSNG_GUEST_DONE)) || mark "ABORT_LINE=${LINENO} RC=${rc}"' EXIT
 note() { printf -- '--- %s\n' "$*" >>"$LOG"; }
 
 # expect <attendu> <nom> <commande...> : succès ET code exact
@@ -231,9 +235,9 @@ scenario() { # scenario <nom> <transport> <destination>
     expect 0 "${name}_BUDGET" "$BS" --config "$cfg" config set CHECKSUM_SAMPLE 1M
     sleep 1
     expect 0 "${name}_B3" "$BS" --config "$cfg" backup --only data --yes
-    expect 0 "${name}_VERIFY_R" "$BS" --config "$cfg" verify --snapshot latest
+    expect 0 "${name}_VERIFY_R" "$BS" --config "$cfg" verify --snapshot latest --part data
     mark "${name}_ECHANTILLON=$(wc -l <"$dest/$(hostname -s)/snapshots/data/$(latest_id "$cfg")/checksums.sha256" 2>/dev/null)"
-    run_capture_mark "${name}_COUVERTURE" "$BS" --config "$cfg" verify --snapshot latest
+    run_capture_mark "${name}_COUVERTURE" "$BS" --config "$cfg" verify --snapshot latest --part data
 
     # --- CHECKSUMS=full : contrôle complet, puis corruption détectée ----------
     expect 0 "${name}_CKF" "$BS" --config "$cfg" config set CHECKSUMS full
@@ -304,6 +308,7 @@ rm -rf /srv/ssh-repo
 mkdir -p /srv/ssh-repo
 scenario ssh local /srv/ssh-repo
 
+BSNG_GUEST_DONE=1
 mark "TRANSPORTS_DONE"
 sync
 poweroff
