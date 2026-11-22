@@ -61,7 +61,10 @@ ctx_load() {
 	DEST_REPO=${DEST_RAW}/${HOST_SAFE}
 	SNAP_ROOT=${DEST_REPO}/snapshots
 	# Défaut neutre : chaque commande choisit son arbre explicitement ensuite.
-	SNAP_FAMILY=system
+	# Mais un SECOND chargement ne doit pas défaire ce choix : c'est ainsi qu'un
+	# « verify --part data » a déjà lu l'arbre système en annonçant data — un faux
+	# vert, la pire des réponses pour un outil de sauvegarde.
+	[[ -n ${SNAP_FAMILY:-} ]] || SNAP_FAMILY=system
 	LOG_DIR=${DEST_META}/logs
 
 	if [[ -n ${CFG[UMASK]:-} ]]; then
