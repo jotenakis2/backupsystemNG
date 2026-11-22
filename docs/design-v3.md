@@ -52,16 +52,20 @@ check does not exist today (only the destination identity is checked).
 `--only system` / `--only data`; omit `--only` for both. `--only all` is a usage
 error naming its replacement (omit the flag).
 
-- `--only system` **systematically excludes `/home`**, whatever `DATA_PATHS`
-  says. Accepted trade-off: a data path outside `/home` is not excluded from the
-  system tree (documented).
-- **Uncovered accounts warning**: before writing, compare the directories that
-  exist under `/home` with what the data family covers. Anything covered by
-  neither is named, one line per run, never fatal:
+- The system part **systematically excludes `/home` plus every entry of
+  `DATA_PATHS`**. The exclusion set is therefore the union of the two, and no
+  tree is ever copied twice: `/home` is never in `system`, and a data path
+  outside `/home` is not either.
+- **Uncovered trees warning**: before writing, compare what exists with what the
+  data family covers. Anything excluded from `system` and covered by no
+  `DATA_PATHS` entry is named, one line per run, never fatal:
   `[WARN] /home/user2, /home/shared: backed up by neither the system part (which
-  excludes /home) nor the data part (which covers /home/user1)`.
-  With `--only system`, the warning is stronger: `/home is not saved at all`.
+  excludes /home and DATA_PATHS) nor the data part (which covers /home/user1)`.
+  With `--only system`, the warning is stronger, because `DATA_PATHS` entries are
+  excluded too: `/home and /srv/profiles are not saved at all by this run`.
   Silenced by `WARN_UNCOVERED_HOME=false`.
+- `DATA_PATHS="/"` is refused; an entry equal to `/home` is redundant but
+  harmless.
 - `meta` per family, with a collection summary:
   `meta/summary.env` carrying counters (`USER_TIMERS=0`, `FLATPAK_USER=0`, …) and
   `COLLECTED=ok|partial|failed`. A zero is information; a missing file is a
@@ -144,9 +148,11 @@ a label; mixing the two would let a live lock from another machine look dead.
 3. **Rename** — parts and keys, `--only system|data`, `--only all` refused,
    `DATA_PATHS`, per-family restore dirs. Tests: every renamed key reachable,
    old names rejected with a migration hint.
-4. **/home exclusion + warnings** — systematic exclusion in `system`, uncovered
-   account warning, `--only system` stronger warning. Tests: `SOURCES=user1` →
-   warns about `user2`; `--only system` → warns that /home is not saved.
+4. **/home + DATA_PATHS exclusion, and warnings** — the system part excludes
+   the union of `/home` and `DATA_PATHS`; uncovered-tree warning;
+   `--only system` stronger warning. Tests: `DATA_PATHS=/home/user1` → warns
+   about `/home/user2`; `DATA_PATHS=/srv/profiles` → `/srv/profiles` is in no
+   system tree; `--only system` → warns that both are unsaved.
 5. **Retention and latest per family** — per-family keys, `latest` per tree.
    Tests: 3 data + 2 system snapshots, prune each tree, latest lands right.
 6. **Scheduling** — two timers per family, calendars from config.
