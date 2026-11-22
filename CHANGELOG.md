@@ -29,6 +29,32 @@ changent tous les jours.
   préfixe le nom par elle, et `delete --snapshot REF` supprime le seul snapshot
   demandé (il effaçait tout le dépôt).
 
+### Rétention par famille et planification
+
+`KEEP_LAST`/`KEEP_DAILY`/`KEEP_WEEKLY`/`KEEP_MONTHLY` deviennent
+`KEEP_SYSTEM_*` (2/0/4/6) et `KEEP_DATA_*` (3/7/4/6). Une configuration qui
+porte encore un ancien nom est refusée en nommant la paire de remplacements ;
+les options `--keep-last` et consorts sont refusées de même au profit de
+`--keep-system-*` / `--keep-data-*`.
+
+- `prune` fait une passe **par arbre**, avec la politique de cet arbre, sa liste
+  ordonnée par `STARTED_UTC` et son propre `latest` réparé. Un snapshot de
+  données ne peut pas être supprimé parce qu'un snapshot système a pris sa place
+  dans le plan, ni l'inverse.
+- `prune --only FAMILY` limite l'élagage à un arbre ; sans `--only`, les deux
+  passes ont lieu. `prune --dry-run` montre les deux plans sans rien toucher.
+- `schedule` installe **quatre** unités, une paire par famille :
+  `backupsystem-backup-system`, `backupsystem-backup-data`,
+  `backupsystem-prune-system`, `backupsystem-prune-data`. Chaque service porte
+  `--only <famille>`. Les calendriers viennent de `SCHEDULE_SYSTEM_CALENDAR`
+  (défaut `Sun *-*-* 03:00:00`), `SCHEDULE_DATA_CALENDAR`
+  (`*-*-* 02:00:00`), `PRUNE_SYSTEM_CALENDAR` (`Mon *-*-* 04:00:00`) et
+  `PRUNE_DATA_CALENDAR` (`*-*-* 04:30:00`).
+- Une famille désactivée (`BACKUP_SYSTEM=false` / `BACKUP_DATA=false`) ne reçoit
+  pas d'unité de sauvegarde, et l'installation le dit ; son unité d'élagage
+  reste installée, les snapshots existants gardant une politique.
+  `schedule remove` retire les quatre unités.
+
 ### /home hors du système, `DATA_ROOT` et couverture
 
 La partie système exclut **toujours** `/home` en entier et chaque entrée de

@@ -48,7 +48,7 @@ phase2() {
     find /etc/systemd/system -maxdepth 1 -mindepth 1 -iname '*backup*' \
         -printf 'MARKER:PHASE2_UNIT %f\n' > /dev/console
     printf 'MARKER:PHASE2_CONFDIR=%s\n' "$(find /etc/backupsystemNG -maxdepth 1 -mindepth 1 -printf '%f ' 2>&1)" > /dev/console
-    printf 'MARKER:TIMER_ENABLED=%s\n' "$(systemctl is-enabled backupsystem-backup.timer 2>&1)" > /dev/console
+    printf 'MARKER:TIMER_ENABLED=%s\n' "$(systemctl is-enabled backupsystem-backup-system.timer 2>&1)" > /dev/console
     run doctor_after_reboot "$BS" doctor
     run list_after_reboot "$BS" list
     printf 'MARKER:SNAPSHOTS_AFTER_REBOOT=%s\n' "$(count_snapshots)" > /dev/console

@@ -727,17 +727,25 @@ Les unités sont **générées** par la CLI (une seule source de vérité) et
 installées en **system-level** dans `/etc/systemd/system` :
 
 ```bash
-sudo backupsystem schedule install                     # quotidien à 02:00 + élagage dimanche 04:00
-sudo backupsystem schedule install --daily 03:30       # autre heure
+sudo backupsystem schedule install                     # système hebdo 03:00, data quotidien 02:00, élagage après chacun
+sudo backupsystem schedule install --daily 03:30       # les deux calendriers de sauvegarde à 03:30
 sudo backupsystem schedule install --calendar "Mon,Thu *-*-* 05:15"
-sudo backupsystem schedule install --no-prune          # snapshot seulement
+sudo backupsystem schedule install --no-prune          # sauvegardes seulement
 sudo backupsystem schedule show                        # aperçu des unités, sans rien écrire
 sudo backupsystem schedule status                      # état des timers
 sudo backupsystem schedule remove                      # désactive et supprime
 ```
 
-Ce qui est généré : `backupsystem-backup.{service,timer}` et
-`backupsystem-prune.{service,timer}`. `Persistent=true` rattrape un run manqué
+Ce qui est généré : quatre unités, une paire par famille —
+`backupsystem-backup-system.{service,timer}`, `backupsystem-prune-system.{...}`,
+`backupsystem-backup-data.{service,timer}`, `backupsystem-prune-data.{...}`.
+Chaque service porte `--only system` ou `--only data` : une unité ne touche
+jamais l'arbre de l'autre. Les calendriers viennent de
+`SCHEDULE_SYSTEM_CALENDAR`, `SCHEDULE_DATA_CALENDAR`, `PRUNE_SYSTEM_CALENDAR`
+et `PRUNE_DATA_CALENDAR`. Une famille désactivée
+(`BACKUP_SYSTEM=false` / `BACKUP_DATA=false`) ne reçoit pas d'unité de
+sauvegarde (son unité d'élagage reste : les snapshots existants gardent une
+politique). `Persistent=true` rattrape un run manqué
 après extinction, `RandomizedDelaySec` évite que tout le parc démarre à la même
 seconde, `Nice`/`IOSchedulingClass=idle` limitent l'impact.
 

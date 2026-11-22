@@ -68,8 +68,12 @@ parse_args() {
 	OPT_TRANSPORT=""
 	OPT_BREAK_LOCK=0
 	OPT_DAILY="02:00"
+	# 1 quand --daily a été DONNÉ. Sans ce drapeau, la valeur par défaut 02:00
+	# écraserait silencieusement les calendriers de la configuration (le système
+	# est hebdomadaire par défaut) : « non donné » n'est pas « 02:00 ».
+	OPT_DAILY_SET=0
 	OPT_CALENDAR=""
-	OPT_PRUNE_CALENDAR="Sun *-*-* 04:00:00"
+	OPT_PRUNE_CALENDAR=""
 	OPT_RANDOM_DELAY="15m"
 	OPT_NO_PRUNE=0
 	OPT_NO_CAPABILITIES=0
@@ -179,11 +183,13 @@ parse_args() {
 			;;
 		--daily=*)
 			OPT_DAILY=${arg#*=}
+			OPT_DAILY_SET=1
 			shift
 			;;
 		--daily)
 			_need_value "${arg}" "$#"
 			OPT_DAILY=$2
+			OPT_DAILY_SET=1
 			shift 2
 			;;
 		--calendar=*)

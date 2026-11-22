@@ -2,13 +2,25 @@
 # shellcheck shell=bash
 #
 # schedule : génère et installe les unités systemd **système** (root) de
-# sauvegarde et d'élagage. Aucune crontab, aucune unité utilisateur.
+# sauvegarde et d'élagage, une PAIRE PAR FAMILLE. Aucune crontab, aucune unité
+# utilisateur.
+#
+# Quatre unités nommées par famille :
+#   backupsystem-backup-system   backupsystem-prune-system
+#   backupsystem-backup-data     backupsystem-prune-data
+# Chaque service porte --only <famille> : une unité ne peut pas écrire ni
+# élaguer l'arbre de l'autre. Les calendriers viennent de la configuration
+# (SCHEDULE_<FAMILLE>_CALENDAR, PRUNE_<FAMILLE>_CALENDAR).
+#
+# Une famille désactivée (BACKUP_SYSTEM=false / BACKUP_DATA=false) ne reçoit pas
+# d'unité de sauvegarde : planifier un run qui ne ferait rien serait un mensonge
+# dans `systemctl list-timers`. Son unité d'élagage, elle, reste installée : les
+# snapshots déjà écrits gardent une politique, même si l'on cesse d'en créer.
 #
 # Les fichiers sont écrits dans /etc/systemd/system (ou --unit-dir) : ce sont
 # des unités propres à la machine, pas des fichiers de paquet.
 
-SCHEDULE_UNIT_BACKUP="backupsystem-backup"
-SCHEDULE_UNIT_PRUNE="backupsystem-prune"
+SCHEDULE_FAMILIES=(system data)
 
 schedule_binary() {
 	local bin=${BSNG_BIN_DIR}/backupsystem
@@ -20,6 +32,30 @@ schedule_binary() {
 
 schedule_conf_path() {
 	config_file_path
+}
+
+# Charge la configuration pour lire les calendriers. Une configuration absente
+# n'est pas une erreur : les défauts de config_defaults suffisent, et un
+# `schedule install` avant `init` écrivait déjà des unités sans la lire. Une
+# configuration PRÉSENTE mais invalide, en revanche, doit arrêter : installer
+# des timers sur une configuration cassée ne produirait que des échecs à 4 h.
+schedule_load_config() {
+	local file
+	file=$(schedule_conf_path)
+	if [[ -r ${file} ]]; then
+		config_load "${file}"
+		config_validate
+	else
+		config_defaults
+	fi
+}
+
+schedule_backup_unit() {
+	printf 'backupsystem-backup-%s\n' "$1"
+}
+
+schedule_prune_unit() {
+	printf 'backupsystem-prune-%s\n' "$1"
 }
 
 schedule_check_time() {
@@ -48,22 +84,46 @@ schedule_check_calendar() {
 	fi
 }
 
-# Expression OnCalendar de la sauvegarde : soit --calendar, soit --daily HH:MM.
+# Calendrier de sauvegarde d'une famille : --calendar puis --daily écrasent les
+# deux familles (un seul horaire voulu), sinon la clé de CETTE famille décide.
 schedule_backup_calendar() {
+	local fam=$1 key
 	if [[ -n ${OPT_CALENDAR:-} ]]; then
 		printf '%s\n' "${OPT_CALENDAR}"
-	else
-		printf '*-*-* %s:00\n' "${OPT_DAILY}"
+		return 0
 	fi
+	if ((${OPT_DAILY_SET:-0} != 0)); then
+		printf '*-*-* %s:00\n' "${OPT_DAILY}"
+		return 0
+	fi
+	key="SCHEDULE_${fam^^}_CALENDAR"
+	printf '%s\n' "${CFG[${key}]:-}"
 }
 
-schedule_calendar() {
-	if [[ -n ${OPT_CALENDAR:-} ]]; then
-		schedule_check_calendar "${OPT_CALENDAR}" "--calendar"
-	else
-		schedule_check_time "${OPT_DAILY}" "--daily"
-		schedule_check_calendar "$(schedule_backup_calendar)" "--daily"
+schedule_prune_calendar() {
+	local fam=$1 key
+	if [[ -n ${OPT_PRUNE_CALENDAR:-} ]]; then
+		printf '%s\n' "${OPT_PRUNE_CALENDAR}"
+		return 0
 	fi
+	key="PRUNE_${fam^^}_CALENDAR"
+	printf '%s\n' "${CFG[${key}]:-}"
+}
+
+schedule_validate() {
+	local fam
+	if ((${OPT_DAILY_SET:-0} != 0)); then
+		schedule_check_time "${OPT_DAILY}" "--daily"
+	fi
+	for fam in "${SCHEDULE_FAMILIES[@]}"; do
+		schedule_check_calendar "$(schedule_backup_calendar "${fam}")" \
+			"SCHEDULE_${fam^^}_CALENDAR"
+		if ((${OPT_NO_PRUNE:-0} == 0)); then
+			schedule_check_calendar "$(schedule_prune_calendar "${fam}")" \
+				"PRUNE_${fam^^}_CALENDAR"
+		fi
+	done
+	schedule_check_span "${OPT_RANDOM_DELAY}"
 }
 
 _schedule_common_service() {
@@ -85,19 +145,19 @@ EOF
 }
 
 schedule_emit_service_backup() {
-	local bin conf
+	local fam=$1 bin conf
 	bin=$(schedule_binary)
 	conf=$(schedule_conf_path)
-	_schedule_common_service "snapshot creation" \
-		"${bin}" "${conf}" "backup --quiet" "10"
+	_schedule_common_service "${fam} snapshot creation" \
+		"${bin}" "${conf}" "backup --quiet --only ${fam}" "10"
 }
 
 schedule_emit_service_prune() {
-	local bin conf
+	local fam=$1 bin conf
 	bin=$(schedule_binary)
 	conf=$(schedule_conf_path)
-	_schedule_common_service "retention enforcement" \
-		"${bin}" "${conf}" "prune --yes --quiet" "19"
+	_schedule_common_service "${fam} retention enforcement" \
+		"${bin}" "${conf}" "prune --yes --quiet --only ${fam}" "19"
 }
 
 schedule_emit_timer() {
@@ -118,25 +178,45 @@ EOF
 }
 
 schedule_emit_backup_timer() {
-	schedule_emit_timer "backupsystemNG — scheduled snapshot" "$(schedule_backup_calendar)" "${SCHEDULE_UNIT_BACKUP}"
+	local fam=$1 unit
+	unit=$(schedule_backup_unit "${fam}")
+	schedule_emit_timer "backupsystemNG — ${fam} snapshot" \
+		"$(schedule_backup_calendar "${fam}")" "${unit}"
 }
 
 schedule_emit_prune_timer() {
-	schedule_emit_timer "backupsystemNG — scheduled prune" "${OPT_PRUNE_CALENDAR}" "${SCHEDULE_UNIT_PRUNE}"
+	local fam=$1 unit
+	unit=$(schedule_prune_unit "${fam}")
+	schedule_emit_timer "backupsystemNG — ${fam} prune" \
+		"$(schedule_prune_calendar "${fam}")" "${unit}"
 }
 
 # Écrit un fichier d'unité de façon atomique.
 schedule_write_unit() {
 	local file=$1 generator=$2
+	shift 2
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		ui_dry "writing ${file}"
 		return 0
 	fi
 	local tmp="${file}.tmp.$$"
-	"${generator}" >"${tmp}"
+	"${generator}" "$@" >"${tmp}"
 	chmod 644 -- "${tmp}"
 	mv -f -- "${tmp}" "${file}"
 	log_info "unit written: ${file}"
+}
+
+# Retire un fichier d'unité s'il existe (réinstallation d'une famille
+# nouvellement désactivée, --no-prune, --remove).
+schedule_remove_unit() {
+	local unit_dir=$1 file=$2
+	[[ -e ${unit_dir}/${file} ]] || return 0
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		ui_dry "removing ${unit_dir}/${file}"
+		return 0
+	fi
+	rm -f -- "${unit_dir}/${file}"
+	log_info "unit removed: ${unit_dir}/${file}"
 }
 
 schedule_systemd_available() {
@@ -153,12 +233,14 @@ schedule_systemctl() {
 	run_cmd "" "${description}" systemctl "$@"
 }
 
+schedule_backup_enabled() {
+	local fam=$1
+	is_true "${CFG[BACKUP_${fam^^}]:-true}"
+}
+
 schedule_install() {
-	schedule_calendar
-	if ((${OPT_NO_PRUNE:-0} == 0)); then
-		schedule_check_calendar "${OPT_PRUNE_CALENDAR}" "--prune-calendar"
-	fi
-	schedule_check_span "${OPT_RANDOM_DELAY}"
+	schedule_load_config
+	schedule_validate
 
 	local unit_dir=${OPT_UNIT_DIR}
 	if [[ ! -d ${unit_dir} ]]; then
@@ -170,37 +252,50 @@ schedule_install() {
 	fi
 
 	ui_step "installing the systemd schedule"
-	ui_kv "backup" "$(schedule_backup_calendar)"
-	if ((${OPT_NO_PRUNE:-0} == 0)); then
-		ui_kv "prune" "${OPT_PRUNE_CALENDAR}"
-	else
-		ui_kv "prune" "disabled (--no-prune)"
-	fi
+	local fam backup_unit prune_unit
+	local -a backup_timers=() prune_timers=()
+	for fam in "${SCHEDULE_FAMILIES[@]}"; do
+		backup_unit=$(schedule_backup_unit "${fam}")
+		prune_unit=$(schedule_prune_unit "${fam}")
+		if schedule_backup_enabled "${fam}"; then
+			ui_kv "backup ${fam}" "$(schedule_backup_calendar "${fam}")"
+			backup_timers+=("${backup_unit}.timer")
+		else
+			# Le dire, et retirer une unité précédemment installée : sinon
+			# « désactivée » continuerait de copier chaque semaine.
+			ui_kv "backup ${fam}" "not installed (BACKUP_${fam^^}=false)"
+			schedule_remove_unit "${unit_dir}" "${backup_unit}.service"
+			schedule_remove_unit "${unit_dir}" "${backup_unit}.timer"
+		fi
+		if ((${OPT_NO_PRUNE:-0} == 0)); then
+			ui_kv "prune ${fam}" "$(schedule_prune_calendar "${fam}")"
+			prune_timers+=("${prune_unit}.timer")
+		else
+			ui_kv "prune ${fam}" "disabled (--no-prune)"
+		fi
+	done
 	ui_kv "random delay" "${OPT_RANDOM_DELAY}"
 	ui_kv "directory" "${unit_dir}"
 
-	schedule_write_unit "${unit_dir}/${SCHEDULE_UNIT_BACKUP}.service" schedule_emit_service_backup
-	schedule_write_unit "${unit_dir}/${SCHEDULE_UNIT_BACKUP}.timer" schedule_emit_backup_timer
-	if ((${OPT_NO_PRUNE:-0} == 0)); then
-		schedule_write_unit "${unit_dir}/${SCHEDULE_UNIT_PRUNE}.service" schedule_emit_service_prune
-		schedule_write_unit "${unit_dir}/${SCHEDULE_UNIT_PRUNE}.timer" schedule_emit_prune_timer
-	else
-		# --no-prune doit aussi retirer un élagage précédemment installé
-		local prune_unit
-		for prune_unit in "${SCHEDULE_UNIT_PRUNE}.service" "${SCHEDULE_UNIT_PRUNE}.timer"; do
-			if [[ -e ${unit_dir}/${prune_unit} ]]; then
-				if ((${OPT_DRY_RUN:-0} != 0)); then
-					ui_dry "removing ${unit_dir}/${prune_unit}"
-				else
-					rm -f -- "${unit_dir}/${prune_unit}"
-					log_info "unit removed: ${unit_dir}/${prune_unit}"
-				fi
-			fi
-		done
-		if ((${OPT_NO_SYSTEMCTL:-0} == 0)) && schedule_systemd_available; then
-			schedule_systemctl "disabling the prune timer" disable --now "${SCHEDULE_UNIT_PRUNE}.timer" || true
+	for fam in "${SCHEDULE_FAMILIES[@]}"; do
+		backup_unit=$(schedule_backup_unit "${fam}")
+		prune_unit=$(schedule_prune_unit "${fam}")
+		if schedule_backup_enabled "${fam}"; then
+			schedule_write_unit "${unit_dir}/${backup_unit}.service" \
+				schedule_emit_service_backup "${fam}"
+			schedule_write_unit "${unit_dir}/${backup_unit}.timer" \
+				schedule_emit_backup_timer "${fam}"
 		fi
-	fi
+		if ((${OPT_NO_PRUNE:-0} == 0)); then
+			schedule_write_unit "${unit_dir}/${prune_unit}.service" \
+				schedule_emit_service_prune "${fam}"
+			schedule_write_unit "${unit_dir}/${prune_unit}.timer" \
+				schedule_emit_prune_timer "${fam}"
+		else
+			schedule_remove_unit "${unit_dir}" "${prune_unit}.service"
+			schedule_remove_unit "${unit_dir}" "${prune_unit}.timer"
+		fi
+	done
 
 	if ((${OPT_NO_SYSTEMCTL:-0} == 0)); then
 		if ! schedule_systemd_available; then
@@ -210,14 +305,12 @@ schedule_install() {
 			die "${EX_PREFLIGHT}" "systemctl daemon-reload failed."
 		fi
 		if ((${OPT_NO_ENABLE:-0} == 0)); then
-			if ! schedule_systemctl "enabling the backup timer" enable --now "${SCHEDULE_UNIT_BACKUP}.timer"; then
-				die "${EX_PREFLIGHT}" "systemctl enable failed for ${SCHEDULE_UNIT_BACKUP}.timer (unit directory outside the systemd path?)."
-			fi
-			if ((${OPT_NO_PRUNE:-0} == 0)); then
-				if ! schedule_systemctl "enabling the prune timer" enable --now "${SCHEDULE_UNIT_PRUNE}.timer"; then
-					die "${EX_PREFLIGHT}" "systemctl enable failed for ${SCHEDULE_UNIT_PRUNE}.timer."
+			local timer
+			for timer in "${backup_timers[@]}" "${prune_timers[@]}"; do
+				if ! schedule_systemctl "enabling ${timer}" enable --now "${timer}"; then
+					die "${EX_PREFLIGHT}" "systemctl enable failed for ${timer} (unit directory outside the systemd path?)."
 				fi
-			fi
+			done
 		else
 			log_info "timers not enabled (--no-enable)"
 		fi
@@ -232,28 +325,27 @@ schedule_install() {
 
 schedule_remove() {
 	local unit_dir=${OPT_UNIT_DIR}
-	local -a files=(
-		"${SCHEDULE_UNIT_BACKUP}.timer"
-		"${SCHEDULE_UNIT_BACKUP}.service"
-		"${SCHEDULE_UNIT_PRUNE}.timer"
-		"${SCHEDULE_UNIT_PRUNE}.service"
-	)
+	local -a timers=() files=()
+	local fam unit
+	for fam in "${SCHEDULE_FAMILIES[@]}"; do
+		unit=$(schedule_backup_unit "${fam}")
+		timers+=("${unit}.timer")
+		files+=("${unit}.timer" "${unit}.service")
+		unit=$(schedule_prune_unit "${fam}")
+		timers+=("${unit}.timer")
+		files+=("${unit}.timer" "${unit}.service")
+	done
 
 	if ((${OPT_NO_SYSTEMCTL:-0} == 0)) && schedule_systemd_available; then
-		schedule_systemctl "disabling the backup timer" disable --now "${SCHEDULE_UNIT_BACKUP}.timer" || true
-		schedule_systemctl "disabling the prune timer" disable --now "${SCHEDULE_UNIT_PRUNE}.timer" || true
+		local timer
+		for timer in "${timers[@]}"; do
+			schedule_systemctl "disabling ${timer}" disable --now "${timer}" || true
+		done
 	fi
 
 	local file
 	for file in "${files[@]}"; do
-		if [[ -e ${unit_dir}/${file} ]]; then
-			if ((${OPT_DRY_RUN:-0} != 0)); then
-				ui_dry "removing ${unit_dir}/${file}"
-			else
-				rm -f -- "${unit_dir}/${file}"
-				log_info "unit removed: ${unit_dir}/${file}"
-			fi
-		fi
+		schedule_remove_unit "${unit_dir}" "${file}"
 	done
 
 	if ((${OPT_NO_SYSTEMCTL:-0} == 0)) && schedule_systemd_available; then
@@ -264,37 +356,45 @@ schedule_remove() {
 }
 
 schedule_show() {
-	schedule_calendar
-	if ((${OPT_NO_PRUNE:-0} == 0)); then
-		schedule_check_calendar "${OPT_PRUNE_CALENDAR}" "--prune-calendar"
-	fi
-	schedule_check_span "${OPT_RANDOM_DELAY}"
+	schedule_load_config
+	schedule_validate
 
 	local unit_dir=${OPT_UNIT_DIR}
-	ui_say "# ${unit_dir}/${SCHEDULE_UNIT_BACKUP}.service"
-	schedule_emit_service_backup
-	ui_say ""
-	ui_say "# ${unit_dir}/${SCHEDULE_UNIT_BACKUP}.timer"
-	schedule_emit_backup_timer
-	if ((${OPT_NO_PRUNE:-0} == 0)); then
-		ui_say ""
-		ui_say "# ${unit_dir}/${SCHEDULE_UNIT_PRUNE}.service"
-		schedule_emit_service_prune
-		ui_say ""
-		ui_say "# ${unit_dir}/${SCHEDULE_UNIT_PRUNE}.timer"
-		schedule_emit_prune_timer
-	fi
+	local fam backup_unit prune_unit
+	for fam in "${SCHEDULE_FAMILIES[@]}"; do
+		backup_unit=$(schedule_backup_unit "${fam}")
+		prune_unit=$(schedule_prune_unit "${fam}")
+		if schedule_backup_enabled "${fam}"; then
+			ui_say "# ${unit_dir}/${backup_unit}.service"
+			schedule_emit_service_backup "${fam}"
+			ui_say ""
+			ui_say "# ${unit_dir}/${backup_unit}.timer"
+			schedule_emit_backup_timer "${fam}"
+		else
+			ui_say "# ${unit_dir}/${backup_unit}.service: not installed (BACKUP_${fam^^}=false)"
+		fi
+		if ((${OPT_NO_PRUNE:-0} == 0)); then
+			ui_say ""
+			ui_say "# ${unit_dir}/${prune_unit}.service"
+			schedule_emit_service_prune "${fam}"
+			ui_say ""
+			ui_say "# ${unit_dir}/${prune_unit}.timer"
+			schedule_emit_prune_timer "${fam}"
+		fi
+	done
 	return "${EX_OK}"
 }
 
 schedule_status() {
 	local unit_dir=${OPT_UNIT_DIR}
-	local -a files=(
-		"${SCHEDULE_UNIT_BACKUP}.service"
-		"${SCHEDULE_UNIT_BACKUP}.timer"
-		"${SCHEDULE_UNIT_PRUNE}.service"
-		"${SCHEDULE_UNIT_PRUNE}.timer"
-	)
+	local -a files=()
+	local fam unit
+	for fam in "${SCHEDULE_FAMILIES[@]}"; do
+		unit=$(schedule_backup_unit "${fam}")
+		files+=("${unit}.service" "${unit}.timer")
+		unit=$(schedule_prune_unit "${fam}")
+		files+=("${unit}.service" "${unit}.timer")
+	done
 	local file
 	local -i present=0
 	for file in "${files[@]}"; do
@@ -314,13 +414,14 @@ schedule_status() {
 	if ((${OPT_NO_SYSTEMCTL:-0} != 0)); then
 		return "${EX_OK}"
 	fi
-	local unit
-	for unit in "${SCHEDULE_UNIT_BACKUP}.timer" "${SCHEDULE_UNIT_PRUNE}.timer"; do
-		if [[ -f ${unit_dir}/${unit} ]]; then
+	local timer
+	for timer in "${files[@]}"; do
+		[[ ${timer} == *.timer ]] || continue
+		if [[ -f ${unit_dir}/${timer} ]]; then
 			local enabled active
-			enabled=$(systemctl is-enabled "${unit}" 2>/dev/null) || enabled="not installed"
-			active=$(systemctl is-active "${unit}" 2>/dev/null) || active="inactive"
-			ui_kv "${unit}" "${enabled} / ${active}"
+			enabled=$(systemctl is-enabled "${timer}" 2>/dev/null) || enabled="not installed"
+			active=$(systemctl is-active "${timer}" 2>/dev/null) || active="inactive"
+			ui_kv "${timer}" "${enabled} / ${active}"
 		fi
 	done
 	ui_say ""

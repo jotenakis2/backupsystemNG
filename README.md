@@ -676,17 +676,24 @@ Units are **generated** by the CLI (a single source of truth) and installed
 **system-level** in `/etc/systemd/system`:
 
 ```bash
-sudo backupsystem schedule install                     # daily at 02:00 + prune Sunday 04:00
-sudo backupsystem schedule install --daily 03:30       # another time
+sudo backupsystem schedule install                     # weekly system 03:00, daily data 02:00, prune after each
+sudo backupsystem schedule install --daily 03:30       # both backup calendars at 03:30
 sudo backupsystem schedule install --calendar "Mon,Thu *-*-* 05:15"
-sudo backupsystem schedule install --no-prune          # snapshot only
+sudo backupsystem schedule install --no-prune          # snapshots only
 sudo backupsystem schedule show                        # preview units, write nothing
 sudo backupsystem schedule status                      # timer status
 sudo backupsystem schedule remove                      # disable and delete
 ```
 
-What is generated: `backupsystem-backup.{service,timer}` and
-`backupsystem-prune.{service,timer}`. `Persistent=true` catches up a missed run
+What is generated: four units, one pair per family —
+`backupsystem-backup-system.{service,timer}`, `backupsystem-prune-system.{...}`,
+`backupsystem-backup-data.{service,timer}`, `backupsystem-prune-data.{...}`.
+Each service carries `--only system` or `--only data`: a unit never touches the
+other tree. Calendars come from `SCHEDULE_SYSTEM_CALENDAR`,
+`SCHEDULE_DATA_CALENDAR`, `PRUNE_SYSTEM_CALENDAR` and `PRUNE_DATA_CALENDAR`.
+A family disabled by `BACKUP_SYSTEM=false` / `BACKUP_DATA=false` gets no backup
+unit (its prune unit stays, so existing snapshots keep a policy).
+`Persistent=true` catches up a missed run
 after shutdown, `RandomizedDelaySec` prevents the whole fleet from starting at
 the same second, `Nice`/`IOSchedulingClass=idle` limit the impact.
 
