@@ -1167,6 +1167,34 @@ backup_meta() {
 	fi
 	if have_cmd lsblk; then
 		_meta_write "${meta}/disks.txt" lsblk -f || log_warn "lsblk indisponible, liste des disques ignorée"
+		# La taille manque à « lsblk -f », or c'est elle qui permet de reconnaître
+		# une partition remplacée (UUID neuf, même type, même taille) lors d'une
+		# restauration --layout. Une seconde ligne, en octets, avec le point de
+		# montage : le rapprochement se fait par « ce point était sur quel disque ».
+		_meta_write "${meta}/disks-size.txt" lsblk -bno NAME,FSTYPE,SIZE,UUID,MOUNTPOINT ||
+			log_warn "tailles de partitions non relevées : --layout ne pourra pas reconnaître une partition remplacée"
+	fi
+	# La RÉALITÉ des montages, pas l'intention de l'fstab : c'est elle qui porte
+	# les options qui décident du sous-volume btrfs (subvol=) et de la compression.
+	# Un fstab et un findmnt divergent sans que personne ne s'en aperçoive.
+	if have_cmd findmnt; then
+		findmnt -rno TARGET,SOURCE,FSTYPE,OPTIONS 2>/dev/null >"${meta}/mounts.txt" || true
+	fi
+	if have_cmd btrfs; then
+		mkdir -p -- "${meta}/btrfs"
+		: >"${meta}/btrfs/subvolumes.txt"
+		: >"${meta}/btrfs/mountpoints.txt"
+		# La topologie par point de montage : les identifiants de sous-volume
+		# n'ont de sens que relativement au système de fichiers btrfs qui les porte.
+		local _mp
+		while IFS= read -r _mp; do
+			[[ -n ${_mp} ]] || continue
+			printf '%s\n' "${_mp}" >>"${meta}/btrfs/mountpoints.txt"
+			printf '### %s\n' "${_mp}" >>"${meta}/btrfs/subvolumes.txt"
+			btrfs subvolume list -u -g -o -t -- "${_mp}" >>"${meta}/btrfs/subvolumes.txt" 2>/dev/null || true
+		done < <(findmnt -rno TARGET,FSTYPE 2>/dev/null | awk '$2 == "btrfs" { print $1 }')
+		btrfs filesystem show >"${meta}/btrfs/filesystems.txt" 2>/dev/null || true
+		btrfs subvolume get-default / >"${meta}/btrfs/default.txt" 2>/dev/null || true
 	fi
 	if have_cmd ps; then
 		ps -eo pid,ppid,user,rss,pcpu,pmem,args --sort=-rss 2>/dev/null | cut -c1-200 >"${meta}/processes.list" || true
@@ -1434,7 +1462,14 @@ backup_cleanup_failed() {
 }
 
 cmd_backup() {
-	require_root
+	# Root n'est pas une formalité : sans lui /etc/shadow est illisible, les
+	# capacités (security.capability) et les xattrs ne sont pas relevés, et
+	# « btrfs subvolume list » répond « Operation not permitted ». La sauvegarde
+	# serait alors incomplète SANS le dire — exactement ce que ce dépôt refuse.
+	# La partie full et la partie meta en dépendent toutes les deux.
+	if ((EUID != 0)) && [[ ${BSNG_TESTING:-0} != 1 ]]; then
+		die "${EX_CONFIG}" "la sauvegarde doit être lancée en root : sans lui /etc/shadow, les capacités, les xattrs et la topologie btrfs ne sont pas relevés (sudo ou pkexec)."
+	fi
 	need_cmd rsync
 	need_cmd findmnt
 	need_cmd flock
