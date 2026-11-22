@@ -14,7 +14,7 @@ sandbox_init
 run_capture bsng backup --only full,specific
 assert_eq "0" "${RC}" "backup de référence"
 id=$(latest_id)
-snap=${SNAPS}/${id}
+snap=${SYSSNAPS}/${id}
 
 # relevé synthétique : les binaires du bac à sable ne portent pas de capacités
 mkdir -p "${snap}/meta"

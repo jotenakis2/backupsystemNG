@@ -183,21 +183,38 @@ _tui_backup() {
 	_tui_pause
 }
 
+# Liste des snapshots des DEUX arbres : lignes « famille<TAB>identifiant »,
+# system puis data, du plus récent au plus ancien dans chaque arbre. Pose
+# SNAP_FAMILY pour chaque arbre lu (les manifestes en dépendent).
+_tui_snapshot_rows() {
+	local fam id
+	for fam in "${SNAP_FAMILIES[@]}"; do
+		SNAP_FAMILY=${fam}
+		while IFS= read -r id; do
+			[[ -n ${id} ]] || continue
+			printf '%s\t%s\n' "${fam}" "${id}"
+		done < <(snap_order_newest_first)
+	done
+}
+
 _tui_restore() {
-	local -a ids=()
-	mapfile -t ids < <(snap_list | sort -r)
-	if ((${#ids[@]} == 0)); then
+	local -a rows=()
+	mapfile -t rows < <(_tui_snapshot_rows)
+	if ((${#rows[@]} == 0)); then
 		_tui_fail "no snapshot to restore"
 		_tui_pause
 		return 0
 	fi
 
-	local latest=""
-	latest=$(snap_latest) || latest=""
 	local -a items=()
-	local id label
-	for id in "${ids[@]}"; do
-		label="${TUI_SNAPS}  ${id}"
+	local row fam id latest label
+	for row in "${rows[@]}"; do
+		fam=${row%%$'\t'*}
+		id=${row#*$'\t'}
+		# Pose explicite : le « latest » annoncé est celui de CET arbre.
+		SNAP_FAMILY=${fam}
+		latest=$(snap_latest) || latest=""
+		label="${TUI_SNAPS}  ${fam}  ${id}"
 		if [[ ${id} == "${latest}" ]]; then
 			label+=" (latest)"
 		fi
@@ -206,22 +223,35 @@ _tui_restore() {
 
 	local choice
 	choice=$(_tui_choose "Which snapshot to restore?" "${items[@]}") || return 0
-	id=${choice#*  }
-	id=${id% (latest)}
+	row=${choice#*  }
+	row=${row% (latest)}
+	fam=${row%%  *}
+	id=${row##*  }
 
+	# Le menu ne propose que les parties de l'arbre choisi : full et meta
+	# n'existent pas dans data, specific n'existe pas dans system.
 	local part_choice part
-	part_choice=$(_tui_choose "Which part to restore?" \
-		"${TUI_ALL}  All (full + metadata + specific)" \
-		"${TUI_FULL}  Full" \
-		"${TUI_HOME}  Specific" \
-		"${TUI_META}  Additional (metadata)") || return 0
-	case ${part_choice#*  } in
-	"All (full + metadata + specific)") part="all" ;;
-	"Full") part="full" ;;
-	"Specific") part="specific" ;;
-	"Additional (metadata)") part="meta" ;;
-	*) return 0 ;;
-	esac
+	if [[ ${fam} == "data" ]]; then
+		part_choice=$(_tui_choose "Which part to restore?" \
+			"${TUI_ALL}  All (specific)" \
+			"${TUI_HOME}  Specific") || return 0
+		case ${part_choice#*  } in
+		"All (specific)") part="all" ;;
+		"Specific") part="specific" ;;
+		*) return 0 ;;
+		esac
+	else
+		part_choice=$(_tui_choose "Which part to restore?" \
+			"${TUI_ALL}  All (full + metadata)" \
+			"${TUI_FULL}  Full" \
+			"${TUI_META}  Additional (metadata)") || return 0
+		case ${part_choice#*  } in
+		"All (full + metadata)") part="all" ;;
+		"Full") part="full" ;;
+		"Additional (metadata)") part="meta" ;;
+		*) return 0 ;;
+		esac
+	fi
 
 	local -a args=(restore --snapshot "${id}" --part "${part}")
 	local target=""
@@ -266,10 +296,15 @@ _tui_restore() {
 }
 
 _tui_snapshots() {
-	local -a rows=()
-	local id status size files mark latest
-	latest=$(snap_latest) || latest=""
-	while IFS= read -r id; do
+	local -a rows=() listing=()
+	mapfile -t listing < <(_tui_snapshot_rows)
+	local row fam id status size files mark latest
+	for row in "${listing[@]}"; do
+		fam=${row%%$'\t'*}
+		id=${row#*$'\t'}
+		# Pose explicite : manifeste, taille et latest de CET arbre.
+		SNAP_FAMILY=${fam}
+		latest=$(snap_latest) || latest=""
 		status=$(snap_manifest_get "${id}" STATUS) || status="?"
 		size=$(snap_size_bytes "${id}") || size=0
 		files=$(snap_manifest_get "${id}" FILES) || files="?"
@@ -277,38 +312,42 @@ _tui_snapshots() {
 		if [[ ${id} == "${latest}" ]]; then
 			mark="yes"
 		fi
-		rows+=("${id},${status},$(fmt_bytes "${size}"),${files},${mark}")
-	done < <(snap_list | sort -r)
+		rows+=("${fam},${id},${status},$(fmt_bytes "${size}"),${files},${mark}")
+	done
 
 	if ((${#rows[@]} == 0)); then
-		_tui_say "No snapshot in ${SNAP_ROOT}"
+		_tui_say "No snapshot in ${SNAP_ROOT} (system, data)"
 		_tui_pause
 		return 0
 	fi
 
-	printf '%s\n' "SNAPSHOT,STATUS,SIZE,FILES,LATEST" "${rows[@]}" |
+	printf '%s\n' "FAMILY,SNAPSHOT,STATUS,SIZE,FILES,LATEST" "${rows[@]}" |
 		gum table --separator , || true
 	_tui_pause
 }
 
 _tui_verify() {
-	local -a ids=()
-	mapfile -t ids < <(snap_list | sort -r)
-	if ((${#ids[@]} == 0)); then
+	local -a rows=()
+	mapfile -t rows < <(_tui_snapshot_rows)
+	if ((${#rows[@]} == 0)); then
 		_tui_fail "no snapshot to verify"
 		_tui_pause
 		return 0
 	fi
 
 	local -a items=()
-	local id
-	for id in "${ids[@]}"; do
-		items+=("${TUI_SNAPS}  ${id}")
+	local row fam id
+	for row in "${rows[@]}"; do
+		fam=${row%%$'\t'*}
+		id=${row#*$'\t'}
+		items+=("${TUI_SNAPS}  ${fam}  ${id}")
 	done
 
 	local choice
 	choice=$(_tui_choose "Which snapshot to verify?" "${items[@]}") || return 0
-	id=${choice#*  }
+	row=${choice#*  }
+	fam=${row%%  *}
+	id=${row##*  }
 
 	# Le contrat de verify : l'intégrité est le DÉFAUT, --health est le contrôle
 	# léger. Le menu suit cet ordre, et ne propose plus --checksums qui n'existe
@@ -319,7 +358,10 @@ _tui_verify() {
 		"${TUI_VERIFY}  Integrity, 200 checksums" \
 		"${TUI_INFO}  Structure + readability (--health)") || return 0
 
-	local -a args=(verify --snapshot "${id}")
+	# --part dit à verify QUEL arbre il contrôle : deux snapshots peuvent porter
+	# le même identifiant.
+	local -a args=(verify --snapshot "${id}" --part full)
+	[[ ${fam} == "data" ]] && args=(verify --snapshot "${id}" --part specific)
 	case ${mode#*  } in
 	"Integrity, 200 checksums") args+=(--sample 200) ;;
 	"Structure + readability (--health)") args+=(--health) ;;
@@ -353,31 +395,38 @@ _tui_prune() {
 }
 
 _tui_archive() {
-	local -a ids=()
-	mapfile -t ids < <(snap_list | sort -r)
-	if ((${#ids[@]} == 0)); then
+	local -a rows=()
+	mapfile -t rows < <(_tui_snapshot_rows)
+	if ((${#rows[@]} == 0)); then
 		_tui_fail "no snapshot to archive"
 		_tui_pause
 		return 0
 	fi
 
 	local -a items=()
-	local id
-	for id in "${ids[@]}"; do
-		items+=("${TUI_SNAPS}  ${id}")
+	local row fam id
+	for row in "${rows[@]}"; do
+		fam=${row%%$'\t'*}
+		id=${row#*$'\t'}
+		items+=("${TUI_SNAPS}  ${fam}  ${id}")
 	done
 	local choice
 	choice=$(_tui_choose "Which snapshot to archive?" "${items[@]}") || return 0
-	id=${choice#*  }
+	row=${choice#*  }
+	fam=${row%%  *}
+	id=${row##*  }
 
 	local out
 	out=$(_tui_input "Output directory: " "${CFG[ARCHIVE_DIR]:-${DEST_RAW}}") || return 0
 
-	_tui_say "Archive: ${out}/${HOST_SAFE}-${id}.tar.zst"
+	_tui_say "Archive: ${out}/${HOST_SAFE}-${fam}-${id}.tar.zst"
 	if ! _tui_confirm "Create the archive?"; then
 		return 0
 	fi
-	_tui_run "archive" archive --snapshot "${id}" --output "${out}"
+	# --part choisit l'arbre à archiver (les deux peuvent porter le même id).
+	local arch_part="full"
+	[[ ${fam} == "data" ]] && arch_part="specific"
+	_tui_run "archive" archive --snapshot "${id}" --part "${arch_part}" --output "${out}"
 	_tui_pause
 }
 

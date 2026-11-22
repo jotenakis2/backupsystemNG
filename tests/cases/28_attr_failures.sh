@@ -50,15 +50,15 @@ export FAKE_RSYNC_MODE=attrs
 run_capture bsng backup --only full
 assert_eq "5" "${RC}" "un refus de propriété doit faire échouer le run : ${OUTPUT}"
 assert_contains "without their original owner" "${OUTPUT}" "la cause est nommée"
-assert_eq "0" "$(find "${SNAPS}" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)" "aucun snapshot conservé"
-assert_missing "${REPO}/latest"
+assert_eq "0" "$(find "${SYSSNAPS}" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)" "aucun snapshot conservé"
+assert_missing "${SYSSNAPS}/latest"
 
 # --- 2. le même run avec ATTR_FAILURES_FATAL=false : avertissement seul ------
 bsng config set ATTR_FAILURES_FATAL "false" >/dev/null
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "ATTR_FAILURES_FATAL=false rétablit l'avertissement : ${OUTPUT}"
 assert_contains "ATTR_FAILURES_FATAL disabled" "${OUTPUT}" "le renoncement est dit"
-assert_eq "1" "$(find "${SNAPS}" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)" "le snapshot est conservé"
+assert_eq "1" "$(find "${SYSSNAPS}" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)" "le snapshot est conservé"
 
 # --- 3. code 23 sans refus de droits : comportement inchangé ----------------
 bsng config set ATTR_FAILURES_FATAL "true" >/dev/null
@@ -66,7 +66,7 @@ export FAKE_RSYNC_MODE=vanished
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "23 sur fichier disparu reste non bloquant : ${OUTPUT}"
 assert_contains "unreadable files" "${OUTPUT}" "la cause est nommée"
-assert_eq "2" "$(find "${SNAPS}" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)" "snapshot conservé"
+assert_eq "2" "$(find "${SYSSNAPS}" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)" "snapshot conservé"
 
 # --- 4. code 24 : des fichiers ont disparu, et on dit lesquels -------------
 # rsync 24 ne veut pas dire « modifiés » : les fichiers ont disparu entre la
@@ -76,4 +76,4 @@ run_capture bsng backup --only full
 assert_eq "0" "${RC}" "code 24 reste non bloquant : ${OUTPUT}"
 assert_contains "files vanished during the copy" "${OUTPUT}" "la cause est nommée correctement"
 assert_contains "kanban.db-wal" "${OUTPUT}" "le fichier disparu est nommé"
-assert_contains "WARNING_CODES=24" "$(cat "${SNAPS}"/*/manifest.env 2>/dev/null)" "le manifeste consigne le code 24"
+assert_contains "WARNING_CODES=24" "$(cat "${SYSSNAPS}"/*/manifest.env 2>/dev/null)" "le manifeste consigne le code 24"

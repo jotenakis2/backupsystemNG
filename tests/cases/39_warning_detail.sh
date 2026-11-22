@@ -43,7 +43,7 @@ assert_contains "1.2 KiB" "${OUTPUT}" "volume écrit formaté"
 # --- la cause exacte : basename dans la sortie, chemin complet au journal --
 assert_contains "ghost.txt" "${OUTPUT}" "fichier disparu nommé dans la sortie"
 
-id=$(latest_id)
+id=$(latest_id data)
 log="${DEST}/.backupsystem/logs/${id}.log"
 assert_exists "${log}"
 logtxt=$(cat -- "${log}")
@@ -54,6 +54,6 @@ assert_contains "rsync log: ${DEST}/.backupsystem/logs/${id}.rsync.log" "${logtx
 	"le journal nomme le journal rsync"
 
 # --- le code reste au manifeste -----------------------------------------
-assert_contains "WARNING_CODES=24" "$(cat -- "${SNAPS}/${id}/manifest.env")" "code au manifeste"
+assert_contains "WARNING_CODES=24" "$(cat -- "${DATASNAPS}/${id}/manifest.env")" "code au manifeste"
 
 printf 'avertissement détaillé : ok\n'

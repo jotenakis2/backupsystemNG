@@ -102,10 +102,10 @@ assert_contains "SIGINT" "${out}" "signal nommé"
 assert_contains "incomplete snapshot removed" "${out}" "suppression annoncée"
 
 # Plus de dossier de snapshot : le run suivant n'aura pas à le nettoyer.
-n=$(find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+n=$(find "${SNAPS}" -mindepth 2 -maxdepth 2 -type d 2>/dev/null | wc -l)
 assert_eq "0" "${n}" "snapshot en cours supprimé"
 # Un run interrompu ne devient pas « latest ».
-[[ -L ${REPO}/latest ]] && fail "latest ne doit pas être posé par un run interrompu"
+[[ -L ${SYSSNAPS}/latest || -L ${DATASNAPS}/latest ]] && fail "latest ne doit pas être posé par un run interrompu"
 
 # Le verrou doit être REPRENABLE : un run interrompu ne condamne pas les
 # suivants. On n'exige pas que le flock soit libre — le transfert orphelin tient

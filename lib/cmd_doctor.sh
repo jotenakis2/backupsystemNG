@@ -350,11 +350,18 @@ cmd_doctor() {
 		fi
 
 		if dest_is_initialized; then
-			local id latest
-			id=$(snap_latest) || id=""
-			if [[ -n ${id} ]]; then
-				_doc_row OK "latest snapshot" "${id}"
-				local status display_status wcodes
+			# Deux arbres, deux « latest » : le diagnostic les montre tous les
+			# deux — dire « none » parce que l'un est vide serait faux.
+			local fam id status display_status wcodes
+			for fam in "${SNAP_FAMILIES[@]}"; do
+				# Pose explicite : le dernier snapshot de CET arbre.
+				SNAP_FAMILY=${fam}
+				id=$(snap_latest) || id=""
+				if [[ -z ${id} ]]; then
+					_doc_row WARN "${fam} latest snapshot" "none"
+					continue
+				fi
+				_doc_row OK "${fam} latest snapshot" "${id}"
 				status=$(snap_manifest_get "${id}" STATUS) || status="?"
 				display_status=${status}
 				if [[ ${status} == "success_warnings" ]]; then
@@ -362,15 +369,13 @@ cmd_doctor() {
 					if [[ -n ${wcodes} ]]; then
 						display_status="success_warnings (${wcodes})"
 					fi
-					_doc_row WARN "latest status" "${display_status}"
+					_doc_row WARN "${fam} latest status" "${display_status}"
 				elif [[ ${status} == "success" ]]; then
-					_doc_row OK "latest status" "${display_status}"
+					_doc_row OK "${fam} latest status" "${display_status}"
 				else
-					_doc_row WARN "latest status" "${display_status}"
+					_doc_row WARN "${fam} latest status" "${display_status}"
 				fi
-			else
-				_doc_row WARN "latest snapshot" "none"
-			fi
+			done
 		fi
 
 		if [[ -n ${CFG[RCLONE_REMOTE]:-} ]]; then

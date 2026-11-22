@@ -16,9 +16,9 @@ sandbox_init
 
 mk_snap() {
 	local id=$1 start=$2
-	mkdir -p -- "${SNAPS}/${id}/full" "${SNAPS}/${id}/meta"
+	mkdir -p -- "${SYSSNAPS}/${id}/full" "${SYSSNAPS}/${id}/meta"
 	printf 'SCHEMA=3\nSNAPSHOT_ID=%s\nSTATUS=success\nPARTS=full\nSTARTED_UTC=%s\n' \
-		"${id}" "${start}" >"${SNAPS}/${id}/manifest.env"
+		"${id}" "${start}" >"${SYSSNAPS}/${id}/manifest.env"
 }
 
 mk_snap 2026-02-01T02-00-00Z 2026-02-01T02:00:00Z
@@ -26,16 +26,16 @@ mk_snap 2026-03-01T02-00-00Z 2026-03-01T02:00:00Z
 mk_snap 2026-03-20T02-00-00Z 2026-03-20T02:00:00Z
 
 # latest désigne un snapshot qui a disparu (supprimé à la main, run interrompu)
-ln -sfn -- "${SNAPS}/2026-02-01T02-00-00Z" "${REPO}/latest"
-rm -rf -- "${SNAPS}/2026-02-01T02-00-00Z"
-[[ ! -d $(readlink -f -- "${REPO}/latest") ]] ||
+ln -sfn -- "2026-02-01T02-00-00Z" "${SYSSNAPS}/latest"
+rm -rf -- "${SYSSNAPS}/2026-02-01T02-00-00Z"
+[[ ! -d $(readlink -f -- "${SYSSNAPS}/latest") ]] ||
 	fail "le montage du cas est faux : latest résout encore un dossier"
 
 # --- une simulation ne répare rien : elle n'écrit pas -------------------
-avant=$(readlink -- "${REPO}/latest")
+avant=$(readlink -- "${SYSSNAPS}/latest")
 run_capture bsng prune --keep-last 2 --dry-run --yes
 assert_eq "0" "${RC}" "prune --dry-run : ${OUTPUT}"
-assert_eq "${avant}" "$(readlink -- "${REPO}/latest")" \
+assert_eq "${avant}" "$(readlink -- "${SYSSNAPS}/latest")" \
 	"une simulation ne touche pas au lien latest"
 
 # --- élagage : il reste 2026-03-01 et 2026-03-20 ------------------------
@@ -43,23 +43,23 @@ run_capture bsng prune --keep-last 2 --keep-daily 0 --keep-weekly 0 \
 	--keep-monthly 0 --yes
 assert_eq "0" "${RC}" "prune : ${OUTPUT}"
 
-target=$(readlink -f -- "${REPO}/latest") || target=""
+target=$(readlink -f -- "${SYSSNAPS}/latest") || target=""
 [[ -n ${target} ]] || fail "latest ne résout plus rien"
 [[ -d ${target} ]] || fail "latest pointe sur un dossier inexistant : ${target}"
 assert_eq "2026-03-20T02-00-00Z" "$(basename -- "${target}")" \
 	"latest réparé vers le plus récent existant"
-assert_exists "${SNAPS}/2026-03-20T02-00-00Z"
-assert_exists "${SNAPS}/2026-03-01T02-00-00Z"
+assert_exists "${SYSSNAPS}/2026-03-20T02-00-00Z"
+assert_exists "${SYSSNAPS}/2026-03-01T02-00-00Z"
 
 # --- et le snapshot réparé est utilisable -------------------------------
-run_capture bsng list files --snapshot latest
+run_capture bsng list files --snapshot latest --part full
 assert_eq "0" "${RC}" "latest utilisable après réparation : ${OUTPUT}"
 
 # --- aucun snapshot sain restant : le lien est retiré, pas laissé mort --
 run_capture bsng delete all --yes
 assert_eq "0" "${RC}" "suppression de tout : ${OUTPUT}"
-if [[ -e ${REPO}/latest || -L ${REPO}/latest ]]; then
-	link=$(readlink -f -- "${REPO}/latest") || link=""
+if [[ -e ${SYSSNAPS}/latest || -L ${SYSSNAPS}/latest ]]; then
+	link=$(readlink -f -- "${SYSSNAPS}/latest") || link=""
 	[[ -d ${link} ]] || fail "latest subsiste et ne mène nulle part : ${link}"
 fi
 

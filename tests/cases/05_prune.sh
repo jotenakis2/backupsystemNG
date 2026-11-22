@@ -8,7 +8,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 sandbox_init
 
 # Snapshots factices : seuls les noms comptent pour le calcul de rétention.
-mkdir -p -- "${SNAPS}"
+mkdir -p -- "${SNAPS}" "${SYSSNAPS}" "${DATASNAPS}"
 for id in \
 	2026-01-15T02-00-00Z \
 	2026-02-03T02-00-00Z \
@@ -18,31 +18,31 @@ for id in \
 	2026-03-09T02-00-00Z \
 	2026-03-16T02-00-00Z \
 	2026-03-23T02-00-00Z; do
-	mkdir -p -- "${SNAPS}/${id}/full"
-	printf 'SCHEMA=1\nSNAPSHOT_ID=%s\nSTATUS=success\nPARTS=full\n' "${id}" >"${SNAPS}/${id}/manifest.env"
+	mkdir -p -- "${SYSSNAPS}/${id}/full"
+	printf 'SCHEMA=1\nSNAPSHOT_ID=%s\nSTATUS=success\nPARTS=full\n' "${id}" >"${SYSSNAPS}/${id}/manifest.env"
 done
-ln -sfn -- "${SNAPS}/2026-03-23T02-00-00Z" "${REPO}/latest"
+ln -sfn -- "2026-03-23T02-00-00Z" "${SYSSNAPS}/latest"
 
 # --- simulation ----------------------------------------------------------
 run_capture bsng prune --keep-last 1 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --dry-run --yes
 assert_eq "0" "${RC}" "prune --dry-run"
 assert_contains "to delete" "${OUTPUT}" "liste des victimes"
-assert_exists "${SNAPS}/2026-01-15T02-00-00Z"
+assert_exists "${SYSSNAPS}/2026-01-15T02-00-00Z"
 
 # --- élagage réel ---------------------------------------------------------
 run_capture bsng prune --keep-last 2 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --yes
 assert_eq "0" "${RC}" "prune réel"
-assert_exists "${SNAPS}/2026-03-23T02-00-00Z"
-assert_exists "${SNAPS}/2026-03-16T02-00-00Z"
-assert_missing "${SNAPS}/2026-01-15T02-00-00Z"
-assert_missing "${SNAPS}/2026-02-03T02-00-00Z"
+assert_exists "${SYSSNAPS}/2026-03-23T02-00-00Z"
+assert_exists "${SYSSNAPS}/2026-03-16T02-00-00Z"
+assert_missing "${SYSSNAPS}/2026-01-15T02-00-00Z"
+assert_missing "${SYSSNAPS}/2026-02-03T02-00-00Z"
 
 # --- latest toujours valide ----------------------------------------------
 assert_eq "2026-03-23T02-00-00Z" "$(latest_id)" "latest conservé"
 
 # --- refus sans confirmation en mode non interactif ----------------------
-mkdir -p -- "${SNAPS}/2026-04-01T02-00-00Z/full"
-ln -sfn -- "${SNAPS}/2026-04-01T02-00-00Z" "${REPO}/latest"
+mkdir -p -- "${SYSSNAPS}/2026-04-01T02-00-00Z/full"
+ln -sfn -- "2026-04-01T02-00-00Z" "${SYSSNAPS}/latest"
 run_capture bsng prune --keep-last 1 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 </dev/null
 assert_eq "9" "${RC}" "sans --yes en non interactif => annulé (9)"
 

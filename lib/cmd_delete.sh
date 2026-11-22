@@ -35,7 +35,29 @@ _delete_entries() {
 }
 
 delete_backups() {
-	ui_info "deleting all snapshots in $(dest_path "${DEST_REPO}")"
+	# « delete backups --snapshot REF » ne touche QU'UN snapshot, dans l'arbre
+	# de la référence (règle de lecture : --part choisit l'arbre, refus 4 si elle
+	# existe des deux côtés). Sans --snapshot, on supprime le dépôt entier, les
+	# deux arbres compris.
+	if ((${OPT_SNAPSHOT_SET:-0} != 0)); then
+		snap_resolve_deletable "${OPT_SNAPSHOT}"
+		local id=${SNAP_ID} dir
+		dir=$(snap_dir "${id}")
+		ui_info "deleting snapshot ${id} from the ${SNAP_FAMILY} tree"
+		ui_confirm "Delete $(dest_path "${dir}")?" || die "${EX_CANCELLED}" "deletion cancelled."
+		if ((${OPT_DRY_RUN:-0} != 0)); then
+			ui_dry "rm -rf ${dir}"
+			return 0
+		fi
+		local rrc=0
+		_safe_rm_tree "${dir}" "${SNAP_ROOT}" || rrc=$?
+		((rrc == 0)) || die "${EX_BACKUP}" "deletion failed: ${dir} (code ${rrc})"
+		# le lien latest de CET arbre peut désigner le snapshot supprimé
+		_prune_repair_latest
+		log_ok "snapshot ${id} deleted (${SNAP_FAMILY} tree)"
+		return 0
+	fi
+	ui_info "deleting both snapshot trees in $(dest_path "${DEST_REPO}")"
 	ui_confirm "Delete ${DEST_REPO}?" || die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		ui_dry "rm -rf ${DEST_REPO}"
@@ -49,19 +71,26 @@ delete_backups() {
 
 delete_part() {
 	local part=$1
+	# La partie désigne l'arbre : full|meta vivent dans system, specific dans
+	# data. Posé explicitement — sinon on supprimerait la partie d'un autre arbre.
+	case ${part} in
+	specific) SNAP_FAMILY=data ;;
+	*) SNAP_FAMILY=system ;;
+	esac
 	local -a ids=()
 	mapfile -t ids < <(snap_list)
 	if ((${#ids[@]} == 0)); then
 		ui_info "no snapshot"
 		return 0
 	fi
-	ui_info "deleting part '${part}' from $(plural "${#ids[@]}" snapshot)"
-	ui_confirm "Delete part '${part}' from all snapshots?" || die "${EX_CANCELLED}" "deletion cancelled."
+	ui_info "deleting part '${part}' from $(plural "${#ids[@]}" "snapshot" "snapshots") in the ${SNAP_FAMILY} tree"
+	ui_confirm "Delete part '${part}' from all ${SNAP_FAMILY} snapshots?" || die "${EX_CANCELLED}" "deletion cancelled."
 	local id
 	for id in "${ids[@]}"; do
 		local target
 		target=$(snap_dir "${id}")/${part}
-		if [[ -d ${target} ]]; then
+		# existence par le dépôt : en ssh, le chemin local n'existe pas.
+		if repo_dir_exists "$(repo_rel "${target}")"; then
 			if ((${OPT_DRY_RUN:-0} != 0)); then
 				ui_dry "rm -rf ${target}"
 			else

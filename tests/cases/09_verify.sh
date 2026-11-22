@@ -19,21 +19,21 @@ sandbox_init
 run_capture bsng backup --only full,specific
 assert_eq "0" "${RC}" "backup sans empreintes"
 id=$(latest_id)
-assert_missing "${SNAPS}/${id}/checksums.sha256"
-assert_contains "CHECKSUMS=no" "$(cat "${SNAPS}/${id}/manifest.env")" "manifeste sans empreintes"
+assert_missing "${SYSSNAPS}/${id}/checksums.sha256"
+assert_contains "CHECKSUMS=no" "$(cat "${SYSSNAPS}/${id}/manifest.env")" "manifeste sans empreintes"
 
-run_capture bsng verify
+run_capture bsng verify --part full
 assert_eq "4" "${RC}" "verify sans empreintes => code 4"
 assert_contains "has no checksums" "${OUTPUT}" "le refus nomme la cause"
 assert_contains "--health" "${OUTPUT}" "le refus nomme le mode léger"
 assert_contains "backup --checksums" "${OUTPUT}" "le refus nomme le remède"
 
-run_capture bsng verify --health
+run_capture bsng verify --part full --health
 assert_eq "0" "${RC}" "verify --health : structure + lisibilité"
 assert_contains "readability" "${OUTPUT}" "le rapport dit ce qui a été contrôlé"
 
 # --- --checksums n'est plus accepté par verify ----------------------------
-run_capture bsng verify --checksums
+run_capture bsng verify --part full --checksums
 assert_eq "2" "${RC}" "verify --checksums => usage (2)"
 assert_contains "default behaviour" "${OUTPUT}" "le message explique où est passé le drapeau"
 
@@ -42,21 +42,21 @@ sleep 1
 run_capture bsng backup --only full,specific --checksums
 assert_eq "0" "${RC}" "backup avec empreintes"
 id=$(latest_id)
-assert_exists "${SNAPS}/${id}/checksums.sha256"
-assert_contains "CHECKSUMS=full" "$(cat "${SNAPS}/${id}/manifest.env")" "manifeste dit full"
+assert_exists "${SYSSNAPS}/${id}/checksums.sha256"
+assert_contains "CHECKSUMS=full" "$(cat "${SYSSNAPS}/${id}/manifest.env")" "manifeste dit full"
 
-run_capture bsng verify
+run_capture bsng verify --part full
 assert_eq "0" "${RC}" "verify complet, sans aucun drapeau"
 assert_contains "SHA-256" "${OUTPUT}" "le rapport parle d'empreintes"
 
 # --- --health reste possible sur un snapshot qui a des empreintes ---------
-run_capture bsng verify --health
+run_capture bsng verify --part full --health
 assert_eq "0" "${RC}" "verify --health sur snapshot avec empreintes"
 assert_contains "readability" "${OUTPUT}" "le mode léger s'annonce"
 
 # --- partie annoncée mais absente ----------------------------------------
-rm -rf -- "${SNAPS}/${id}/specific"
-run_capture bsng verify
+rm -rf -- "${DATASNAPS}/${id}/specific"
+run_capture bsng verify --part specific
 assert_eq "10" "${RC}" "partie absente => code 10"
 assert_contains "part announced but missing" "${OUTPUT}" "message structure"
 
@@ -65,20 +65,20 @@ sleep 1
 run_capture bsng backup --only full --checksums
 assert_eq "0" "${RC}" "backup de contrôle"
 id=$(latest_id)
-printf 'corrompu\n' >>"${SNAPS}/${id}/full/etc/motd"
-run_capture bsng verify
+printf 'corrompu\n' >>"${SYSSNAPS}/${id}/full/etc/motd"
+run_capture bsng verify --part full
 assert_eq "10" "${RC}" "contenu corrompu => code 10"
 assert_contains "FAILED" "${OUTPUT}" "fichier en échec nommé"
 
 # --- sortie JSON ----------------------------------------------------------
-run_capture bsng verify --json
+run_capture bsng verify --part full --json
 assert_eq "10" "${RC}" "json en échec"
 assert_contains '"ok":false' "${OUTPUT}" "drapeau ok"
 assert_contains '"failed":1' "${OUTPUT}" "compteur d'échecs"
 assert_contains '"mode":"checksums-full"' "${OUTPUT}" "le mode est dans le JSON"
 
 # --- échantillonnage : --sample borne les empreintes contrôlées -----------
-run_capture bsng verify --sample 1
+run_capture bsng verify --part full --sample 1
 if [[ ${RC} != 0 && ${RC} != 10 ]]; then
 	fail "verify --sample 1 : code inattendu ${RC}"
 fi
@@ -89,9 +89,9 @@ bsng config set CHECKSUMS random >/dev/null
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "backup avec CHECKSUMS=random"
 id=$(latest_id)
-assert_exists "${SNAPS}/${id}/checksums.sha256"
-assert_contains "CHECKSUMS=random" "$(cat "${SNAPS}/${id}/manifest.env")" "manifeste dit random"
-run_capture bsng verify
+assert_exists "${SYSSNAPS}/${id}/checksums.sha256"
+assert_contains "CHECKSUMS=random" "$(cat "${SYSSNAPS}/${id}/manifest.env")" "manifeste dit random"
+run_capture bsng verify --part full
 assert_eq "0" "${RC}" "verify sur un échantillon enregistré"
 # un échantillon n'est pas « presque complet » : le volume couvert et sa part
 # doivent être annoncés

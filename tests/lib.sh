@@ -87,7 +87,11 @@ sandbox_init() {
 	HOST_SAFE=$(uname -n)
 	HOST_SAFE=${HOST_SAFE//[^A-Za-z0-9._-]/_}
 	REPO=${DEST}/${HOST_SAFE}
+	# Deux arbres sous snapshots/ : system (full + meta) et data (specific +
+	# meta). SNAPS en est la racine ; les cas visent l'arbre qu'ils testent.
 	SNAPS=${REPO}/snapshots
+	SYSSNAPS=${SNAPS}/system
+	DATASNAPS=${SNAPS}/data
 }
 
 # Lance backupsystemNG avec la configuration du bac à sable.
@@ -95,8 +99,9 @@ bsng() {
 	"${BSNG_BIN}" --no-color --config "${CONF}" "$@"
 }
 
+# Identifiant du dernier snapshot de l'arbre demandé (system par défaut).
 latest_id() {
-	local target
-	target=$(readlink -f -- "${REPO}/latest") || fail "latest link missing"
+	local fam=${1:-system} target
+	target=$(readlink -f -- "${SNAPS}/${fam}/latest") || fail "latest link missing (${fam} tree)"
 	basename -- "${target}"
 }

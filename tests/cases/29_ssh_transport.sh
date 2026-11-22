@@ -257,12 +257,12 @@ assert_contains "--link-dest=/data/backup/ordi/${HOST_SAFE}/snapshots/" "${argv3
 # --- 6. les messages nomment le chemin du SERVEUR, pas le montage local ----
 # Le montage n'est qu'un accès : le snapshot vit côté serveur, et un message qui
 # affiche le chemin du montage perd son sens le jour où il n'y en a plus.
-mkdir -p -- "${SNAPS}/2020-01-01T00-00-00Z/full"
+mkdir -p -- "${SYSSNAPS}/2020-01-01T00-00-00Z/full"
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "backup avec un snapshot interrompu : ${OUTPUT}"
 line=$(printf '%s\n' "${OUTPUT}" | grep 'incomplete snapshot removed' | head -1) || line=""
 [[ -n ${line} ]] || fail "le nettoyage du snapshot interrompu devrait être annoncé : ${OUTPUT}"
-assert_contains "/data/backup/ordi/${HOST_SAFE}/snapshots/2020-01-01T00-00-00Z" "${line}" \
+assert_contains "/data/backup/ordi/${HOST_SAFE}/snapshots/system/2020-01-01T00-00-00Z" "${line}" \
 	"chemin du snapshot vu du serveur"
 case ${line} in
 *"${DEST}"*) fail "le chemin du montage local ne doit pas apparaître : ${line}" ;;

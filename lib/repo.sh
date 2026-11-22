@@ -80,9 +80,13 @@ repo_list() {
 		}' | sort -k2
 }
 
-# Identifiants des snapshots VALIDES : un dossier n'est un snapshot que si son
-# manifeste a été écrit — un run interrompu laisse un dossier nu, qui ne doit
-# apparaître ni dans « list », ni dans « restore », ni dans la rétention.
+# Identifiants des snapshots VALIDES de l'arbre courant (SNAP_FAMILY) : un
+# dossier n'est un snapshot que si son manifeste a été écrit — un run interrompu
+# laisse un dossier nu, qui ne doit apparaître ni dans « list », ni dans
+# « restore », ni dans la rétention.
+#
+# L'arbre fait partie du chemin relatif (snapshots/system, snapshots/data) :
+# deux snapshots de même identifiant, un par arbre, ne se mélangent jamais.
 #
 # Une seule requête dans les deux modes. En ssh, le filtre rsync descend
 # l'arbre et ne rapporte que les manifestes : un appel, pas un par snapshot.
@@ -90,13 +94,19 @@ repo_list() {
 # le développe, mais rsync n'affiche alors que le nom de base, sans le dossier.)
 repo_list_snapshots() {
 	local base
-	base=$(repo_rel snapshots)
+	base=$(repo_rel "snapshots/${SNAP_FAMILY}")
 	if ! dest_is_remote; then
 		[[ -d ${base} ]] || return 0
 		shopt -s nullglob
 		local f
 		for f in "${base}"/*/manifest.env; do
 			[[ -f ${f} ]] || continue
+			# Le lien `latest` vit DANS l'arbre et mène à un dossier de
+			# snapshot : son manifeste répond « oui » au glob. Un snapshot ne
+			# s'atteint jamais par un lien.
+			if [[ -L ${f%/*} ]]; then
+				continue
+			fi
 			f=${f#"${base}"/}
 			printf '%s\n' "${f%%/*}"
 		done
@@ -107,7 +117,7 @@ repo_list_snapshots() {
 	out=$(rsync --list-only -r --include='*/' --include='manifest.env' --exclude='*' \
 		--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
 		-- "$(dest_target "${base}")/" 2>/dev/null) || rc=$?
-	_repo_rsync_rc "${rc}" "listing of snapshots"
+	_repo_rsync_rc "${rc}" "listing of snapshots/${SNAP_FAMILY}"
 	printf '%s\n' "${out}" |
 		awk '$NF ~ /\/manifest\.env$/ { sub(/\/manifest\.env$/, "", $NF); print $NF }'
 }
@@ -167,6 +177,9 @@ repo_list_files() {
 	# « drwxr-xr-x 4096 2026/11/21 12:00:00 . » puis « -rw-r--r-- 120 … chemin »
 	# Colonnes : perms, taille, date, heure, puis le NOM — qui peut contenir des
 	# espaces, donc on reprend la ligne après la quatrième colonne.
+	# La taille est rendue SANS séparateur de milliers : rsync groupe les nombres
+	# (« 2,081 ») même sous LC_ALL=C, et tout appelant qui additionne ce champ
+	# mourrait sur la virgule (verify le faisait).
 	printf '%s\n' "${out}" | awk '
 		NF >= 5 {
 			name = $5
@@ -177,7 +190,11 @@ repo_list_files() {
 			}
 			if (name == "." || name == "./") next
 			if (substr($1, 1, 1) == "d") printf "-\t%s\n", name
-			else printf "%s\t%s\n", $2, name
+			else {
+				s = $2
+				gsub(/,/, "", s)
+				printf "%s\t%s\n", s, name
+			}
 		}'
 }
 
@@ -308,28 +325,29 @@ repo_cat() {
 	return "${rc}"
 }
 
-# Identifiant du dernier snapshot réussi.
+# Identifiant du dernier snapshot réussi DE L'ARBRE COURANT (SNAP_FAMILY).
 #
-# En local, le pointeur « latest » est un lien symbolique relatif : il se voit
-# des deux côtés (montage et serveur) et reste navigable à la main. En transport
-# ssh, personne ne peut le lire sans monter le dépôt, et le lire coûterait une
-# capacité de plus en sudo.
+# En local, le pointeur « latest » est un lien symbolique relatif à l'arbre :
+# il se voit des deux côtés (montage et serveur) et reste navigable à la main.
+# En transport ssh, personne ne peut le lire sans monter le dépôt, et le lire
+# coûterait une capacité de plus en sudo.
 #
 # La vérité n'est donc pas le lien : « latest » est PAR DÉFINITION le dernier
-# snapshot valide, et snap_latest retombe sur la liste quand le lien manque ou
-# ne mène nulle part. Un lien cassé cesse d'être un piège : il n'est plus qu'un
-# raccourci d'affichage, réparé au prochain run.
+# snapshot valide de l'arbre, et snap_latest retombe sur la liste quand le lien
+# manque ou ne mène nulle part. Un lien cassé cesse d'être un piège : il n'est
+# plus qu'un raccourci d'affichage, réparé au prochain run.
 repo_get_latest() {
+	local link="${DEST_REPO}/snapshots/${SNAP_FAMILY}/latest"
 	if ! dest_is_remote; then
-		[[ -L ${DEST_REPO}/latest ]] || return 1
+		[[ -L ${link} ]] || return 1
 		local target id
 		# « readlink -f » résout aussi un lien MORT et sort 0 : sans vérifier
 		# que la cible existe, on rendrait un identifiant de snapshot disparu,
 		# exactement le bug que « latest = dernier snapshot valide » supprime.
-		target=$(readlink -f -- "${DEST_REPO}/latest") || return 1
+		target=$(readlink -f -- "${link}") || return 1
 		[[ -n ${target} ]] || return 1
 		id=$(basename -- "${target}")
-		repo_dir_exists "snapshots/${id}" || return 1
+		repo_dir_exists "snapshots/${SNAP_FAMILY}/${id}" || return 1
 		printf '%s\n' "${id}"
 		return 0
 	fi
@@ -337,18 +355,20 @@ repo_get_latest() {
 	return 1
 }
 
-# Écrit le raccourci « latest ». Silencieux et sans effet en ssh : il n'y a rien
-# à raccourcir quand personne ne parcourt le dépôt à la main.
+# Écrit le raccourci « latest » de l'arbre courant. Silencieux et sans effet en
+# ssh : il n'y a rien à raccourcir quand personne ne parcourt le dépôt à la main.
 repo_set_latest() {
 	local id=$1
 	dest_is_remote && return 0
-	local tmp="${DEST_REPO}/.latest.$$"
-	# Cible RELATIVE : le dépôt se voit par deux chemins selon la machine
-	# (montage /media/NAS/... sur le poste, /media/diskusb/data/... sur le
-	# serveur). Un lien absolu ne résoudrait que d'un côté et laisserait un
-	# lien mort de l'autre.
-	ln -sfn -- "snapshots/${id}" "${tmp}" &&
-		mv -Tf -- "${tmp}" "${DEST_REPO}/latest"
+	local tree="${DEST_REPO}/snapshots/${SNAP_FAMILY}"
+	mkdir -p -- "${tree}" 2>/dev/null || true
+	local tmp="${tree}/.latest.$$"
+	# Cible RELATIVE à l'arbre (« <id> », pas « snapshots/system/<id> ») : le
+	# dépôt se voit par deux chemins selon la machine (montage /media/NAS/... sur
+	# le poste, /media/diskusb/data/... sur le serveur). Un lien absolu ne
+	# résoudrait que d'un côté et laisserait un lien mort de l'autre.
+	ln -sfn -- "${id}" "${tmp}" &&
+		mv -Tf -- "${tmp}" "${tree}/latest"
 }
 
 # --- verrou du dépôt -------------------------------------------------------

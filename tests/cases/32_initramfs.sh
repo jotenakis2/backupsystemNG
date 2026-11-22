@@ -36,7 +36,7 @@ bsng config set EXCLUDE_FULL "${TS}/exclude-full.txt" >/dev/null
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "backup full : ${OUTPUT}"
 
-snap=${SNAPS}/$(latest_id)
+snap=${SYSSNAPS}/$(latest_id)
 # --- 1. l'initramfs est dans le snapshot ---------------------------------
 assert_exists "${snap}/full/boot/initramfs-linux.img"
 assert_exists "${snap}/full/boot/initramfs-linux-fallback.img"

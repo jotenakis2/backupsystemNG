@@ -18,7 +18,7 @@ sandbox_init
 run_capture bsng backup --only full,specific
 assert_eq "0" "${RC}" "sauvegarde de départ"
 id=$(latest_id)
-FSTAB="${SNAPS}/${id}/full/etc/fstab"
+FSTAB="${SYSSNAPS}/${id}/full/etc/fstab"
 
 # Un fstab réaliste : racine, /boot, ESP, swap, réseau, tmpfs.
 cat >"${FSTAB}" <<'EOF'

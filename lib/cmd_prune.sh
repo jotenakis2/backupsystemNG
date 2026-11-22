@@ -3,6 +3,11 @@
 #
 # prune : applique la politique de rétention. Les snapshots à supprimer sont
 # calculés d'abord, affichés, confirmés, puis supprimés un par un.
+#
+# La rétention est PAR ARBRE (SNAP_FAMILY) : une passe dans system, une passe
+# dans data, chacune avec sa liste, ses victimes et son lien `latest`. Un
+# snapshot du système ne peut donc pas être supprimé parce qu'un snapshot de
+# données a pris sa place dans le plan.
 
 _safe_rm_tree() {
 	local path=$1 root=$2
@@ -28,15 +33,26 @@ _safe_rm_tree() {
 # Journaux du dépôt dont le snapshot n'existe plus : un fichier par run, jamais
 # purgé jusqu'ici. Sans cela ils s'accumulent indéfiniment sur le disque de
 # sauvegarde, à côté des snapshots.
+#
+# Un journal n'est orphelin que si AUCUN arbre ne porte son identifiant : la
+# même exécution écrit un snapshot dans system et un dans data.
 _prune_orphan_logs() {
-	local f base id n=0
+	local f base id n=0 fam alive
 	for f in "${LOG_DIR}"/*.log; do
 		[[ -f ${f} ]] || continue
 		base=$(basename -- "${f}")
 		id=${base%.rsync.log}
 		id=${id%.log}
 		is_snap_id "${id}" || continue
-		[[ -d $(snap_dir "${id}") ]] && continue
+		alive=0
+		for fam in "${SNAP_FAMILIES[@]}"; do
+			# existence par le dépôt, pas par un chemin local (transport ssh).
+			if repo_dir_exists "snapshots/${fam}/${id}"; then
+				alive=1
+				break
+			fi
+		done
+		((alive == 0)) || continue
 		if ((${OPT_DRY_RUN:-0} != 0)); then
 			ui_dry "deleting orphan log ${base}"
 			continue
@@ -51,17 +67,18 @@ _prune_orphan_logs() {
 	return 0
 }
 
-# Répare un lien `latest` cassé. Appelé par prune dans deux cas : après une
-# suppression, et même quand il n'y a rien à élaguer — un lien mort ne se
-# répare pas tout seul, et `restore --snapshot latest` échouerait jusqu'au
-# prochain backup.
+# Répare le lien `latest` de l'arbre courant (SNAP_FAMILY) s'il est cassé.
+# Appelé par prune dans deux cas : après une suppression, et même quand il n'y a
+# rien à élaguer — un lien mort ne se répare pas tout seul, et
+# `restore --snapshot latest` échouerait jusqu'au prochain backup.
 _prune_repair_latest() {
 	# En transport ssh, le pointeur local n'existe pas (personne ne peut le lire
 	# sans montage) et « latest » est dérivé de la liste : rien à réparer, et
 	# surtout rien à aller lire sur le montage.
 	dest_is_remote && return 0
-	local latest_target=""
-	latest_target=$(readlink -f -- "${DEST_REPO}/latest" 2>/dev/null) || latest_target=""
+	local tree latest_target=""
+	tree=$(snap_tree_root)
+	latest_target=$(readlink -f -- "${tree}/latest" 2>/dev/null) || latest_target=""
 	[[ -n ${latest_target} && ! -d ${latest_target} ]] || return 0
 	# snap_latest() rendrait ici l'id DISPARU (readlink -f résout le lien
 	# mort) : on ne répare pas en repointant vers la même cible. STARTED_UTC
@@ -79,11 +96,102 @@ _prune_repair_latest() {
 	done < <(snap_list)
 	if [[ -n ${newest} ]]; then
 		snap_set_latest "${newest}"
-		log_info "latest link repointed to ${newest}"
+		log_info "latest link repointed to ${newest} (${SNAP_FAMILY} tree)"
 	else
-		rm -f -- "${DEST_REPO}/latest"
+		rm -f -- "${tree}/latest"
 	fi
 	return 0
+}
+
+# Une passe d'élagage, dans l'arbre déjà posé par l'appelant (SNAP_FAMILY).
+# $1..$4 = keep_last keep_daily keep_weekly keep_monthly.
+_prune_one_tree() {
+	local -i keep_last=$1 keep_daily=$2 keep_weekly=$3 keep_monthly=$4
+
+	# Une seule liste, et elle est ordonnée sur l'instant UTC : les deux calculs
+	# partent du même état, donc aucun snapshot ne peut changer de camp entre eux.
+	local listfile
+	listfile=$(mktemp "${BSNG_RUN_DIR:-/tmp}/prune.XXXXXX") || \
+		die "${EX_PREFLIGHT}" "cannot create a temporary file for the snapshot list"
+	snap_order_newest_first >"${listfile}"
+
+	local -a keep=() doomed=() all=()
+	mapfile -t keep < <(snap_keep_set "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}" "${listfile}")
+	mapfile -t doomed < <(snap_prune_plan "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}" "${listfile}")
+	mapfile -t all <"${listfile}"
+	rm -f -- "${listfile}"
+
+	if ((${#all[@]} == 0)); then
+		ui_ok "nothing to prune in the ${SNAP_FAMILY} tree (no snapshot)"
+		return "${EX_OK}"
+	fi
+	if ((${#keep[@]} == 0)); then
+		die "${EX_PREFLIGHT}" "prune refused in the ${SNAP_FAMILY} tree: no healthy snapshot would be kept."
+	fi
+
+	local -i kept_warnings=0 kept_ok=0
+	local id st
+	for id in "${keep[@]}"; do
+		st=$(snap_manifest_get "${id}" STATUS) || st=""
+		if [[ ${st} == "success_warnings" ]]; then
+			kept_warnings=$((kept_warnings + 1))
+		elif [[ ${st} == "success" ]]; then
+			kept_ok=$((kept_ok + 1))
+		fi
+	done
+	if ((kept_ok + kept_warnings == 0)); then
+		die "${EX_PREFLIGHT}" "prune refused in the ${SNAP_FAMILY} tree: no healthy snapshot would be kept."
+	fi
+
+	if ((${#doomed[@]} == 0)); then
+		# un « a && b » qui échoue en (a) rendrait 1 et déclencherait le piège ERR
+		if ((${OPT_DRY_RUN:-0} == 0)); then
+			_prune_repair_latest
+		fi
+		ui_ok "nothing to prune in the ${SNAP_FAMILY} tree (policy ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
+		return "${EX_OK}"
+	fi
+
+	ui_info "${SNAP_FAMILY} tree — policy: last ${keep_last}, daily ${keep_daily}, weekly ${keep_weekly}, monthly ${keep_monthly}"
+	if ((kept_ok == 0 && kept_warnings > 0)); then
+		log_warn "the retention plan only keeps success_warnings snapshots."
+	fi
+	for id in "${doomed[@]}"; do
+		is_snap_id "${id}" || die "${EX_FAIL}" "invalid snapshot id: ${id}"
+		ui_say "  to delete: ${id}"
+	done
+
+	if ! ui_confirm "Delete $(plural "${#doomed[@]}" snapshot) from $(snap_tree_root)?"; then
+		die "${EX_CANCELLED}" "prune cancelled."
+	fi
+
+	local -i freed=0 size=0
+	for id in "${doomed[@]}"; do
+		size=$(snap_size_bytes "${id}") || size=0
+		freed=$((freed + size))
+		log_info "deleting snapshot ${id} (${SNAP_FAMILY} tree)"
+		if ((${OPT_DRY_RUN:-0} != 0)); then
+			ui_dry "delete ${id}"
+			continue
+		fi
+		# une suppression qui échoue ne doit pas tuer l'élagage en cours :
+		# le code d'erreur est rendu par la commande, pas par le piège ERR
+		local rrc=0
+		_safe_rm_tree "$(snap_dir "${id}")" "${SNAP_ROOT}" || rrc=$?
+		((rrc == 0)) || log_warn "incomplete deletion: ${id} (code ${rrc})"
+	done
+
+	# hors simulation : une réparation est une écriture
+	if ((${OPT_DRY_RUN:-0} == 0)); then
+		_prune_repair_latest
+	fi
+
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		log_ok "dry run (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot) would be deleted ($(fmt_bytes "${freed}"))"
+		return "${EX_OK}"
+	fi
+	log_ok "prune finished (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") reclaimed"
+	return "${EX_OK}"
 }
 
 cmd_prune() {
@@ -94,7 +202,7 @@ cmd_prune() {
 	# se terminer. Même verrou que backup, même code de sortie en cas de conflit.
 	require_root
 	dest_lock
-	trap 'dest_unlock' EXIT INT TERM
+	trap 'dest_unlock' EXIT
 
 	local last_raw=${OPT_KEEP_LAST:-${CFG[KEEP_LAST]}}
 	local daily_raw=${OPT_KEEP_DAILY:-${CFG[KEEP_DAILY]}}
@@ -114,96 +222,22 @@ cmd_prune() {
 		die "${EX_USAGE}" "empty retention policy: at least one --keep-* must be greater than zero."
 	fi
 
-	# Une seule liste, et elle est ordonnée sur l'instant UTC : les deux calculs
-	# partent du même état, donc aucun snapshot ne peut changer de camp entre eux.
-	local listfile
-	listfile=$(mktemp "${BSNG_RUN_DIR:-/tmp}/prune.XXXXXX") || \
-		die "${EX_PREFLIGHT}" "cannot create a temporary file for the snapshot list"
-	snap_order_newest_first >"${listfile}"
-
-	local -a keep=() doomed=() all=()
-	mapfile -t keep < <(snap_keep_set "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}" "${listfile}")
-	mapfile -t doomed < <(snap_prune_plan "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}" "${listfile}")
-	mapfile -t all <"${listfile}"
-	rm -f -- "${listfile}"
-
-	if ((${#all[@]} == 0)); then
-		ui_ok "nothing to prune (no snapshot)"
-		return "${EX_OK}"
-	fi
-	if ((${#keep[@]} == 0)); then
-		die "${EX_PREFLIGHT}" "prune refused: no healthy snapshot would be kept."
-	fi
-
-	local -i kept_warnings=0 kept_ok=0
-	local id
-	for id in "${keep[@]}"; do
-		local st
-		st=$(snap_manifest_get "${id}" STATUS) || st=""
-		if [[ ${st} == "success_warnings" ]]; then
-			kept_warnings=$((kept_warnings + 1))
-		elif [[ ${st} == "success" ]]; then
-			kept_ok=$((kept_ok + 1))
-		fi
+	# Deux passes, une par arbre. Un refus dans l'une arrête tout : continuer à
+	# supprimer ailleurs après un « aucun snapshot sain à garder » serait pire
+	# que s'arrêter.
+	local fam
+	local -i rc=0
+	for fam in "${SNAP_FAMILIES[@]}"; do
+		# Pose explicite : cette passe travaille dans CET arbre (liste,
+		# manifestes, latest, suppression).
+		SNAP_FAMILY=${fam}
+		_prune_one_tree "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}" || rc=$?
+		((rc == 0)) || break
 	done
-	if ((kept_ok + kept_warnings == 0)); then
-		die "${EX_PREFLIGHT}" "prune refused: no healthy snapshot would be kept."
-	fi
 
-	if ((${#doomed[@]} == 0)); then
-		# avant de dire « rien à élaguer », les journaux peuvent déjà être
-		# orphelins (runs échoués, snapshots supprimés à la main) et `latest`
-		# peut désigner un dossier qui n'existe plus
+	# Les journaux sont communs aux deux arbres : une seule passe, à la fin.
+	if ((rc == 0)); then
 		_prune_orphan_logs
-		# un « a && b » qui échoue en (a) rendrait 1 et déclencherait le piège ERR
-		if ((${OPT_DRY_RUN:-0} == 0)); then
-			_prune_repair_latest
-		fi
-		ui_ok "nothing to prune (policy ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
-		return "${EX_OK}"
 	fi
-
-	ui_info "policy: last ${keep_last}, daily ${keep_daily}, weekly ${keep_weekly}, monthly ${keep_monthly}"
-	if ((kept_ok == 0 && kept_warnings > 0)); then
-		log_warn "the retention plan only keeps success_warnings snapshots."
-	fi
-	local id
-	for id in "${doomed[@]}"; do
-		is_snap_id "${id}" || die "${EX_FAIL}" "invalid snapshot id: ${id}"
-		ui_say "  to delete: ${id}"
-	done
-
-	if ! ui_confirm "Delete $(plural "${#doomed[@]}" snapshot) from ${SNAP_ROOT}?"; then
-		die "${EX_CANCELLED}" "prune cancelled."
-	fi
-
-	local -i freed=0 size=0
-	for id in "${doomed[@]}"; do
-		size=$(snap_size_bytes "${id}") || size=0
-		freed=$((freed + size))
-		log_info "deleting snapshot ${id}"
-		if ((${OPT_DRY_RUN:-0} != 0)); then
-			ui_dry "delete ${id}"
-			continue
-		fi
-		# une suppression qui échoue ne doit pas tuer l'élagage en cours :
-		# le code d'erreur est rendu par la commande, pas par le piège ERR
-		local rrc=0
-		_safe_rm_tree "$(snap_dir "${id}")" "${SNAP_ROOT}" || rrc=$?
-		((rrc == 0)) || log_warn "incomplete deletion: ${id} (code ${rrc})"
-	done
-
-	# hors simulation : une réparation est une écriture
-	if ((${OPT_DRY_RUN:-0} == 0)); then
-		_prune_repair_latest
-	fi
-
-	if ((${OPT_DRY_RUN:-0} != 0)); then
-		_prune_orphan_logs
-		log_ok "dry run: $(plural "${#doomed[@]}" snapshot) would be deleted ($(fmt_bytes "${freed}"))"
-		return "${EX_OK}"
-	fi
-	_prune_orphan_logs
-	log_ok "prune finished: $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") reclaimed"
-	return "${EX_OK}"
+	return "${rc}"
 }

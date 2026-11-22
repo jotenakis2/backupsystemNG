@@ -11,6 +11,13 @@ DEST_NO_LOCAL=0
 DEST_META=""
 DEST_REPO=""
 SNAP_ROOT=""
+# Deux arbres de snapshots sous ${SNAP_ROOT} : « system » (full + meta) et
+# « data » (specific + meta). SNAP_FAMILY dit dans lequel l'appel courant
+# travaille ; toute commande le pose explicitement avant d'utiliser snap_dir,
+# snap_list, snap_exists, snap_manifest_get ou repo_*_latest, car deux
+# snapshots de même identifiant peuvent exister, un par arbre.
+SNAP_FAMILIES=(system data)
+SNAP_FAMILY="system"
 LOG_DIR=""
 HOST_RAW=""
 HOST_SAFE=""
@@ -49,6 +56,8 @@ ctx_load() {
 	HOST_SAFE=$(sanitize_host "${HOST_RAW}")
 	DEST_REPO=${DEST_RAW}/${HOST_SAFE}
 	SNAP_ROOT=${DEST_REPO}/snapshots
+	# Défaut neutre : chaque commande choisit son arbre explicitement ensuite.
+	SNAP_FAMILY=system
 	LOG_DIR=${DEST_META}/logs
 
 	if [[ -n ${CFG[UMASK]:-} ]]; then

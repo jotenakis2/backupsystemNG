@@ -9,14 +9,14 @@ sandbox_init
 
 run_capture bsng backup --only full,specific
 assert_eq "0" "${RC}" "backup de référence"
-assert_exists "${REPO}/latest"
+assert_exists "${SYSSNAPS}/latest"
 
 # --- suppression de la partie spécifique ---------------------------------
 run_capture bsng delete specific --yes
 assert_eq "0" "${RC}" "delete specific"
 id=$(latest_id)
-assert_missing "${SNAPS}/${id}/specific"
-assert_exists "${SNAPS}/${id}/full/etc/motd"
+assert_missing "${DATASNAPS}/${id}/specific"
+assert_exists "${SYSSNAPS}/${id}/full/etc/motd"
 
 # --- suppression des logs -------------------------------------------------
 run_capture bsng delete logs --yes

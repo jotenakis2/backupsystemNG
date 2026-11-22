@@ -151,15 +151,26 @@ Options globales : `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
 │   ├── lock                # verrou flock
 │   └── logs/               # journaux des runs
 └── <hôte>/
-    ├── latest -> snapshots/2026-11-10T03-00-00+0100
     └── snapshots/
-        └── 2026-11-10T03-00-00+0100/
-            ├── full/                 # racine complète
-            ├── specific/home/        # un dossier par source
-            ├── meta/                 # crontabs, paquets, services…
-            ├── logs/
-            └── manifest.env|json
+        ├── system/                   # la machine : / sans les arbres de données
+        │   ├── latest -> 2026-11-10T03-00-00+0100
+        │   └── 2026-11-10T03-00-00+0100/
+        │       ├── full/             # racine complète
+        │       ├── meta/             # crontabs, paquets, services…
+        │       ├── logs/
+        │       └── manifest.env|json
+        └── data/                     # les arbres de données seuls
+            ├── latest -> 2026-11-10T03-00-00+0100
+            └── 2026-11-10T03-00-00+0100/
+                ├── specific/home/    # un dossier par source
+                ├── meta/             # summary.env (compteurs)
+                ├── logs/
+                └── manifest.env|json
 ```
+
+Un run sans `--only` écrit les deux arbres, un snapshot chacun, de même
+identifiant. `--part full|meta` lit l'arbre system, `--part specific` l'arbre
+data ; sans `--part`, un identifiant présent des deux côtés est refusé.
 
 Une sauvegarde est donc consultable et restaurable avec de simples `ls` et
 `rsync -a snapshot/full/ /cible/` ; un fichier ou un dossier se restaure par

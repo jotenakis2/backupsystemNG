@@ -68,7 +68,7 @@ assert_eq "${group}" "$(stat -c %G "${DEST}/.backupsystem")" ".backupsystem : gr
 assert_eq "2750" "$(stat -c %a "${LOG_DIR}")" "répertoire des journaux : 2750 attendu"
 assert_eq "${group}" "$(stat -c %G "${LOG_DIR}")" "répertoire des journaux : groupe attendu"
 
-snap=$(find "${DEST}" -mindepth 3 -maxdepth 3 -type d -path '*/snapshots/*' -printf '%T@ %p/\n' | sort -rn | head -1 | cut -d' ' -f2-)
+snap=$(find "${DEST}" -mindepth 4 -maxdepth 4 -type d -path '*/snapshots/data/*' -printf '%T@ %p/\n' | sort -rn | head -1 | cut -d' ' -f2-)
 assert_eq "2750" "$(stat -c %a "${snap}")" "dossier du snapshot : 2750 attendu (traversée)"
 copy="${snap}logs/backup.log"
 assert_exists "${copy}"

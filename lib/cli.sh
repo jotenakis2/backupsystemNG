@@ -36,7 +36,14 @@ parse_args() {
 	OPT_CONFIG_DIR_SET=0
 	OPT_TAG=""
 	OPT_SNAPSHOT="latest"
+	# 1 quand --snapshot a été DONNÉ : « latest » est aussi la valeur par défaut,
+	# et les commandes qui agissent sur une référence ne peuvent pas confondre
+	# « pas de référence » avec « la dernière ».
+	OPT_SNAPSHOT_SET=0
 	OPT_PART="all"
+	# 1 quand --part a été DONNÉ : c'est lui qui choisit l'arbre (system|data)
+	# en lecture ; la valeur par défaut « all » ne choisit rien.
+	OPT_PART_SET=0
 	OPT_SOURCE=""
 	OPT_TO=""
 	OPT_SHELL=""
@@ -286,20 +293,24 @@ parse_args() {
 			;;
 		--snapshot=*)
 			OPT_SNAPSHOT=${arg#*=}
+			OPT_SNAPSHOT_SET=1
 			shift
 			;;
 		--snapshot)
 			_need_value "${arg}" "$#"
 			OPT_SNAPSHOT=$2
+			OPT_SNAPSHOT_SET=1
 			shift 2
 			;;
 		--part=*)
 			OPT_PART=${arg#*=}
+			OPT_PART_SET=1
 			shift
 			;;
 		--part)
 			_need_value "${arg}" "$#"
 			OPT_PART=$2
+			OPT_PART_SET=1
 			shift 2
 			;;
 		--source=*)
@@ -585,6 +596,9 @@ VERIFICATION
   the light check: it reads structure and readability only.
 
   --snapshot REF       latest (default), exact identifier or unique prefix
+  --part PART          which tree to read: full|meta -> system,
+                       specific -> data (required when the identifier exists
+                       in both trees)
   --health             structure + readability only (no checksums)
   --sample N           with --health: number of files read; with checksums:
                        number of checksums verified (0 = all)
@@ -607,7 +621,10 @@ INITIALISATION
 
 RESTORE
   --snapshot REF       latest (default), exact identifier or unique prefix
-  --part PART          full, specific, meta or all
+  --part PART          full, specific, meta or all. full|meta read the system
+                       tree, specific the data tree; all restores both trees
+                       (one snapshot of each, same identifier). Without --part,
+                       an identifier present in both trees is refused (4).
   --source DIR         exact source for --part specific
   --chroot             after a successful restore, enter the restored tree
                        (a shell inside the system, to repair it)
@@ -638,6 +655,7 @@ SCHEDULING (systemd system units, no cron)
   --unit-dir DIR        unit directory (default /etc/systemd/system)
 
 ARCHIVE / CLOUD
+  --part PART          which tree to archive (full -> system, specific -> data)
   --output DIR         archive output directory
   --archive FILE       archive to send
   --remote REMOTE      rclone destination (e.g. PCloud:backups)

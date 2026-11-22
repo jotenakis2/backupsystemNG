@@ -26,21 +26,22 @@ bsng config set SOURCES "${home_in_root}" >/dev/null
 run_capture bsng backup --only full,specific
 assert_eq "0" "${RC}" "backup full+specific : ${OUTPUT}"
 
-snap="${SNAPS}/$(latest_id)"
+snap="${SYSSNAPS}/$(latest_id)"
+dsnap="${DATASNAPS}/$(latest_id)"
 journal=$(find "${DEST}/.backupsystem/logs" -name '*.rsync.log' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
 # le journal échappe le joker pour rester copiable : --exclude=/home/\*
 assert_contains "--exclude=/home/\*" "$(cat "${journal}")" "exclusion calculée dans l'argv rsync"
 assert_contains "hiding directory home/alice" "$(cat "${journal}")" "le home est réellement écarté"
 assert_contains "FULL_EXCLUDES=specific" "$(cat "${snap}/manifest.env")" "décision inscrite au manifeste"
 assert_eq "0" "$(find "${snap}/full/home" -type f 2>/dev/null | wc -l)" "aucun fichier du home dupliqué dans full"
-assert_exists "${snap}/specific${home_in_root}/alice/notes.txt"
+assert_exists "${dsnap}/specific${home_in_root}/alice/notes.txt"
 
 # --- 2. partie complète seule : exclusion maintenue, et avertissement -------
 # Règle sans exception : `full` ne copie jamais les arbres de SOURCES. Le
 # risque (rien de sauvegardé pour /home) est dit, pas contourné en silence.
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "backup full seul : ${OUTPUT}"
-snap2="${SNAPS}/$(latest_id)"
+snap2="${SYSSNAPS}/$(latest_id)"
 journal2=$(find "${DEST}/.backupsystem/logs" -name '*.rsync.log' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
 assert_contains "--exclude=/home/\\*" "$(cat "${journal2}")" "exclusion maintenue même sans partie spécifique"
 assert_contains "will not be backed up at all" "${OUTPUT}" "avertissement explicite"

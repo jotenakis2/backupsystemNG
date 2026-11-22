@@ -19,6 +19,8 @@ cmd_archive() {
 	need_cmd sha256sum
 
 	local id snap out file
+	# snap_resolve pose SNAP_FAMILY (--part choisit l'arbre) : l'archive est
+	# celle d'UN arbre, et son nom porte la famille.
 	snap_resolve "${OPT_SNAPSHOT}"
 	id=${SNAP_ID}
 	snap=$(snap_dir "${id}")
@@ -35,7 +37,9 @@ cmd_archive() {
 		die "${EX_USAGE}" "the output directory cannot be inside ${SNAP_ROOT}."
 	fi
 
-	file=${out}/${HOST_SAFE}-${id}.tar.zst
+	# Le nom porte l'ARBRE : un même identifiant peut exister dans system et dans
+	# data, et deux archives ne doivent pas s'écraser l'une l'autre.
+	file=${out}/${HOST_SAFE}-${SNAP_FAMILY}-${id}.tar.zst
 	if [[ -e ${file} ]] && ((${OPT_FORCE:-0} == 0)); then
 		die "${EX_PREFLIGHT}" "archive already present: ${file} (use --force)."
 	fi
@@ -48,10 +52,12 @@ cmd_archive() {
 	# tar + zstd sur un snapshot complet : long, donc indiqué.
 	# En ssh le snapshot est rapatrié d'abord : tar a besoin de l'arbre, et le
 	# transport est le seul chemin d'accès. Le temporaire est libéré ensuite.
-	local tar_root=${SNAP_ROOT} stage=""
+	local tar_root
+	tar_root=$(snap_tree_root)
+	local stage=""
 	if dest_is_remote; then
 		stage=$(mktemp -d) || die "${EX_PREFLIGHT}" "temporary directory failed"
-		repo_fetch_tree "snapshots/${id}" "${stage}/${id}" || {
+		repo_fetch_tree "$(snap_rel "${id}")" "${stage}/${id}" || {
 			rm -rf -- "${stage}"
 			die "${EX_BACKUP}" "cannot fetch snapshot ${id}"
 		}
@@ -98,7 +104,7 @@ cmd_push() {
 		local id
 		snap_resolve "${OPT_SNAPSHOT}"
 		id=${SNAP_ID}
-		file=${out}/${HOST_SAFE}-${id}.tar.zst
+		file=${out}/${HOST_SAFE}-${SNAP_FAMILY}-${id}.tar.zst
 	fi
 	if [[ ! -f ${file} ]]; then
 		die "${EX_PREFLIGHT}" "archive missing: ${file} (run 'backupsystem archive')."

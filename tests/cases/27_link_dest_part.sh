@@ -44,9 +44,9 @@ snap_c=$(latest_id)
 if ! grep -F "full reference" <<<"${OUTPUT}" | grep -Fq -- "${snap_a}"; then
 	fail "référence = le dernier snapshot qui contient full"
 fi
-assert_contains "--link-dest=${SNAPS}/${snap_a}/full" "$(cat "$(journal_of "${snap_c}")")" "argv : link-dest vers le bon snapshot"
+assert_contains "--link-dest=${SYSSNAPS}/${snap_a}/full" "$(cat "$(journal_of "${snap_c}")")" "argv : link-dest vers le bon snapshot"
 
 # et la référence a réellement servi : le fichier inchangé est le même inode
-ino_a=$(stat -c %i "${SNAPS}/${snap_a}/full/etc/motd")
-ino_c=$(stat -c %i "${SNAPS}/${snap_c}/full/etc/motd")
+ino_a=$(stat -c %i "${SYSSNAPS}/${snap_a}/full/etc/motd")
+ino_c=$(stat -c %i "${SYSSNAPS}/${snap_c}/full/etc/motd")
 assert_eq "${ino_a}" "${ino_c}" "déduplication effective (même inode)"

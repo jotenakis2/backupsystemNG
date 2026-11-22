@@ -112,17 +112,17 @@ if line_seen "${OUTPUT}"; then
 fi
 
 # --- le transfert s'est bien fait dans les six cas -----------------------
-n=$(find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d | wc -l)
+n=$(find "${DATASNAPS}" -mindepth 1 -maxdepth 1 -type d | wc -l)
 assert_eq "6" "${n}" "six snapshots créés"
-id=$(latest_id)
-assert_exists "${SNAPS}/${id}/specific${HOME_SRC}/alice/notes.txt"
+id=$(latest_id data)
+assert_exists "${DATASNAPS}/${id}/specific${HOME_SRC}/alice/notes.txt"
 
 # --- progression : fichier volatile local, recopié dans le snapshot --------
 run_capture bsng backup --only specific
 assert_eq "0" "${RC}" "backup pour la progression"
-id=$(latest_id)
-assert_exists "${SNAPS}/${id}/logs/progress.txt"
-progress=$(cat "${SNAPS}/${id}/logs/progress.txt")
+id=$(latest_id data)
+assert_exists "${DATASNAPS}/${id}/logs/progress.txt"
+progress=$(cat "${DATASNAPS}/${id}/logs/progress.txt")
 assert_contains "written" "${progress}" "volume écrit consigné"
 assert_contains "finished" "${progress}" "ligne de fin de progression"
 # heure locale avec son décalage, pas un « Z » : on lit ces lignes à l'œil

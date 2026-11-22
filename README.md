@@ -143,15 +143,26 @@ Global options: `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
 │   ├── lock                # flock lock
 │   └── logs/               # run logs
 └── <host>/
-    ├── latest -> snapshots/2026-11-10T03-00-00+0100
     └── snapshots/
-        └── 2026-11-10T03-00-00+0100/
-            ├── full/                 # complete root
-            ├── specific/home/        # one directory per source
-            ├── meta/                 # crontabs, packages, services…
-            ├── logs/
-            └── manifest.env|json
+        ├── system/                   # the machine: / minus the data trees
+        │   ├── latest -> 2026-11-10T03-00-00+0100
+        │   └── 2026-11-10T03-00-00+0100/
+        │       ├── full/             # complete root
+        │       ├── meta/             # crontabs, packages, services…
+        │       ├── logs/
+        │       └── manifest.env|json
+        └── data/                     # the data trees only
+            ├── latest -> 2026-11-10T03-00-00+0100
+            └── 2026-11-10T03-00-00+0100/
+                ├── specific/home/    # one directory per source
+                ├── meta/             # summary.env (counters)
+                ├── logs/
+                └── manifest.env|json
 ```
+
+A run without `--only` writes both trees, one snapshot each, with the same
+identifier. `--part full|meta` reads the system tree, `--part specific` the data
+tree; with no `--part`, an identifier present in both trees is refused.
 
 A backup is therefore readable and restorable with plain `ls` and
 `rsync -a snapshot/full/ /target/`; a single file or directory can be restored

@@ -31,7 +31,7 @@ assert_exists "${SPACED}/.backupsystem/identity.json"
 run_capture bsng backup --only full,specific
 assert_eq "0" "${RC}" "backup vers une destination avec espaces"
 SPACED_REPO="${SPACED}/${HOST_SAFE}"
-assert_exists "$(readlink -f -- "${SPACED_REPO}/latest")/full/etc/motd"
+assert_exists "$(readlink -f -- "${SPACED_REPO}/snapshots/system/latest")/full/etc/motd"
 
 run_capture bsng list snapshots
 assert_eq "0" "${RC}" "list sur destination avec espaces"
@@ -44,8 +44,10 @@ assert_eq "bienvenue" "$(cat "${TS}/restore space/etc/motd")" "contenu restauré
 
 # --- snapshot interrompu : ignoré puis nettoyé ---------------------------
 SNAPS="${SPACED_REPO}/snapshots"
-mkdir -p -- "${SNAPS}/2020-01-01T00-00-00Z/full"
-printf 'dechet\n' >"${SNAPS}/2020-01-01T00-00-00Z/full/reste"
+SYSSNAPS="${SNAPS}/system"
+DATASNAPS="${SNAPS}/data"
+mkdir -p -- "${SYSSNAPS}/2020-01-01T00-00-00Z/full"
+printf 'dechet\n' >"${SYSSNAPS}/2020-01-01T00-00-00Z/full/reste"
 
 run_capture bsng list snapshots
 assert_eq "0" "${RC}" "list"
@@ -55,12 +57,12 @@ fi
 
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "backup après interruption"
-assert_missing "${SNAPS}/2020-01-01T00-00-00Z"
+assert_missing "${SYSSNAPS}/2020-01-01T00-00-00Z"
 
 # --- échantillonnage ------------------------------------------------------
 run_capture bsng verify --health --sample abc
 assert_eq "2" "${RC}" "sample non numérique => usage"
-run_capture bsng verify --health --sample 0
+run_capture bsng verify --part full --health --sample 0
 assert_eq "0" "${RC}" "sample 0 = tout"
 
 # --- doctor sur une destination absente : code 4 -------------------------

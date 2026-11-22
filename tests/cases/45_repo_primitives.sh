@@ -72,29 +72,29 @@ dans_le_depot() {
 }
 
 export DEPOT=${TS}/depot
-mkdir -p -- "${DEPOT}/hote/snapshots/2026-01-01T00-00-00+0100" \
-	"${DEPOT}/hote/snapshots/2026-01-02T00-00-00+0100" \
-	"${DEPOT}/hote/snapshots/incomplet"
-printf 'id=1\n' >"${DEPOT}/hote/snapshots/2026-01-01T00-00-00+0100/manifest.env"
-printf 'id=2\n' >"${DEPOT}/hote/snapshots/2026-01-02T00-00-00+0100/manifest.env"
+mkdir -p -- "${DEPOT}/hote/snapshots/system/2026-01-01T00-00-00+0100" \
+	"${DEPOT}/hote/snapshots/system/2026-01-02T00-00-00+0100" \
+	"${DEPOT}/hote/snapshots/system/incomplet"
+printf 'id=1\n' >"${DEPOT}/hote/snapshots/system/2026-01-01T00-00-00+0100/manifest.env"
+printf 'id=2\n' >"${DEPOT}/hote/snapshots/system/2026-01-02T00-00-00+0100/manifest.env"
 printf 'pay\n' >"${TS}/payload"
 
 for mode in local ssh; do
-	rm -f -- "${DEPOT}/hote/latest" # le mode précédent a pu en laisser un
+	rm -f -- "${DEPOT}/hote/snapshots/system/latest" # le mode précédent a pu en laisser un
 	# --- listing : seuls les snapshots avec manifeste ---------------------
 	out=$(dans_le_depot "${mode}" 'repo_list_snapshots | tr "\n" " "')
 	assert_eq "2026-01-01T00-00-00+0100 2026-01-02T00-00-00+0100 " "${out}" \
 		"${mode} : seuls les snapshots complets sont listés"
 
 	# --- existence --------------------------------------------------------
-	dans_le_depot "${mode}" 'repo_dir_exists snapshots/2026-01-01T00-00-00+0100' ||
+	dans_le_depot "${mode}" 'repo_dir_exists snapshots/system/2026-01-01T00-00-00+0100' ||
 		fail "${mode} : un dossier de snapshot doit exister"
-	if dans_le_depot "${mode}" 'repo_dir_exists snapshots/inexistant'; then
+	if dans_le_depot "${mode}" 'repo_dir_exists snapshots/system/inexistant'; then
 		fail "${mode} : un dossier absent ne doit pas exister"
 	fi
 
 	# --- dépôt / récupération d'un petit fichier --------------------------
-	out=$(dans_le_depot "${mode}" 'repo_cat snapshots/2026-01-02T00-00-00+0100/manifest.env')
+	out=$(dans_le_depot "${mode}" 'repo_cat snapshots/system/2026-01-02T00-00-00+0100/manifest.env')
 	assert_eq "id=2" "${out}" "${mode} : lecture d'un manifeste"
 
 	# --- écriture ---------------------------------------------------------
@@ -108,7 +108,7 @@ for mode in local ssh; do
 	assert_eq "$(printf 'f\tfichier')" "${out}" "${mode} : listing typé d'un dossier"
 
 	# --- lecture d'un fichier absent : échec, pas silence ----------------
-	if dans_le_depot "${mode}" 'repo_cat snapshots/inexistant/manifest.env'; then
+	if dans_le_depot "${mode}" 'repo_cat snapshots/system/inexistant/manifest.env'; then
 		fail "${mode} : repo_cat doit échouer sur un fichier absent"
 	fi
 
@@ -118,7 +118,7 @@ for mode in local ssh; do
 	if [[ ${mode} == local ]]; then
 		assert_eq "2026-01-02T00-00-00+0100" "$(dans_le_depot local 'repo_get_latest')" \
 			"local : latest se lit"
-	elif [[ -L ${DEPOT}/hote/latest ]]; then
+	elif [[ -L ${DEPOT}/hote/snapshots/system/latest ]]; then
 		fail "ssh : latest ne doit pas créer de lien (personne ne peut le lire sans montage)"
 	fi
 	done
@@ -127,7 +127,7 @@ for mode in local ssh; do
 # « readlink -f » résout aussi un lien mort et sort 0 : sans vérification de la
 # cible, on rendrait l'identifiant d'un snapshot disparu.
 ln -sfn -- "snapshots/2026-01-01T00-00-00+0100" "${DEPOT}/hote/latest"
-rm -rf -- "${DEPOT}/hote/snapshots/2026-01-01T00-00-00+0100"
+rm -rf -- "${DEPOT}/hote/snapshots/system/2026-01-01T00-00-00+0100"
 if dans_le_depot local 'repo_get_latest'; then
 	fail "local : un lien mort ne doit pas désigner un snapshot"
 fi

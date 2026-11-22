@@ -24,7 +24,7 @@ bsng config set SOURCES "${TS}/inexistant" >/dev/null
 run_capture bsng backup --only specific
 assert_eq "4" "${RC}" "source absente => code 4"
 assert_contains "source directory missing" "${OUTPUT}" "message source absente"
-assert_exists "${SNAPS}/${ref_id}/full/etc/motd"
+assert_exists "${SYSSNAPS}/${ref_id}/full/etc/motd"
 assert_eq "${ref_id}" "$(latest_id)" "latest ne doit pas bouger"
 bsng config set SOURCES "${HOME_SRC}" >/dev/null
 

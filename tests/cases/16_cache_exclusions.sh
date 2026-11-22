@@ -64,8 +64,8 @@ printf 'donnees\n' >"${HOME_SRC}/alice/.local/share/containers/storage/volumes/s
 run_capture bsng backup --only full,specific
 assert_eq "0" "${RC}" "backup avec caches"
 id=$(latest_id)
-FULL="${SNAPS}/${id}/full"
-SPEC="${SNAPS}/${id}/specific${HOME_SRC}"
+FULL="${SYSSNAPS}/${id}/full"
+SPEC="${DATASNAPS}/${id}/specific${HOME_SRC}"
 
 # --- les caches ne sont pas sauvegardés -----------------------------------
 assert_missing "${FULL}/var/cache/pkg/a"
@@ -103,11 +103,11 @@ assert_exists "${SPEC}/alice/.rustup/toolchains/1.99/bin/rustc"
 assert_exists "${SPEC}/alice/.local/share/mise/installs/node/24/bin/node"
 
 # --- le relevé des exclusions est écrit dans le snapshot ------------------
-assert_exists "${SNAPS}/${id}/logs/exclusions.txt"
-excl=$(cat "${SNAPS}/${id}/logs/exclusions.txt")
+assert_exists "${SYSSNAPS}/${id}/logs/exclusions.txt"
+excl=$(cat "${SYSSNAPS}/${id}/logs/exclusions.txt")
 assert_contains "alice/app/GPUCache" "${excl}" "répertoire exclu listé"
 assert_contains "specific part" "${excl}" "section de la partie spécifique"
-assert_contains "exclusions (specific part)" "$(cat "${SNAPS}/${id}/logs/backup.log")" "résumé chiffré dans le journal"
+assert_contains "exclusions (specific part)" "$(cat "${SYSSNAPS}/${id}/logs/backup.log")" "résumé chiffré dans le journal"
 
 # --- sans EXCLUDE_SIZES, rien n'est mesuré : ni volume ni « non mesurées » --
 # « 0 B, 7 entrées non mesurées » laissait croire à une mesure ; par défaut la
@@ -140,10 +140,10 @@ bsng config set EXCLUDE_BUILD_DIRS false >/dev/null
 run_capture bsng backup --only full,specific
 assert_eq "0" "${RC}" "backup avec EXCLUDE_BUILD_DIRS=false"
 id2=$(latest_id)
-assert_exists "${SNAPS}/${id2}/specific${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
+assert_exists "${DATASNAPS}/${id2}/specific${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
 # les listes d'exclusion restent maîtresses
-assert_missing "${SNAPS}/${id2}/specific${HOME_SRC}/alice/app/GPUCache/f"
-assert_missing "${SNAPS}/${id2}/specific${HOME_SRC}/alice/.local/share/containers/storage/overlay/abc/diff/f"
+assert_missing "${DATASNAPS}/${id2}/specific${HOME_SRC}/alice/app/GPUCache/f"
+assert_missing "${DATASNAPS}/${id2}/specific${HOME_SRC}/alice/.local/share/containers/storage/overlay/abc/diff/f"
 
 # une valeur douteuse ne doit pas « éteindre » le réglage en silence
 conf_put EXCLUDE_BUILD_DIRS "peut-etre"
@@ -154,15 +154,15 @@ bsng config set EXCLUDE_BUILD_DIRS true >/dev/null
 run_capture bsng backup --only full,specific
 assert_eq "0" "${RC}" "backup avec EXCLUDE_BUILD_DIRS=true"
 id3=$(latest_id)
-assert_missing "${SNAPS}/${id3}/specific${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
-assert_exists "${SNAPS}/${id3}/specific${HOME_SRC}/alice/Documents/target/budget.txt"
+assert_missing "${DATASNAPS}/${id3}/specific${HOME_SRC}/alice/code/app/target/debug/deps/app.o"
+assert_exists "${DATASNAPS}/${id3}/specific${HOME_SRC}/alice/Documents/target/budget.txt"
 
 # --- LOG_EXCLUSIONS=false : plus de relevé des exclusions -----------------
 bsng config set LOG_EXCLUSIONS false >/dev/null
 run_capture bsng backup --only full,specific
 assert_eq "0" "${RC}" "backup avec LOG_EXCLUSIONS=false"
 id4=$(latest_id)
-assert_missing "${SNAPS}/${id4}/logs/exclusions.txt"
+assert_missing "${SYSSNAPS}/${id4}/logs/exclusions.txt"
 bsng config set LOG_EXCLUSIONS true >/dev/null
 
 printf 'exclusions de caches : ok\n'

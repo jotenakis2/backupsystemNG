@@ -2,17 +2,116 @@
 # shellcheck shell=bash
 #
 # Snapshots : nommage, résolution, liste, manifeste, plan de rétention.
-# Un snapshot est un dossier autonome :
-#   snapshots/<id>/{full,specific/<source>,meta,logs}/ + manifest.env
-# Le lien 'latest' pointe vers le dernier snapshot réussi.
+#
+# Deux ARBRES, un par famille :
+#   snapshots/system/<id>/{full,meta,logs}/   + manifest.env
+#   snapshots/data/<id>/{specific/<chemin>,meta,logs}/ + manifest.env
+# Le lien 'latest' est propre à chaque arbre : snapshots/system/latest,
+# snapshots/data/latest.
+#
+# SNAP_FAMILY (system|data) dit dans quel arbre les primitives ci-dessous
+# travaillent. Elle est posée EXPLICITEMENT par la commande qui l'utilise (et
+# restaurée par toute fonction qui change d'arbre) : sans cela, un même
+# identifiant présent des deux côtés ferait lire le manifeste de l'autre arbre.
+
+# Racine de l'arbre courant (vue locale).
+snap_tree_root() {
+	printf '%s/%s\n' "${SNAP_ROOT}" "${SNAP_FAMILY}"
+}
+
+# Chemin RELATIF au dépôt de l'arbre courant — la forme qu'attendent les
+# primitives repo_* (jamais un chemin local : en ssh, il n'existe pas).
+snap_tree_rel() {
+	printf 'snapshots/%s\n' "${SNAP_FAMILY}"
+}
+
+# Chemin relatif au dépôt d'un snapshot de l'arbre courant.
+snap_rel() {
+	printf 'snapshots/%s/%s\n' "${SNAP_FAMILY}" "$1"
+}
 
 snap_dir() {
-	local id=$1
-	printf '%s/%s\n' "${SNAP_ROOT}" "${id}"
+	printf '%s/%s/%s\n' "${SNAP_ROOT}" "${SNAP_FAMILY}" "$1"
 }
 
 snap_exists() {
-	repo_dir_exists "snapshots/$1"
+	repo_dir_exists "$(snap_rel "$1")"
+}
+
+# snap_family_for_part PART — fixe SNAP_FAMILY d'après la partie demandée :
+# full|meta décrivent la machine (system), specific décrit les données (data).
+# Rend 1 quand la partie ne choisit pas d'arbre (vide ou « all »).
+snap_family_for_part() {
+	local part=${1:-}
+	case ${part} in
+	full | meta) SNAP_FAMILY=system ;;
+	specific) SNAP_FAMILY=data ;;
+	'' | all) return 1 ;;
+	*) die "${EX_USAGE}" "unknown part: ${part} (expected: full, specific, meta, all)" ;;
+	esac
+	return 0
+}
+
+# snap_ref_has REF — la référence existe-t-elle dans l'arbre courant ?
+# « latest » et la référence vide désignent le dernier snapshot de l'arbre.
+snap_ref_has() {
+	local ref=${1:-latest} id
+	if [[ -z ${ref} || ${ref} == latest ]]; then
+		snap_latest >/dev/null 2>&1
+		return
+	fi
+	# une référence contenant un séparateur n'est pas un identifiant : on ne
+	# cherche pas à la faire correspondre par préfixe.
+	[[ ${ref} != */* && ${ref} != "." && ${ref} != ".." ]] || return 1
+	snap_exists "${ref}" && return 0
+	while IFS= read -r id; do
+		[[ ${id} == "${ref}"* ]] && return 0
+	done < <(snap_list)
+	return 1
+}
+
+# snap_pick_family REF [PART] — choisit l'arbre d'une LECTURE, résultat dans
+# SNAP_FAMILY. Rend 1 si la référence n'existe dans aucun arbre (l'appelant
+# rend alors le message « not found » de l'arbre où il a cherché).
+#
+# Règle : --part choisit l'arbre (full|meta -> system, specific -> data). Sans
+# --part, une référence présente dans les DEUX arbres est refusée : deux
+# snapshots différents portent le même identifiant, et deviner reviendrait à
+# lire l'un en croyant lire l'autre.
+snap_pick_family() {
+	local ref=${1:-latest} part=${2:-} allow_both=${3:-0}
+	# « --part all » n'est pas un arbre : la restauration le traduit en « les
+	# deux ». On résout alors l'identifiant dans l'un ou l'autre (c'est le même)
+	# et l'appelant parcourt les deux arbres.
+	if [[ ${part} == "all" ]] && ((allow_both != 0)); then
+		SNAP_FAMILY=system
+		if ! snap_ref_has "${ref}"; then
+			SNAP_FAMILY=data
+			snap_ref_has "${ref}" || SNAP_FAMILY=system
+		fi
+		return 0
+	fi
+	if snap_family_for_part "${part}"; then
+		return 0
+	fi
+	local -i in_system=0 in_data=0
+	SNAP_FAMILY=system
+	snap_ref_has "${ref}" && in_system=1
+	SNAP_FAMILY=data
+	snap_ref_has "${ref}" && in_data=1
+	if ((in_system != 0 && in_data != 0)); then
+		die "${EX_PREFLIGHT}" "snapshot ${ref} exists in both trees (system and data): add --part full to read the system tree, or --part specific to read the data tree."
+	fi
+	if ((in_system != 0)); then
+		SNAP_FAMILY=system
+		return 0
+	fi
+	if ((in_data != 0)); then
+		SNAP_FAMILY=data
+		return 0
+	fi
+	SNAP_FAMILY=system
+	return 1
 }
 
 # Nouvel identifiant. Le tag optionnel est assaini pour rester portable.
@@ -53,14 +152,14 @@ snap_clean_incomplete() {
 		[[ -n ${name} ]] && is_complete["${name}"]=1
 	done <<<"${complete}"
 
-	while IFS=$'\t' read -r type name; do
+	while IFS=$'	' read -r type name; do
 		[[ ${type} == d ]] || continue
 		[[ -n ${is_complete[${name}]:-} ]] && continue
 		# La suppression d'un snapshot complet dure : sans indicateur, le
 		# terminal paraît figé. Dire après, pas avant : le message décrit ce
 		# qui a eu lieu.
 		local rc=0
-		ui_run_with_spinner "deleting incomplete snapshot ${name}" \
+		ui_run_with_spinner "deleting incomplete snapshot ${SNAP_FAMILY}/${name}" \
 			dest_rm_tree "$(snap_dir "${name}")" || rc=$?
 		if ((rc != 0)); then
 			# un snapshot sans manifeste est ignoré par list/prune : ne pas
@@ -72,7 +171,7 @@ snap_clean_incomplete() {
 			# montage local n'est qu'un accès (vocation à disparaître).
 			log_warn_row "incomplete snapshot removed" "$(dest_path "$(snap_dir "${name}")")"
 		fi
-	done < <(repo_list snapshots)
+	done < <(repo_list "snapshots/${SNAP_FAMILY}")
 	return 0
 }
 
@@ -99,8 +198,8 @@ snap_check_schema() {
 	return 0
 }
 
-# snap_order_newest_first — identifiants du plus récent au plus ancien, sur
-# l'instant UTC du manifeste.
+# snap_order_newest_first — identifiants de l'arbre courant (SNAP_FAMILY), du
+# plus récent au plus ancien, sur l'instant UTC du manifeste.
 #
 # Le tri lexicographique des identifiants dépend de l'offset local qu'ils
 # portent : au retour à l'heure d'hiver, « 02-30-00+0200 » précède
@@ -121,6 +220,9 @@ snap_order_newest_first() {
 	printf '%s\n' "${pairs[@]}" | sort -r -k1,1 | cut -f2-
 }
 
+# Dernier snapshot valide de l'arbre courant : le lien s'il mène quelque part,
+# sinon le premier de l'ordre UTC (voir snap_order_newest_first : l'identifiant
+# seul n'est pas chronologique au changement d'heure).
 snap_latest() {
 	local v
 	if v=$(repo_get_latest); then
@@ -136,29 +238,42 @@ snap_latest() {
 	printf '%s\n' "${last}"
 }
 
-# Résout 'latest', un id exact ou un préfixe unique.
-# Résultat dans SNAP_ID. Appeler directement (jamais en substitution de
-# commande) : un échec doit terminer le processus, pas un sous-shell.
+# Résout 'latest', un id exact ou un préfixe unique, DANS L'ARBRE CHOISI PAR
+# --part (voir snap_pick_family). Résultat dans SNAP_ID.
+# Appeler directement (jamais en substitution de commande) : un échec doit
+# terminer le processus, pas un sous-shell.
 SNAP_ID=""
-snap_resolve() {
-	local ref=${1:-latest}
-	if [[ ${ref} == "latest" ]]; then
-		local id
-		id=$(snap_latest) || die "${EX_PREFLIGHT}" "no 'latest' snapshot in ${DEST_REPO}."
-		SNAP_ID=${id}
-		snap_check_schema "$(snap_dir "${id}")"
-		return 0
+_snap_resolve_core() {
+	local ref=${1:-latest} allow_both=${2:-0}
+	local part=""
+	# --part n'a de sens que s'il a été DONNÉ : la valeur par défaut (« all »)
+	# ne choisit pas d'arbre, c'est la référence qui décide.
+	if ((${OPT_PART_SET:-0} != 0)); then
+		part=${OPT_PART:-}
 	fi
-	# « --snapshot ../../.. » désignait n'importe quel dossier existant. La
-	# forme complète n'est PAS exigée : un préfixe reste résolu plus bas, et une
-	# référence vide vaut « latest » (défaut ci-dessus). On refuse seulement ce
-	# qui sort du dépôt : un séparateur, « . » ou « .. ».
-	if [[ ${ref} == "." || ${ref} == ".." || ${ref} == */* ]]; then
-		die "${EX_USAGE}" "invalid snapshot reference: ${ref}"
+
+	if [[ ${ref} != "latest" && ${ref} != "" ]]; then
+		# « --snapshot ../../.. » désignait n'importe quel dossier existant. La
+		# forme complète n'est PAS exigée : un préfixe reste résolu plus bas, et
+		# une référence vide vaut « latest ». On refuse seulement ce qui sort du
+		# dépôt : un séparateur, « . » ou « .. ».
+		if [[ ${ref} == "." || ${ref} == ".." || ${ref} == */* ]]; then
+			die "${EX_USAGE}" "invalid snapshot reference: ${ref}"
+		fi
+	fi
+
+	# Choisit SNAP_FAMILY : la partie demandée, sinon l'arbre où la référence
+	# existe seule (refus 4 si elle existe des deux côtés).
+	snap_pick_family "${ref}" "${part}" "${allow_both}" || true
+
+	if [[ -z ${ref} || ${ref} == "latest" ]]; then
+		local id
+		id=$(snap_latest) || die "${EX_PREFLIGHT}" "no 'latest' snapshot in the ${SNAP_FAMILY} tree of ${DEST_REPO}."
+		SNAP_ID=${id}
+		return 0
 	fi
 	if snap_exists "${ref}"; then
 		SNAP_ID=${ref}
-		snap_check_schema "$(snap_dir "${ref}")"
 		return 0
 	fi
 	local -a matches=()
@@ -167,14 +282,40 @@ snap_resolve() {
 		[[ ${id} == "${ref}"* ]] && matches+=("${id}")
 	done < <(snap_list)
 	case ${#matches[@]} in
-	0) die "${EX_PREFLIGHT}" "snapshot not found: ${ref}" ;;
-	1)
-		SNAP_ID=${matches[0]}
-		snap_check_schema "$(snap_dir "${SNAP_ID}")"
+	0)
+		# Dire où l'on a cherché, et si l'autre arbre le possède : sans cela, un
+		# « not found » pour un snapshot qui existe (dans l'autre famille) est
+		# un piège.
+		local other="" fam=${SNAP_FAMILY}
+		local -i here=0
+		SNAP_FAMILY=system
+		snap_ref_has "${ref}" && here=1
+		SNAP_FAMILY=data
+		snap_ref_has "${ref}" && here=2
+		SNAP_FAMILY=${fam}
+		case ${here} in
+		1) [[ ${fam} == system ]] || other=" (it exists in the system tree: use --part full)" ;;
+		2) [[ ${fam} == data ]] || other=" (it exists in the data tree: use --part specific)" ;;
+		esac
+		die "${EX_PREFLIGHT}" "snapshot not found: ${ref} (${fam} tree)${other}"
 		;;
-	*) die "${EX_USAGE}" "ambiguous prefix '${ref}': ${matches[*]}" ;;
+	1) SNAP_ID=${matches[0]} ;;
+	*) die "${EX_USAGE}" "ambiguous prefix '${ref}' in the ${SNAP_FAMILY} tree: ${matches[*]}" ;;
 	esac
 	return 0
+}
+
+# Résolution normale : un snapshot d'une autre génération est refusé (il ne
+# serait pas lu correctement).
+snap_resolve() {
+	_snap_resolve_core "${1:-latest}" "${2:-0}"
+	snap_check_schema "$(snap_dir "${SNAP_ID}")"
+}
+
+# Résolution SANS contrôle de schéma : supprimer doit rester possible sur un
+# snapshot qu'on ne sait plus lire (même raison que le listage).
+snap_resolve_deletable() {
+	_snap_resolve_core "${1:-latest}" "${2:-0}"
 }
 
 # Snapshot immédiatement précédent (pour --link-dest).
@@ -192,10 +333,13 @@ snap_previous() {
 }
 
 # Snapshot précédent utile pour --link-dest d'une partie donnée : le plus récent
-# qui CONTIENT cette partie et dont le manifeste atteste un run abouti. Sans
-# cela, rsync reçoit un --link-dest inexistant, se contente d'une ligne
-# « --link-dest arg does not exist » dans son journal et recopie tout — le
-# deuxième run d'une même partie repaie l'intégralité du transfert.
+# de L'ARBRE COURANT qui CONTIENT cette partie et dont le manifeste atteste un
+# run abouti. L'appelant pose SNAP_FAMILY avant (system pour full, data pour
+# specific) : une référence prise dans l'autre arbre n'existe pas sur le serveur
+# et rsync recopierait tout. Sans cela, rsync reçoit un --link-dest inexistant,
+# se contente d'une ligne « --link-dest arg does not exist » dans son journal et
+# recopie tout — le deuxième run d'une même partie repaie l'intégralité du
+# transfert.
 snap_prev_with_part() {
 	local id=$1 part=$2
 	local -a all=() earlier=()
@@ -218,32 +362,37 @@ snap_prev_with_part() {
 	printf '%s\n' "${earlier[-1]}"
 }
 
+# Parties présentes dans l'arbre courant. system n'en a qu'une (full), data
+# aussi (specific) ; meta n'est plus une partie au sens de v3 mais reste listée
+# quand son dossier existe, pour l'affichage.
 snap_parts() {
 	local id=$1 part
-	repo_dir_exists "snapshots/${id}" || return 1
+	repo_dir_exists "$(snap_rel "${id}")" || return 1
 	for part in full specific meta; do
-		repo_dir_exists "snapshots/${id}/${part}" && printf '%s\n' "${part}"
+		repo_dir_exists "$(snap_rel "${id}")/${part}" && printf '%s\n' "${part}"
 	done
 	return 0
 }
 
-# Manifeste d'un snapshot, une fois par processus et par snapshot : en ssh
-# chaque lecture est un transfert, et une commande demande trois ou quatre clés
-# du même fichier (statut, parties, avertissements). Le cache ne garde que les
-# lectures réussies — un manifeste écrit plus tard dans le même processus ne
-# serait de toute façon pas relu.
+# Manifeste d'un snapshot, une fois par processus et par (arbre, snapshot) : en
+# ssh chaque lecture est un transfert, et une commande demande trois ou quatre
+# clés du même fichier (statut, parties, avertissements). La clé porte la
+# FAMILLE : deux arbres peuvent avoir le même identifiant et deux manifestes
+# différents. Le cache ne garde que les lectures réussies — un manifeste écrit
+# plus tard dans le même processus ne serait de toute façon pas relu.
 declare -gA _SNAP_MANIFEST_TEXT=()
 
 _snap_manifest_text() {
 	local id=$1
-	if [[ -n ${_SNAP_MANIFEST_TEXT[${id}]:-} ]]; then
-		printf '%s\n' "${_SNAP_MANIFEST_TEXT[${id}]}"
+	local key="${SNAP_FAMILY}:${id}"
+	if [[ -n ${_SNAP_MANIFEST_TEXT[${key}]:-} ]]; then
+		printf '%s\n' "${_SNAP_MANIFEST_TEXT[${key}]}"
 		return 0
 	fi
 	local text
-	text=$(repo_cat "snapshots/${id}/manifest.env") || return 1
+	text=$(repo_cat "$(snap_rel "${id}")/manifest.env") || return 1
 	[[ -n ${text} ]] || return 1
-	_SNAP_MANIFEST_TEXT[${id}]=${text}
+	_SNAP_MANIFEST_TEXT[${key}]=${text}
 	printf '%s\n' "${text}"
 }
 
@@ -265,7 +414,7 @@ snap_size_bytes() {
 	printf '%s\n' "${bytes}"
 }
 
-# Écrit manifest.env + manifest.json dans le snapshot.
+# Écrit manifest.env + manifest.json dans le snapshot de l'arbre courant.
 # Arguments nommés : id, status, parts, started, duration, rsync_log.
 snap_write_manifest() {
 	local id=$1 status=$2 parts=$3 started=$4 duration=$5 size_bytes=$6
@@ -276,7 +425,7 @@ snap_write_manifest() {
 	# En transport ssh, tester « -d ${dir} » interrogerait le montage : c'est le
 	# dépôt qui doit répondre. Les manifestes sont écrits en local (répertoire
 	# volatil du run) puis déposés, comme les journaux.
-	repo_dir_exists "snapshots/${id}" ||
+	repo_dir_exists "$(snap_rel "${id}")" ||
 		die "${EX_BACKUP}" "snapshot directory missing: $(dest_path "${dir}")"
 
 	local stage
@@ -354,8 +503,8 @@ EOF
 	[[ -n ${CFG[LOG_GROUP]:-} ]] && mode=640
 	local rc=0 nom
 	for nom in manifest.env manifest.json; do
-		repo_put "${stage}/${nom}" "snapshots/${id}/${nom}" "${mode}" || rc=$?
-		done
+		repo_put "${stage}/${nom}" "$(snap_rel "${id}")/${nom}" "${mode}" || rc=$?
+	done
 	rm -rf -- "${stage}"
 	((rc == 0)) || die "${EX_BACKUP}" "manifest not written to $(dest_path "${dir}")"
 	return 0

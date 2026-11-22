@@ -16,11 +16,11 @@ _verify_covered_bytes() {
 	local id=$1
 	local sumf listing
 	sumf=$(mktemp) || return 1
-	if ! repo_get "snapshots/${id}/checksums.sha256" "${sumf}" 2>/dev/null; then
+	if ! repo_get "$(snap_rel "${id}")/checksums.sha256" "${sumf}" 2>/dev/null; then
 		rm -f -- "${sumf}"
 		return 1
 	fi
-	listing=$(repo_list_files "snapshots/${id}" 2>/dev/null) || listing=""
+	listing=$(repo_list_files "$(snap_rel "${id}")" 2>/dev/null) || listing=""
 	if [[ -z ${listing} ]]; then
 		rm -f -- "${sumf}"
 		return 1
@@ -48,6 +48,9 @@ cmd_verify() {
 		die "${EX_USAGE}" "--sample expects a positive integer (0 = all): '${OPT_SAMPLE_ARG}'."
 	fi
 
+	# snap_resolve pose SNAP_FAMILY : --part choisit l'arbre (full|meta ->
+	# system, specific -> data), et sans --part un identifiant présent des deux
+	# côtés est refusé (4) plutôt que deviné.
 	snap_resolve "${OPT_SNAPSHOT}"
 	local id=${SNAP_ID}
 	local dir
@@ -62,7 +65,7 @@ cmd_verify() {
 	parts=$(snap_manifest_get "${id}" PARTS) || parts=""
 	files=$(snap_manifest_get "${id}" FILES) || files="0"
 
-	if ! repo_file_exists "snapshots/${id}/manifest.env"; then
+	if ! repo_file_exists "$(snap_rel "${id}")/manifest.env"; then
 		problems+=("manifest missing ($(dest_path "${dir}/manifest.env"))")
 	fi
 	if [[ ${status} != "success" && ${status} != "success_warnings" ]]; then
@@ -75,7 +78,7 @@ cmd_verify() {
 		local -a part_list=()
 		read -r -a part_list <<<"${parts//,/ }"
 		for part in "${part_list[@]}"; do
-			if ! repo_dir_exists "snapshots/${id}/${part}"; then
+			if ! repo_dir_exists "$(snap_rel "${id}")/${part}"; then
 				problems+=("part announced but missing: ${part}")
 			fi
 		done
@@ -96,7 +99,7 @@ cmd_verify() {
 	local -i use_checksums=0
 	if ((${OPT_HEALTH:-0} == 0)); then
 		if dest_is_remote; then
-			if repo_file_exists "snapshots/${id}/checksums.sha256"; then
+			if repo_file_exists "$(snap_rel "${id}")/checksums.sha256"; then
 				use_checksums=1
 			fi
 		elif [[ -f ${sumfile} ]]; then
@@ -115,7 +118,7 @@ cmd_verify() {
 		#   (≤ 8 Mio par fichier, ≤ 32 Mio au total, plafond annoncé) : lire tout
 		#   pour constater qu'un fichier s'ouvre n'aurait aucun sens.
 		local listing=""
-		listing=$(repo_list_files "snapshots/${id}") || listing=""
+		listing=$(repo_list_files "$(snap_rel "${id}")") || listing=""
 		if [[ -z ${listing} ]]; then
 			problems+=("cannot read the repository: $(dest_path "${dir}")")
 		fi
@@ -127,7 +130,7 @@ cmd_verify() {
 		if ((use_checksums != 0)); then
 			# Le contrôle tourne SUR le serveur : lecture de son disque, rien sur le
 			# réseau, et couverture complète — pas un échantillon rapatrié.
-			if ! repo_file_exists "snapshots/${id}/checksums.sha256"; then
+			if ! repo_file_exists "$(snap_rel "${id}")/checksums.sha256"; then
 				die "${EX_PREFLIGHT}" "snapshot ${id} has no checksums: its integrity cannot be verified (backup --checksums)."
 			fi
 			local hout hrc=0
@@ -165,7 +168,7 @@ cmd_verify() {
 				stage=$(mktemp -d)
 				errf=$(mktemp)
 				if rsync -a --files-from="${picked}" --rsync-path="$(dest_rsync_path)" \
-					-e "$(dest_ssh_cmd)" -- "$(dest_target "$(repo_rel "snapshots/${id}")")/" "${stage}/" \
+					-e "$(dest_ssh_cmd)" -- "$(dest_target "$(repo_rel "$(snap_rel "${id}")")")/" "${stage}/" \
 					2>"${errf}"; then
 					rm -f -- "${errf}"
 					while IFS= read -r path; do

@@ -160,7 +160,7 @@ assert_contains "STATUS" "${OUTPUT}" "la liste montre les snapshots du serveur"
 run_capture bsng -c "${CONF}" list --json
 assert_eq "0" "${RC}" "liste JSON : ${OUTPUT}"
 
-run_capture bsng -c "${CONF}" verify --snapshot latest --health --sample 5
+run_capture bsng -c "${CONF}" verify --snapshot latest --part specific --health --sample 5
 assert_eq "0" "${RC}" "vérification par le transport : ${OUTPUT}"
 
 rm -rf -- "${TS}/restore"
@@ -186,22 +186,22 @@ run_capture bsng -c "${CONF}" backup --only specific --yes
 assert_eq "0" "${RC}" "sauvegarde avec empreintes par le serveur : ${OUTPUT}"
 
 latest_srv=$(find "${SERVER}" -maxdepth 4 -type d -name 'snapshots' -printf '%p\n' | head -1)
-dernier=$(find "${latest_srv}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort | tail -1)
-if [[ -n ${dernier} && -f ${latest_srv}/${dernier}/checksums.sha256 ]]; then
+dernier=$(find "${latest_srv}/data" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort | tail -1)
+if [[ -n ${dernier} && -f ${latest_srv}/data/${dernier}/checksums.sha256 ]]; then
 	ok "checksums.sha256 écrit par le serveur"
 else
 	fail "checksums.sha256 absent côté serveur : $(find "${SERVER}" -name 'checksums.sha256' 2>/dev/null | head -2)"
 fi
 
-run_capture bsng -c "${CONF}" verify --snapshot latest
+run_capture bsng -c "${CONF}" verify --snapshot latest --part specific
 assert_eq "0" "${RC}" "verify par le serveur : ${OUTPUT}"
 assert_contains "SHA-256" "${OUTPUT}" "le rapport parle d'empreintes"
 
 # un octet de plus dans un fichier du SNAPSHOT : verify doit le nommer
-fautif=$(find "${latest_srv}/${dernier}/specific" -type f 2>/dev/null | head -1)
+fautif=$(find "${latest_srv}/data/${dernier}/specific" -type f 2>/dev/null | head -1)
 if [[ -n ${fautif} ]]; then
 	printf 'corrompu\n' >>"${fautif}"
-	run_capture bsng -c "${CONF}" verify --snapshot latest
+	run_capture bsng -c "${CONF}" verify --snapshot latest --part specific
 	assert_eq "10" "${RC}" "corruption détectée par le serveur : ${OUTPUT}"
 	assert_contains "FAILED" "${OUTPUT}" "le fichier fautif est nommé"
 else

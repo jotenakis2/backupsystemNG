@@ -25,9 +25,9 @@ sandbox_init
 run_capture bsng backup --only full,specific
 assert_eq "0" "${RC}" "sauvegarde de départ"
 id=$(latest_id)
-FSTAB="${SNAPS}/${id}/full/etc/fstab"
-SIZES="${SNAPS}/${id}/meta/disks-size.txt"
-mkdir -p -- "${SNAPS}/${id}/meta"
+FSTAB="${SYSSNAPS}/${id}/full/etc/fstab"
+SIZES="${SYSSNAPS}/${id}/meta/disks-size.txt"
+mkdir -p -- "${SYSSNAPS}/${id}/meta"
 
 # --- faux outils : ce que la machine verrait d'un disque réinstallé --------
 FAUX="${TS}/faux-bin"
@@ -69,7 +69,7 @@ UUID=aaaa-btrfs /      btrfs defaults 0 0
 UUID=aaaa-btrfs /home  btrfs defaults 0 0
 EOF
 # Le montage RÉEL portait les subvol : c'est lui qui fait foi.
-cat >"${SNAPS}/${id}/meta/mounts.txt" <<'EOF'
+cat >"${SYSSNAPS}/${id}/meta/mounts.txt" <<'EOF'
 /	/dev/fauxbtrfs	btrfs	rw,relatime,subvol=/@
 /home	/dev/fauxbtrfs	btrfs	rw,relatime,subvol=/@home
 EOF
@@ -100,8 +100,8 @@ assert_contains "2222-bbbb → UUID=neuf-uuid-9999" "${OUTPUT}" "la réécriture
 # /boot exige 2 Gio quel que soit le contenu réel (noyaux à venir) ; un ESP sur
 # /boot/efi se contente de 250 Mio. Une partition plus petite que celle
 # d'origine convient dès qu'elle dépasse le plancher.
-mkdir -p -- "${SNAPS}/${id}/full/boot"
-printf 'donnees\n' >"${SNAPS}/${id}/full/boot/marqueur.txt"
+mkdir -p -- "${SYSSNAPS}/${id}/full/boot"
+printf 'donnees\n' >"${SYSSNAPS}/${id}/full/boot/marqueur.txt"
 
 cat >"${FAUX}/lsblk" <<'FAUXLSBLK3'
 #!/usr/bin/env bash
@@ -180,7 +180,7 @@ assert_eq "0" "${RC}" "in-place : succès (dry-run)"
 assert_contains "already that of the running system" "${OUTPUT}" "l'outil explique pourquoi il ne monte rien"
 
 # --- pile d'origine : LVM et LUKS sont annoncés avant la restauration ----
-cat >"${SNAPS}/${id}/meta/storage.txt" <<'EOF'
+cat >"${SYSSNAPS}/${id}/meta/storage.txt" <<'EOF'
 sda disk  1000204886016
 sda1 part vfat 536870912 /boot/efi
 sda2 part crypto_LUKS 999653638144
@@ -198,7 +198,7 @@ assert_contains "luksFormat" "${OUTPUT}" "le geste à faire est nommé"
 assert_contains "LUKS header is not in the backup" "${OUTPUT}" "la limite est dite"
 
 # LVM sans chiffrement : le message parle des volumes, pas de LUKS.
-cat >"${SNAPS}/${id}/meta/storage.txt" <<'EOF'
+cat >"${SYSSNAPS}/${id}/meta/storage.txt" <<'EOF'
 sda disk  1000204886016
 sda2 part LVM2_member 999653638144
 vg0-root lvm btrfs 500000000000 /
@@ -210,7 +210,7 @@ if grep -q "luksFormat" <<<"${OUTPUT}"; then
 fi
 
 # --- pile simple : aucune alerte ----------------------------------------
-cat >"${SNAPS}/${id}/meta/storage.txt" <<'EOF'
+cat >"${SYSSNAPS}/${id}/meta/storage.txt" <<'EOF'
 sda disk  1000204886016
 sda1 part btrfs 999653638144 /
 EOF

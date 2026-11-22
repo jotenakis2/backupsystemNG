@@ -61,7 +61,7 @@ _rsync_flags_requested A || fail "-HAXS demande A"
 run_capture "${BSNG_BIN}" --no-color --config "${CONF}" backup --only meta,specific
 assert_eq "0" "${RC}" "backup (meta + spécifique) : ${OUTPUT}"
 
-snap=$(find "${DEST}" -mindepth 3 -maxdepth 3 -type d -path '*/snapshots/*' | sort | head -1)
+snap=$(find "${DEST}" -mindepth 4 -maxdepth 4 -type d -path '*/snapshots/system/*' | sort | head -1)
 [[ -n ${snap} ]] || fail "aucun snapshot créé"
 
 # la ligne « fichiers » sépare les données des métadonnées, et les deux

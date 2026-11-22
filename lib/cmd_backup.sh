@@ -889,7 +889,7 @@ backup_full() {
 		if dest_is_remote; then
 			# la destination du transfert se crée SUR le serveur (une seule fois :
 			# rsync crée ensuite full/ à l'intérieur)
-			repo_mkdir "snapshots/${id}" 700 ||
+			repo_mkdir "$(snap_rel "${id}")" 700 ||
 				die "${EX_BACKUP}" "cannot create snapshot on the server: $(dest_path "${dir}")"
 		else
 			mkdir -p -- "${dir}/full"
@@ -997,7 +997,7 @@ backup_specific() {
 		fi
 		if ((${OPT_DRY_RUN:-0} == 0)); then
 			if dest_is_remote; then
-				repo_mkdir "snapshots/${id}/${rel}" 700 ||
+				repo_mkdir "$(snap_rel "${id}")/${rel}" 700 ||
 					die "${EX_BACKUP}" "cannot create part on the server: $(dest_path "${dest}")"
 			else
 				mkdir -p -- "${dest}"
@@ -1359,11 +1359,53 @@ backup_meta() {
 	[[ ${BACKUP_META_BYTES} =~ ^[0-9]+$ ]] || BACKUP_META_BYTES=0
 
 	if ((meta_stage != 0)); then
-		repo_put_tree "${meta}" "snapshots/${id}/meta" || {
+		repo_put_tree "${meta}" "$(snap_rel "${id}")/meta" || {
 			log_error "cannot store the meta part: $(dest_path "${dir}/meta")"
 			return 1
 		}
 	fi
+	return 0
+}
+
+# Métadonnées de l'arbre data : un RÉSUMÉ, pas la collection système (paquets,
+# btrfs, SELinux décrivent la machine, pas les arbres de données). Un fichier
+# meta/summary.env est OBLIGATOIRE : un zéro est une information, une absence
+# est un défaut.
+backup_meta_data() {
+	local id=$1
+	local -a srcs=()
+	mapfile -t srcs < <(config_sources)
+	local -i trees=${#srcs[@]} i=1
+	local collected=ok src
+	for src in "${srcs[@]}"; do
+		if ! repo_dir_exists "$(snap_rel "${id}")/$(source_rel "${src}")"; then
+			collected=partial
+		fi
+	done
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		ui_dry "collecting data metadata into $(dest_path "$(snap_dir "${id}")/meta")"
+		return 0
+	fi
+	local stage
+	stage=$(mktemp -d) || die "${EX_BACKUP}" "cannot create temporary directory"
+	{
+		printf 'COLLECTED=%s\n' "${collected}"
+		printf 'TREES=%s\n' "${trees}"
+		printf 'GENERATED_UTC=%s\n' "$(now_utc)"
+		printf 'TOOL=%s\n' "${BSNG_APP}"
+		printf 'VERSION=%s\n' "${BSNG_VERSION}"
+		for src in "${srcs[@]}"; do
+			printf 'TREE_%s=%s\n' "${i}" "${src}"
+			i=$((i + 1))
+		done
+	} >"${stage}/summary.env"
+	repo_put_tree "${stage}" "$(snap_rel "${id}")/meta" || {
+		rm -rf -- "${stage}"
+		log_error "cannot store the data metadata: $(dest_path "$(snap_dir "${id}")/meta")"
+		return 1
+	}
+	rm -rf -- "${stage}"
+	_run_ctx "data metadata" "$(plural "${trees}" tree trees) recorded (TREES=${trees}, COLLECTED=${collected})"
 	return 0
 }
 
@@ -1450,20 +1492,73 @@ backup_checksums() {
 	return 0
 }
 
+# Retire les snapshots incomplets du run, dans TOUS les arbres où il a écrit :
+# un run qui échoue côté data ne doit pas laisser derrière lui un snapshot
+# système sans données, ni l'inverse.
 backup_cleanup_failed() {
-	local id=$1
-	local dir
-	dir=$(snap_dir "${id}")
-	if [[ ${dir} == "${SNAP_ROOT}/"* ]] && repo_dir_exists "snapshots/${id}"; then
+	local id=$1 fam dir
+	for fam in "${SNAP_FAMILIES[@]}"; do
+		# Pose explicite : la suppression se fait dans CET arbre.
+		SNAP_FAMILY=${fam}
+		dir=$(snap_dir "${id}")
+		[[ ${dir} == "${SNAP_ROOT}/"* ]] || continue
+		repo_dir_exists "$(snap_rel "${id}")" || continue
 		local rc=0
-		ui_run_with_spinner "removing the incomplete snapshot $(basename -- "${dir}")" \
+		ui_run_with_spinner "removing the incomplete snapshot ${fam}/${id}" \
 			dest_rm_tree "${dir}" || rc=$?
 		if ((rc != 0)); then
 			log_error "removal failed: ${dir} (code ${rc}) — remove it by hand"
-			return 0
+			continue
 		fi
 		log_warn_row "incomplete snapshot removed" "$(dest_path "${dir}")"
+	done
+	return 0
+}
+
+# Crée le dossier du snapshot DANS L'ARBRE COURANT (SNAP_FAMILY déjà posé) et
+# son logs/. En ssh c'est le dépôt qui crée (rsync --mkpath), jamais un mkdir
+# sur un montage ; en local, mkdir + les droits habituels, posés tout de suite.
+_make_snap_dirs() {
+	local id=$1 dir
+	dir=$(snap_dir "${id}")
+	if dest_is_remote; then
+		repo_mkdir "$(snap_rel "${id}")/logs" 700 ||
+			die "${EX_BACKUP}" "cannot create snapshot on the server: $(dest_path "${dir}")"
+	else
+		mkdir -p -- "${dir}/logs"
+		snap_fix_modes "${dir}"
 	fi
+	return 0
+}
+
+# Écrit les parties demandées DANS L'ARBRE COURANT (SNAP_FAMILY déjà posé par
+# l'appelant). $1 = id, $2 = référence --link-dest, $3.. = parties.
+_backup_run_parts() {
+	local id=$1 prev=$2
+	shift 2
+	local part
+	local -i rc=0 seen=0
+	for part in "$@"; do
+		# Une ligne vide entre deux parties : chaque partie est un bloc
+		# (transfert + exclusions + artefacts), et sans séparation la ligne
+		# d'exclusions de l'une colle au premier message de la suivante.
+		((seen > 0)) && ui_blank
+		seen=1
+		case ${part} in
+		full) backup_full "${id}" "${prev}" || rc=$? ;;
+		specific) backup_specific "${id}" "${prev}" || rc=$? ;;
+		meta)
+			# meta ne décrit pas la même chose selon l'arbre : la machine
+			# (paquets, btrfs, SELinux) pour system, un simple résumé pour data.
+			if [[ ${SNAP_FAMILY} == "data" ]]; then
+				backup_meta_data "${id}" || rc=$?
+			else
+				backup_meta "${id}" || rc=$?
+			fi
+			;;
+		esac
+		((rc == 0)) || return "${rc}"
+	done
 	return 0
 }
 
@@ -1522,10 +1617,16 @@ cmd_backup() {
 	# deux exécutions dans la même seconde (test, automatisation) ne doivent
 	# pas se marcher dessus : suffixe incrémental tant que le dossier existe.
 	local -i collision=0
-	while [[ -e $(snap_dir "${id}") ]]; do
+	# L'identifiant doit être libre dans LES DEUX arbres : c'est lui qui nomme
+	# les deux snapshots du run. Existence par le dépôt (pas un test local :
+	# en ssh, le montage n'existe pas).
+	while repo_dir_exists "snapshots/system/${id}" || repo_dir_exists "snapshots/data/${id}"; do
 		collision=$((collision + 1))
 		id="${base}-${collision}"
 	done
+	# Repli local des exclusions : chemin du snapshot système (les journaux,
+	# eux, vivent dans LOG_DIR et sont recopiés dans chaque arbre).
+	SNAP_FAMILY=system
 	local dir
 	dir=$(snap_dir "${id}")
 	# Journaux et fichiers volatils : en local pendant le run, livrés à la fin.
@@ -1562,13 +1663,15 @@ cmd_backup() {
 			# transport (rsync --mkpath, root côté serveur), pas par un mkdir sur un
 			# montage qui n'existe plus. Droits et groupe sont posés par le dépôt.
 			local d
-			for d in "${DEST_META}" "${LOG_DIR}" "${SNAP_ROOT}"; do
+			for d in "${DEST_META}" "${LOG_DIR}" "${SNAP_ROOT}" \
+				"${SNAP_ROOT}/system" "${SNAP_ROOT}/data"; do
 				repo_mkdir "${d}" 700 ||
 					die "${EX_BACKUP}" "cannot create repository directory: $(dest_path "${d}")"
 			done
 		else
-			mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
-			chmod 700 -- "${DEST_META}" "${LOG_DIR}" "${DEST_REPO}" "${SNAP_ROOT}" 2>/dev/null || true
+			mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}" "${SNAP_ROOT}/system" "${SNAP_ROOT}/data"
+			chmod 700 -- "${DEST_META}" "${LOG_DIR}" "${DEST_REPO}" "${SNAP_ROOT}" \
+				"${SNAP_ROOT}/system" "${SNAP_ROOT}/data" 2>/dev/null || true
 			# le groupe doit pouvoir TRAVERSER jusqu'aux journaux : .backupsystem en
 			# 700 root bloquait l'accès même quand logs/ était en 2750
 			log_share "${DEST_META}" "${DEST_REPO}" "${SNAP_ROOT}" "${LOG_DIR}" "${LOG_DIR}"/*.log
@@ -1595,47 +1698,33 @@ cmd_backup() {
 
 	if ((dry == 0)); then
 		dest_lock
-		snap_clean_incomplete
+		# Les restes d'un run interrompu se nettoient ARBRE PAR ARBRE.
+		local fam_clean
+		for fam_clean in "${SNAP_FAMILIES[@]}"; do
+			SNAP_FAMILY=${fam_clean}
+			snap_clean_incomplete
+		done
+		SNAP_FAMILY=system
 	fi
 
-	if repo_dir_exists "snapshots/${id}"; then
+	if repo_dir_exists "snapshots/system/${id}" || repo_dir_exists "snapshots/data/${id}"; then
 		die "${EX_BACKUP}" "snapshot ${id} already exists."
 	fi
-	if ((dry == 0)) && ! dest_is_remote; then
-		# En ssh le transfert crée lui-même la destination ; ce dossier ne sert
-		# qu'au repli local des exclusions quand le répertoire de run manque.
-		mkdir -p -- "${dir}/logs"
-	fi
 
-	# Une référence par partie : un snapshot qui n'a pas copié `full` ne peut pas
-	# servir de --link-dest à `full`. Choisir « le précédent » sans regarder son
-	# contenu faisait recopier tout l'arbre en silence.
-	local prev_full="" prev_specific="" candidate
-	if candidate=$(snap_prev_with_part "${id}" full); then
-		prev_full=${candidate}
-	fi
-	if candidate=$(snap_prev_with_part "${id}" specific); then
-		prev_specific=${candidate}
-	fi
-	_run_ctx "full reference" "${prev_full:-none}"
-	_run_ctx "specific reference" "${prev_specific:-none}"
+	local rc=0
+	local -a parts=()
+	read -r -a parts <<<"${OPT_PARTS}"
+	local part
 
-	# une seule fois par run, quelles que soient les parties demandées
-	_rsync_flags_note
-
+	# Remis à zéro AVANT tout avertissement : les codes posés plus bas (partie
+	# spécifique non demandée, --link-dest, rsync 23/24) doivent survivre.
 	BACKUP_WARNING_CODES=""
 	BACKUP_LITERAL=0
 	BACKUP_RSYNCED=0
 	BACKUP_META_BYTES=0
 	BACKUP_WARNING_MSGS=()
 
-	local rc=0
-	local -a done_parts=()
-	local -a parts=()
-	read -r -a parts <<<"${OPT_PARTS}"
-	local part
-
-		# Règle simple et sans exception : la partie complète ne copie JAMAIS les
+	# Règle simple et sans exception : la partie complète ne copie JAMAIS les
 	# arbres de SOURCES. Ils appartiennent à la partie spécifique, un point c'est
 	# tout — une exclusion qui dépend des parties demandées rend le contenu d'un
 	# snapshot imprévisible.
@@ -1665,29 +1754,79 @@ cmd_backup() {
 		_backup_add_warning "partial" "parts requested: ${OPT_PARTS}" "specific part not requested: SOURCES trees are excluded from the full part and therefore not backed up."
 	fi
 
+	# Chaque partie appartient à UN arbre : full et meta décrivent la machine
+	# (system), specific décrit les données (data). Un run sans --only produit
+	# donc DEUX snapshots de même identifiant, avec deux manifestes.
+	local -a system_parts=() data_parts=() fams=()
+	for part in "${parts[@]}"; do
+		case ${part} in
+		specific) data_parts+=(specific) ;;
+		full | meta) system_parts+=("${part}") ;;
+		esac
+	done
+	# meta est OBLIGATOIRE dans l'arbre data (meta/summary.env) : il y est
+	# toujours collecté, même quand --only ne le nomme pas. Un zéro est une
+	# information, une absence serait un défaut.
+	if ((${#data_parts[@]} > 0)); then
+		data_parts+=(meta)
+	fi
+	((${#system_parts[@]} > 0)) && fams+=(system)
+	((${#data_parts[@]} > 0)) && fams+=(data)
+
+	if ((${#fams[@]} == 0)); then
+		die "${EX_USAGE}" "no tree selected: parts '${OPT_PARTS}' belong to no snapshot tree."
+	fi
+
+	# Les dossiers des snapshots se créent AVANT les transferts : en ssh c'est
+	# le dépôt qui les crée (jamais un mkdir sur un montage absent).
+	if ((dry == 0)); then
+		local fam
+		for fam in "${fams[@]}"; do
+			SNAP_FAMILY=${fam}
+			_make_snap_dirs "${id}"
+		done
+	fi
+
+	# Une référence par partie, PRISE DANS L'ARBRE DE LA PARTIE : poser l'arbre
+	# avant chaque calcul, sinon le manifeste lu serait celui de l'autre famille
+	# et --link-dest pointerait sur un dossier inexistant.
+	local prev_full="" prev_specific="" candidate
+	if ((${#system_parts[@]} > 0)); then
+		SNAP_FAMILY=system
+		if candidate=$(snap_prev_with_part "${id}" full); then
+			prev_full=${candidate}
+		fi
+	fi
+	if ((${#data_parts[@]} > 0)); then
+		SNAP_FAMILY=data
+		if candidate=$(snap_prev_with_part "${id}" specific); then
+			prev_specific=${candidate}
+		fi
+	fi
+	_run_ctx "full reference" "${prev_full:-none}"
+	_run_ctx "specific reference" "${prev_specific:-none}"
+
+	# une seule fois par run, quelles que soient les parties demandées
+	_rsync_flags_note
+
 	# Une ligne vide ferme le bloc de contexte : sans elle, la première partie
 	# colle à « progression » (ou à la dernière liste d'exclusions).
 	ui_blank
-	local -i part_seen=0
-	for part in "${parts[@]}"; do
-		# Une ligne vide entre deux parties : chaque partie est un bloc (transfert
-		# + exclusions + artefacts), et sans séparation la ligne d'exclusions de
-		# l'une colle au premier message de la suivante. ui_blank respecte
-		# --quiet et --json.
-		if ((part_seen > 0)); then
-			ui_blank
-		fi
-		part_seen=$((part_seen + 1))
-		case ${part} in
-		full) backup_full "${id}" "${prev_full}" || rc=$? ;;
-		specific) backup_specific "${id}" "${prev_specific}" || rc=$? ;;
-		meta) backup_meta "${id}" || rc=$? ;;
-		esac
-		if ((rc != 0)); then
-			break
-		fi
-		done_parts+=("${part}")
-	done
+	local -i tree_seen=0
+	if ((${#system_parts[@]} > 0)); then
+		# Pose explicite : les parties system s'écrivent dans CET arbre.
+		SNAP_FAMILY=system
+		((tree_seen > 0)) && ui_blank
+		tree_seen=1
+		_backup_run_parts "${id}" "${prev_full}" "${system_parts[@]}" || rc=$?
+	fi
+	if ((rc == 0)) && ((${#data_parts[@]} > 0)); then
+		# Pose explicite : les parties data (specific et son résumé) vont ici.
+		SNAP_FAMILY=data
+		((tree_seen > 0)) && ui_blank
+		tree_seen=1
+		_backup_run_parts "${id}" "${prev_specific}" "${data_parts[@]}" || rc=$?
+	fi
 
 	if ((dry != 0)); then
 		log_ok "dry run finished: no file written (snapshot ${id})"
@@ -1697,6 +1836,7 @@ cmd_backup() {
 	# Empreintes : false | random | full. --checksums force « full » pour CE run.
 	# « random » enregistre un échantillon : moins cher sur un gros snapshot, mais
 	# il ne couvre qu'une partie des fichiers — le manifeste dit lequel des deux.
+	# Chaque arbre a son checksums.sha256 : les empreintes se calculent par arbre.
 	local checksums="no"
 	local ck_mode=${CFG[CHECKSUMS]:-false}
 	if ((${OPT_CHECKSUMS:-0} != 0)); then
@@ -1704,16 +1844,21 @@ cmd_backup() {
 	fi
 	if ((rc == 0)) && [[ ${ck_mode} != "false" ]]; then
 		checksums=${ck_mode}
-		backup_checksums "${id}" "${ck_mode}" || {
-			rc=$?
-			checksums="failed"
-		}
+		local fam
+		for fam in "${fams[@]}"; do
+			# Pose explicite : les empreintes sont celles de CET arbre.
+			SNAP_FAMILY=${fam}
+			# « || { rc=$?; … } » : dans « if ! cmd », $? vaudrait 0 et l'échec
+			# des empreintes passerait pour un succès.
+			backup_checksums "${id}" "${ck_mode}" || {
+				rc=$?
+				checksums="failed"
+				break
+			}
+		done
 	fi
 
 	local -i duration=$((SECONDS))
-	local parts_str
-	parts_str=$(printf '%s,' "${done_parts[@]}")
-	parts_str=${parts_str%,}
 
 	local -i files=0 meta_file_count=0
 	if ((rc == 0)); then
@@ -1725,30 +1870,57 @@ cmd_backup() {
 			log_info "counting snapshot files — running (walking the mount)"
 		fi
 		local cf cf2
-		cf=$(mktemp "${BSNG_RUN_DIR:-/tmp}/count.XXXXXX" 2>/dev/null) || cf=$(mktemp)
-		ui_run_with_spinner "counting snapshot files" \
-			dest_count_files "${dir}" "${cf}" || true
-		files=$(cat "${cf}" 2>/dev/null) || files=0
-		rm -f -- "${cf}"
-		[[ ${files} =~ ^[0-9]+$ ]] || files=0
-		# Part des métadonnées dans ce total : arbre meta/ seul (les journaux ne
-		# sont livrés qu'après, ils n'y sont pas encore). L'arbre est petit, pas
-		# besoin d'indicateur d'activité.
-		if [[ -d ${dir}/meta ]]; then
-			cf2=$(mktemp "${BSNG_RUN_DIR:-/tmp}/count.XXXXXX" 2>/dev/null) || cf2=$(mktemp)
-			dest_count_files "${dir}/meta" "${cf2}" || true
-			meta_file_count=$(cat "${cf2}" 2>/dev/null) || meta_file_count=0
-			rm -f -- "${cf2}"
-			[[ ${meta_file_count} =~ ^[0-9]+$ ]] || meta_file_count=0
-		fi
+		local -i tree_files=0 tree_meta=0
+		local fam
+		for fam in "${fams[@]}"; do
+			# Pose explicite : on compte les fichiers de CET arbre.
+			SNAP_FAMILY=${fam}
+			cf=$(mktemp "${BSNG_RUN_DIR:-/tmp}/count.XXXXXX" 2>/dev/null) || cf=$(mktemp)
+			ui_run_with_spinner "counting snapshot files (${fam})" \
+				dest_count_files "$(snap_dir "${id}")" "${cf}" || true
+			tree_files=$(cat "${cf}" 2>/dev/null) || tree_files=0
+			rm -f -- "${cf}"
+			[[ ${tree_files} =~ ^[0-9]+$ ]] || tree_files=0
+			files=$((files + tree_files))
+			# Part des métadonnées dans ce total : arbre meta/ seul (les journaux
+			# ne sont livrés qu'après, ils n'y sont pas encore). L'arbre est
+			# petit, pas besoin d'indicateur d'activité.
+			if repo_dir_exists "$(snap_rel "${id}")/meta"; then
+				cf2=$(mktemp "${BSNG_RUN_DIR:-/tmp}/count.XXXXXX" 2>/dev/null) || cf2=$(mktemp)
+				dest_count_files "$(snap_dir "${id}")/meta" "${cf2}" || true
+				tree_meta=$(cat "${cf2}" 2>/dev/null) || tree_meta=0
+				rm -f -- "${cf2}"
+				[[ ${tree_meta} =~ ^[0-9]+$ ]] || tree_meta=0
+				meta_file_count=$((meta_file_count + tree_meta))
+			fi
+		done
 	fi
 
 	if ((rc != 0)); then
-		local size=0
-		size=$(snap_size_bytes "${id}") || size=0
-		snap_write_manifest "${id}" "failed" "${parts_str}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" "" "" || true
-		# Les journaux partent avant la suppression : c'est là qu'on lit la
-		# cause de l'échec.
+		# Un manifeste d'échec par arbre déjà créé : c'est la trace de ce qui a
+		# été tenté, et les journaux partent avant la suppression.
+		local -a ffams=()
+		local fam pstr
+		if ((${#system_parts[@]} > 0)); then
+			ffams+=(system)
+		fi
+		if ((${#data_parts[@]} > 0)); then
+			ffams+=(data)
+		fi
+		for fam in "${ffams[@]}"; do
+			# Pose explicite : le manifeste d'échec appartient à CET arbre.
+			SNAP_FAMILY=${fam}
+			repo_dir_exists "$(snap_rel "${id}")" || continue
+			if [[ ${fam} == system ]]; then
+				pstr=$(printf '%s,' "${system_parts[@]}")
+			else
+				pstr=$(printf '%s,' "${data_parts[@]}")
+			fi
+			pstr=${pstr%,}
+			local size=0
+			size=$(snap_size_bytes "${id}") || size=0
+			snap_write_manifest "${id}" "failed" "${pstr}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" "" "" || true
+		done
 		_flush_logs
 		backup_cleanup_failed "${id}"
 		die "${EX_BACKUP}" "backup interrupted: ${LOG_DIR}/${id}.log"
@@ -1765,13 +1937,6 @@ cmd_backup() {
 		fi
 	fi
 
-	# Le dépôt peut disparaître en cours de route : un NAS Wi-Fi démonté laisse
-	# rsync sortir en 23, ce qui passerait pour un succès avec avertissements
-	# alors que le snapshot est creux. On vérifie avant de signer le manifeste.
-	dest_assert_written "${dir}"
-
-	local size
-	size=$(snap_size_bytes "${id}") || size=0
 	local status="success"
 	local warnings_flag="" warning_codes=""
 	if [[ -n ${BACKUP_WARNING_CODES} ]]; then
@@ -1779,11 +1944,45 @@ cmd_backup() {
 		warnings_flag="1"
 		warning_codes=${BACKUP_WARNING_CODES}
 	fi
-	snap_write_manifest "${id}" "${status}" "${parts_str}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" "${warnings_flag}" "${warning_codes}" "${FULL_EXCLUDES_FLAG:-}"
-	snap_set_latest "${id}"
+
+	# Un manifeste et un lien `latest` PAR ARBRE : les deux snapshots du run se
+	# terminent ensemble mais se lisent, s'élaguent et se restaurent séparément.
+	local fam parts_str size total_size=0
+	for fam in "${fams[@]}"; do
+		# Pose explicite : manifeste, taille et latest de CET arbre.
+		SNAP_FAMILY=${fam}
+		if [[ ${fam} == system ]]; then
+			parts_str=$(printf '%s,' "${system_parts[@]}")
+		else
+			parts_str=$(printf '%s,' "${data_parts[@]}")
+		fi
+		parts_str=${parts_str%,}
+		# Le dépôt peut disparaître en cours de route : un NAS Wi-Fi démonté
+		# laisse rsync sortir en 23, ce qui passerait pour un succès avec
+		# avertissements alors que le snapshot est creux. On vérifie avant de
+		# signer le manifeste.
+		dest_assert_written "$(snap_dir "${id}")"
+		size=$(snap_size_bytes "${id}") || size=0
+		total_size=$((total_size + size))
+		# FULL_EXCLUDES ne décrit que la partie complète : il n'a de sens que
+		# dans l'arbre system.
+		local excludes_flag=""
+		if [[ ${fam} == system ]]; then
+			excludes_flag=${FULL_EXCLUDES_FLAG:-}
+		fi
+		snap_write_manifest "${id}" "${status}" "${parts_str}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" "${warnings_flag}" "${warning_codes}" "${excludes_flag}"
+		snap_set_latest "${id}"
+	done
+	size=${total_size}
 
 	ui_blank
 	log_ok "snapshot ${id} created"
+	# Deux arbres = deux snapshots : le dire une fois, sans répéter les compteurs.
+	local trees_desc=""
+	for fam in "${fams[@]}"; do
+		trees_desc+="${trees_desc:+, }${fam}"
+	done
+	ui_kv "trees" "${trees_desc}"
 	ui_kv "duration" "${duration}s"
 	if ((meta_file_count > 0)); then
 		# Le total inclut meta/ : on affiche la part de données et la part de
@@ -1857,15 +2056,20 @@ cmd_backup() {
 # un réseau lent, comme un petit transfert).
 _flush_logs_do() {
 	local id=${BSNG_RUN_ID}
-	local dir
-	dir=$(snap_dir "${id}")
-	local rc=0
+	local rc=0 fam dir
+	local saved_family=${SNAP_FAMILY}
 	_deliver_file "${BSNG_LOG_LOCAL}" "${LOG_DIR}/${id}.log" || rc=1
 	if [[ -n ${RSYNC_LOG:-} ]]; then
 		_deliver_file "${RSYNC_LOG}" "${LOG_DIR}/${id}.rsync.log" || rc=1
 	fi
-	# Copies dans le snapshot, s'il existe encore (un run échoué l'a supprimé).
-	if [[ -d ${dir}/logs ]]; then
+	# Copies dans chaque arbre écrit par le run, s'il existe encore (un run
+	# échoué l'a supprimé). L'existence se demande AU DÉPÔT : en ssh, le chemin
+	# local n'existe pas, et l'ancien test « -d » sautait la copie en silence.
+	for fam in "${SNAP_FAMILIES[@]}"; do
+		# Pose explicite : les journaux de CET arbre.
+		SNAP_FAMILY=${fam}
+		repo_dir_exists "$(snap_rel "${id}")/logs" || continue
+		dir=$(snap_dir "${id}")
 		_deliver_file "${BSNG_LOG_LOCAL}" "${dir}/logs/backup.log" || rc=1
 		if [[ -n ${RSYNC_LOG:-} ]]; then
 			_deliver_file "${RSYNC_LOG}" "${dir}/logs/rsync.log" || rc=1
@@ -1876,7 +2080,9 @@ _flush_logs_do() {
 		if [[ -n ${BSNG_EXCL_LOCAL:-} ]]; then
 			_deliver_file "${BSNG_EXCL_LOCAL}" "${dir}/logs/exclusions.txt" || rc=1
 		fi
-	fi
+	done
+	# Cet utilitaire a changé d'arbre pour copier : il le rend à l'appelant.
+	SNAP_FAMILY=${saved_family}
 	return "${rc}"
 }
 

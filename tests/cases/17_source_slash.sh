@@ -40,6 +40,6 @@ bsng config set FULL_SOURCE "${ROOT_SRC}" >/dev/null
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "backup sans slash final"
 id=$(latest_id)
-assert_exists "${SNAPS}/${id}/full/etc/motd"
+assert_exists "${SYSSNAPS}/${id}/full/etc/motd"
 
 printf 'slash des sources : ok\n'

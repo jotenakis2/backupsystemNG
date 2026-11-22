@@ -24,7 +24,7 @@ assert_eq "0" "${RC}" "sauvegarde de départ"
 id=$(latest_id)
 # meta/fstab.txt fait foi pour la restauration (c'est la copie relevée au
 # backup) : écrire dans full/etc/fstab ne suffit pas.
-FSTAB="${SNAPS}/${id}/meta/fstab.txt"
+FSTAB="${SYSSNAPS}/${id}/meta/fstab.txt"
 
 # --- faux outils : blkid répond pour un UUID, lsblk pour un disque ---------
 FAUX="${TS}/faux-bin"
@@ -43,9 +43,9 @@ FAUXLSBLK
 chmod +x "${FAUX}/blkid" "${FAUX}/lsblk"
 
 # --- 1 et 2 : btrfs, et /boot avant / dans l'fstab -----------------------
-mkdir -p -- "${SNAPS}/${id}/meta"
+mkdir -p -- "${SYSSNAPS}/${id}/meta"
 printf 'UUID=aaaa-btrfs / btrfs noatime 0 0\n' >"${FSTAB}"
-printf '/\t/dev/fauxbtrfs\tbtrfs\trw,relatime,subvol=/@\n' >"${SNAPS}/${id}/meta/mounts.txt"
+printf '/\t/dev/fauxbtrfs\tbtrfs\trw,relatime,subvol=/@\n' >"${SYSSNAPS}/${id}/meta/mounts.txt"
 PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/btrfs" --mkdir --part full --layout=smart --dry-run
 assert_eq "0" "${RC}" "btrfs : disposition acceptée en simulation"
 assert_contains "subvol=/@" "${OUTPUT}" "l'option de montage porte subvol=, pas le chemin nu"
@@ -69,7 +69,7 @@ cat >"${FAUX}/lsblk" <<'FAUXLSBLK2'
 printf '%s\n' 'fauxbtrfs btrfs 500107862016 aaaa-btrfs /' 'fauxboot ext4 3221225472 bbbb-boot /boot'
 FAUXLSBLK2
 chmod +x "${FAUX}/blkid" "${FAUX}/lsblk"
-printf '/\t/dev/fauxbtrfs\tbtrfs\trw,subvol=/@\n/boot\t/dev/fauxboot\text4\trw\n' >"${SNAPS}/${id}/meta/mounts.txt"
+printf '/\t/dev/fauxbtrfs\tbtrfs\trw,subvol=/@\n/boot\t/dev/fauxboot\text4\trw\n' >"${SYSSNAPS}/${id}/meta/mounts.txt"
 PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/ordre" --mkdir --part full --layout=smart --dry-run
 assert_eq "0" "${RC}" "deux systèmes : simulation acceptée"
 # La racine doit apparaître AVANT /boot dans les montages planifiés.
@@ -100,8 +100,8 @@ assert_contains "symlink in the restore target" "${OUTPUT}" "le refus nomme le l
 # Deux snapshots à la même heure locale, offsets différents : « +0200 » est
 # ANTÉRIEUR à « +0100 » alors que le texte le classe après. Le lien « latest »
 # est retiré pour forcer le calcul de repli, celui qui triait les identifiants.
-REPO="${DEST}/$(hostname -s)/snapshots"
-rm -f -- "${DEST}/$(hostname -s)/latest"
+REPO="${DEST}/$(hostname -s)/snapshots/system"
+rm -f -- "${DEST}/$(hostname -s)/snapshots/system/latest"
 for spec in "2027-10-31T02-30-00+0200 2027-10-31T00:30:00Z" "2027-10-31T02-30-00+0100 2027-10-31T01:30:00Z"; do
 	# shellcheck disable=SC2086 # le découpage en deux champs est voulu
 	set -- ${spec}

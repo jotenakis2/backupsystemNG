@@ -13,12 +13,12 @@ assert_eq "0" "${RC}" "premier backup"
 assert_contains "snapshot" "${OUTPUT}" "message final"
 
 id1=$(latest_id)
-assert_exists "${SNAPS}/${id1}/full/etc/motd"
-assert_exists "${SNAPS}/${id1}/full/var/log/syslog"
-assert_exists "${SNAPS}/${id1}/specific${HOME_SRC}/alice/notes.txt"
-assert_exists "${SNAPS}/${id1}/manifest.env"
-assert_missing "${SNAPS}/${id1}/specific${HOME_SRC}/alice/.cache/junk.bin"
-assert_eq "success" "$(sed -n 's/^STATUS=//p' "${SNAPS}/${id1}/manifest.env")" "statut du manifeste"
+assert_exists "${SYSSNAPS}/${id1}/full/etc/motd"
+assert_exists "${SYSSNAPS}/${id1}/full/var/log/syslog"
+assert_exists "${DATASNAPS}/${id1}/specific${HOME_SRC}/alice/notes.txt"
+assert_exists "${SYSSNAPS}/${id1}/manifest.env"
+assert_missing "${DATASNAPS}/${id1}/specific${HOME_SRC}/alice/.cache/junk.bin"
+assert_eq "success" "$(sed -n 's/^STATUS=//p' "${SYSSNAPS}/${id1}/manifest.env")" "statut du manifeste"
 
 # --- second snapshot : déduplication par hardlinks ------------------------
 sleep 1
@@ -27,8 +27,8 @@ assert_eq "0" "${RC}" "second backup"
 id2=$(latest_id)
 [[ ${id1} != "${id2}" ]] || fail "deux snapshots distincts attendus"
 
-inode1=$(stat -c '%i' -- "${SNAPS}/${id1}/full/etc/motd")
-inode2=$(stat -c '%i' -- "${SNAPS}/${id2}/full/etc/motd")
+inode1=$(stat -c '%i' -- "${SYSSNAPS}/${id1}/full/etc/motd")
+inode2=$(stat -c '%i' -- "${SYSSNAPS}/${id2}/full/etc/motd")
 assert_eq "${inode1}" "${inode2}" "fichier inchangé = même inode (hardlink)"
 
 # --- l'historique survit à une suppression -------------------------------
@@ -37,10 +37,10 @@ sleep 1
 run_capture bsng backup --only full,specific
 assert_eq "0" "${RC}" "troisième backup"
 id3=$(latest_id)
-assert_exists "${SNAPS}/${id3}/specific${HOME_SRC}/alice/docs/a.txt"
-assert_missing "${SNAPS}/${id3}/specific${HOME_SRC}/alice/notes.txt"
-assert_exists "${SNAPS}/${id1}/specific${HOME_SRC}/alice/notes.txt"
-assert_exists "${SNAPS}/${id2}/specific${HOME_SRC}/alice/notes.txt"
+assert_exists "${DATASNAPS}/${id3}/specific${HOME_SRC}/alice/docs/a.txt"
+assert_missing "${DATASNAPS}/${id3}/specific${HOME_SRC}/alice/notes.txt"
+assert_exists "${DATASNAPS}/${id1}/specific${HOME_SRC}/alice/notes.txt"
+assert_exists "${DATASNAPS}/${id2}/specific${HOME_SRC}/alice/notes.txt"
 
 # --- restauration complète ----------------------------------------------
 mkdir -p -- "${TS}/restore-full"
@@ -105,8 +105,8 @@ run_capture bsng backup --only meta
 assert_eq "0" "${RC}" "backup --only meta"
 idm=$(latest_id)
 if command -v getcap >/dev/null 2>&1; then
-	assert_exists "${SNAPS}/${idm}/meta/capabilities.txt"
-	assert_contains "cap_" "$(cat "${SNAPS}/${idm}/meta/capabilities.txt")" "capacités listées"
+	assert_exists "${SYSSNAPS}/${idm}/meta/capabilities.txt"
+	assert_contains "cap_" "$(cat "${SYSSNAPS}/${idm}/meta/capabilities.txt")" "capacités listées"
 fi
 
 printf 'backup/restore : ok\n'

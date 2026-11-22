@@ -2,6 +2,11 @@
 # shellcheck shell=bash
 #
 # list : snapshots, parties, fichiers. Sortie tableau ou JSON.
+#
+# Les snapshots vivent dans DEUX arbres (snapshots/system, snapshots/data) :
+# la liste les montre tous les deux avec une colonne FAMILY, et le JSON porte un
+# champ « family » par snapshot. Sans cela, deux snapshots de même identifiant
+# (un par arbre) seraient indiscernables.
 
 _list_json_escape() {
 	json_escape "$1"
@@ -24,24 +29,42 @@ cmd_list() {
 }
 
 list_snapshots() {
-	local -a ids=()
-	mapfile -t ids < <(snap_list)
-	local latest=""
-	latest=$(snap_latest) || latest=""
+	# Une passe par arbre : les identifiants et le « latest » sont propres à
+	# chacun. Les lignes sont (famille, identifiant), dans l'ordre system puis
+	# data, du plus récent au plus ancien dans chaque arbre.
+	local -a rows=() ids=()
+	local -A latest_of=()
+	local fam id latest row
+	local -i any=0
+	for fam in "${SNAP_FAMILIES[@]}"; do
+		# Pose explicite : on lit CET arbre (liste, manifestes, lien latest).
+		SNAP_FAMILY=${fam}
+		latest=$(snap_latest) || latest=""
+		latest_of["${fam}"]=${latest}
+		mapfile -t ids < <(snap_order_newest_first)
+		for id in "${ids[@]}"; do
+			rows+=("${fam}"$'\t'"${id}")
+			any=1
+		done
+	done
 
 	if ((${OPT_JSON:-0} != 0)); then
 		printf '{"hostname":"%s","snapshots":[' "$(_list_json_escape "${HOST_SAFE}")"
-		local first=1 id
-		for id in "${ids[@]}"; do
-			local size status parts wcodes
+		local first=1 size status parts wcodes
+		for row in "${rows[@]}"; do
+			fam=${row%%$'\t'*}
+			id=${row#*$'\t'}
+			# Pose explicite : le manifeste lu est celui de l'arbre annoncé.
+			SNAP_FAMILY=${fam}
+			latest=${latest_of[${fam}]}
 			size=$(snap_size_bytes "${id}") || size=0
 			status=$(snap_manifest_get "${id}" STATUS) || status="unknown"
 			parts=$(snap_manifest_get "${id}" PARTS) || parts=""
 			wcodes=$(snap_manifest_get "${id}" WARNING_CODES) || wcodes=""
 			((first == 1)) || printf ','
 			first=0
-			printf '{"id":"%s","size_bytes":%s,"status":"%s","parts":"%s","latest":%s' \
-				"$(_list_json_escape "${id}")" "${size}" \
+			printf '{"id":"%s","family":"%s","size_bytes":%s,"status":"%s","parts":"%s","latest":%s' \
+				"$(_list_json_escape "${id}")" "$(_list_json_escape "${fam}")" "${size}" \
 				"$(_list_json_escape "${status}")" "$(_list_json_escape "${parts}")" \
 				"$([[ ${id} == "${latest}" ]] && printf true || printf false)"
 			if [[ -n ${wcodes} ]]; then
@@ -53,15 +76,19 @@ list_snapshots() {
 		return "${EX_OK}"
 	fi
 
-	if ((${#ids[@]} == 0)); then
-		ui_info "no snapshot in ${SNAP_ROOT}"
+	if ((any == 0)); then
+		ui_info "no snapshot in ${SNAP_ROOT} (system, data)"
 		return "${EX_OK}"
 	fi
 
-	local id
-	printf '%-28s %-22s %-12s %-20s %s\n' "SNAPSHOT" "STATUS" "SIZE" "PARTS" "MARKER"
-	for id in "${ids[@]}"; do
-		local size status parts mark="" display_status wcodes
+	local size status parts mark display_status wcodes
+	printf '%-28s %-7s %-22s %-12s %-20s %s\n' "SNAPSHOT" "FAMILY" "STATUS" "SIZE" "PARTS" "MARKER"
+	for row in "${rows[@]}"; do
+		fam=${row%%$'\t'*}
+		id=${row#*$'\t'}
+		# Pose explicite : chaque ligne lit l'arbre qu'elle annonce.
+		SNAP_FAMILY=${fam}
+		latest=${latest_of[${fam}]}
 		size=$(snap_size_bytes "${id}") || size=0
 		status=$(snap_manifest_get "${id}" STATUS) || status="unknown"
 		parts=$(snap_manifest_get "${id}" PARTS) || parts=""
@@ -72,13 +99,14 @@ list_snapshots() {
 				display_status="success_warnings (${wcodes})"
 			fi
 		fi
-		if [[ ${id} == "${latest}" ]]; then
+		mark=""
+		if [[ -n ${latest} && ${id} == "${latest}" ]]; then
 			mark="← latest"
 		fi
 		# ui_pad mesure des caractères visibles : `printf '%-22s'` compterait des
 		# octets, et un statut accentué (« réussi ») décalerait la colonne.
-		printf '%s %s %s %s %s\n' \
-			"$(ui_pad "${id}" 28)" "$(ui_pad "${display_status}" 22)" \
+		printf '%s %s %s %s %s %s\n' \
+			"$(ui_pad "${id}" 28)" "$(ui_pad "${fam}" 7)" "$(ui_pad "${display_status}" 22)" \
 			"$(ui_pad "$(fmt_bytes "${size}")" 12)" "$(ui_pad "${parts}" 20)" "${mark}"
 	done
 	return "${EX_OK}"
@@ -86,12 +114,14 @@ list_snapshots() {
 
 list_parts() {
 	local id snap
+	# snap_resolve pose SNAP_FAMILY (--part choisit l'arbre lu).
 	snap_resolve "${OPT_SNAPSHOT}"
 	id=${SNAP_ID}
 	snap=$(snap_dir "${id}")
 
 	if ((${OPT_JSON:-0} != 0)); then
-		printf '{"snapshot":"%s","parts":[' "$(_list_json_escape "${id}")"
+		printf '{"snapshot":"%s","family":"%s","parts":[' \
+			"$(_list_json_escape "${id}")" "$(_list_json_escape "${SNAP_FAMILY}")"
 		local first=1 part
 		while IFS= read -r part; do
 			((first == 1)) || printf ','
@@ -103,6 +133,7 @@ list_parts() {
 	fi
 
 	ui_kv "snapshot" "${id}"
+	ui_kv "family" "${SNAP_FAMILY}"
 	ui_kv "path" "$(dest_path "${snap}")"
 	local part
 	while IFS= read -r part; do
@@ -116,7 +147,9 @@ list_parts() {
 	local src rel
 	while IFS= read -r src; do
 		rel=$(source_rel "${src}")
-		if [[ -d ${snap}/${rel} ]]; then
+		# existence par le dépôt, jamais par un chemin local : en ssh, le
+		# montage n'existe pas (même règle que le reste du module).
+		if repo_dir_exists "$(repo_rel "${snap}/${rel}")"; then
 			ui_kv "source (specific)" "${src}"
 		fi
 	done < <(config_sources)
@@ -128,12 +161,18 @@ list_files() {
 	snap_resolve "${OPT_SNAPSHOT}"
 	id=${SNAP_ID}
 	snap=$(snap_dir "${id}")
-	part=${OPT_PART:-full}
-	[[ ${part} == "all" ]] && part="full"
+	# Sans --part, on liste la partie NATURELLE de l'arbre résolu : full pour
+	# system, specific pour data. Un --part explicite reste prioritaire.
+	if ((${OPT_PART_SET:-0} != 0)) && [[ ${OPT_PART} != "all" ]]; then
+		part=${OPT_PART}
+	elif [[ ${SNAP_FAMILY} == "data" ]]; then
+		part=specific
+	else
+		part=full
+	fi
 
-	local root=${snap}/${part}
-	if [[ ! -d ${root} ]]; then
-		die "${EX_PREFLIGHT}" "part missing from snapshot: ${part}"
+	if ! repo_dir_exists "$(repo_rel "${snap}/${part}")"; then
+		die "${EX_PREFLIGHT}" "part missing from the ${SNAP_FAMILY} snapshot: ${part}"
 	fi
 
 	local -i limit=0
@@ -141,15 +180,17 @@ list_files() {
 		limit=${ARGS[1]}
 	fi
 
+	# Une seule requête au dépôt (rsync --list-only en ssh, find en local) :
+	# parcourir le montage rendrait la commande muette en transport ssh.
 	local -i count=0
-	local path rel
-	while IFS= read -r path; do
-		rel=${path#"${root}"}
-		printf '%s\n' "${rel:-/}"
+	local size path
+	while IFS=$'\t' read -r size path; do
+		[[ -n ${path} ]] || continue
+		printf '/%s\n' "${path}"
 		count=$((count + 1))
 		if ((limit > 0 && count >= limit)); then
 			break
 		fi
-	done < <(find "${root}" -mindepth 1 2>/dev/null | sort)
+	done < <(repo_list_files "$(repo_rel "${snap}/${part}")")
 	return "${EX_OK}"
 }

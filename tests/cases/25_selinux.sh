@@ -23,6 +23,8 @@ source "${BSNG_ROOT}/lib/core.sh" 2>/dev/null || true
 source "${BSNG_ROOT}/lib/util.sh" 2>/dev/null || true
 # shellcheck source=../../lib/config.sh
 source "${BSNG_ROOT}/lib/config.sh" 2>/dev/null || true
+# shellcheck source=../../lib/repo.sh
+source "${BSNG_ROOT}/lib/repo.sh" 2>/dev/null || true
 # shellcheck source=../../lib/cmd_restore.sh
 source "${BSNG_ROOT}/lib/cmd_restore.sh" 2>/dev/null || true
 
@@ -45,7 +47,7 @@ printf '1\n' >"${TS}/selinux/enforce"
 run_capture env SELINUX_FS="${TS}/selinux" PATH="${PATH}" \
 	"${BSNG_BIN}" --no-color --config "${CONF}" backup --only meta
 assert_eq "0" "${RC}" "backup meta avec SELinux simulé : ${OUTPUT}"
-snap=$(find "${DEST}" -mindepth 3 -maxdepth 3 -type d -path '*/snapshots/*' | sort | head -1)
+snap=$(find "${DEST}" -mindepth 4 -maxdepth 4 -type d -path '*/snapshots/system/*' | sort | head -1)
 assert_exists "${snap}/meta/selinux/status.txt"
 assert_contains "enforce=" "$(cat "${snap}/meta/selinux/status.txt")" "statut SELinux relevé"
 assert_missing "${snap}/meta/selinux/semanage.txt"

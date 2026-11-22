@@ -26,13 +26,13 @@ bsng backup --only specific >/dev/null 2>&1 &
 # à simplement lancer le run. Un budget trop court ne testait pas le verrou, il
 # testait la vitesse du disque.
 for i in $(seq 1 200); do
-	find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d -print -quit 2>/dev/null | grep -q . && break
+	find "${DATASNAPS}" -mindepth 1 -maxdepth 1 -type d -print -quit 2>/dev/null | grep -q . && break
 	sleep 0.1
 done
 # le dossier est créé puis ses droits posés immédiatement : laisser la main au
 # run le temps de ces deux appels, sans dépendre de la vitesse de la machine.
 for i in $(seq 1 100); do
-	left=$(find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d -print -quit 2>/dev/null)
+	left=$(find "${DATASNAPS}" -mindepth 1 -maxdepth 1 -type d -print -quit 2>/dev/null)
 	[[ -n ${left} && $(stat -c %a "${left}") == 2750 ]] && break
 	sleep 0.1
 done
@@ -46,7 +46,7 @@ rm -f -- "${DEST}/.backupsystem/lock"
 # Droits posés DÈS la création : avec LOG_GROUP, 2750 tout de suite (l'umask
 # seul donnerait 700, et c'est ce que laissait un run interrompu).
 shopt -s nullglob
-dirs=("${SNAPS}"/*)
+dirs=("${DATASNAPS}"/*)
 shopt -u nullglob
 [[ ${#dirs[@]} -gt 0 ]] || fail "aucun snapshot en cours à inspecter"
 assert_eq "2750" "$(stat -c %a "${dirs[0]}")" "droits posés dès la création, run encore en cours"

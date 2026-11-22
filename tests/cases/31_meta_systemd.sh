@@ -43,7 +43,7 @@ run_capture env PATH="${TS}/fakebin:${PATH}" SDLOG="${SDLOG}" \
 	"${BSNG_BIN}" --no-color --config "${CONF}" backup --only meta
 assert_eq "0" "${RC}" "backup meta : ${OUTPUT}"
 
-snap=${SNAPS}/$(latest_id)
+snap=${SYSSNAPS}/$(latest_id)
 sd=${snap}/meta/systemd
 
 # --- 1. la liste des minuteries système -----------------------------------

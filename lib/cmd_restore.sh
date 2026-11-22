@@ -85,8 +85,16 @@ restore_target() {
 	# fichiers survivent, un /boot -> /boot de la machine peut être suivi, et le
 	# résultat n'est ni l'ancien système ni le nouveau. Une restauration partielle
 	# (--only, --part specific) dans un dossier existant reste légitime.
+	# « --part all » ne compte comme complète que si l'arbre résolu est system :
+	# côté data, « all » ne restaure que specific.
+	local -i whole=0
+	if [[ ${OPT_PART} == "full" ]]; then
+		whole=1
+	elif [[ ${OPT_PART} == "all" && ${SNAP_FAMILY:-system} == "system" ]]; then
+		whole=1
+	fi
 	if [[ ${to} != "/" ]] && ((in_place == 0)) && ((${OPT_DRY_RUN:-0} == 0)) &&
-		[[ -z ${OPT_ONLY:-} && (${OPT_PART} == "full" || ${OPT_PART} == "all") ]] &&
+		[[ -z ${OPT_ONLY:-} ]] && ((whole != 0)) &&
 		[[ -d ${to} ]] && [[ -n $(find "${to}" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null) ]]; then
 		if ((${OPT_FORCE:-0} == 0)); then
 			die "${EX_PREFLIGHT}" "restore directory not empty: ${to} — merge would leave stale files. Use --force to accept it, or another --to."
@@ -194,12 +202,37 @@ restore_tree() {
 # refuse security.capability, donc rsync les perd en chemin : sans cette étape,
 # newuidmap/newgidmap (conteneurs rootless), btop ou rcp reviennent amputés.
 # $1 racine du snapshot, $2 racine de restauration (préfixe des chemins absolus)
-restore_capabilities() {
-	local snap=$1 dest=$2
-	local caps=${snap}/meta/capabilities.txt
-	if [[ ! -f ${caps} ]]; then
+# _restore_meta_local SNAP REL — chemin LOCAL lisible d'un fichier de meta.
+#
+# En production, SNAP est un chemin relatif au dépôt : le fichier n'existe pas
+# sur le disque, il faut le rapatrier (transport ssh sans montage). En test
+# unitaire, SNAP est un chemin ordinaire qui contient déjà le fichier. Les deux
+# cas sont légitimes ; ce qui ne l'est pas, c'est de conclure « rien à faire »
+# parce qu'un chemin local n'existe pas.
+#
+# Écrit le chemin sur la sortie standard. Code 1 : le fichier n'est pas là.
+_restore_meta_local() {
+	local snap=$1 rel=$2
+	if [[ -f ${snap}/${rel} ]]; then
+		printf '%s\n' "${snap}/${rel}"
 		return 0
 	fi
+	if declare -F dest_is_remote >/dev/null && declare -F repo_get >/dev/null && dest_is_remote; then
+		local tmp
+		tmp=$(mktemp --tmpdir bsng-meta.XXXXXX) || return 1
+		repo_get "${snap}/${rel}" "${tmp}" && printf '%s\n' "${tmp}" && return 0
+		rm -f -- "${tmp}"
+	fi
+	return 1
+}
+
+restore_capabilities() {
+	local snap=$1 dest=$2
+	# Le fichier vit dans le DÉPÔT : en transport ssh sans montage, aucun chemin
+	# local n'existe. Un test -f local rendait donc « rien à réappliquer » sur une
+	# sauvegarde qui portait des capacités — une perte silencieuse.
+	local caps
+	caps=$(_restore_meta_local "${snap}" meta/capabilities.txt) || return 0
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		local -i planned=0
 		planned=$(grep -c '^/' "${caps}" 2>/dev/null || true)
@@ -238,6 +271,7 @@ restore_capabilities() {
 	if ((missing > 0)); then
 		log_info "capabilities not reapplied: $(plural "${missing}" "missing file" "missing files") from the restore"
 	fi
+	[[ ${caps} == "${snap}"/* ]] || rm -f -- "${caps}"
 	return 0
 }
 
@@ -290,7 +324,7 @@ restore_selinux() {
 # qui sait lire ce fichier.
 restore_autorelabel() {
 	local snap=$1 dest=$2
-	[[ -f ${snap}/meta/selinux/status.txt ]] || return 0
+	_restore_meta_local "${snap}" meta/selinux/status.txt >/dev/null || return 0
 	local root=${dest%/}
 	[[ -d ${root}/etc && -d ${root}/usr ]] || return 0
 	if [[ -z ${root} ]]; then
@@ -372,7 +406,9 @@ cmd_restore() {
 	fi
 
 	local id snap
-	snap_resolve "${OPT_SNAPSHOT}"
+	# 2e argument : « --part all » doit pouvoir résoudre un identifiant présent
+	# dans les DEUX arbres (il en restaure un de chaque) au lieu de le refuser.
+	snap_resolve "${OPT_SNAPSHOT}" 1
 	id=${SNAP_ID}
 	snap=$(snap_dir "${id}")
 
@@ -402,16 +438,26 @@ cmd_restore() {
 	trap '_restore_on_signal TERM' TERM
 	log_info "restoring snapshot ${id} from ${snap}"
 
-	local -a parts=()
+	# Les parties d'un snapshot appartiennent à UN arbre : system porte full et
+	# meta, data porte specific. Une partie explicite choisit donc l'arbre.
+	# « --part all » restaure tout ce que porte cet identifiant, arbre par
+	# arbre. Sans --part, snap_resolve a déjà refusé (4) quand l'identifiant
+	# existe des deux côtés : deviner l'arbre serait pire que le demander.
+	local -a fams=()
 	if [[ ${OPT_PART} == "all" ]]; then
-		parts=(full meta specific)
+		SNAP_FAMILY=system
+		snap_ref_has "${id}" && fams+=(system)
+		SNAP_FAMILY=data
+		snap_ref_has "${id}" && fams+=(data)
+		((${#fams[@]} > 0)) || fams=(system)
 	else
-		parts=("${OPT_PART}")
+		fams=("${SNAP_FAMILY}")
 	fi
 
 	# La partie complète a pu être écrite sans les arbres déjà couverts par la
 	# partie spécifique : restaurer `full` seul donnerait un système sans /home.
-	if [[ " ${parts[*]} " == *" full "* ]]; then
+	if [[ " ${fams[*]} " == *" system "* ]]; then
+		SNAP_FAMILY=system
 		local excluded
 		excluded=$(snap_manifest_get "${id}" FULL_EXCLUDES 2>/dev/null || true)
 		if [[ -n ${excluded} ]]; then
@@ -427,12 +473,22 @@ cmd_restore() {
 		die "${EX_USAGE}" "--to cannot be used with --part all (full and specific go into different directories)."
 	fi
 
-	local part rc=0 full_dest=""
+	local part rc=0 full_dest="" fam
 	# L'espace de la cible : un rsync qui tombe en ENOSPC laisse une restauration
-	# partielle sans que personne ne l'ait annoncé. On le dit avant.
+	# partielle sans que personne ne l'ait annoncé. On le dit avant, en sommant
+	# la taille des arbres réellement restaurés.
 	if ((${OPT_DRY_RUN:-0} == 0)); then
-		local need avail
-		if need=$(snap_size_bytes "${id}") && [[ -n ${OPT_TO:-} && -d ${OPT_TO} ]]; then
+		local need avail one
+		local -i total_need=0
+		for fam in "${fams[@]}"; do
+			# Pose explicite : la taille mesurée est celle de CET arbre.
+			SNAP_FAMILY=${fam}
+			if one=$(snap_size_bytes "${id}"); then
+				total_need=$((total_need + one))
+			fi
+		done
+		need=${total_need}
+		if [[ -n ${OPT_TO:-} && -d ${OPT_TO} ]]; then
 			avail=$(df -P -B1 --output=avail -- "${OPT_TO}" 2>/dev/null | tail -1 | tr -d ' ') || avail=""
 			if [[ ${avail} =~ ^[0-9]+$ ]] && ((need > avail)); then
 				local msg
@@ -445,145 +501,167 @@ cmd_restore() {
 			fi
 		fi
 	fi
-	for part in "${parts[@]}"; do
-		# en mode 'all', une partie absente du snapshot est signalée puis ignorée ;
-		# en mode explicite (--part X), son absence est une erreur.
-		# En ssh, ${snap}/${part} est un chemin du MONTAGE local : absent par
-		# construction dans le mode sans montage. Le tester localement faisait
-		# sauter full et meta en silence, avec un code de sortie 0.
-		if [[ ${OPT_PART} == "all" ]] && ! repo_dir_exists "$(repo_rel "${snap}/${part}")"; then
-			log_warn "part '${part}' missing from snapshot ${id}, skipped"
-			continue
+	for fam in "${fams[@]}"; do
+		# Pose explicite : on restaure CET arbre (chemin, parties, manifeste).
+		SNAP_FAMILY=${fam}
+		snap=$(snap_dir "${id}")
+		local -a parts=()
+		if [[ ${OPT_PART} == "all" ]]; then
+			case ${SNAP_FAMILY} in
+			system) parts=(full meta) ;;
+			data) parts=(specific) ;;
+			esac
+		else
+			parts=("${OPT_PART}")
 		fi
-		case ${part} in
-		full)
-			restore_target "${OPT_TO:-${CFG[RESTORE_DIR_ROOT]}}" "${OPT_IN_PLACE:-0}"
-			local dest_root=${RESTORE_TARGET}
-			full_dest=${dest_root}
-			# La sauvegarde est une image FICHIER : sans décision explicite, une
-			# restauration dans un dossier aplatit /boot/efi, /home, /var… On lit
-			# l'fstab du snapshot et on annonce — puis on monte si l'opérateur valide.
-			local fstab_snap mounts_snap storage_snap
-			fstab_snap=$(restore_fstab_of "${snap}")
-			mounts_snap=$(restore_meta_file "${snap}" "meta/mounts.txt")
-			storage_snap=$(restore_meta_file "${snap}" "meta/storage.txt")
-			if ((OPT_IN_PLACE)); then
-				# Restaurer sur / : les partitions de l'fstab sont celles qui sont DÉJÀ
-				# montées. Les remonter n'a pas de sens ; l'arbre est fidèle par
-				# construction puisque rsync écrit au travers des montages.
-				log_info "in-place restore: the layout is already that of the running system, nothing to mount"
-			elif [[ -n ${fstab_snap} ]]; then
-				restore_layout "${fstab_snap}" "${dest_root}" "${snap}/full" "${mounts_snap}" "${storage_snap}" || true
-				rm -f -- "${fstab_snap}" "${mounts_snap}" "${storage_snap}"
-			fi
-			if [[ -n ${OPT_ONLY:-} ]]; then
-				restore_one "${snap}" "${snap}/full" "${OPT_ONLY}" "${dest_root}" || rc=$?
-			else
-				restore_tree "${snap}/full" "${dest_root}" "full restore" || rc=$?
-			fi
-			# Une partition recréée porte un UUID neuf : sans réécriture, le
-			# système restauré ne redémarrerait pas. L'original est conservé.
-			if ((rc == 0)); then
-				layout_rewrite_fstab "${dest_root}/etc" || rc=$?
-				# Réécrire l'fstab ne suffit PAS quand la racine change de support
-				# (LVM → partition, partition → LVM, conteneur chiffré). Le noyau
-				# reçoit son root= du chargeur, et l'initramfs doit savoir ouvrir le
-				# support : trois fichiers que l'fstab ne pilote pas.
-				if ((${_LAYOUT_ROOT_REWRITTEN:-0} != 0)); then
-					if [[ -s ${dest_root}/etc/crypttab ]]; then
-						# Chiffré : le cas le plus dur. L'en-tête LUKS n'est pas dans la
-						# sauvegarde — on sauvegarde des FICHIERS, pas un conteneur — donc
-						# l'UUID du nouveau conteneur est inconnu de crypttab et de root=.
-						log_warn_row "boot" "encrypted root on a new medium: the LUKS header is NOT in the backup (files only). Recreate the container, report its UUID in etc/crypttab and root=, regenerate the initramfs (crypt hook) — from inside the chroot"
-					else
-						log_warn_row "boot" "the root moves to a new medium: fstab is rewritten, but NOT the bootloader's root=, nor the initramfs, nor lvm.conf — fix these in the chroot before booting"
-					fi
-				fi
-			fi
-			;;
-		meta)
-			restore_target "${OPT_TO:-${CFG[RESTORE_DIR_ROOT]}/root}" 0
-			local dest_meta=${RESTORE_TARGET}
-			restore_tree "${snap}/meta" "${dest_meta}" "restore of the system metadata" || rc=$?
-			;;
-		specific)
-			local src rel dest
-			local -a selected=()
-			if [[ -n ${OPT_SOURCE:-} ]]; then
-				in_array "${OPT_SOURCE}" "${srcs[@]}" || die "${EX_USAGE}" "source not configured: ${OPT_SOURCE}"
-				selected=("${OPT_SOURCE}")
-			else
-				selected=("${srcs[@]}")
-			fi
-			if ((${#selected[@]} == 0)); then
-				log_warn "no specific source configured, part skipped"
+		for part in "${parts[@]}"; do
+			# en mode 'all', une partie absente du snapshot est signalée puis ignorée ;
+			# en mode explicite (--part X), son absence est une erreur.
+			# En ssh, ${snap}/${part} est un chemin du MONTAGE local : absent par
+			# construction dans le mode sans montage. Le tester localement faisait
+			# sauter full et meta en silence, avec un code de sortie 0.
+			if [[ ${OPT_PART} == "all" ]] && ! repo_dir_exists "$(repo_rel "${snap}/${part}")"; then
+				log_warn "part '${part}' missing from snapshot ${id}, skipped"
 				continue
 			fi
-			# Plusieurs sources dans un même --to mélangeaient leurs arbres : /srv et
-			# /opt se retrouvaient côte à côte au même niveau. Une cible par source,
-			# ou --source.
-			if [[ -n ${OPT_TO:-} ]] && ((${#selected[@]} > 1)); then
-				die "${EX_USAGE}" "--to with $(plural "${#selected[@]}" "specific source" "specific sources"): restore one source at a time with --source, or without --to (one target per source)."
-			fi
-			for src in "${selected[@]}"; do
-				rel=$(source_rel "${src}")
-				if [[ ${#selected[@]} -eq 1 ]]; then
-					dest=${OPT_TO:-${CFG[RESTORE_DIR_SPECIFIC]}}
-				else
-					local base
-					base=$(basename -- "${src}")
-					# deux sources de même nom écraseraient la même cible
-					local other count=0
-					for other in "${selected[@]}"; do
-						if [[ $(basename -- "${other}") == "${base}" ]]; then
-							count=$((count + 1))
-						fi
-					done
-					if ((count > 1)); then
-						die "${EX_USAGE}" "sources with the same name '${base}': restore them one by one with --source and --to."
-					fi
-					dest=${OPT_TO:-${CFG[RESTORE_DIR_SPECIFIC]}/${base}}
+			case ${part} in
+			full)
+				restore_target "${OPT_TO:-${CFG[RESTORE_DIR_ROOT]}}" "${OPT_IN_PLACE:-0}"
+				local dest_root=${RESTORE_TARGET}
+				full_dest=${dest_root}
+				# La sauvegarde est une image FICHIER : sans décision explicite, une
+				# restauration dans un dossier aplatit /boot/efi, /home, /var… On lit
+				# l'fstab du snapshot et on annonce — puis on monte si l'opérateur valide.
+				local fstab_snap mounts_snap storage_snap
+				fstab_snap=$(restore_fstab_of "${snap}")
+				mounts_snap=$(restore_meta_file "${snap}" "meta/mounts.txt")
+				storage_snap=$(restore_meta_file "${snap}" "meta/storage.txt")
+				if ((OPT_IN_PLACE)); then
+					# Restaurer sur / : les partitions de l'fstab sont celles qui sont DÉJÀ
+					# montées. Les remonter n'a pas de sens ; l'arbre est fidèle par
+					# construction puisque rsync écrit au travers des montages.
+					log_info "in-place restore: the layout is already that of the running system, nothing to mount"
+				elif [[ -n ${fstab_snap} ]]; then
+					restore_layout "${fstab_snap}" "${dest_root}" "${snap}/full" "${mounts_snap}" "${storage_snap}" || true
+					rm -f -- "${fstab_snap}" "${mounts_snap}" "${storage_snap}"
 				fi
-				restore_target "${dest}" "${OPT_IN_PLACE:-0}"
-				dest=${RESTORE_TARGET}
-				if ! repo_dir_exists "$(repo_rel "${snap}/${rel}")"; then
-					log_warn "part missing from the snapshot: ${rel}, skipped"
+				if [[ -n ${OPT_ONLY:-} ]]; then
+					restore_one "${snap}" "${snap}/full" "${OPT_ONLY}" "${dest_root}" || rc=$?
+				else
+					restore_tree "${snap}/full" "${dest_root}" "full restore" || rc=$?
+				fi
+				# Une partition recréée porte un UUID neuf : sans réécriture, le
+				# système restauré ne redémarrerait pas. L'original est conservé.
+				if ((rc == 0)); then
+					layout_rewrite_fstab "${dest_root}/etc" || rc=$?
+					# Réécrire l'fstab ne suffit PAS quand la racine change de support
+					# (LVM → partition, partition → LVM, conteneur chiffré). Le noyau
+					# reçoit son root= du chargeur, et l'initramfs doit savoir ouvrir le
+					# support : trois fichiers que l'fstab ne pilote pas.
+					if ((${_LAYOUT_ROOT_REWRITTEN:-0} != 0)); then
+						if [[ -s ${dest_root}/etc/crypttab ]]; then
+							# Chiffré : le cas le plus dur. L'en-tête LUKS n'est pas dans la
+							# sauvegarde — on sauvegarde des FICHIERS, pas un conteneur — donc
+							# l'UUID du nouveau conteneur est inconnu de crypttab et de root=.
+							log_warn_row "boot" "encrypted root on a new medium: the LUKS header is NOT in the backup (files only). Recreate the container, report its UUID in etc/crypttab and root=, regenerate the initramfs (crypt hook) — from inside the chroot"
+						else
+							log_warn_row "boot" "the root moves to a new medium: fstab is rewritten, but NOT the bootloader's root=, nor the initramfs, nor lvm.conf — fix these in the chroot before booting"
+						fi
+					fi
+				fi
+				;;
+			meta)
+				restore_target "${OPT_TO:-${CFG[RESTORE_DIR_ROOT]}/root}" 0
+				local dest_meta=${RESTORE_TARGET}
+				restore_tree "${snap}/meta" "${dest_meta}" "restore of the system metadata" || rc=$?
+				;;
+			specific)
+				local src rel dest
+				local -a selected=()
+				if [[ -n ${OPT_SOURCE:-} ]]; then
+					in_array "${OPT_SOURCE}" "${srcs[@]}" || die "${EX_USAGE}" "source not configured: ${OPT_SOURCE}"
+					selected=("${OPT_SOURCE}")
+				else
+					selected=("${srcs[@]}")
+				fi
+				if ((${#selected[@]} == 0)); then
+					log_warn "no specific source configured, part skipped"
 					continue
 				fi
-				restore_tree "${snap}/${rel}" "${dest}" "specific restore of ${src}" || rc=$?
-			done
-			;;
-		*)
-			die "${EX_USAGE}" "unknown part: ${part}"
-			;;
-		esac
-		if ((rc != 0)); then
-			break
-		fi
+				# Plusieurs sources dans un même --to mélangeaient leurs arbres : /srv et
+				# /opt se retrouvaient côte à côte au même niveau. Une cible par source,
+				# ou --source.
+				if [[ -n ${OPT_TO:-} ]] && ((${#selected[@]} > 1)); then
+					die "${EX_USAGE}" "--to with $(plural "${#selected[@]}" "specific source" "specific sources"): restore one source at a time with --source, or without --to (one target per source)."
+				fi
+				for src in "${selected[@]}"; do
+					rel=$(source_rel "${src}")
+					if [[ ${#selected[@]} -eq 1 ]]; then
+						dest=${OPT_TO:-${CFG[RESTORE_DIR_SPECIFIC]}}
+					else
+						local base
+						base=$(basename -- "${src}")
+						# deux sources de même nom écraseraient la même cible
+						local other count=0
+						for other in "${selected[@]}"; do
+							if [[ $(basename -- "${other}") == "${base}" ]]; then
+								count=$((count + 1))
+							fi
+						done
+						if ((count > 1)); then
+							die "${EX_USAGE}" "sources with the same name '${base}': restore them one by one with --source and --to."
+						fi
+						dest=${OPT_TO:-${CFG[RESTORE_DIR_SPECIFIC]}/${base}}
+					fi
+					restore_target "${dest}" "${OPT_IN_PLACE:-0}"
+					dest=${RESTORE_TARGET}
+					if ! repo_dir_exists "$(repo_rel "${snap}/${rel}")"; then
+						log_warn "part missing from the snapshot: ${rel}, skipped"
+						continue
+					fi
+					restore_tree "${snap}/${rel}" "${dest}" "specific restore of ${src}" || rc=$?
+				done
+				;;
+			*)
+				die "${EX_USAGE}" "unknown part: ${part}"
+				;;
+			esac
+			if ((rc != 0)); then
+				break
+			fi
+		done
+		((rc == 0)) || break
 	done
 
 	if ((rc != 0)); then
 		die "${EX_RESTORE}" "restore failed (see ${RESTORE_LOG_DEST:-${RESTORE_LOG}})."
 	fi
 
+	# Capacités, SELinux et paquets décrivent la MACHINE : ils se lisent dans
+	# l'arbre system, quel que soit le dernier arbre restauré (le chemin ${snap}
+	# pointe sur data après une restauration --part all).
+	local sys_snap
+	SNAP_FAMILY=system   # pose explicite : métadonnées de la machine
+	sys_snap=$(snap_dir "${id}")
+
 	# Les capacités ne traversent pas un dépôt NFS : on les repose nous-mêmes sur
 	# l'arborescence restaurée (préfixée par le dossier de restauration).
 	if ((${OPT_NO_CAPABILITIES:-0} == 0)) && [[ -n ${full_dest} ]]; then
-		restore_capabilities "${snap}" "${full_dest}"
+		restore_capabilities "${sys_snap}" "${full_dest}"
 	fi
 	if [[ -n ${full_dest} ]]; then
-		restore_selinux "${snap}" "${full_dest}"
-		restore_autorelabel "${snap}" "${full_dest}"
+		restore_selinux "${sys_snap}" "${full_dest}"
+		restore_autorelabel "${sys_snap}" "${full_dest}"
 	fi
 
 	# Outils installés via mise : la configuration les demande en « latest », donc
 	# aucune version n'y est écrite. Le relevé du snapshot est la seule trace, et il
 	# porte la commande exacte — on la nomme au lieu de laisser l'utilisateur la
 	# reconstituer de tête.
-	local idx="${snap}/meta/packages/README"
+	local idx="${sys_snap}/meta/packages/README"
 	if [[ -f ${idx} ]]; then
 		local n
-		n=$(find "${snap}/meta/packages" -name '*.list' 2>/dev/null | wc -l)
+		n=$(find "${sys_snap}/meta/packages" -name '*.list' 2>/dev/null | wc -l)
 		log_info "packages outside pacman: ${n:-0} recorded — rebuild commands in ${idx}"
 	fi
 
