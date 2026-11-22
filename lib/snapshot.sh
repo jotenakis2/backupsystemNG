@@ -77,6 +77,28 @@ snap_clean_incomplete() {
 }
 
 
+# snap_check_schema SNAP_DIR — refuse un snapshot écrit par une autre génération.
+#
+# Le manifeste porte SCHEMA depuis toujours, mais rien ne le lisait : un snapshot
+# d'une autre forme était interprété au hasard. Le contrôle est fait là où l'on
+# OUVRE un snapshot — restaurer, vérifier, archiver — et pas au listage ni à la
+# suppression : on doit pouvoir inventorier et supprimer ce qu'on ne sait plus
+# lire.
+snap_check_schema() {
+	local dir=$1 id schema
+	id=$(basename -- "${dir}")
+	# Le manifeste se lit par le DÉPÔT, pas par un chemin local : en transport ssh
+	# sans montage, "${dir}/manifest.env" n'existe pas et le contrôle répondait
+	# « schema missing » sur un snapshot parfaitement valide (cas 48).
+	schema=$(repo_cat "$(repo_rel "${dir}/manifest.env")" 2>/dev/null |
+		awk -F= '$1 == "SCHEMA" { print $2; exit }') || schema=""
+	[[ -n ${schema} ]] || schema="missing"
+	if [[ ${schema} != "${BSNG_SCHEMA}" ]]; then
+		die "${EX_PREFLIGHT}" "snapshot ${id} was written by another generation (schema ${schema}, this tool reads ${BSNG_SCHEMA}): it cannot be restored or verified. Delete it with 'backupsystem delete backups --snapshot ${id} --yes', or use the older binary."
+	fi
+	return 0
+}
+
 # snap_order_newest_first — identifiants du plus récent au plus ancien, sur
 # l'instant UTC du manifeste.
 #
@@ -124,6 +146,7 @@ snap_resolve() {
 		local id
 		id=$(snap_latest) || die "${EX_PREFLIGHT}" "no 'latest' snapshot in ${DEST_REPO}."
 		SNAP_ID=${id}
+		snap_check_schema "$(snap_dir "${id}")"
 		return 0
 	fi
 	# « --snapshot ../../.. » désignait n'importe quel dossier existant. La
@@ -135,6 +158,7 @@ snap_resolve() {
 	fi
 	if snap_exists "${ref}"; then
 		SNAP_ID=${ref}
+		snap_check_schema "$(snap_dir "${ref}")"
 		return 0
 	fi
 	local -a matches=()
@@ -144,7 +168,10 @@ snap_resolve() {
 	done < <(snap_list)
 	case ${#matches[@]} in
 	0) die "${EX_PREFLIGHT}" "snapshot not found: ${ref}" ;;
-	1) SNAP_ID=${matches[0]} ;;
+	1)
+		SNAP_ID=${matches[0]}
+		snap_check_schema "$(snap_dir "${SNAP_ID}")"
+		;;
 	*) die "${EX_USAGE}" "ambiguous prefix '${ref}': ${matches[*]}" ;;
 	esac
 	return 0

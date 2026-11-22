@@ -564,8 +564,8 @@ dest_verify_identity() {
 	schema=$(dest_identity_value schema) || schema=""
 	uuid=$(dest_identity_value uuid) || uuid=""
 	host=$(dest_identity_value hostname) || host=""
-	if [[ ${schema} != "${BSNG_SCHEMA}" ]]; then
-		die "${EX_PREFLIGHT}" "incompatible destination: schema ${schema:-missing}, expected ${BSNG_SCHEMA}. Run 'backupsystem init --reinit' again."
+	if [[ ${schema} != "${BSNG_DEST_SCHEMA}" ]]; then
+		die "${EX_PREFLIGHT}" "incompatible destination: schema ${schema:-missing}, expected ${BSNG_DEST_SCHEMA}. Run 'backupsystem init --reinit' again."
 	fi
 	if [[ -z ${uuid} ]]; then
 		die "${EX_PREFLIGHT}" "destination identity unreadable (${DEST_META}/identity.json)."
@@ -605,7 +605,7 @@ dest_write_identity() {
 	stage=$(mktemp) || die "${EX_CONFIG}" "cannot create temporary file: ${identity}"
 	cat >"${stage}" <<EOF
 {
-  "schema": ${BSNG_SCHEMA},
+  "schema": ${BSNG_DEST_SCHEMA},
   "uuid": "$(json_escape "${uuid}")",
   "hostname": "$(json_escape "${HOST_RAW}")",
   "created_utc": "$(json_escape "${created}")",

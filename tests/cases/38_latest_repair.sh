@@ -17,7 +17,7 @@ sandbox_init
 mk_snap() {
 	local id=$1 start=$2
 	mkdir -p -- "${SNAPS}/${id}/full" "${SNAPS}/${id}/meta"
-	printf 'SCHEMA=1\nSNAPSHOT_ID=%s\nSTATUS=success\nPARTS=full\nSTARTED_UTC=%s\n' \
+	printf 'SCHEMA=3\nSNAPSHOT_ID=%s\nSTATUS=success\nPARTS=full\nSTARTED_UTC=%s\n' \
 		"${id}" "${start}" >"${SNAPS}/${id}/manifest.env"
 }
 

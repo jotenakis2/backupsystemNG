@@ -106,7 +106,7 @@ for spec in "2027-10-31T02-30-00+0200 2027-10-31T00:30:00Z" "2027-10-31T02-30-00
 	# shellcheck disable=SC2086 # le découpage en deux champs est voulu
 	set -- ${spec}
 	mkdir -p -- "${REPO}/$1/full"
-	printf 'ID=%s\nSTARTED_UTC=%s\nPARTS=full\nSTATUS=ok\n' "$1" "$2" >"${REPO}/$1/manifest.env"
+	printf 'SCHEMA=3\nID=%s\nSTARTED_UTC=%s\nPARTS=system\nSTATUS=ok\n' "$1" "$2" >"${REPO}/$1/manifest.env"
 done
 run_capture bsng restore --snapshot latest --to "${TS}/utc" --mkdir --part full --dry-run
 assert_eq "0" "${RC}" "restore --snapshot latest (simulation)"

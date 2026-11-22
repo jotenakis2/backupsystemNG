@@ -61,7 +61,7 @@ assert_eq "0" "${RC}" "config set NICENESS=10 accepté : ${OUTPUT}"
 sandbox_init
 mk_snap() {
 	mkdir -p -- "${SNAPS}/$1/full" "${SNAPS}/$1/specific" "${SNAPS}/$1/meta"
-	printf 'STARTED_UTC=%s\n' "$2" >"${SNAPS}/$1/manifest.env"
+	printf 'SCHEMA=%s\nSTARTED_UTC=%s\nSTATUS=success\nPARTS=full\n' "${BSNG_TEST_SCHEMA:-3}" "$2" >"${SNAPS}/$1/manifest.env"
 }
 mk_snap 2026-03-20T02-00-00Z 2026-03-20T02:00:00Z
 run_capture bsng list files --snapshot 2026-03-20T02
