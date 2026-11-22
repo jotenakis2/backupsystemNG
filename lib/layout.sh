@@ -39,6 +39,17 @@ _LAYOUT_DEVS=()
 _LAYOUT_OPTS=()
 _LAYOUT_STATES=()
 _LAYOUT_MOUNTS_TXT=""
+_LAYOUT_STACK_TXT=""
+# Vrai quand la RACINE change de support (UUID neuf, ou correspondance imposée) :
+# l'fstab est réécrit, mais la chaîne d'amorçage ne l'est pas — et c'est elle qui
+# décide si la machine démarre.
+_LAYOUT_ROOT_REWRITTEN=0
+# Pile de stockage d'origine, lue dans meta/storage.txt : LVM, LUKS, RAID. Sans
+# les volumes, la disposition ne peut pas être reconstituée — le dire avant la
+# restauration évite une nuit perdue.
+_LAYOUT_STACK=""
+_LAYOUT_HAS_LVM=0
+_LAYOUT_HAS_LUKS=0
 
 # Ce qui compte n'est PAS la taille de la partition d'origine mais le VOLUME DE
 # DONNÉES à écrire : restaurer une racine de 100 Gio qui ne contient que 10 Gio
@@ -132,6 +143,34 @@ layout_device() {
 	printf '%s\n' "${dev:-}"
 }
 
+# layout_read_stack TABLE — résumé lisible de la pile, et drapeaux.
+# lsblk -bno NAME,TYPE,FSTYPE,SIZE,MOUNTPOINT : TYPE vaut disk, part, lvm, crypt,
+# raid0/1/…, et MOUNTPOINT dit quel point de montage repose dessus.
+layout_read_stack() {
+	local table=$1
+	_LAYOUT_STACK=""
+	_LAYOUT_HAS_LVM=0
+	_LAYOUT_HAS_LUKS=0
+	[[ -r ${table} ]] || return 0
+
+	local lvm luks raid
+	lvm=$(awk '$2 == "lvm" { printf "%s%s", sep, $1; sep=" " }' "${table}")
+	luks=$(awk '$2 == "crypt" { printf "%s%s", sep, $1; sep=" " }' "${table}")
+	raid=$(awk '$2 ~ /^raid/ { printf "%s%s", sep, $1; sep=" " }' "${table}")
+	[[ -n ${lvm} ]] && _LAYOUT_HAS_LVM=1
+	[[ -n ${luks} ]] && _LAYOUT_HAS_LUKS=1
+
+	local -a parts=()
+	[[ -n ${lvm} ]] && parts+=("LVM (${lvm})")
+	[[ -n ${luks} ]] && parts+=("LUKS (${luks})")
+	[[ -n ${raid} ]] && parts+=("RAID (${raid})")
+	((${#parts[@]})) || parts+=("partitions simples")
+	local IFS=' ; '
+	_LAYOUT_STACK="${parts[*]}"
+	unset IFS
+	return 0
+}
+
 # layout_needed_bytes POINT — volume de données à écrire pour ce point de
 # montage : la taille du sous-arbre correspondant DANS le snapshot. C'est cette
 # valeur qui décide si une partition candidate est assez grande, pas la taille
@@ -201,6 +240,8 @@ layout_scan() {
 	_LAYOUT_DEVS=()
 	_LAYOUT_OPTS=()
 	_LAYOUT_STATES=()
+	_LAYOUT_REWRITE=()
+	_LAYOUT_ROOT_REWRITTEN=0
 
 	local mp spec fs opts dev need cand n_cand
 	local -i problems=0
@@ -356,6 +397,7 @@ layout_mount() {
 				new_spec=${dev}
 			fi
 			_LAYOUT_REWRITE+=("${_LAYOUT_SPECS[idx]}"$'\t'"${new_spec}")
+			[[ ${mp} == "/" ]] && _LAYOUT_ROOT_REWRITTEN=1
 		fi
 	done < <(printf '%s\n' "${order[@]}" | sort -n -k1,1)
 
@@ -449,6 +491,7 @@ restore_layout() {
 	local mode=${OPT_LAYOUT:-auto}
 	_LAYOUT_SNAPSHOT=${3:-}
 	_LAYOUT_MOUNTS_TXT=${4:-}
+	_LAYOUT_STACK_TXT=${5:-}
 
 	local scan=0
 	layout_scan "${fstab}" || scan=$?
@@ -459,6 +502,14 @@ restore_layout() {
 	fi
 
 	log_info "le snapshot a ${#_LAYOUT_MPS[@]} système(s) de fichiers séparé(s) — la sauvegarde est une image FICHIER, l'arbre restauré serait plat"
+	layout_read_stack "${_LAYOUT_STACK_TXT}"
+	if ((_LAYOUT_HAS_LUKS)); then
+		log_warn_row "support d'origine" "${_LAYOUT_STACK} — recréer le conteneur (cryptsetup luksFormat) et l'ouvrir AVANT de restaurer : l'en-tête LUKS n'est pas dans la sauvegarde"
+	elif ((_LAYOUT_HAS_LVM)); then
+		log_warn_row "support d'origine" "${_LAYOUT_STACK} — recréer les volumes (vgcreate/lvcreate) et les activer AVANT de restaurer"
+	else
+		log_info "support d'origine : ${_LAYOUT_STACK}"
+	fi
 	layout_report
 
 	if [[ ${mode} == flat ]]; then

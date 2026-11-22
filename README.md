@@ -634,6 +634,7 @@ remonter : elles sont écartées et la restauration ne les touche pas.
 | partition **recréée** (UUID neuf) | reconnue par le type et la **capacité** : les données du snapshot doivent tenir, pas la taille de la partition d'origine ; l'`fstab` de la destination est réécrit, l'original gardé en `fstab.avant-restauration` |
 | planchers de taille | `/boot` : 2 Gio quel que soit le contenu (noyaux à venir) ; ESP sur `/boot/efi` : 250 Mio ; un ESP monté sur `/boot` retombe donc sur 2 Gio. Les distributions diffèrent — `/boot`+`/boot/efi`, ESP seule, ou `/boot` seule : c'est l'`fstab` qui décide, rien n'est supposé |
 | chemin `/dev/…` explicite et absent | pas de substitution : il est refusé (conteneur LUKS/LVM à ouvrir, ou `--layout-map`) |
+| système d'origine sur **LVM** / **LUKS** / RAID | détecté à la sauvegarde (`meta/storage.txt`, via `lsblk` `TYPE=lvm\|crypt\|raid`), annoncé **avant** la restauration : recréer les volumes (`vgcreate`/`lvcreate`) et activer les conteneurs (`cryptsetup luksFormat` puis `open`) d'abord — l'en-tête LUKS n'est pas dans la sauvegarde, qui ne contient que des fichiers |
 | plusieurs partitions assez grandes | refus, avec la liste : l'outil ne devine pas. `--layout-map '/boot=/dev/sdb1'` tranche |
 | conteneur **LUKS/LVM fermé** (`/dev/mapper/…` absent) | refus nommant le remède (`cryptsetup open`, `vgchange -ay`) |
 | restauration **en place** (`--to / --in-place`) | rien à monter : la disposition est déjà celle du système en cours |

@@ -448,17 +448,18 @@ cmd_restore() {
 			# La sauvegarde est une image FICHIER : sans décision explicite, une
 			# restauration dans un dossier aplatit /boot/efi, /home, /var… On lit
 			# l'fstab du snapshot et on annonce — puis on monte si l'opérateur valide.
-			local fstab_snap mounts_snap
+			local fstab_snap mounts_snap storage_snap
 			fstab_snap=$(restore_fstab_of "${snap}")
 			mounts_snap=$(restore_meta_file "${snap}" "meta/mounts.txt")
+			storage_snap=$(restore_meta_file "${snap}" "meta/storage.txt")
 			if ((OPT_IN_PLACE)); then
 				# Restaurer sur / : les partitions de l'fstab sont celles qui sont DÉJÀ
 				# montées. Les remonter n'a pas de sens ; l'arbre est fidèle par
 				# construction puisque rsync écrit au travers des montages.
 				log_info "restauration en place : la disposition est déjà celle du système en cours, rien à monter"
 			elif [[ -n ${fstab_snap} ]]; then
-				restore_layout "${fstab_snap}" "${dest_root}" "${snap}/full" "${mounts_snap}" || true
-				rm -f -- "${fstab_snap}" "${mounts_snap}"
+				restore_layout "${fstab_snap}" "${dest_root}" "${snap}/full" "${mounts_snap}" "${storage_snap}" || true
+				rm -f -- "${fstab_snap}" "${mounts_snap}" "${storage_snap}"
 			fi
 			if [[ -n ${OPT_ONLY:-} ]]; then
 				restore_one "${snap}" "${snap}/full" "${OPT_ONLY}" "${dest_root}" || rc=$?
@@ -469,6 +470,20 @@ cmd_restore() {
 			# système restauré ne redémarrerait pas. L'original est conservé.
 			if ((rc == 0)); then
 				layout_rewrite_fstab "${dest_root}/etc" || rc=$?
+				# Réécrire l'fstab ne suffit PAS quand la racine change de support
+				# (LVM → partition, partition → LVM, conteneur chiffré). Le noyau
+				# reçoit son root= du chargeur, et l'initramfs doit savoir ouvrir le
+				# support : trois fichiers que l'fstab ne pilote pas.
+				if ((${_LAYOUT_ROOT_REWRITTEN:-0} != 0)); then
+					if [[ -s ${dest_root}/etc/crypttab ]]; then
+						# Chiffré : le cas le plus dur. L'en-tête LUKS n'est pas dans la
+						# sauvegarde — on sauvegarde des FICHIERS, pas un conteneur — donc
+						# l'UUID du nouveau conteneur est inconnu de crypttab et de root=.
+						log_warn_row "démarrage" "racine chiffrée sur un nouveau support : l'en-tête LUKS n'est PAS dans la sauvegarde (fichiers seuls). Recréer le conteneur, reporter son UUID dans etc/crypttab et root=, régénérer l'initramfs (hook crypt) — dans le chroot"
+					else
+						log_warn_row "démarrage" "la racine change de support : l'fstab est réécrit, mais PAS root= du chargeur, ni l'initramfs, ni lvm.conf — à reprendre dans le chroot avant de démarrer"
+					fi
+				fi
 			fi
 			;;
 		meta)

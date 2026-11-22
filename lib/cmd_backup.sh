@@ -1167,12 +1167,12 @@ backup_meta() {
 	fi
 	if have_cmd lsblk; then
 		_meta_write "${meta}/disks.txt" lsblk -f || log_warn "lsblk indisponible, liste des disques ignorée"
-		# La taille manque à « lsblk -f », or c'est elle qui permet de reconnaître
-		# une partition remplacée (UUID neuf, même type, même taille) lors d'une
-		# restauration --layout. Une seconde ligne, en octets, avec le point de
-		# montage : le rapprochement se fait par « ce point était sur quel disque ».
-		_meta_write "${meta}/disks-size.txt" lsblk -bno NAME,FSTYPE,SIZE,UUID,MOUNTPOINT ||
-			log_warn "tailles de partitions non relevées : --layout ne pourra pas reconnaître une partition remplacée"
+		# La PILE de stockage, pas seulement les partitions : TYPE dit si le point
+		# de montage repose sur une partition simple, un volume LVM, un conteneur
+		# LUKS ou une grappe RAID. C'est ce qui permet à la restauration de dire
+		# « il faudra recréer les volumes » au lieu de le laisser découvrir.
+		_meta_write "${meta}/storage.txt" lsblk -bno NAME,TYPE,FSTYPE,SIZE,MOUNTPOINT ||
+			log_warn "pile de stockage non relevée : la restauration ne saura pas si le système reposait sur LVM ou LUKS"
 	fi
 	# La RÉALITÉ des montages, pas l'intention de l'fstab : c'est elle qui porte
 	# les options qui décident du sous-volume btrfs (subvol=) et de la compression.

@@ -596,6 +596,7 @@ are skipped.
 | **recreated** partition (new UUID) | matched by filesystem type and **capacity**: the snapshot's data must fit, not the original partition size; the destination's `fstab` is rewritten, the original kept as `fstab.avant-restauration` |
 | size floors | `/boot`: 2 GiB whatever it currently holds (future kernels); ESP on `/boot/efi`: 250 MiB; an ESP mounted on `/boot` therefore falls back to 2 GiB. Distributions differ — `/boot`+`/boot/efi`, ESP alone, or `/boot` alone: `fstab` decides, nothing is assumed |
 | explicit `/dev/…` path missing | no substitution: refused (LUKS/LVM container to open, or `--layout-map`) |
+| original system on **LVM** / **LUKS** / RAID | detected at backup time (`meta/storage.txt`, `lsblk` `TYPE=lvm\|crypt\|raid`) and announced **before** the restore: recreate the volumes (`vgcreate`/`lvcreate`) and open the containers (`cryptsetup luksFormat` then `open`) first — the LUKS header is not in the backup, which holds files only |
 | several partitions big enough | refused, with the list: the tool does not guess. `--layout-map '/boot=/dev/sdb1'` decides |
 | **closed LUKS/LVM container** (`/dev/mapper/…` missing) | refused, naming the remedy (`cryptsetup open`, `vgchange -ay`) |
 | **in-place** restore (`--to / --in-place`) | nothing to mount: the layout is already the running system's |

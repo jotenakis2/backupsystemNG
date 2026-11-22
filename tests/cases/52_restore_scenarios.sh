@@ -179,4 +179,42 @@ PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to / --in-p
 assert_eq "0" "${RC}" "in-place : succès (dry-run)"
 assert_contains "déjà celle du système en cours" "${OUTPUT}" "l'outil explique pourquoi il ne monte rien"
 
+# --- pile d'origine : LVM et LUKS sont annoncés avant la restauration ----
+cat >"${SNAPS}/${id}/meta/storage.txt" <<'EOF'
+sda disk  1000204886016
+sda1 part vfat 536870912 /boot/efi
+sda2 part crypto_LUKS 999653638144
+cryptroot crypt LVM2_member 999653474304
+vg0-root lvm btrfs 500000000000 /
+vg0-home lvm btrfs 400000000000 /home
+EOF
+cat >"${FSTAB}" <<'EOF'
+UUID=aaaa-btrfs / btrfs defaults 0 0
+EOF
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/luks2" --mkdir --part full --layout=flat --dry-run
+assert_eq "0" "${RC}" "pile LUKS : la restauration reste possible (flat)"
+assert_contains "LUKS" "${OUTPUT}" "le conteneur chiffré est nommé"
+assert_contains "luksFormat" "${OUTPUT}" "le geste à faire est nommé"
+assert_contains "en-tête LUKS n'est pas dans la sauvegarde" "${OUTPUT}" "la limite est dite"
+
+# LVM sans chiffrement : le message parle des volumes, pas de LUKS.
+cat >"${SNAPS}/${id}/meta/storage.txt" <<'EOF'
+sda disk  1000204886016
+sda2 part LVM2_member 999653638144
+vg0-root lvm btrfs 500000000000 /
+EOF
+PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/lvm" --mkdir --part full --layout=flat --dry-run
+assert_contains "vgcreate" "${OUTPUT}" "LVM : le geste (créer les volumes) est nommé"
+if grep -q "luksFormat" <<<"${OUTPUT}"; then
+	fail "LVM sans chiffrement a été annoncé comme LUKS"
+fi
+
+# --- pile simple : aucune alerte ----------------------------------------
+cat >"${SNAPS}/${id}/meta/storage.txt" <<'EOF'
+sda disk  1000204886016
+sda1 part btrfs 999653638144 /
+EOF
+run_capture bsng restore --snapshot "${id}" --to "${TS}/simple2" --mkdir --part full --layout=flat --dry-run
+assert_contains "partitions simples" "${OUTPUT}" "une pile simple est dite comme telle"
+
 printf 'scenarios : ok\n'
