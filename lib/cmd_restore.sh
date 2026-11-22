@@ -30,6 +30,9 @@ _restore_flush_log() {
 
 _restore_exit() {
 	local rc=$?
+	# La disposition montée pour la restauration doit être défaite dans TOUS les
+	# cas : succès, échec, Ctrl-C.
+	layout_umount
 	if ((${UI_SPINNER_ACTIVE:-0} != 0)); then
 		printf '\r\033[K'
 		UI_SPINNER_ACTIVE=0
@@ -79,6 +82,25 @@ restore_target() {
 		fi
 	done < <(config_sources)
 	RESTORE_TARGET=${to}
+	return 0
+}
+
+# restore_fstab_of SNAP — l'fstab du snapshot, déposé dans un fichier volatil.
+# Rend son chemin (vide si le snapshot n'en a pas). Lu par le dépôt, donc valable
+# aussi en ssh où rien n'est monté.
+restore_fstab_of() {
+	local snap=$1 rel tmp
+	tmp=$(mktemp "${BSNG_RUN_DIR:-/tmp}/fstab.XXXXXX" 2>/dev/null) || return 0
+	# meta/fstab.txt est la copie relevée à la sauvegarde ; full/etc/fstab est le
+	# fichier restauré lui-même. Le second sert quand la partie meta n'a pas été
+	# sauvegardée — sans lui, l'outil aplatirait en silence.
+	for rel in "${snap}/meta/fstab.txt" "${snap}/full/etc/fstab"; do
+		if repo_cat "$(repo_rel "${rel}")" >"${tmp}" 2>/dev/null && [[ -s ${tmp} ]]; then
+			printf '%s\n' "${tmp}"
+			return 0
+		fi
+	done
+	rm -f -- "${tmp}"
 	return 0
 }
 
@@ -393,6 +415,15 @@ cmd_restore() {
 			restore_target "${OPT_TO:-${CFG[RESTORE_DIR_ROOT]}}" "${OPT_IN_PLACE:-0}"
 			local dest_root=${RESTORE_TARGET}
 			full_dest=${dest_root}
+			# La sauvegarde est une image FICHIER : sans décision explicite, une
+			# restauration dans un dossier aplatit /boot/efi, /home, /var… On lit
+			# l'fstab du snapshot et on annonce — puis on monte si l'opérateur valide.
+			local fstab_snap
+			fstab_snap=$(restore_fstab_of "${snap}")
+			if [[ -n ${fstab_snap} ]]; then
+				restore_layout "${fstab_snap}" "${dest_root}" || true
+				rm -f -- "${fstab_snap}"
+			fi
 			if [[ -n ${OPT_ONLY:-} ]]; then
 				restore_one "${snap}" "${snap}/full" "${OPT_ONLY}" "${dest_root}" || rc=$?
 			else

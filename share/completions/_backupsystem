@@ -151,7 +151,8 @@ _backupsystem() {
 				'--snapshot:snapshot:__bsng_snapshots' \
 				'--part:partie:(full specific meta all)' \
 				'--source:répertoire:_directories' \
-				'--to:répertoire:_directories'
+				'--to:répertoire:_directories' \
+				'--layout:disposition:(auto smart flat)'
 			;;
 		list)
 			_arguments -s -S '--snapshot:snapshot:__bsng_snapshots'

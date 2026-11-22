@@ -72,6 +72,8 @@ source "${BSNG_LIB_DIR}/cli.sh"
 source "${BSNG_LIB_DIR}/cmd_init.sh"
 # shellcheck source=../lib/cmd_backup.sh
 source "${BSNG_LIB_DIR}/cmd_backup.sh"
+# shellcheck source=../lib/layout.sh
+source "${BSNG_LIB_DIR}/layout.sh"
 # shellcheck source=../lib/cmd_restore.sh
 source "${BSNG_LIB_DIR}/cmd_restore.sh"
 # shellcheck source=../lib/cmd_list.sh

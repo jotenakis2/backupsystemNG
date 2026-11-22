@@ -557,6 +557,36 @@ Cost is one full read of the snapshot per backup:
 Exit code `10` if a check fails, which makes verification usable from a timer or
 monitoring.
 
+## Restoring: original layout or a flattened tree
+
+A backup is a **file-level** image: rsync crosses every mount point and merges
+everything into one tree (no `-x`). Restoring into a directory therefore writes
+`/boot/efi` on the root filesystem and folds `/home` or `/var` into `/`.
+
+`restore` reads the snapshot's `fstab`, reports the layout before restoring, and
+lets you choose:
+
+```bash
+sudo backupsystem restore --to /mnt/restore --mkdir --part full          # asks
+sudo backupsystem restore --to /mnt/restore --mkdir --part full --layout=smart
+sudo backupsystem restore --to /mnt/restore --mkdir --part full --layout=flat
+```
+
+- `--layout=auto` (default): shows the layout, asks, and **mounts the existing
+  partitions under the target** when you agree — the restore then lands in the
+  original layout. Without a terminal it flattens, and says so.
+- `--layout=smart`: **requires** the original layout. A device named by `fstab`
+  that does not exist makes it refuse (exit code 4) and say which — a
+  half-faithful system is worse than a frankly flat tree.
+- `--layout=flat`: accepts the flattened tree, explicitly.
+
+Partitions mounted for the restore are **unmounted on exit**, Ctrl-C included. A
+device already mounted elsewhere (the running system's ESP, for instance) makes
+`smart` refuse: writing to the wrong place would be worse.
+
+`swap`, `tmpfs`, network and `bind` entries are not partitions to remount: they
+are skipped.
+
 ## Repairing a restored system: chroot
 
 A restore only puts files back. Acting on them (reinstalling a bootloader,

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# shellcheck enable=all
+# shellcheck shell=bash
+# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans les conditions
+# shellcheck source=../lib.sh
+#
+# Cas : restauration « intelligente » — lire l'fstab et ne pas aplatir en silence.
+#
+# La sauvegarde est une image FICHIER : rsync traverse chaque point de montage.
+# Une restauration dans un dossier écrit donc /boot/efi sur la racine, /home dans
+# /, etc. Ce cas vérifie que l'outil le DIT, et qu'il refuse la disposition
+# d'origine quand les périphériques manquent — plutôt que de produire un système
+# à moitié fidèle.
+source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
+
+sandbox_init
+
+run_capture bsng backup --only full,specific
+assert_eq "0" "${RC}" "sauvegarde de départ"
+id=$(latest_id)
+FSTAB="${SNAPS}/${id}/full/etc/fstab"
+
+# Un fstab réaliste : racine, /boot, ESP, swap, réseau, tmpfs.
+cat >"${FSTAB}" <<'EOF'
+# /etc/fstab
+UUID=1111-aaaa  /            ext4  defaults          0 1
+UUID=2222-bbbb  /boot        ext4  defaults          0 2
+UUID=3333-cccc  /boot/efi    vfat  umask=0077        0 2
+UUID=4444-dddd  none         swap  sw                0 0
+serveur:/export /mnt/nfs     nfs   defaults          0 0
+tmpfs           /tmp         tmpfs defaults          0 0
+EOF
+
+# --- mode flat : assumé, et dit ------------------------------------------
+run_capture bsng restore --snapshot "${id}" --to "${TS}/plat" --mkdir --part full --layout=flat
+assert_eq "0" "${RC}" "restauration aplatie : succès"
+assert_contains "APLATIE" "${OUTPUT}" "l'aplatissement est annoncé en clair"
+assert_contains "/boot/efi" "${OUTPUT}" "le point de montage concerné est nommé"
+
+# --- mode smart : les périphériques n'existent pas -> refus --------------
+run_capture bsng restore --snapshot "${id}" --to "${TS}/smart" --mkdir --part full --layout=smart
+assert_eq "4" "${RC}" "disposition exigée mais périphériques absents => 4"
+assert_contains "UUID=2222-bbbb" "${OUTPUT}" "le périphérique manquant est nommé"
+assert_contains "--layout=flat" "${OUTPUT}" "le refus nomme la sortie de secours"
+
+# --- mode auto, périphériques absents : plat, mais pas muet --------------
+run_capture bsng restore --snapshot "${id}" --to "${TS}/auto" --mkdir --part full
+assert_eq "0" "${RC}" "auto non interactif : succès"
+assert_contains "restauration aplatie" "${OUTPUT}" "l'aplatissement est dit"
+assert_contains "introuvable" "${OUTPUT}" "le périphérique manquant est nommé"
+
+# --- mode auto sans terminal, disposition RÉSOLUBLE : dit qu'il aplatit ---
+# Un faux blkid rend les UUID de l'fstab résolubles : la branche « non
+# interactive » est alors atteinte (sinon le refus vient des périphériques
+# absents). Aucun montage ne doit avoir lieu sans terminal.
+mkdir -p -- "${TS}/faux-bin"
+cat >"${TS}/faux-bin/blkid" <<'FAUX'
+#!/usr/bin/env bash
+case "$*" in
+*2222-bbbb*) printf '/dev/faux-boot\n' ;;
+*) exit 2 ;;
+esac
+FAUX
+chmod +x "${TS}/faux-bin/blkid"
+
+cat >"${FSTAB}" <<'EOF'
+UUID=1111-aaaa / ext4 defaults 0 1
+UUID=2222-bbbb /boot ext4 defaults 0 2
+EOF
+PATH="${TS}/faux-bin:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/auto2" --mkdir --part full
+assert_eq "0" "${RC}" "auto résoluble non interactif : succès"
+assert_contains "non interactive" "${OUTPUT}" "l'absence de terminal est dite"
+assert_contains "--layout=smart" "${OUTPUT}" "le remède est nommé"
+if mountpoint -q "${TS}/auto2/boot" 2>/dev/null; then
+	fail "un montage a eu lieu sans terminal"
+fi
+
+printf 'layout : ok\n'

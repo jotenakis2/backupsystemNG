@@ -87,6 +87,15 @@ Supprime sauvegardes, journaux ou configuration.
 .B verify
 Contrôle l'intégrité d'un snapshot (échantillon ou empreintes enregistrées).
 .TP
+.BR \-\-layout= MODE
+Disposition des systèmes de fichiers à la restauration. La sauvegarde est une
+image fichier (aucun \fB\-x\fR) : une restauration dans un dossier aplatit
+/boot/efi, /home, /var. \fBauto\fR (défaut) annonce la disposition de l'fstab du
+snapshot, demande, et monte les partitions existantes sous la cible si
+l'utilisateur valide ; \fBsmart\fR l'exige et refuse (code 4) si un périphérique
+manque ; \fBflat\fR assume l'arbre aplati. Les montages sont défaits à la
+sortie.
+.TP
 .B chroot
 Entre dans un système restauré (\fB\-\-to DIR\fR) : monte /proc, /sys, /dev et
 /dev/pts pour la durée de la session, puis démonte à la sortie. Sert à réparer

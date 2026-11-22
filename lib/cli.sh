@@ -41,6 +41,7 @@ parse_args() {
 	OPT_TO=""
 	OPT_SHELL=""
 	OPT_CHROOT=0
+	OPT_LAYOUT="auto"
 	OPT_ONLY=""
 	OPT_OUTPUT=""
 	OPT_ARCHIVE=""
@@ -311,6 +312,15 @@ parse_args() {
 			OPT_TO=${arg#*=}
 			shift
 			;;
+		--layout=*)
+			OPT_LAYOUT=${arg#*=}
+			shift
+			;;
+		--layout)
+			_need_value "${arg}" "$#"
+			OPT_LAYOUT=$2
+			shift 2
+			;;
 		--chroot)
 			# restore : restaurer puis entrer dans l'arbre restauré
 			OPT_CHROOT=1
@@ -438,6 +448,11 @@ parse_args() {
 	if ((_only_given != 0)) && [[ -z ${OPT_ONLY_RAW} ]]; then
 		die "${EX_USAGE}" "--only attend au moins une partie (full, specific, meta, all)."
 	fi
+	case ${OPT_LAYOUT} in
+	auto | smart | flat) ;;
+	*) die "${EX_USAGE}" "--layout : auto, smart ou flat (reçu : ${OPT_LAYOUT})" ;;
+	esac
+
 	OPT_PARTS=$(normalize_parts "full specific meta")
 	OPT_ONLY=""
 	case ${CMD} in
@@ -563,6 +578,10 @@ RESTAURATION
   --source DIR         source précise pour --part specific
   --chroot             après une restauration réussie, entrer dans l'arbre
                        restauré (shell dans le système, pour le réparer)
+  --layout=MODE        disposition des systèmes de fichiers :
+                         auto  (défaut) annonce, demande, monte si validé
+                         smart          exige la disposition d'origine
+                         flat           assume une restauration aplatie
   --to DIR             dossier de restauration
   --only PATH          restaure un seul fichier ou dossier (chemin relatif à la
                        racine du snapshot ; recrée l'arborescence sous --to)

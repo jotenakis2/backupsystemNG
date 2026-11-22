@@ -594,6 +594,37 @@ Le coût est une lecture intégrale du snapshot, une fois par sauvegarde :
 Code de sortie `10` si un contrôle échoue, ce qui rend la vérification
 utilisable depuis un timer ou un monitoring.
 
+## Restauration : disposition d'origine ou arbre aplati
+
+La sauvegarde est une image **fichier** : rsync traverse chaque point de montage
+et fusionne tout dans un seul arbre (aucun `-x`). Une restauration dans un
+dossier écrit donc `/boot/efi` sur la racine et fond `/home` ou `/var` dans `/`.
+
+`restore` lit l'`fstab` du snapshot et annonce la disposition avant de restaurer
+— puis laisse choisir :
+
+```bash
+sudo backupsystem restore --to /mnt/restore --mkdir --part full          # demande
+sudo backupsystem restore --to /mnt/restore --mkdir --part full --layout=smart
+sudo backupsystem restore --to /mnt/restore --mkdir --part full --layout=flat
+```
+
+- `--layout=auto` (défaut) : affiche la disposition, demande, et **monte les
+  partitions existantes sous la cible** si vous validez. La restauration se fait
+  alors dans la disposition d'origine : `/boot` sur sa partition, l'ESP sur la
+  sienne, etc. Sans terminal, il aplatit et le dit.
+- `--layout=smart` : **exige** la disposition d'origine. Si un périphérique
+  annoncé par l'`fstab` est absent, il refuse (code 4) en le nommant — un
+  système à moitié fidèle serait pire qu'un arbre franchement plat.
+- `--layout=flat` : assume l'arbre aplati, et l'annonce.
+
+Les partitions montées pour la restauration sont **démontées à la sortie**, y
+compris sur Ctrl-C. Un périphérique déjà monté ailleurs (l'ESP du système en
+cours, par exemple) fait refuser `smart` : écrire au mauvais endroit serait pire.
+
+Les entrées `swap`, `tmpfs`, réseau et `bind` ne sont pas des partitions à
+remonter : elles sont écartées et la restauration ne les touche pas.
+
 ## Réparer un système restauré : chroot
 
 Une restauration rend les fichiers ; pour agir dessus (réinstaller un amorceur,
