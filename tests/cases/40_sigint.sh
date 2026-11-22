@@ -97,9 +97,9 @@ set -e
 
 out=$(cat -- "${TS}/out")
 assert_eq "9" "${rc}" "Ctrl+C => code 9 (annulé) : ${out}"
-assert_contains "run interrompu" "${out}" "message d'interruption"
+assert_contains "run interrupted" "${out}" "message d'interruption"
 assert_contains "SIGINT" "${out}" "signal nommé"
-assert_contains "snapshot incomplet supprimé" "${out}" "suppression annoncée"
+assert_contains "incomplete snapshot removed" "${out}" "suppression annoncée"
 
 # Plus de dossier de snapshot : le run suivant n'aura pas à le nettoyer.
 n=$(find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)

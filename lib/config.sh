@@ -93,20 +93,20 @@ config_key_type() {
 	ATTR_FAILURES_FATAL | BACKUP_FULL | BACKUP_METADATA | EXCLUDE_BUILD_DIRS | EXCLUDE_SIZES | LOG_EXCLUSIONS | SELINUX_RELABEL | REQUIRE_MOUNTPOINT)
 		printf 'true | false'
 		;;
-	NICENESS) printf 'entier 0-19' ;;
+	NICENESS) printf 'integer 0-19' ;;
 	MIN_FREE) printf 'auto | 10GiB | 500M | 1024' ;;
-	CHECKSUM_SAMPLE) printf 'taille : 512M | 5G | 0 (tout)' ;;
+	CHECKSUM_SAMPLE) printf 'size: 512M | 5G | 0 (all)' ;;
 	IONICE_ARGS) printf '"" | -c2 -n7 | -c3' ;;
-	SSH_RSYNC_PATH) printf 'commande distante, ex. sudo /usr/bin/rsync' ;;
-	KEEP_LAST | KEEP_DAILY | KEEP_WEEKLY | KEEP_MONTHLY | EXCLUDE_DU_TIMEOUT) printf 'entier' ;;
+	SSH_RSYNC_PATH) printf 'remote command, e.g. sudo /usr/bin/rsync' ;;
+	KEEP_LAST | KEEP_DAILY | KEEP_WEEKLY | KEEP_MONTHLY | EXCLUDE_DU_TIMEOUT) printf 'integer' ;;
 	DESTINATION | FULL_SOURCE | EXCLUDE_FULL | EXCLUDE_SPECIFIC | SSH_PATH | ARCHIVE_DIR | RESTORE_DIR_ROOT | RESTORE_DIR_SPECIFIC)
-		printf 'chemin absolu'
+		printf 'absolute path'
 		;;
-	SOURCES | CAP_ROOTS) printf 'chemins séparés par des espaces' ;;
+	SOURCES | CAP_ROOTS) printf 'space-separated paths' ;;
 	*)
 		case ${v} in
-		/?*) printf 'chemin' ;;
-		*) printf 'chaîne' ;;
+		/?*) printf 'path' ;;
+		*) printf 'string' ;;
 		esac
 		;;
 	esac
@@ -281,7 +281,7 @@ config_migrate_transport() {
 		return 0
 	fi
 	CFG[DEST_TRANSPORT]="mountpoint"
-	log_warn "DEST_TRANSPORT=local sur un point de montage : converti en mountpoint (protection contre un montage absent)"
+	log_warn "DEST_TRANSPORT=local on a mount point: converted to mountpoint (protection against a missing mount)"
 	config_set DEST_TRANSPORT mountpoint "${file}" >/dev/null 2>&1 || true
 	return 0
 }
@@ -293,10 +293,10 @@ config_load() {
 	config_defaults
 
 	if [[ ! -f ${file} ]]; then
-		_config_fail "fichier de configuration absent : ${file} (lancer 'backupsystem init')" || return 1
+		_config_fail "configuration file not found: ${file} (run 'backupsystem init')" || return 1
 	fi
 	if [[ ! -r ${file} ]]; then
-		_config_fail "fichier de configuration illisible : ${file}" || return 1
+		_config_fail "configuration file unreadable: ${file}" || return 1
 	fi
 
 	local -a keyval=()
@@ -306,7 +306,7 @@ config_load() {
 		[[ ${line} =~ ^[[:space:]]*(#|$) ]] && continue
 		mapfile -t keyval < <(config_split_line "${line}")
 		if ((${#keyval[@]} != 2)); then
-			CONFIG_ERRORS+=("ligne ${lineno} : syntaxe invalide, attendu CLE=\"valeur\"")
+			CONFIG_ERRORS+=("line ${lineno}: invalid syntax, expected KEY=\"value\"")
 			continue
 		fi
 		local key=${keyval[0]}
@@ -320,19 +320,19 @@ config_load() {
 		if [[ ${key} == "EXCLUDE_HOME" ]]; then
 			if ((${_WARNED_EXCLUDE_HOME:-0} == 0)); then
 				_WARNED_EXCLUDE_HOME=1
-				ui_warn_err "clé renommée : EXCLUDE_HOME → EXCLUDE_SPECIFIC (l'ancienne reste lue)"
+				ui_warn_err "renamed key: EXCLUDE_HOME → EXCLUDE_SPECIFIC (the old name is still read)"
 			fi
 			key=EXCLUDE_SPECIFIC
 		fi
 		if [[ ${key} == "ARCHIVE_COMPRESS" ]]; then
 			if ((${_WARNED_ARCHIVE_COMPRESS:-0} == 0)); then
 				_WARNED_ARCHIVE_COMPRESS=1
-				ui_warn_err "clé obsolète ignorée : ${key}"
+				ui_warn_err "deprecated key ignored: ${key}"
 			fi
 			continue
 		fi
 		if ! config_is_known "${key}"; then
-			CONFIG_ERRORS+=("ligne ${lineno} : clé inconnue '${key}'")
+			CONFIG_ERRORS+=("line ${lineno}: unknown key '${key}'")
 			continue
 		fi
 		CFG[${key}]=${value}
@@ -343,7 +343,7 @@ config_load() {
 		for msg in "${CONFIG_ERRORS[@]}"; do
 			ui_err "${file}: ${msg}"
 		done
-		_config_fail "configuration invalide ($(plural "${#CONFIG_ERRORS[@]}" erreur))." || return 1
+		_config_fail "invalid configuration ($(plural "${#CONFIG_ERRORS[@]}" error))." || return 1
 	fi
 
 	# les chemins d'exclusion par défaut suivent le répertoire de conf
@@ -355,7 +355,7 @@ config_load() {
 	# clé obsolète : acceptée pour ne pas casser une configuration existante
 	if [[ -n ${CFG[REQUIRE_MOUNTPOINT]:-} ]] && ((${_WARNED_DEPRECATED:-0} == 0)); then
 		_WARNED_DEPRECATED=1
-		log_warn "REQUIRE_MOUNTPOINT est obsolète et ignoré : l'empreinte du système de fichiers enregistrée par 'init' la remplace."
+		log_warn "REQUIRE_MOUNTPOINT is deprecated and ignored: the filesystem fingerprint recorded by 'init' replaces it."
 	fi
 	# Migration des valeurs obsolètes, sur le fichier réel uniquement : une copie
 	# de travail de « init » ne doit pas provoquer d'écriture.
@@ -379,25 +379,25 @@ config_validate() {
 		# configuration valide, à condition que SSH_PATH dise où écrire.
 		if [[ ${CFG[DEST_TRANSPORT]:-} == ssh ]]; then
 			if [[ -z ${CFG[SSH_PATH]:-} ]]; then
-				errs+=("DESTINATION et SSH_PATH sont vides : le transport ssh ne sait pas où écrire")
+				errs+=("DESTINATION and SSH_PATH are both empty: the ssh transport has nowhere to write")
 			fi
 		else
-			errs+=("${key} est vide (chemin de destination requis)")
+			errs+=("${key} is empty (destination path required)")
 		fi
 	elif ! is_abs "${value}"; then
-		errs+=("${key} doit être un chemin absolu : ${value}")
+		errs+=("${key} must be an absolute path: ${value}")
 	elif [[ ${value} == "/" ]]; then
-		errs+=("${key} ne peut pas être la racine /")
+		errs+=("${key} cannot be the root /")
 	fi
 
 	key=FULL_SOURCE
 	value=${CFG[${key}]:-}
 	if ! is_abs "${value}"; then
-		errs+=("${key} doit être un chemin absolu : ${value}")
+		errs+=("${key} must be an absolute path: ${value}")
 	fi
 
 	if ! parse_bytes "${CFG[CHECKSUM_SAMPLE]:-512M}" >/dev/null 2>&1; then
-		errs+=("CHECKSUM_SAMPLE n'est pas une taille lisible : ${CFG[CHECKSUM_SAMPLE]:-}")
+		errs+=("CHECKSUM_SAMPLE is not a readable size: ${CFG[CHECKSUM_SAMPLE]:-}")
 	fi
 
 	# CHECKSUMS n'est pas un booléen : false | random | full. « true » reste
@@ -406,40 +406,40 @@ config_validate() {
 	false | non | no | n | 0) CFG[CHECKSUMS]=false ;;
 	random | partiel | partial) CFG[CHECKSUMS]=random ;;
 	full | true | oui | yes | y | 1) CFG[CHECKSUMS]=full ;;
-	*) errs+=("CHECKSUMS doit valoir false, random ou full : ${CFG[CHECKSUMS]:-}") ;;
+	*) errs+=("CHECKSUMS must be false, random or full: ${CFG[CHECKSUMS]:-}") ;;
 	esac
 
 	for key in ATTR_FAILURES_FATAL BACKUP_FULL BACKUP_METADATA SELINUX_RELABEL; do
 		value=${CFG[${key}]:-}
 		if ! is_true "${value}" && ! [[ ${value,,} == "false" || ${value,,} == "non" || ${value,,} == "n" || ${value,,} == "no" || ${value,,} == "off" || ${value} == 0 ]]; then
-			errs+=("${key} doit être vrai ou faux : ${value}")
+			errs+=("${key} must be true or false: ${value}")
 		fi
 	done
 
 	case ${CFG[UI_TAG_STYLE]:-plain} in
 	plain | bracket) ;;
-	*) errs+=("UI_TAG_STYLE doit valoir plain ou bracket : ${CFG[UI_TAG_STYLE]}") ;;
+	*) errs+=("UI_TAG_STYLE must be plain or bracket: ${CFG[UI_TAG_STYLE]}") ;;
 	esac
 
 	case ${CFG[DEST_TRANSPORT]:-mountpoint} in
 	local | mountpoint) ;;
 	ssh)
 		if [[ -z ${CFG[SSH_HOST]:-} ]]; then
-			errs+=("SSH_HOST est requis quand DEST_TRANSPORT=ssh (ex. olivier@192.168.50.85)")
+			errs+=("SSH_HOST is required when DEST_TRANSPORT=ssh (e.g. olivier@192.168.50.85)")
 		fi
 		if [[ -z ${CFG[SSH_RSYNC_PATH]:-} ]]; then
-			errs+=("SSH_RSYNC_PATH ne peut pas être vide")
+			errs+=("SSH_RSYNC_PATH cannot be empty")
 		fi
 		;;
 	*)
-		errs+=("DEST_TRANSPORT doit valoir local, mountpoint ou ssh : ${CFG[DEST_TRANSPORT]}")
+		errs+=("DEST_TRANSPORT must be local, mountpoint or ssh: ${CFG[DEST_TRANSPORT]}")
 		;;
 	esac
 
 	key=MIN_FREE
 	value=${CFG[${key}]:-}
 	if [[ ${value} != "auto" ]] && ! parse_bytes "${value}" >/dev/null; then
-		errs+=("${key} invalide (ex. 10GiB, 500M) : ${value}")
+		errs+=("${key} invalid (e.g. 10GiB, 500M): ${value}")
 	fi
 
 	key=CAP_ROOTS
@@ -448,9 +448,9 @@ config_validate() {
 		local caproot
 		for caproot in ${value}; do
 			if ! is_abs "${caproot}"; then
-				errs+=("${key} attend des chemins absolus : ${caproot}")
+				errs+=("${key} expects absolute paths: ${caproot}")
 			elif [[ ! -d ${caproot} ]]; then
-				errs+=("${key} désigne un répertoire absent : ${caproot}")
+				errs+=("${key} names a missing directory: ${caproot}")
 			fi
 		done
 	fi
@@ -461,40 +461,40 @@ config_validate() {
 		# un groupe inexistant ferait un chgrp raté en silence : refuser la
 		# configuration plutôt que promettre un accès qui n'arrive pas
 		if ! getent group "${value}" >/dev/null 2>&1; then
-			errs+=("${key} désigne un groupe inconnu : ${value}")
+			errs+=("${key} names an unknown group: ${value}")
 		fi
 	fi
 
 	key=NICENESS
 	value=${CFG[${key}]:-}
 	if [[ ! ${value} =~ ^[0-9]+$ ]] || ((value > 19)); then
-		errs+=("${key} doit être un entier entre 0 et 19 : ${value}")
+		errs+=("${key} must be an integer between 0 and 19: ${value}")
 	fi
 
 	for key in KEEP_LAST KEEP_DAILY KEEP_WEEKLY KEEP_MONTHLY; do
 		value=${CFG[${key}]:-}
 		if [[ ! ${value} =~ ^[0-9]+$ ]]; then
-			errs+=("${key} doit être un entier positif : ${value}")
+			errs+=("${key} must be a positive integer: ${value}")
 		fi
 	done
 
 	key=UMASK
 	value=${CFG[${key}]:-}
 	if [[ ! ${value} =~ ^[0-7]{3,4}$ ]]; then
-		errs+=("${key} doit être un masque octal (ex. 0077) : ${value}")
+		errs+=("${key} must be an octal mask (e.g. 0077): ${value}")
 	fi
 
 	key=SOURCES
 	value=${CFG[${key}]:-}
 	if [[ -z ${value} ]]; then
-		errs+=("${key} est vide (au moins un dossier à sauvegarder, ou désactiver la partie spécifique)")
+		errs+=("${key} is empty (at least one directory to back up, or disable the specific part)")
 	else
 		local -a srcs=()
 		mapfile -t srcs < <(split_list "${value}")
 		local src
 		for src in "${srcs[@]}"; do
 			if ! is_abs "${src}"; then
-				errs+=("${key} : chemin non absolu '${src}'")
+				errs+=("${key}: non-absolute path '${src}'")
 			fi
 		done
 	fi
@@ -502,7 +502,7 @@ config_validate() {
 	for key in EXCLUDE_SPECIFIC EXCLUDE_FULL ARCHIVE_DIR RESTORE_DIR_ROOT RESTORE_DIR_SPECIFIC; do
 		value=${CFG[${key}]:-}
 		if [[ -n ${value} ]] && ! is_abs "${value}"; then
-			errs+=("${key} doit être un chemin absolu : ${value}")
+			errs+=("${key} must be an absolute path: ${value}")
 		fi
 	done
 
@@ -511,14 +511,14 @@ config_validate() {
 		value=${CFG[${key}]:-}
 		case ${value,,} in
 		1 | y | yes | oui | true | on | 0 | n | no | non | false | off) ;;
-		*) errs+=("${key} doit être un booléen (true/false) : ${value}") ;;
+		*) errs+=("${key} must be a boolean (true/false): ${value}") ;;
 		esac
 	done
 
 	key=RCLONE_REMOTE
 	value=${CFG[${key}]:-}
 	if [[ -n ${value} && ! ${value} =~ ^[A-Za-z0-9._-]+: ]]; then
-		errs+=("${key} doit ressembler à 'remote:chemin' : ${value}")
+		errs+=("${key} must look like 'remote:path': ${value}")
 	fi
 
 	key=MAIL_COMMAND
@@ -527,7 +527,7 @@ config_validate() {
 	# est découpée en mots au moment de l'envoi. On refuse seulement ce qui ne
 	# peut pas être une commande : vide ou commençant par une option.
 	if [[ -n ${value} && ${value} == -* ]]; then
-		errs+=("${key} doit commencer par le nom d'une commande : ${value}")
+		errs+=("${key} must start with a command name: ${value}")
 	fi
 
 	if ((${#errs[@]} > 0)); then
@@ -539,7 +539,7 @@ config_validate() {
 		for msg in "${errs[@]}"; do
 			ui_err "${msg}"
 		done
-		die "${EX_CONFIG}" "configuration invalide ($(plural "${#errs[@]}" erreur))."
+		die "${EX_CONFIG}" "invalid configuration ($(plural "${#errs[@]}" error))."
 	fi
 	return 0
 }
@@ -548,15 +548,15 @@ config_validate() {
 config_set() {
 	local key=$1 value=$2
 	local file=${3:-$(config_file_path)}
-	config_is_known "${key}" || die "${EX_USAGE}" "clé inconnue : ${key}"
+	config_is_known "${key}" || die "${EX_USAGE}" "unknown key: ${key}"
 	if [[ -f ${file} ]]; then
 		:
 	else
-		die "${EX_CONFIG}" "fichier de configuration absent : ${file}"
+		die "${EX_CONFIG}" "configuration file not found: ${file}"
 	fi
 	# le format du fichier ne permet pas d'échapper ces caractères
 	if [[ ${value} == *'"'* || ${value} == *$'\n'* ]]; then
-		die "${EX_USAGE}" "valeur refusée (guillemet ou saut de ligne) : ${value}"
+		die "${EX_USAGE}" "value refused (quote or newline): ${value}"
 	fi
 	local tmp
 	tmp=$(mktemp "${file}.XXXXXX")
@@ -573,14 +573,14 @@ config_set() {
 	local why
 	why=$(
 		config_load "${tmp}" >/dev/null 2>&1 || {
-			printf 'configuration illisible après écriture\n'
+			printf 'configuration unreadable after writing\n'
 			exit 0
 		}
 		config_validate 2>&1
 	) || true
 	if [[ -n ${why} ]]; then
 		rm -f -- "${tmp}"
-		die "${EX_USAGE}" "valeur refusée pour ${key}=${value} : ${why}"
+		die "${EX_USAGE}" "value refused for ${key}=${value}: ${why}"
 	fi
 	mv -f -- "${tmp}" "${file}"
 	return 0

@@ -25,9 +25,9 @@ out=$(bash -c '
 	log_info "second"
 	echo "LOG:${BSNG_LOG_FILE:-vide}"
 ' _ "${LIB}" "${TS}/absent" 2>&1)
-assert_contains "journal inécrivable" "${out}" "avertissement sur stderr"
+assert_contains "unwritable log" "${out}" "avertissement sur stderr"
 assert_contains "LOG:vide" "${out}" "journal désactivé après le premier échec"
-n=$(grep -c "journal inécrivable" <<<"${out}" || true)
+n=$(grep -c "unwritable log" <<<"${out}" || true)
 assert_eq "1" "${n}" "un seul avertissement, pas un par ligne"
 # le run continue : les deux messages sont bien sortis
 assert_contains "premier" "${out}" "premier message émis"
@@ -46,7 +46,7 @@ out2=$(bash -c '
 	echo "RC:${rc}"
 ' _ "${LIB}" "${TS}/absent" 2>&1)
 assert_contains "RC:0" "${out2}" "un journal absent ne change pas le code retour"
-assert_contains "journal inécrivable" "${out2}" "journal signalé avant exécution"
+assert_contains "unwritable log" "${out2}" "journal signalé avant exécution"
 if [[ ${out2} == *"a échoué"* ]]; then
 	fail "journal absent ne doit pas faire passer la commande pour un échec"
 fi
@@ -82,6 +82,6 @@ out3=$(
 	) 2>&1
 ) || rc=$?
 assert_eq "5" "${rc}" "dépôt disparu : code 5 (EX_BACKUP)"
-assert_contains "le dépôt a disparu pendant la sauvegarde" "${out3}" "message explicite"
+assert_contains "the repository disappeared during the backup" "${out3}" "message explicite"
 
 printf 'dépôt volatile : ok\n'

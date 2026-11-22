@@ -67,26 +67,26 @@ _is_source_tree() {
 # se découvrir au moment de la sauvegarde.
 _doc_ssh_chain() {
 	if [[ $(dest_transport) != ssh ]]; then
-	_doc_row OK "transport" "local (aucun ssh requis)"
+	_doc_row OK "transport" "local (no ssh required)"
 		return 0
 	fi
 	if ! have_cmd ssh; then
-		_doc_row FAIL "transport ssh" "commande ssh absente"
+		_doc_row FAIL "ssh transport" "ssh command missing"
 		return 0
 	fi
 	local err out
 	err=$(mktemp)
 	if ! dest_rsh true 2>"${err}"; then
-		_doc_row FAIL "transport ssh" "connexion refusée : $(tr '\n' ' ' <"${err}" | cut -c1-120)"
+		_doc_row FAIL "ssh transport" "connection refused: $(tr '\n' ' ' <"${err}" | cut -c1-120)"
 		rm -f -- "${err}"
 		return 0
 	fi
-	_doc_row OK "transport ssh · connexion" "${CFG[SSH_HOST]} joignable"
+	_doc_row OK "ssh transport · connection" "${CFG[SSH_HOST]} reachable"
 
 	if ! dest_rsh "$(dest_rsync_path)" --version >/dev/null 2>&1; then
-		_doc_row FAIL "transport ssh · rsync" "refusé sur ${CFG[SSH_HOST]} (règle sudo NOPASSWD ?)"
+		_doc_row FAIL "ssh transport · rsync" "refused on ${CFG[SSH_HOST]} (sudo NOPASSWD rule?)"
 	else
-		_doc_row OK "transport ssh · rsync" "disponible en root"
+		_doc_row OK "ssh transport · rsync" "available as root"
 	fi
 
 	local remote l r
@@ -95,14 +95,14 @@ _doc_ssh_chain() {
 		r=$(printf '%s\n' "${out}" | awk 'NF { v = $1 } END { print v }')
 		l=$(stat -c %i -- "${DEST_REPO}" 2>/dev/null) || l=""
 		if [[ -n ${r} && -n ${l} && ${r} != "${l}" ]]; then
-			_doc_row FAIL "transport ssh · chemin" "${remote} (${r}) et ${DEST_REPO} (${l}) : pas la même arborescence"
+			_doc_row FAIL "ssh transport · path" "${remote} (${r}) and ${DEST_REPO} (${l}): not the same tree"
 		elif [[ -z ${r} ]]; then
-			_doc_row FAIL "transport ssh · chemin" "${remote} invisible pour ${CFG[SSH_HOST]}"
+			_doc_row FAIL "ssh transport · path" "${remote} not visible to ${CFG[SSH_HOST]}"
 		else
-			_doc_row OK "transport ssh · chemin" "${remote} (inode ${r})"
+			_doc_row OK "ssh transport · path" "${remote} (inode ${r})"
 		fi
 	else
-		_doc_row FAIL "chemin distant" "${remote} inaccessible : $(tr '\n' ' ' <"${err}" | cut -c1-120)"
+		_doc_row FAIL "remote path" "${remote} unreachable: $(tr '\n' ' ' <"${err}" | cut -c1-120)"
 	fi
 	rm -f -- "${err}"
 
@@ -112,19 +112,19 @@ _doc_ssh_chain() {
 	if have_cmd ssh; then
 		# empreintes : sans cet assistant, CHECKSUMS est impossible en ssh
 		if dest_rsh sudo -n /usr/local/sbin/bsng-verify >/dev/null 2>&1; then
-			_doc_row OK "transport ssh · empreintes" "bsng-verify disponible (CHECKSUMS possible)"
+			_doc_row OK "ssh transport · checksums" "bsng-verify available (CHECKSUMS possible)"
 		else
-			_doc_row WARN "transport ssh · empreintes" "bsng-verify absent : CHECKSUMS indisponible en ssh (sudo bash prepare-nas.sh --apply)"
+			_doc_row WARN "ssh transport · checksums" "bsng-verify missing: CHECKSUMS unavailable over ssh (sudo bash prepare-nas.sh --apply)"
 		fi
 		if dest_rsh sudo -n /usr/local/sbin/bsng-rmtree >/dev/null 2>&1; then
-			_doc_row OK "suppression distante" "bsng-rmtree disponible en root"
+			_doc_row OK "remote deletion" "bsng-rmtree available as root"
 		else
 			local rc=0
 			dest_rsh sudo -n /usr/local/sbin/bsng-rmtree >/dev/null 2>&1 || rc=$?
 			if ((rc == 2)); then
-				_doc_row OK "transport ssh · suppression" "bsng-rmtree disponible"
+				_doc_row OK "ssh transport · deletion" "bsng-rmtree available"
 			else
-				_doc_row WARN "transport ssh · suppression" "bsng-rmtree absent ou non autorisé : les suppressions passeront par NFS"
+				_doc_row WARN "ssh transport · deletion" "bsng-rmtree missing or not allowed: deletions will go over NFS"
 			fi
 		fi
 	fi
@@ -136,14 +136,14 @@ _doc_btrfs_snapshots() {
 	[[ -n ${src} ]] || return 0
 	[[ $(stat -f -c %T -- "${src}" 2>/dev/null) == btrfs ]] || return 0
 	if ! have_cmd btrfs; then
-		_doc_row WARN "sous-volumes btrfs" "btrfs-progs absent : instantanés non listables"
+		_doc_row WARN "btrfs subvolumes" "btrfs-progs missing: snapshots cannot be listed"
 		return 0
 	fi
 	local mnt list
 	mnt=$(findmnt -n -o TARGET -T "${src}" 2>/dev/null) || mnt=""
 	[[ -n ${mnt} ]] || return 0
 	if ! list=$(btrfs subvolume list -- "${mnt}" 2>/dev/null); then
-		_doc_row WARN "sous-volumes btrfs" "liste illisible (droits root requis)"
+		_doc_row WARN "btrfs subvolumes" "list unreadable (root required)"
 		return 0
 	fi
 	local -a pending=()
@@ -177,9 +177,9 @@ _doc_btrfs_snapshots() {
 		pending+=("${abs}")
 	done < <(printf '%s\n' "${list}" | sed -n 's/.* path //p')
 	if ((${#pending[@]} == 0)); then
-		_doc_row OK "instantanés btrfs" "sous-volumes hors périmètre ou déjà exclus"
+		_doc_row OK "btrfs snapshots" "subvolumes outside scope or already excluded"
 	else
-		_doc_row WARN "instantanés btrfs" "$(plural "${#pending[@]}" "sous-volume non exclu") : ${pending[*]} — ajoutez-les à ${CFG[EXCLUDE_FULL]:-la liste de la configuration}, sinon ils sont sauvegardés en entier"
+		_doc_row WARN "btrfs snapshots" "$(plural "${#pending[@]}" "unexcluded subvolume"): ${pending[*]} — add them to ${CFG[EXCLUDE_FULL]:-the configuration list}, otherwise they are backed up in full"
 	fi
 }
 
@@ -201,15 +201,15 @@ cmd_doctor() {
 		have_cmd "${cmd}" || missing+=("${cmd}")
 	done
 	if ((${#missing[@]} > 0)); then
-		_doc_row FAIL "dépendances" "manquantes : ${missing[*]}"
+		_doc_row FAIL "dependencies" "missing: ${missing[*]}"
 	else
-		_doc_row OK "dépendances" "${#required[@]} commandes présentes"
+		_doc_row OK "dependencies" "${#required[@]} commands present"
 	fi
 
 	if ((BASH_VERSINFO[0] >= 5)); then
 		_doc_row OK "bash" "${BASH_VERSION}"
 	else
-		_doc_row FAIL "bash" "${BASH_VERSION} : version 5 minimum requise"
+		_doc_row FAIL "bash" "${BASH_VERSION}: version 5 or newer required"
 	fi
 
 	if [[ -f $(config_file_path) ]]; then
@@ -220,7 +220,7 @@ cmd_doctor() {
 		local others=${mode: -1}
 		local group=${mode: -2:1}
 		if [[ ${others} =~ [2367] || ${group} =~ [2367] ]]; then
-			_doc_row WARN "permissions" "$(config_file_path) est modifiable par le groupe/autres (${mode})"
+			_doc_row WARN "permissions" "$(config_file_path) is writable by group/others (${mode})"
 		else
 			_doc_row OK "permissions" "${mode}"
 		fi
@@ -229,17 +229,17 @@ cmd_doctor() {
 		config_load "$(config_file_path)" || rc=$?
 		CONFIG_SOFT=0
 		if ((rc == 0)); then
-			_doc_row OK "configuration lisible" "${#CFG[@]} clés"
+			_doc_row OK "configuration readable" "${#CFG[@]} keys"
 			if config_validate relaxed >/dev/null; then
-				_doc_row OK "configuration valide" ""
+				_doc_row OK "configuration valid" ""
 			else
-				_doc_row FAIL "configuration invalide" "lancer 'backupsystem config check'"
+				_doc_row FAIL "configuration invalid" "run 'backupsystem config check'"
 			fi
 		else
-			_doc_row FAIL "configuration illisible" "$(config_file_path)"
+			_doc_row FAIL "configuration unreadable" "$(config_file_path)"
 		fi
 	else
-		_doc_row FAIL "configuration" "absente : lancer 'backupsystem init'"
+		_doc_row FAIL "configuration" "missing: run 'backupsystem init'"
 	fi
 
 	if [[ -n ${CFG[DESTINATION]:-} ]]; then
@@ -248,20 +248,20 @@ cmd_doctor() {
 		if [[ -d ${dest} ]]; then
 			_doc_row OK "destination" "${dest}"
 		else
-			_doc_row FAIL "destination" "absente : ${dest}"
+			_doc_row FAIL "destination" "missing: ${dest}"
 		fi
 		# Coût des empreintes : une information, pas un avertissement. Le nombre
 		# n'est pas une promesse — c'est l'ordre de grandeur du calcul, et surtout
 		# l'endroit où la lecture a lieu.
 		if dest_is_remote; then
-			_doc_row OK "coût des empreintes" "calcul et contrôle sur le disque du serveur : rien sur le réseau"
+			_doc_row OK "checksum cost" "computed and checked on the server disk: nothing over the network"
 		else
 			case $(dest_transport) in
 			mountpoint)
-				_doc_row OK "coût des empreintes" "lecture complète À TRAVERS LE RÉSEAU : dure le temps du snapshot"
+				_doc_row OK "checksum cost" "full read OVER THE NETWORK: takes as long as the snapshot"
 				;;
 		*)
-				_doc_row OK "coût des empreintes" "lecture locale complète (~2 Gio/s ; disque lent : moins)"
+				_doc_row OK "checksum cost" "full local read (~2 GiB/s; slow disk: less)"
 				;;
 			esac
 		fi
@@ -272,51 +272,51 @@ cmd_doctor() {
 				local cur_uuid=${DEST_FS_UUID} cur_dev=${DEST_FS_DEVICE} cur_mount=${DEST_FS_MOUNT}
 				if [[ -n ${rec_uuid} ]]; then
 					if [[ ${rec_uuid} == "${cur_uuid}" ]]; then
-						_doc_row OK "système de fichiers" "uuid ${cur_uuid} (${cur_dev} sur ${cur_mount})"
+						_doc_row OK "filesystem" "uuid ${cur_uuid} (${cur_dev} on ${cur_mount})"
 					else
-						_doc_row FAIL "système de fichiers" "enregistré ${rec_uuid}, trouvé ${cur_uuid:-aucun} (${cur_dev} sur ${cur_mount})"
+						_doc_row FAIL "filesystem" "recorded ${rec_uuid}, found ${cur_uuid:-none} (${cur_dev} on ${cur_mount})"
 					fi
 				else
 					if [[ ${rec_dev} == "${cur_dev}" && ${rec_mount} == "${cur_mount}" ]]; then
 						# NFS, CIFS, tmpfs, exFAT : pas d'UUID de superbloc côté
 						# client, l'identité repose sur l'export et son montage
-						_doc_row OK "système de fichiers" "${cur_dev} sur ${cur_mount} (pas d'UUID : contrôlé par device + point de montage)"
+						_doc_row OK "filesystem" "${cur_dev} on ${cur_mount} (no UUID: checked by device + mount point)"
 					else
-						_doc_row FAIL "système de fichiers" "enregistré ${rec_dev} sur ${rec_mount}, trouvé ${cur_dev} sur ${cur_mount}"
+						_doc_row FAIL "filesystem" "recorded ${rec_dev} on ${rec_mount}, found ${cur_dev} on ${cur_mount}"
 					fi
 				fi
 				if [[ ${rec_kind} == "local" ]]; then
-					_doc_row WARN "destination locale" "sauvegarde sur le même système de fichiers que /"
+					_doc_row WARN "local destination" "backup on the same filesystem as /"
 				fi
 			else
-				_doc_row FAIL "système de fichiers" "illisible pour ${dest}"
+				_doc_row FAIL "filesystem" "unreadable for ${dest}"
 			fi
 		fi
 		if dest_is_initialized; then
-			_doc_row OK "identité" "$(dest_identity_value uuid || printf '?')"
+			_doc_row OK "identity" "$(dest_identity_value uuid || printf '?')"
 		else
-			_doc_row FAIL "identité" "destination non initialisée"
+			_doc_row FAIL "identity" "destination not initialized"
 		fi
 		local free
 		if free=$(dest_free_bytes "${dest}"); then
-			_doc_row OK "espace libre" "$(fmt_bytes "${free}")"
+			_doc_row OK "free space" "$(fmt_bytes "${free}")"
 		else
-			_doc_row WARN "espace libre" "illisible"
+			_doc_row WARN "free space" "unreadable"
 		fi
 		if [[ -f ${CFG[EXCLUDE_FULL]} ]]; then
-			_doc_row OK "exclusions full" "${CFG[EXCLUDE_FULL]}"
+			_doc_row OK "full exclusions" "${CFG[EXCLUDE_FULL]}"
 			# /.snapshots copié, c'est N copies du système (snapper) : coût et
 			# durée multipliés sans le moindre avertissement.
 			if [[ -d /.snapshots ]] && ! grep -qE '^/\.snapshots' "${CFG[EXCLUDE_FULL]}"; then
-				_doc_row WARN "instantanés système" "/.snapshots existe et n'est pas exclu de EXCLUDE_FULL : chaque instantané serait copié"
+				_doc_row WARN "system snapshots" "/.snapshots exists and is not excluded from EXCLUDE_FULL: every snapshot would be copied"
 			fi
 		else
-			_doc_row WARN "exclusions full" "absentes : ${CFG[EXCLUDE_FULL]}"
+			_doc_row WARN "full exclusions" "missing: ${CFG[EXCLUDE_FULL]}"
 		fi
 		if [[ -f ${CFG[EXCLUDE_SPECIFIC]} ]]; then
-			_doc_row OK "exclusions specific" "${CFG[EXCLUDE_SPECIFIC]}"
+			_doc_row OK "specific exclusions" "${CFG[EXCLUDE_SPECIFIC]}"
 		else
-			_doc_row WARN "exclusions specific" "absentes : ${CFG[EXCLUDE_SPECIFIC]}"
+			_doc_row WARN "specific exclusions" "missing: ${CFG[EXCLUDE_SPECIFIC]}"
 		fi
 
 		local -a srcs=()
@@ -324,15 +324,15 @@ cmd_doctor() {
 		local src label
 		# une seule source = « source spécifique », plusieurs = « sources spécifiques »
 		if ((${#srcs[@]} > 1)); then
-			label="sources spécifiques"
+			label="specific sources"
 		else
-			label="source spécifique"
+			label="specific source"
 		fi
 		for src in "${srcs[@]}"; do
 			if [[ -d ${src} ]]; then
 				_doc_row OK "${label}" "${src}"
 			else
-				_doc_row FAIL "${label}" "absente : ${src}"
+				_doc_row FAIL "${label}" "missing: ${src}"
 			fi
 		done
 
@@ -345,7 +345,7 @@ cmd_doctor() {
 				fi
 			done
 			if ((has_home == 0)); then
-				_doc_row WARN "couverture /home" "/home est exclu du full et absent de SOURCES : rien ne couvre /home"
+				_doc_row WARN "/home coverage" "/home is excluded from full and missing from SOURCES: nothing covers /home"
 			fi
 		fi
 
@@ -353,7 +353,7 @@ cmd_doctor() {
 			local id latest
 			id=$(snap_latest) || id=""
 			if [[ -n ${id} ]]; then
-				_doc_row OK "dernier snapshot" "${id}"
+				_doc_row OK "latest snapshot" "${id}"
 				local status display_status wcodes
 				status=$(snap_manifest_get "${id}" STATUS) || status="?"
 				display_status=${status}
@@ -362,14 +362,14 @@ cmd_doctor() {
 					if [[ -n ${wcodes} ]]; then
 						display_status="success_warnings (${wcodes})"
 					fi
-					_doc_row WARN "statut dernier" "${display_status}"
+					_doc_row WARN "latest status" "${display_status}"
 				elif [[ ${status} == "success" ]]; then
-					_doc_row OK "statut dernier" "${display_status}"
+					_doc_row OK "latest status" "${display_status}"
 				else
-					_doc_row WARN "statut dernier" "${display_status}"
+					_doc_row WARN "latest status" "${display_status}"
 				fi
 			else
-				_doc_row WARN "dernier snapshot" "aucun"
+				_doc_row WARN "latest snapshot" "none"
 			fi
 		fi
 
@@ -377,14 +377,14 @@ cmd_doctor() {
 			if have_cmd rclone; then
 				_doc_row OK "rclone" "${CFG[RCLONE_REMOTE]}"
 			else
-				_doc_row WARN "rclone" "configuré mais absent"
+				_doc_row WARN "rclone" "configured but missing"
 			fi
 		fi
 		if [[ -n ${CFG[EMAIL]:-} ]]; then
 			if have_cmd "${CFG[MAIL_COMMAND]:-mail}"; then
-				_doc_row OK "courriel" "${CFG[EMAIL]}"
+				_doc_row OK "email" "${CFG[EMAIL]}"
 			else
-				_doc_row WARN "courriel" "configuré mais ${CFG[MAIL_COMMAND]:-mail} absent"
+				_doc_row WARN "email" "configured but ${CFG[MAIL_COMMAND]:-mail} missing"
 			fi
 		fi
 	fi
@@ -409,7 +409,7 @@ cmd_doctor() {
 			IFS=$'\x1f' read -r level label detail <<<"${row}"
 			_doc_print "${level}" "${label}" "${detail}"
 		done
-		printf '\n%s en échec, %s.\n' "$(plural "${DOC_FAILS}" contrôle)" "$(plural "${DOC_WARNS}" avertissement)"
+		printf '\nchecks failed: %d, warnings: %d.\n' "${DOC_FAILS}" "${DOC_WARNS}"
 	fi
 
 	if ((DOC_FAILS > 0)); then

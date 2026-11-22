@@ -74,9 +74,9 @@ _tui_confirm() {
 	local question=$1
 	local -i default=${2:-0}
 	if ((default != 0)); then
-		gum confirm --affirmative "Oui" --negative "Non" --default "${question}"
+		gum confirm --affirmative "Yes" --negative "No" --default "${question}"
 	else
-		gum confirm --affirmative "Oui" --negative "Non" "${question}"
+		gum confirm --affirmative "Yes" --negative "No" "${question}"
 	fi
 }
 
@@ -88,7 +88,7 @@ _tui_input() {
 
 _tui_pause() {
 	printf '\n'
-	read -r -p "  ${TUI_INFO}  Entrée pour revenir au menu… " _ || true
+	read -r -p "  ${TUI_INFO}  Press Enter to return to the menu… " _ || true
 	printf '\n'
 }
 
@@ -112,10 +112,10 @@ _tui_run() {
 	"${TUI_BIN}" "${TUI_ARGS[@]}" "$@" || rc=$?
 	if ((rc == 0)); then
 		printf '\n'
-		_tui_ok "${description} : terminé"
+		_tui_ok "${description}: done"
 	else
 		printf '\n'
-		_tui_fail "${description} : échec (code ${rc})"
+		_tui_fail "${description}: failed (code ${rc})"
 	fi
 	return "${rc}"
 }
@@ -129,7 +129,7 @@ _tui_paged() {
 	gum pager <"${tmp}"
 	rm -f -- "${tmp}"
 	if ((rc != 0)); then
-		_tui_fail "commande en échec (code ${rc})"
+		_tui_fail "command failed (code ${rc})"
 	fi
 	return "${rc}"
 }
@@ -138,25 +138,25 @@ _tui_paged() {
 
 _tui_backup() {
 	local choice parts tag
-	choice=$(_tui_choose "Que faut-il sauvegarder ?" \
-		"${TUI_ALL}  Tout (complet + spécifique + métadonnées)" \
-		"${TUI_FULL}  Complet + métadonnées" \
-		"${TUI_HOME}  Spécifique + métadonnées" \
-		"${TUI_FULL}  Complet seul" \
-		"${TUI_HOME}  Spécifique seul" \
-		"${TUI_META}  Métadonnées seules") || return 0
+	choice=$(_tui_choose "What should be backed up?" \
+		"${TUI_ALL}  All (full + specific + metadata)" \
+		"${TUI_FULL}  Full + metadata" \
+		"${TUI_HOME}  Specific + metadata" \
+		"${TUI_FULL}  Full only" \
+		"${TUI_HOME}  Specific only" \
+		"${TUI_META}  Metadata only") || return 0
 
 	case ${choice#*  } in
-	"Tout (complet + spécifique + métadonnées)") parts="all" ;;
-	"Complet + métadonnées") parts="full,meta" ;;
-	"Spécifique + métadonnées") parts="specific,meta" ;;
-	"Complet seul") parts="full" ;;
-	"Spécifique seul") parts="specific" ;;
-	"Métadonnées seules") parts="meta" ;;
+	"All (full + specific + metadata)") parts="all" ;;
+	"Full + metadata") parts="full,meta" ;;
+	"Specific + metadata") parts="specific,meta" ;;
+	"Full only") parts="full" ;;
+	"Specific only") parts="specific" ;;
+	"Metadata only") parts="meta" ;;
 	*) return 0 ;;
 	esac
 
-	tag=$(_tui_input "Tag (optionnel) : " "") || return 0
+	tag=$(_tui_input "Tag (optional): " "") || return 0
 
 	local -a args=(backup --only "${parts}")
 	if [[ -n ${tag} ]]; then
@@ -165,21 +165,21 @@ _tui_backup() {
 	# CHECKSUMS a trois états : le libellé dit ce que « selon la configuration »
 	# veut dire, pour que le choix reste lisible sans ouvrir le fichier.
 	local ck
-	ck=$(_tui_choose "Empreintes SHA-256 ?" \
-		"${TUI_INFO}  Selon la configuration (${CFG[CHECKSUMS]:-false})" \
-		"${TUI_VERIFY}  Toutes, pour ce run (--checksums)") || return 0
+	ck=$(_tui_choose "SHA-256 checksums?" \
+		"${TUI_INFO}  Per the configuration (${CFG[CHECKSUMS]:-false})" \
+		"${TUI_VERIFY}  All, for this run (--checksums)") || return 0
 	case ${ck#*  } in
-	"Toutes, pour ce run (--checksums)") args+=(--checksums) ;;
+	"All, for this run (--checksums)") args+=(--checksums) ;;
 	esac
-	if _tui_confirm "Simulation seulement (--dry-run) ?"; then
+	if _tui_confirm "Dry run only (--dry-run)?"; then
 		args+=(--dry-run)
 	fi
 
-	_tui_say "Commande : backupsystem ${args[*]}"
-	if ! _tui_confirm "Lancer la sauvegarde ?" 1; then
+	_tui_say "Command: backupsystem ${args[*]}"
+	if ! _tui_confirm "Start the backup?" 1; then
 		return 0
 	fi
-	_tui_run "sauvegarde" "${args[@]}"
+	_tui_run "backup" "${args[@]}"
 	_tui_pause
 }
 
@@ -187,7 +187,7 @@ _tui_restore() {
 	local -a ids=()
 	mapfile -t ids < <(snap_list | sort -r)
 	if ((${#ids[@]} == 0)); then
-		_tui_fail "aucun snapshot à restaurer"
+		_tui_fail "no snapshot to restore"
 		_tui_pause
 		return 0
 	fi
@@ -205,21 +205,21 @@ _tui_restore() {
 	done
 
 	local choice
-	choice=$(_tui_choose "Quel snapshot restaurer ?" "${items[@]}") || return 0
+	choice=$(_tui_choose "Which snapshot to restore?" "${items[@]}") || return 0
 	id=${choice#*  }
 	id=${id% (latest)}
 
 	local part_choice part
-	part_choice=$(_tui_choose "Quelle partie restaurer ?" \
-		"${TUI_ALL}  Tout (complet + métadonnées + spécifique)" \
-		"${TUI_FULL}  Complète" \
-		"${TUI_HOME}  Spécifique" \
-		"${TUI_META}  Additionnelle (métadonnées)") || return 0
+	part_choice=$(_tui_choose "Which part to restore?" \
+		"${TUI_ALL}  All (full + metadata + specific)" \
+		"${TUI_FULL}  Full" \
+		"${TUI_HOME}  Specific" \
+		"${TUI_META}  Additional (metadata)") || return 0
 	case ${part_choice#*  } in
-	"Tout (complet + métadonnées + spécifique)") part="all" ;;
-	"Complète") part="full" ;;
-	"Spécifique") part="specific" ;;
-	"Additionnelle (métadonnées)") part="meta" ;;
+	"All (full + metadata + specific)") part="all" ;;
+	"Full") part="full" ;;
+	"Specific") part="specific" ;;
+	"Additional (metadata)") part="meta" ;;
 	*) return 0 ;;
 	esac
 
@@ -230,38 +230,38 @@ _tui_restore() {
 		local -a srcs=()
 		mapfile -t srcs < <(config_sources)
 		if ((${#srcs[@]} == 0)); then
-			_tui_fail "aucune source spécifique configurée"
+			_tui_fail "no specific source configured"
 			_tui_pause
 			return 0
 		fi
 		if ((${#srcs[@]} > 1)); then
 			local src_choice
-			src_choice=$(_tui_choose "Quelle source ?" "${srcs[@]}") || return 0
+			src_choice=$(_tui_choose "Which source?" "${srcs[@]}") || return 0
 			args+=(--source "${src_choice}")
 		fi
 	fi
 
 	if [[ ${part} == "all" ]]; then
-		_tui_say "Restauration vers les dossiers configurés (${CFG[RESTORE_DIR_ROOT]}, ${CFG[RESTORE_DIR_SPECIFIC]})"
+		_tui_say "Restoring to the configured directories (${CFG[RESTORE_DIR_ROOT]}, ${CFG[RESTORE_DIR_SPECIFIC]})"
 	else
 		case ${part} in
 		full) target=${CFG[RESTORE_DIR_ROOT]} ;;
 		specific) target=${CFG[RESTORE_DIR_SPECIFIC]} ;;
 		meta) target=${CFG[RESTORE_DIR_ROOT]}/root ;;
 		esac
-		target=$(_tui_input "Dossier de restauration : " "${target}") || return 0
+		target=$(_tui_input "Restore directory: " "${target}") || return 0
 		args+=(--to "${target}")
 	fi
 
-	if _tui_confirm "Créer le dossier de restauration s'il manque ?"; then
+	if _tui_confirm "Create the restore directory if it is missing?"; then
 		args+=(--mkdir)
 	fi
 
-	_tui_say "Commande : backupsystem ${args[*]}"
-	if ! _tui_confirm "Restaurer maintenant ?"; then
+	_tui_say "Command: backupsystem ${args[*]}"
+	if ! _tui_confirm "Restore now?"; then
 		return 0
 	fi
-	_tui_run "restauration" "${args[@]}"
+	_tui_run "restore" "${args[@]}"
 	_tui_pause
 }
 
@@ -275,18 +275,18 @@ _tui_snapshots() {
 		files=$(snap_manifest_get "${id}" FILES) || files="?"
 		mark=""
 		if [[ ${id} == "${latest}" ]]; then
-			mark="oui"
+			mark="yes"
 		fi
 		rows+=("${id},${status},$(fmt_bytes "${size}"),${files},${mark}")
 	done < <(snap_list | sort -r)
 
 	if ((${#rows[@]} == 0)); then
-		_tui_say "Aucun snapshot dans ${SNAP_ROOT}"
+		_tui_say "No snapshot in ${SNAP_ROOT}"
 		_tui_pause
 		return 0
 	fi
 
-	printf '%s\n' "SNAPSHOT,STATUT,TAILLE,FICHIERS,LATEST" "${rows[@]}" |
+	printf '%s\n' "SNAPSHOT,STATUS,SIZE,FILES,LATEST" "${rows[@]}" |
 		gum table --separator , || true
 	_tui_pause
 }
@@ -295,7 +295,7 @@ _tui_verify() {
 	local -a ids=()
 	mapfile -t ids < <(snap_list | sort -r)
 	if ((${#ids[@]} == 0)); then
-		_tui_fail "aucun snapshot à vérifier"
+		_tui_fail "no snapshot to verify"
 		_tui_pause
 		return 0
 	fi
@@ -307,34 +307,34 @@ _tui_verify() {
 	done
 
 	local choice
-	choice=$(_tui_choose "Quel snapshot vérifier ?" "${items[@]}") || return 0
+	choice=$(_tui_choose "Which snapshot to verify?" "${items[@]}") || return 0
 	id=${choice#*  }
 
 	# Le contrat de verify : l'intégrité est le DÉFAUT, --health est le contrôle
 	# léger. Le menu suit cet ordre, et ne propose plus --checksums qui n'existe
 	# plus côté verify (il faisait doublon avec le défaut).
 	local mode
-	mode=$(_tui_choose "Quel niveau de contrôle ?" \
-		"${TUI_VERIFY}  Intégrité : empreintes SHA-256" \
-		"${TUI_VERIFY}  Intégrité, 200 empreintes" \
-		"${TUI_INFO}  Structure + lisibilité (--health)") || return 0
+	mode=$(_tui_choose "Which check level?" \
+		"${TUI_VERIFY}  Integrity: SHA-256 checksums" \
+		"${TUI_VERIFY}  Integrity, 200 checksums" \
+		"${TUI_INFO}  Structure + readability (--health)") || return 0
 
 	local -a args=(verify --snapshot "${id}")
 	case ${mode#*  } in
-	"Intégrité, 200 empreintes") args+=(--sample 200) ;;
-	"Structure + lisibilité (--health)") args+=(--health) ;;
+	"Integrity, 200 checksums") args+=(--sample 200) ;;
+	"Structure + readability (--health)") args+=(--health) ;;
 	esac
 
-	_tui_run "vérification" "${args[@]}"
+	_tui_run "verification" "${args[@]}"
 	_tui_pause
 }
 
 _tui_prune() {
 	local last daily weekly monthly
-	last=$(_tui_input "Garder les N derniers : " "${CFG[KEEP_LAST]}") || return 0
-	daily=$(_tui_input "Garder un par jour sur N jours : " "${CFG[KEEP_DAILY]}") || return 0
-	weekly=$(_tui_input "Garder un par semaine sur N semaines : " "${CFG[KEEP_WEEKLY]}") || return 0
-	monthly=$(_tui_input "Garder un par mois sur N mois : " "${CFG[KEEP_MONTHLY]}") || return 0
+	last=$(_tui_input "Keep the last N: " "${CFG[KEEP_LAST]}") || return 0
+	daily=$(_tui_input "Keep one per day over N days: " "${CFG[KEEP_DAILY]}") || return 0
+	weekly=$(_tui_input "Keep one per week over N weeks: " "${CFG[KEEP_WEEKLY]}") || return 0
+	monthly=$(_tui_input "Keep one per month over N months: " "${CFG[KEEP_MONTHLY]}") || return 0
 
 	local -a policy=(
 		--keep-last "${last}"
@@ -343,12 +343,12 @@ _tui_prune() {
 		--keep-monthly "${monthly}"
 	)
 
-	_tui_say "Aperçu des suppressions :"
+	_tui_say "Deletion preview:"
 	_tui_paged prune "${policy[@]}" --dry-run --yes
-	if ! _tui_confirm "Appliquer ces suppressions ?"; then
+	if ! _tui_confirm "Apply these deletions?"; then
 		return 0
 	fi
-	_tui_run "élagage" prune "${policy[@]}" --yes
+	_tui_run "prune" prune "${policy[@]}" --yes
 	_tui_pause
 }
 
@@ -356,7 +356,7 @@ _tui_archive() {
 	local -a ids=()
 	mapfile -t ids < <(snap_list | sort -r)
 	if ((${#ids[@]} == 0)); then
-		_tui_fail "aucun snapshot à archiver"
+		_tui_fail "no snapshot to archive"
 		_tui_pause
 		return 0
 	fi
@@ -367,14 +367,14 @@ _tui_archive() {
 		items+=("${TUI_SNAPS}  ${id}")
 	done
 	local choice
-	choice=$(_tui_choose "Quel snapshot archiver ?" "${items[@]}") || return 0
+	choice=$(_tui_choose "Which snapshot to archive?" "${items[@]}") || return 0
 	id=${choice#*  }
 
 	local out
-	out=$(_tui_input "Dossier de sortie : " "${CFG[ARCHIVE_DIR]:-${DEST_RAW}}") || return 0
+	out=$(_tui_input "Output directory: " "${CFG[ARCHIVE_DIR]:-${DEST_RAW}}") || return 0
 
-	_tui_say "Archive : ${out}/${HOST_SAFE}-${id}.tar.zst"
-	if ! _tui_confirm "Créer l'archive ?"; then
+	_tui_say "Archive: ${out}/${HOST_SAFE}-${id}.tar.zst"
+	if ! _tui_confirm "Create the archive?"; then
 		return 0
 	fi
 	_tui_run "archive" archive --snapshot "${id}" --output "${out}"
@@ -383,9 +383,9 @@ _tui_archive() {
 
 _tui_push() {
 	local remote
-	remote=$(_tui_input "Remote rclone : " "${CFG[RCLONE_REMOTE]:-}") || return 0
+	remote=$(_tui_input "rclone remote: " "${CFG[RCLONE_REMOTE]:-}") || return 0
 	if [[ -z ${remote} ]]; then
-		_tui_fail "aucun remote rclone configuré"
+		_tui_fail "no rclone remote configured"
 		_tui_pause
 		return 0
 	fi
@@ -395,7 +395,7 @@ _tui_push() {
 	local -a archives=()
 	mapfile -t archives < <(find "${dir}" -maxdepth 1 -type f -name '*.tar.zst' -printf '%f\n' 2>/dev/null | sort)
 	if ((${#archives[@]} == 0)); then
-		_tui_fail "aucune archive dans ${dir} (utiliser Archiver d'abord)"
+		_tui_fail "no archive in ${dir} (use Archive first)"
 		_tui_pause
 		return 0
 	fi
@@ -406,52 +406,52 @@ _tui_push() {
 		items+=("${TUI_ARCHIVE}  ${archive}")
 	done
 	local choice
-	choice=$(_tui_choose "Quelle archive envoyer ?" "${items[@]}") || return 0
+	choice=$(_tui_choose "Which archive to upload?" "${items[@]}") || return 0
 	archive=${choice#*  }
 
-	_tui_say "Envoi de ${archive} vers ${remote}"
-	if ! _tui_confirm "Lancer le transfert ?"; then
+	_tui_say "Uploading ${archive} to ${remote}"
+	if ! _tui_confirm "Start the transfer?"; then
 		return 0
 	fi
-	_tui_run "transfert" push --archive "${dir}/${archive}" --remote "${remote}"
+	_tui_run "transfer" push --archive "${dir}/${archive}" --remote "${remote}"
 	_tui_pause
 }
 
 _tui_schedule() {
 	local action
-	action=$(_tui_choose "Planification systemd" \
-		"${TUI_CLOCK}  État des timers" \
-		"${TUI_INFO}  Aperçu des unités" \
-		"${TUI_CLOCK}  Installer / mettre à jour" \
-		"${TUI_PRUNE}  Supprimer la planification") || return 0
+	action=$(_tui_choose "systemd scheduling" \
+		"${TUI_CLOCK}  Timer status" \
+		"${TUI_INFO}  Unit preview" \
+		"${TUI_CLOCK}  Install / update" \
+		"${TUI_PRUNE}  Remove the schedule") || return 0
 
 	case ${action#*  } in
-	"État des timers")
+	"Timer status")
 		_tui_paged schedule status
 		;;
-	"Aperçu des unités")
+	"Unit preview")
 		_tui_paged schedule show
 		;;
-	"Installer / mettre à jour")
+	"Install / update")
 		local time
-		time=$(_tui_input "Heure quotidienne (HH:MM) : " "02:00") || return 0
+		time=$(_tui_input "Daily time (HH:MM): " "02:00") || return 0
 		local prune
-		prune=$(_tui_input "Élagage (OnCalendar) : " "Sun *-*-* 04:00:00") || return 0
+		prune=$(_tui_input "Prune (OnCalendar): " "Sun *-*-* 04:00:00") || return 0
 		local -a args=(schedule install --daily "${time}" --prune-calendar "${prune}")
-		if _tui_confirm "Sans élagage planifié ?"; then
+		if _tui_confirm "Without scheduled pruning?"; then
 			args+=(--no-prune)
 		fi
-		_tui_say "Commande : backupsystem ${args[*]}"
-		if ! _tui_confirm "Installer la planification ?"; then
+		_tui_say "Command: backupsystem ${args[*]}"
+		if ! _tui_confirm "Install the schedule?"; then
 			return 0
 		fi
-		_tui_run "planification" "${args[@]}"
+		_tui_run "schedule" "${args[@]}"
 		;;
-	"Supprimer la planification")
-		if ! _tui_confirm "Désactiver et supprimer les timers backupsystemNG ?"; then
+	"Remove the schedule")
+		if ! _tui_confirm "Disable and remove the backupsystemNG timers?"; then
 			return 0
 		fi
-		_tui_run "suppression de la planification" schedule remove
+		_tui_run "schedule removal" schedule remove
 		;;
 	esac
 	_tui_pause
@@ -460,19 +460,19 @@ _tui_schedule() {
 _tui_config() {
 	local action
 	action=$(_tui_choose "Configuration" \
-		"${TUI_INFO}  Afficher" \
-		"${TUI_VERIFY}  Vérifier" \
-		"${TUI_GEAR}  Éditer") || return 0
+		"${TUI_INFO}  Show" \
+		"${TUI_VERIFY}  Check" \
+		"${TUI_GEAR}  Edit") || return 0
 
 	case ${action#*  } in
-	"Afficher")
+	"Show")
 		_tui_paged config show
 		;;
-	"Vérifier")
-		_tui_run "vérification de la configuration" config check
+	"Check")
+		_tui_run "configuration check" config check
 		;;
-	"Éditer")
-		_tui_run "édition de la configuration" config edit
+	"Edit")
+		_tui_run "configuration edit" config edit
 		;;
 	esac
 	_tui_pause
@@ -486,44 +486,44 @@ _tui_doctor() {
 # --- boucle principale ----------------------------------------------------
 _tui_menu() {
 	local -a items=(
-		"${TUI_BACKUP}  Sauvegarder"
-		"${TUI_RESTORE}  Restaurer"
+		"${TUI_BACKUP}  Backup"
+		"${TUI_RESTORE}  Restore"
 		"${TUI_SNAPS}  Snapshots"
-		"${TUI_VERIFY}  Vérifier"
-		"${TUI_PRUNE}  Élaguer"
-		"${TUI_ARCHIVE}  Archiver"
-		"${TUI_CLOUD}  Envoyer vers le cloud"
-		"${TUI_CLOCK}  Planification"
+		"${TUI_VERIFY}  Verify"
+		"${TUI_PRUNE}  Prune"
+		"${TUI_ARCHIVE}  Archive"
+		"${TUI_CLOUD}  Upload to the cloud"
+		"${TUI_CLOCK}  Scheduling"
 		"${TUI_GEAR}  Configuration"
 		"${TUI_DOCTOR}  Diagnostic"
-		"${TUI_EXIT}  Quitter"
+		"${TUI_EXIT}  Quit"
 	)
 	while true; do
 		_tui_header "${BSNG_APP} ${BSNG_VERSION} — ${HOST_SAFE}"
 		local choice
-		choice=$(_tui_choose "Que faire ?" "${items[@]}") || break
+		choice=$(_tui_choose "What do you want to do?" "${items[@]}") || break
 		case ${choice#*  } in
-		"Sauvegarder") _tui_backup ;;
-		"Restaurer") _tui_restore ;;
+		"Backup") _tui_backup ;;
+		"Restore") _tui_restore ;;
 		"Snapshots") _tui_snapshots ;;
-		"Vérifier") _tui_verify ;;
-		"Élaguer") _tui_prune ;;
-		"Archiver") _tui_archive ;;
-		"Envoyer vers le cloud") _tui_push ;;
-		"Planification") _tui_schedule ;;
+		"Verify") _tui_verify ;;
+		"Prune") _tui_prune ;;
+		"Archive") _tui_archive ;;
+		"Upload to the cloud") _tui_push ;;
+		"Scheduling") _tui_schedule ;;
 		"Configuration") _tui_config ;;
 		"Diagnostic") _tui_doctor ;;
-		"Quitter") break ;;
+		"Quit") break ;;
 		*) ;;
 		esac
 	done
-	_tui_say "À bientôt."
+	_tui_say "Goodbye."
 }
 
 # --- point d'entrée -------------------------------------------------------
 cmd_tui() {
 	if [[ ! -t 0 || ! -t 1 ]]; then
-		die "${EX_USAGE}" "la TUI nécessite un terminal interactif (stdin et stdout)."
+		die "${EX_USAGE}" "the TUI requires an interactive terminal (stdin and stdout)."
 	fi
 	need_cmd gum
 
@@ -543,7 +543,7 @@ cmd_tui() {
 		fi
 		re+=(tui)
 		if ! have_cmd pkexec; then
-			die "${EX_CONFIG}" "la TUI doit tourner en root (pkexec introuvable)."
+			die "${EX_CONFIG}" "the TUI must run as root (pkexec not found)."
 		fi
 		exec pkexec "${re[@]}"
 	fi

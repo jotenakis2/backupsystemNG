@@ -15,7 +15,7 @@ BSNG_SCHEMA="2"
 _self=${BASH_SOURCE[0]}
 if [[ -L ${_self} ]]; then
 	_self=$(readlink -f -- "${_self}") || {
-		printf '%s: lien symbolique illisible\n' "${BSNG_APP}" >&2
+		printf '%s: unreadable symbolic link\n' "${BSNG_APP}" >&2
 		exit 1
 	}
 fi
@@ -39,7 +39,7 @@ done
 unset _candidates _candidate
 
 if [[ -z ${BSNG_LIB_DIR} ]]; then
-	printf '%s: modules introuvables (lib/cli.sh)\n' "${BSNG_APP}" >&2
+	printf '%s: modules not found (lib/cli.sh)\n' "${BSNG_APP}" >&2
 	exit 1
 fi
 

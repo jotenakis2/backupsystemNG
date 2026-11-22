@@ -34,7 +34,7 @@ EOF
 # --- mode flat : assumé, et dit ------------------------------------------
 run_capture bsng restore --snapshot "${id}" --to "${TS}/plat" --mkdir --part full --layout=flat
 assert_eq "0" "${RC}" "restauration aplatie : succès"
-assert_contains "APLATIE" "${OUTPUT}" "l'aplatissement est annoncé en clair"
+assert_contains "FLATTENED" "${OUTPUT}" "l'aplatissement est annoncé en clair"
 assert_contains "/boot/efi" "${OUTPUT}" "le point de montage concerné est nommé"
 
 # --- mode smart : les périphériques n'existent pas -> refus --------------
@@ -46,8 +46,8 @@ assert_contains "--layout=flat" "${OUTPUT}" "le refus nomme la sortie de secours
 # --- mode auto, périphériques absents : plat, mais pas muet --------------
 run_capture bsng restore --snapshot "${id}" --to "${TS}/auto" --mkdir --part full
 assert_eq "0" "${RC}" "auto non interactif : succès"
-assert_contains "restauration aplatie" "${OUTPUT}" "l'aplatissement est dit"
-assert_contains "introuvable" "${OUTPUT}" "le périphérique manquant est nommé"
+assert_contains "flattened restore" "${OUTPUT}" "l'aplatissement est dit"
+assert_contains "not found" "${OUTPUT}" "le périphérique manquant est nommé"
 
 # --- mode auto sans terminal, disposition RÉSOLUBLE : dit qu'il aplatit ---
 # Un faux blkid rend les UUID de l'fstab résolubles : la branche « non
@@ -69,7 +69,7 @@ UUID=2222-bbbb /boot ext4 defaults 0 2
 EOF
 PATH="${TS}/faux-bin:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/auto2" --mkdir --part full
 assert_eq "0" "${RC}" "auto résoluble non interactif : succès"
-assert_contains "non interactive" "${OUTPUT}" "l'absence de terminal est dite"
+assert_contains "non-interactive" "${OUTPUT}" "l'absence de terminal est dite"
 assert_contains "--layout=smart" "${OUTPUT}" "le remède est nommé"
 if mountpoint -q "${TS}/auto2/boot" 2>/dev/null; then
 	fail "un montage a eu lieu sans terminal"

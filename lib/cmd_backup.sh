@@ -70,11 +70,11 @@ _backup_add_warning() {
 # dit pas quoi chercher dans le journal.
 _warning_code_text() {
 	case $1 in
-	23) printf "transfert partiel : attributs refusés ou fichiers illisibles" ;;
-	24) printf "fichiers disparus entre la liste et l'envoi" ;;
-	linkdest) printf "référence --link-dest introuvable : déduplication perdue" ;;
-	partial) printf "partie spécifique non demandée" ;;
-	*) printf "voir le journal du run" ;;
+	23) printf "partial transfer: attributes refused or unreadable files" ;;
+	24) printf "files vanished between the list and the transfer" ;;
+	linkdest) printf '%s' "--link-dest reference not found: deduplication lost" ;;
+	partial) printf "specific part not requested" ;;
+	*) printf "see the run log" ;;
 	esac
 }
 
@@ -116,7 +116,7 @@ _rsync_part() {
 	# cette ligne, rien ne distingue une partie en cours d'un run figé pendant
 	# des heures. Le bilan en fin de partie reste, lui, toujours écrit.
 	if [[ ! -t 1 ]]; then
-		log_info "${label} — en cours"
+		log_info "${label} — running"
 	fi
 	local -i t0=${SECONDS}
 	RUN_CMD_EXPECTED_RC="23,24" RUN_CMD_QUIET_EXPECTED=1 ui_run_with_spinner "${label}" run_cmd "${RSYNC_LOG}" "${desc}" "$@" || rc=$?
@@ -153,9 +153,9 @@ _rsync_part() {
 			grep -ac 'link-dest arg does not exist' || true)
 	fi
 	if ((nld > 0)); then
-		log_warn_row "référence --link-dest introuvable" \
-			"fichiers RECOPIÉS au lieu d'être liés (${desc})"
-		_backup_add_warning "linkdest" "${desc}" "référence --link-dest introuvable : snapshot complet recopié, déduplication perdue."
+		log_warn_row "--link-dest reference not found" \
+			"files RECOPIED instead of linked (${desc})"
+		_backup_add_warning "linkdest" "${desc}" "--link-dest reference not found: whole snapshot recopied, deduplication lost."
 	fi
 
 	local bilan=""
@@ -163,9 +163,9 @@ _rsync_part() {
 		if ((done_entries == 0)); then
 			# Rien écrit : run entièrement dédupliqué. Le dire vaut mieux que
 			# laisser croire à un transfert qui n'a rien compté.
-			bilan="aucun fichier écrit · $(fmt_duration "${dt}")"
+			bilan="no file written · $(fmt_duration "${dt}")"
 		else
-			bilan="$(plural "${done_entries}" "fichier écrit" "fichiers écrits") · $(fmt_duration "${dt}")"
+			bilan="$(plural "${done_entries}" "file written" "files written") · $(fmt_duration "${dt}")"
 		fi
 	else
 		bilan="$(fmt_duration "${dt}")"
@@ -184,16 +184,16 @@ _rsync_part() {
 			# Des droits faux ne se réparent pas à la restauration : le snapshot
 			# n'est pas « cohérent au mieux », il est inutilisable.
 			if is_true "${CFG[ATTR_FAILURES_FATAL]:-true}"; then
-				log_error "${desc} : ${nattr} entrée(s) sans leur propriétaire ou leur groupe d'origine (chown/chgrp refusés par la destination)."
-				log_error "un snapshot qui ne rend pas les droits ne restaure pas un système : run abandonné, snapshot supprimé."
+				log_error "${desc}: ${nattr} entries without their original owner or group (chown/chgrp refused by the destination)."
+				log_error "a snapshot that does not give back permissions does not restore a system: run aborted, snapshot removed."
 				return "${EX_BACKUP}"
 			fi
-			_part_result "${C_YELLOW}" "[WARN]" "${label}" "${bilan} — droits partiels (ATTR_FAILURES_FATAL désactivé)"
-			_backup_add_warning "23" "${desc}" "transfert partiel (code 23 : ${nattr} entrée(s) sans propriétaire ni groupe d'origine — ATTR_FAILURES_FATAL désactivé)."
+			_part_result "${C_YELLOW}" "[WARN]" "${label}" "${bilan} — partial permissions (ATTR_FAILURES_FATAL disabled)"
+			_backup_add_warning "23" "${desc}" "partial transfer (code 23: ${nattr} entries without original owner or group — ATTR_FAILURES_FATAL disabled)."
 			return 0
 		fi
-		_part_result "${C_YELLOW}" "[WARN]" "${label}" "${bilan} — transfert partiel (fichiers illisibles ou attributs étendus refusés)"
-		_backup_add_warning "23" "${desc}" "transfert partiel (code 23 : fichiers illisibles ou attributs étendus refusés), snapshot cohérent au mieux."
+		_part_result "${C_YELLOW}" "[WARN]" "${label}" "${bilan} — partial transfer (unreadable files or extended attributes refused)"
+		_backup_add_warning "23" "${desc}" "partial transfer (code 23: unreadable files or extended attributes refused), snapshot consistent at best."
 		return 0
 		;;
 	24)
@@ -221,14 +221,14 @@ _rsync_part() {
 			glist="${glist%, }"
 			short="${short%, }"
 			if ((${#gone[@]} > 5)); then
-				glist+=" … et $(plural "$((${#gone[@]} - 5))" "autre fichier" "autres fichiers")"
+				glist+=" … and $(plural "$((${#gone[@]} - 5))" "other file" "other files")"
 				short+=" …"
 			fi
 			glist=" : ${glist}"
 			short=" : ${short}"
 		fi
-		_part_result "${C_YELLOW}" "[WARN]" "${label}" "${bilan} — fichiers disparus pendant la copie${short}"
-		_backup_add_warning "24" "${desc}" "transfert partiel (code 24 : fichiers disparus entre la liste et l'envoi)${glist}, snapshot cohérent au mieux."
+		_part_result "${C_YELLOW}" "[WARN]" "${label}" "${bilan} — files vanished during the copy${short}"
+		_backup_add_warning "24" "${desc}" "partial transfer (code 24: files vanished between the list and the transfer)${glist}, snapshot consistent at best."
 		return 0
 		;;
 	*)
@@ -288,8 +288,8 @@ _backup_exclusions_report() {
 	fi
 	if [[ ! -f ${out} ]]; then
 		{
-			printf '# Entrées écartées par les filtres rsync.\n'
-			printf '# Une ligne par entrée cachée (= un répertoire non parcouru, pas un fichier).\n'
+			printf '# Entries excluded by the rsync filters.\n'
+			printf '# One line per hidden entry (= one directory not walked, not a file).\n'
 		} >"${out}" 2>/dev/null || return 0
 	fi
 	local sizes=""
@@ -314,11 +314,11 @@ _backup_exclusions_report() {
 	for item in "${hidden[@]}"; do
 		why=""
 		case ${item} in
-		*.snapshots* | @snapshots* | *timeshift* | *snapper*) why="instantanés" ;;
+		*.snapshots* | @snapshots* | *timeshift* | *snapper*) why="snapshots" ;;
 		esac
 		if [[ -z ${why} ]] && ((skip_subvol)); then
 			# inode 256 = racine d'un sous-volume btrfs, donc peut-être un snapshot
-			[[ $(stat -c %i -- "${root}/${item}" 2>/dev/null) == 256 ]] && why="sous-volume btrfs"
+			[[ $(stat -c %i -- "${root}/${item}" 2>/dev/null) == 256 ]] && why="btrfs subvolume"
 		fi
 		if [[ -n ${why} ]]; then
 			skipped+=("$(printf '%s\t%s' "${item}" "${why}")")
@@ -342,24 +342,24 @@ _backup_exclusions_report() {
 			# annoncer « interrompu après 120 s » pour un échec instantané est un
 			# mensonge de journal.
 			if ((drc == 124)); then
-				log_warn "relevé des tailles interrompu après ${dut}s : entrées listées sans taille"
+				log_warn "size survey interrupted after ${dut}s: entries listed without size"
 			else
-				log_warn "relevé des tailles en échec (code ${drc}) : entrées listées sans taille"
+				log_warn "size survey failed (code ${drc}): entries listed without size"
 			fi
 		fi
 	fi
 
 	{
-		printf '\n## %s — %s (%s)\n' "${label}" "${root}" "$(plural "${#hidden[@]}" entrée)"
+		printf '\n## %s — %s (%s)\n' "${label}" "${root}" "$(plural "${#hidden[@]}" entry entries)"
 		# Récapitulatif par motif : c'est la règle qu'on corrige, pas le chemin.
 		if ((${#why_count[@]} > 0)); then
-			printf '# motifs responsables\n'
+			printf '# matching patterns\n'
 			local k
 			for k in "${!why_count[@]}"; do
 				# rsync ne nomme pas les règles lues dans un fichier : il répond
 				# « <rule from a file read earlier> ». Autant le dire en clair.
 				local m=${k:-?}
-				[[ ${m} == "<rule from a file read earlier>" ]] && m="(règle du fichier d'exclusions)"
+				[[ ${m} == "<rule from a file read earlier>" ]] && m="(rule from the exclusions file)"
 				printf '%s\t%s\n' "${why_count["${k}"]}" "${m}"
 			done | sort -rn | while IFS=$'\t' read -r n m; do
 				printf '# %6s  %s\n' "${n}" "${m}"
@@ -374,7 +374,7 @@ _backup_exclusions_report() {
 			printf '%s\n' "${hidden[@]}" 2>/dev/null || true
 		fi
 		if ((measured)) && ((${#skipped[@]} > 0)); then
-			printf '%s\n' "--- non mesurés (instantanés ou sous-volumes) :"
+			printf '%s\n' "--- not measured (snapshots or subvolumes):"
 			printf '%s\n' "${skipped[@]}" | awk -F'\t' '{ printf "%10s  %s\n", "("$2")", $1 }'
 		fi
 	} >>"${out}" 2>/dev/null || true
@@ -383,23 +383,23 @@ _backup_exclusions_report() {
 	total_kib=$(printf '%s\n' "${sizes}" | awk -F'\t' '{s += $1} END {print s + 0}')
 	local -a detail=()
 	if ((measured)) && ((${#skipped[@]} > 0)); then
-		detail+=("$(plural "${#skipped[@]}" "entrée non mesurée" "entrées non mesurées")")
+		detail+=("$(plural "${#skipped[@]}" "entry not measured" "entries not measured")")
 	fi
 	# Une ligne de la grille : ce qui a été écarté en colonne 1, le compte en
 	# colonne 2. Le chemin du détail n'a pas sa place dans la ligne (il allonge
 	# la valeur pour une information constante) : il reste dans le journal,
 	# visible en --verbose.
 	if ((measured)); then
-		_run_ctx "exclusions ${label}" \
-			"$(plural "${#hidden[@]}" "entrée écartée" "entrées écartées"), $(fmt_bytes "$((total_kib * 1024))")${detail[*]:+, ${detail[*]}}"
+		_run_ctx "exclusions (${label})" \
+			"$(plural "${#hidden[@]}" "entry excluded" "entries excluded"), $(fmt_bytes "$((total_kib * 1024))")${detail[*]:+, ${detail[*]}}"
 	else
 		# Rien n'a été mesuré (EXCLUDE_SIZES=false, ou relevé interrompu) : ni
 		# « 0 B » ni « entrées non mesurées », qui laisseraient croire à une
 		# mesure. Le compte suffit ; les noms sont dans le fichier.
-		_run_ctx "exclusions ${label}" \
-			"$(plural "${#hidden[@]}" "entrée écartée" "entrées écartées")"
+		_run_ctx "exclusions (${label})" \
+			"$(plural "${#hidden[@]}" "entry excluded" "entries excluded")"
 	fi
-	log_debug "détail des exclusions : ${dir}/logs/exclusions.txt"
+	log_debug "exclusions detail: ${dir}/logs/exclusions.txt"
 	return 0
 }
 
@@ -452,16 +452,16 @@ _rsync_flags_note() {
 	local fs
 	fs=$(dest_fs_type) || fs="?"
 	if dest_ignores_acls && _rsync_flags_requested A; then
-		_run_ctx "destination ${fs}" "-A retiré (ACL POSIX non stockables, coût sans gain)"
+		_run_ctx "destination ${fs}" "-A dropped (POSIX ACLs not storable, cost without benefit)"
 	fi
 	if ! dest_supports_xattrs && _rsync_flags_requested X; then
 		case ${fs} in
 		nfs | nfs4)
-			_run_ctx "destination ${fs} (vers=$(dest_nfs_version 2>/dev/null || echo '?'))" \
-				"-X retiré (attributs nommés seulement à partir de NFS 4.2)"
+			_run_ctx "destination ${fs} (version=$(dest_nfs_version 2>/dev/null || echo '?'))" \
+				"-X dropped (named attributes only from NFS 4.2)"
 			;;
 		*)
-			_run_ctx "destination ${fs}" "-X retiré (xattrs non stockables)"
+			_run_ctx "destination ${fs}" "-X dropped (xattrs not storable)"
 			;;
 		esac
 	fi
@@ -536,12 +536,12 @@ _pkg_inventory_user() {
 	if ((${#pairs[@]} > 0)); then
 		{
 			printf '# mise (%s) — %s\n' "${user}" "$(now_local)"
-			printf '# Reconstitution, réseau requis ; les outils cargo: et go: sont recompilés :\n'
+			printf '# Reconstruction, network required; cargo: and go: tools are recompiled:\n'
 			printf '#   mise install %s\n' "${pairs[*]}"
 			printf '\n'
 			printf '%s\n' "${pairs[@]}"
 		} >"${dir}/mise-${user}.list" 2>/dev/null || rm -f -- "${dir}/mise-${user}.list"
-		rows+=("outils mise (${user})" "$(plural "${#pairs[@]}" outil)")
+		rows+=("mise tools (${user})" "$(plural "${#pairs[@]}" tool)")
 	fi
 
 	# --- npm global du compte --------------------------------------------------
@@ -551,12 +551,12 @@ _pkg_inventory_user() {
 	if ((${#npkgs[@]} > 0)); then
 		{
 			printf '# npm global (%s) — %s\n' "${user}" "$(now_local)"
-			printf '# Reconstitution :\n'
+			printf '# Reconstruction:\n'
 			printf '#   npm install -g %s\n' "${npkgs[*]}"
 			printf '\n'
 			printf '%s\n' "${npkgs[@]}"
 		} >"${dir}/npm-${user}.list" 2>/dev/null || rm -f -- "${dir}/npm-${user}.list"
-		rows+=("paquets npm (${user})" "$(plural "${#npkgs[@]}" paquet)")
+		rows+=("npm packages (${user})" "$(plural "${#npkgs[@]}" package)")
 	fi
 
 	# --- cargo hors mise -------------------------------------------------------
@@ -569,13 +569,13 @@ _pkg_inventory_user() {
 	fi
 	if ((${#ckgs[@]} > 0)); then
 		{
-			printf '# cargo hors mise (%s) — %s\n' "${user}" "$(now_local)"
-			printf '# Reconstitution, compilation locale comprise :\n'
+			printf '# cargo outside mise (%s) — %s\n' "${user}" "$(now_local)"
+			printf '# Reconstruction, local compilation included:\n'
 			printf '#   cargo install --locked %s\n' "${ckgs[*]}"
 			printf '\n'
 			printf '%s\n' "${ckgs[@]}"
 		} >"${dir}/cargo-${user}.list" 2>/dev/null || rm -f -- "${dir}/cargo-${user}.list"
-		rows+=("outils cargo (${user})" "$(plural "${#ckgs[@]}" paquet)")
+		rows+=("cargo tools (${user})" "$(plural "${#ckgs[@]}" package)")
 	fi
 
 	# --- rustup (chaînes) ------------------------------------------------------
@@ -585,7 +585,7 @@ _pkg_inventory_user() {
 	if ((${#chains[@]} > 0)); then
 		{
 			printf '# rustup (%s) — %s\n' "${user}" "$(now_local)"
-			printf '# Reconstitution :\n'
+			printf '# Reconstruction:\n'
 			printf '#   rustup toolchain install %s\n' "${chains[*]}"
 			printf '\n'
 			printf '%s\n' "${chains[@]}"
@@ -605,8 +605,8 @@ _pkg_inventory_user() {
 	mapfile -t pp < <(_pkg_as_user "${user}" "${home}" pip list --user --format=freeze 2>/dev/null | sort -u)
 	if ((${#pp[@]} > 0)); then
 		{
-			printf '# pip utilisateur (%s) — %s\n' "${user}" "$(now_local)"
-			printf '# Reconstitution :\n'
+			printf '# pip user (%s) — %s\n' "${user}" "$(now_local)"
+			printf '# Reconstruction:\n'
 			printf '#   pip install --user %s\n' "${pp[*]}"
 			printf '\n'
 			printf '%s\n' "${pp[@]}"
@@ -620,12 +620,12 @@ _pkg_inventory_user() {
 	mapfile -t fps < <(_pkg_as_user "${user}" "${home}" flatpak list --user --columns=application,version,origin,size 2>/dev/null)
 	if ((${#fps[@]} > 0)); then
 		{
-			printf '# flatpak utilisateur (%s) — %s\n' "${user}" "$(now_local)"
-			printf '# Reconstitution : flatpak install --user <application>\n'
+			printf '# flatpak user (%s) — %s\n' "${user}" "$(now_local)"
+			printf '# Reconstruction: flatpak install --user <application>\n'
 			printf '\n'
 			printf '%s\n' "${fps[@]}"
 		} >"${dir}/flatpak-${user}.list" 2>/dev/null || rm -f -- "${dir}/flatpak-${user}.list"
-		rows+=("flatpak (${user})" "$(plural "${#fps[@]}" "application utilisateur" "applications utilisateur")")
+		rows+=("flatpak (${user})" "$(plural "${#fps[@]}" "user application" "user applications")")
 	fi
 
 	# Les lignes sont affichées après coup : un relevé par compte peut être vide
@@ -682,19 +682,19 @@ _backup_shell_env() {
 			captured=1
 		fi
 		{
-			printf '# environnement de connexion (%s) — %s\n' "${user}" "$(now_local)"
+			printf '# login environment (%s) — %s\n' "${user}" "$(now_local)"
 			if ((captured)); then
-				printf '# capturé par : zsh -lic, fichiers rc du compte chargés (délai 10 s)\n'
+				printf '# captured by: zsh -lic, rc files of the account loaded (10 s timeout)\n'
 			else
-				printf '# capture incomplète : zsh -lic a échoué ou dépassé 10 s\n'
+				printf '# incomplete capture: zsh -lic failed or exceeded 10 s\n'
 				path_line=${path_line:-${home}/.local/bin:${home}/.cargo/bin:${home}/.local/share/mise/shims:${PATH}}
 			fi
 			# Là où vivent les fichiers rc, quand le compte les déplace : sans
 			# ZDOTDIR, un ~/.zshrc absent ferait croire qu'il n'y a pas de config.
 			if [[ -n ${zdotdir} ]]; then
-				printf '# ZDOTDIR (lu au démarrage de zsh) : %s\n' "${zdotdir}"
+				printf '# ZDOTDIR (read at zsh startup): %s\n' "${zdotdir}"
 			fi
-			printf '# à recharger dans zsh : source <ce fichier>\n'
+			printf '# to reload in zsh: source <this file>\n'
 			printf "PATH='%s'\n" "${path_line//\'/\'\\\'\'}"
 			printf 'fpath=(\n'
 			local f
@@ -706,9 +706,9 @@ _backup_shell_env() {
 		if [[ -f ${dir}/${user}.env ]]; then
 			local desc="PATH"
 			if ((${#fpath[@]} > 0)); then
-				desc+=", $(plural "${#fpath[@]}" "répertoire de complétion" "répertoires de complétion")"
+				desc+=", $(plural "${#fpath[@]}" "completion directory" "completion directories")"
 			fi
-			_run_ctx "environnement (${user})" "${desc}"
+			_run_ctx "environment (${user})" "${desc}"
 		fi
 	done < <(_package_users)
 	return 0
@@ -734,32 +734,32 @@ _backup_packages_tools() {
 		mapfile -t fps < <(flatpak list --system --columns=application,version,origin,size 2>/dev/null || true)
 		if ((${#fps[@]} > 0)); then
 			{
-				printf '# flatpak système — %s\n' "$(now_local)"
-				printf '# Reconstitution : flatpak install --system <application>\n'
+				printf '# flatpak system — %s\n' "$(now_local)"
+				printf '# Reconstruction: flatpak install --system <application>\n'
 				printf '\n'
 				printf '%s\n' "${fps[@]}"
 			} >"${dir}/flatpak-system.list" 2>/dev/null || rm -f -- "${dir}/flatpak-system.list"
-			_run_ctx "flatpak (système)" "$(plural "${#fps[@]}" application)"
+			_run_ctx "flatpak (system)" "$(plural "${#fps[@]}" application)"
 		fi
 	fi
 
 	# --- index ----------------------------------------------------------------
 	{
-		printf 'Paquets et outils relevés au moment du snapshot — %s\n\n' "$(now_local)"
-		printf 'Pacman (système) :\n'
-		printf '  pacman-explicit.list  paquets explicitement installés\n'
-		printf '  pacman-all.list       tout ce qui est installé\n'
+		printf 'Packages and tools surveyed at snapshot time — %s\n\n' "$(now_local)"
+		printf 'Pacman (system):\n'
+		printf '  pacman-explicit.list  explicitly installed packages\n'
+		printf '  pacman-all.list       everything installed\n'
 		# l’apostrophe typographique est volontaire : c’est un message, pas du code
 		# shellcheck disable=SC1112
-		printf '  → archinstall / post-installNG les rejoue ; ce n’est pas le rôle de restore.\n\n'
-		printf 'Par compte : un fichier <outil>-<compte>.list (root, puis chaque compte\n'
-		printf 'avec un shell de connexion). Le relevé a été fait SOUS ce compte, depuis\n'
+		printf '  → archinstall / post-installNG replays them; this is not restore’s job.\n\n'
+		printf 'Per account: one <tool>-<account>.list file (root, then every account\n'
+		printf 'with a login shell). The survey ran UNDER that account, from\n'
 		# apostrophe typographique volontaire : message, pas du code
 		# shellcheck disable=SC1112
-		printf 'son home : c’est son environnement, pas celui qui a lancé le run.\n'
-		printf 'Exception : flatpak-system.list porte les applications système (communes\n'
-		printf 'à tous) ; flatpak-<compte>.list ne contient que les applications\n'
-		printf 'utilisateur de ce compte.\n\n'
+		printf 'its home: that is the account’s environment, not the run launcher’s.\n'
+		printf 'Exception: flatpak-system.list holds the system applications (shared\n'
+		printf 'by all); flatpak-<account>.list holds only the user applications\n'
+		printf 'of that account.\n\n'
 		local f base
 		for f in "${dir}"/*.list; do
 			[[ -f ${f} ]] || continue
@@ -767,15 +767,15 @@ _backup_packages_tools() {
 			case ${base} in
 			pacman-* | dpkg-* | rpm-*) continue ;;
 			esac
-			printf '%s : première ligne de commande = reconstitution.\n' "${base}"
+			printf '%s: first command line = reconstruction.\n' "${base}"
 			sed -n '2,3p' "${f}" | sed 's/^#  \?/    /'
 			printf '\n'
 		done
-		printf 'Reproductibilité, du plus sûr au moins sûr :\n'
-		printf '  pipx / pip / npm  version explicite, paquet préconstruit → identique\n'
-		printf '  pacman            identique tant que les dépôts gardent la version\n'
-		printf '  rustup            identique (binaire officiel de la chaîne)\n'
-		printf '  cargo / go:       recompilés : une crate retirée ou un build cassé échoue\n'
+		printf 'Reproducibility, from safest to least safe:\n'
+		printf '  pipx / pip / npm  explicit version, prebuilt package → identical\n'
+		printf '  pacman            identical while the repositories keep the version\n'
+		printf '  rustup            identical (official toolchain binary)\n'
+		printf '  cargo / go:       recompiled: a removed crate or a broken build fails\n'
 	} >"${dir}/README" 2>/dev/null || true
 	return 0
 }
@@ -845,7 +845,7 @@ backup_full() {
 	local src=${CFG[FULL_SOURCE]}
 	local src_arg
 	src_arg=$(src_trailing_slash "${src}")
-	_log_file INFO "destination de la partie complète : ${dir}/full"
+	_log_file INFO "full part destination: ${dir}/full"
 # la référence est déjà dans le bloc de contexte : la répéter ici
 	# doublait la ligne pour la même information
 
@@ -890,7 +890,7 @@ backup_full() {
 			# la destination du transfert se crée SUR le serveur (une seule fois :
 			# rsync crée ensuite full/ à l'intérieur)
 			repo_mkdir "snapshots/${id}" 700 ||
-				die "${EX_BACKUP}" "snapshot impossible sur le serveur : $(dest_path "${dir}")"
+				die "${EX_BACKUP}" "cannot create snapshot on the server: $(dest_path "${dir}")"
 		else
 			mkdir -p -- "${dir}/full"
 			snap_fix_modes "${dir}"
@@ -904,13 +904,13 @@ backup_full() {
 	tgt=$(dest_target "${dir}/full")
 	local -a run=()
 	read -r -a run <<<"$(_run_prefix)"
-	_rsync_part "sauvegarde complète de ${src}" "rsync ${src} → ${dir}/full" "${run[@]}" rsync "${args[@]}" "${src_arg}" "${tgt}/" || prc=$?
+	_rsync_part "full backup of ${src}" "rsync ${src} → ${dir}/full" "${run[@]}" rsync "${args[@]}" "${src_arg}" "${tgt}/" || prc=$?
 	if ((prc != 0)); then
 		return "${prc}"
 	fi
 	if ((${OPT_DRY_RUN:-0} == 0)); then
-		ui_run_with_spinner "relevé des exclusions (partie complète)" \
-			_backup_exclusions_report "${src}" "partie complète" "${dir}"
+		ui_run_with_spinner "exclusion survey (full part)" \
+			_backup_exclusions_report "${src}" "full part" "${dir}"
 		# Le relevé tourne dans un sous-shell (le suivi le lance en tâche de
 		# fond) : sa mise à jour d'EXCL_READ y est perdue. Sans ce point
 		# d'ancrage dans le père, le relevé suivant relisait tout le journal :
@@ -953,11 +953,11 @@ backup_specific() {
 		fi
 		src_seen=$((src_seen + 1))
 		if [[ ${src} == "/" ]]; then
-			die "${EX_USAGE}" "la source / relève de la partie 'full', pas de 'specific'."
+			die "${EX_USAGE}" "source / belongs to the 'full' part, not to 'specific'."
 		fi
 		rel=$(source_rel "${src}")
 		dest=${dir}/${rel}
-		_log_file INFO "destination de la partie spécifique : ${dest}"
+		_log_file INFO "specific part destination: ${dest}"
 
 		local -a args=(-a --delete --numeric-ids --stats)
 		local -a extra=()
@@ -969,7 +969,7 @@ backup_specific() {
 		if [[ -f ${CFG[EXCLUDE_SPECIFIC]} ]]; then
 			args+=("--exclude-from=${CFG[EXCLUDE_SPECIFIC]}")
 		else
-			log_warn_row "liste d'exclusion absente" "${CFG[EXCLUDE_SPECIFIC]}"
+			log_warn_row "exclusion list missing" "${CFG[EXCLUDE_SPECIFIC]}"
 		fi
 		if is_true "${CFG[LOG_EXCLUSIONS]:-true}"; then
 			args+=(--debug=FILTER1)
@@ -986,8 +986,8 @@ backup_specific() {
 			done
 			# nommer ce qui est écarté : un compte seul ne dit pas à l'utilisateur
 			# ce qui vient de sortir de la sauvegarde
-			_run_ctx "artefacts de compilation exclus (CACHEDIR.TAG)" \
-				"$(plural "${#marked[@]}" répertoire) — ${listed}"
+			_run_ctx "build artifacts excluded (CACHEDIR.TAG)" \
+				"$(plural "${#marked[@]}" directory directories) — ${listed}"
 		fi
 		if [[ -n ${prev} ]]; then
 			args+=("--link-dest=$(dest_path "$(snap_dir "${prev}")/${rel}")")
@@ -998,7 +998,7 @@ backup_specific() {
 		if ((${OPT_DRY_RUN:-0} == 0)); then
 			if dest_is_remote; then
 				repo_mkdir "snapshots/${id}/${rel}" 700 ||
-					die "${EX_BACKUP}" "partie impossible sur le serveur : $(dest_path "${dest}")"
+					die "${EX_BACKUP}" "cannot create part on the server: $(dest_path "${dest}")"
 			else
 				mkdir -p -- "${dest}"
 				snap_fix_modes "${dir}"
@@ -1012,13 +1012,13 @@ backup_specific() {
 		tgt=$(dest_target "${dest}")
 		local -a run=()
 		read -r -a run <<<"$(_run_prefix)"
-		_rsync_part "sauvegarde spécifique de ${src}" "rsync ${src} → ${dest}" "${run[@]}" rsync "${args[@]}" "$(src_trailing_slash "${src}")" "${tgt}/" || prc=$?
+		_rsync_part "specific backup of ${src}" "rsync ${src} → ${dest}" "${run[@]}" rsync "${args[@]}" "$(src_trailing_slash "${src}")" "${tgt}/" || prc=$?
 		if ((prc != 0)); then
 			return "${prc}"
 		fi
 		if ((${OPT_DRY_RUN:-0} == 0)); then
-			ui_run_with_spinner "relevé des exclusions (partie spécifique)" \
-				_backup_exclusions_report "${src}" "partie spécifique" "${dir}"
+			ui_run_with_spinner "exclusion survey (specific part)" \
+				_backup_exclusions_report "${src}" "specific part" "${dir}"
 			# Même raison que pour la partie complète : le compteur de lignes
 			# lues doit être ancré dans le père, pas dans le sous-shell du suivi.
 			EXCL_READ=$(wc -l <"${RSYNC_LOG}" 2>/dev/null) || EXCL_READ=0
@@ -1145,7 +1145,7 @@ backup_meta() {
 		mkdir -p -- "${meta}"
 	fi
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "collecte des métadonnées système dans ${meta}"
+		ui_dry "collecting system metadata into ${meta}"
 		return 0
 	fi
 	mkdir -p -- "${meta}"
@@ -1153,7 +1153,7 @@ backup_meta() {
 	# Emplacement exact de la partie : « hôte:chemin » en ssh (la référence
 	# utilisable telle quelle), le chemin local sinon. Le montage seul ne dit
 	# pas où le dossier vit quand les deux vues diffèrent.
-	_run_ctx "sauvegarde des métadonnées du système" "$(dest_target "${meta}")"
+	_run_ctx "system metadata backup" "$(dest_target "${meta}")"
 
 	# fichiers système utiles
 	if [[ -f /etc/os-release ]]; then
@@ -1166,13 +1166,13 @@ backup_meta() {
 		cp -L -- /etc/fstab "${meta}/fstab.txt" 2>/dev/null || true
 	fi
 	if have_cmd lsblk; then
-		_meta_write "${meta}/disks.txt" lsblk -f || log_warn "lsblk indisponible, liste des disques ignorée"
+		_meta_write "${meta}/disks.txt" lsblk -f || log_warn "lsblk unavailable, disk list skipped"
 		# La PILE de stockage, pas seulement les partitions : TYPE dit si le point
 		# de montage repose sur une partition simple, un volume LVM, un conteneur
 		# LUKS ou une grappe RAID. C'est ce qui permet à la restauration de dire
 		# « il faudra recréer les volumes » au lieu de le laisser découvrir.
 		_meta_write "${meta}/storage.txt" lsblk -bno NAME,TYPE,FSTYPE,SIZE,MOUNTPOINT ||
-			log_warn "pile de stockage non relevée : la restauration ne saura pas si le système reposait sur LVM ou LUKS"
+			log_warn "storage stack not surveyed: the restore will not know whether the system ran on LVM or LUKS"
 	fi
 	# La RÉALITÉ des montages, pas l'intention de l'fstab : c'est elle qui porte
 	# les options qui décident du sous-volume btrfs (subvol=) et de la compression.
@@ -1247,7 +1247,7 @@ backup_meta() {
 		fi
 		;;
 	*)
-		log_warn "distribution non reconnue (${distro:-?}) : liste de paquets ignorée"
+		log_warn "unrecognized distribution (${distro:-?}): package list skipped"
 		;;
 	esac
 	# flatpak est relevé par compte dans _pkg_inventory_user (installation
@@ -1263,11 +1263,11 @@ backup_meta() {
 		mapfile -t capdirs < <(_capability_dirs)
 		if ((${#capdirs[@]} > 0)); then
 			# getcap -r parcourt chaque répertoire en entier : indicateur obligatoire.
-			ui_run_with_spinner "relevé des capacités de fichier" \
+			ui_run_with_spinner "file capability survey" \
 				sh -c 'getcap -r "$@" 2>/dev/null | sort -u >"$1"' _ "${meta}/capabilities.txt" "${capdirs[@]}" || true
 		fi
 		if [[ -s ${meta}/capabilities.txt ]]; then
-			_run_ctx "capacités de fichier" "$(plural "$(wc -l <"${meta}/capabilities.txt")" binaire)"
+			_run_ctx "file capabilities" "$(plural "$(wc -l <"${meta}/capabilities.txt")" binary binaries)"
 		else
 			rm -f -- "${meta}/capabilities.txt"
 		fi
@@ -1289,9 +1289,9 @@ backup_meta() {
 			semanage export >"${meta}/selinux/semanage.txt" 2>/dev/null || rm -f -- "${meta}/selinux/semanage.txt"
 		fi
 		if [[ -s ${meta}/selinux/semanage.txt ]]; then
-			_run_ctx "règles SELinux" "$(plural "$(wc -l <"${meta}/selinux/semanage.txt")" "règle locale relevée" "règles locales relevées") dans meta/selinux/semanage.txt (étiquettes recalculées par restorecon)"
+			_run_ctx "SELinux rules" "$(plural "$(wc -l <"${meta}/selinux/semanage.txt")" "local rule recorded" "local rules recorded") in meta/selinux/semanage.txt (labels recomputed by restorecon)"
 		else
-			_run_ctx "SELinux" "étiquettes non stockées, restorecon les recalcule à la restauration"
+			_run_ctx "SELinux" "labels not stored, restorecon recomputes them on restore"
 		fi
 	fi
 
@@ -1312,7 +1312,7 @@ backup_meta() {
 		local -i ntim=0
 		ntim=$(_meta_timers_dump "${sd}/timers-system" systemctl) || ntim=0
 		if ((ntim > 0)); then
-			_run_ctx "minuteries systemd (système)" "$(plural "${ntim}" "unité activée" "unités activées")"
+			_run_ctx "systemd timers (system)" "$(plural "${ntim}" "unit enabled" "units enabled")"
 		fi
 		# Les minuteries --user vivent sur le bus de chaque compte : depuis root
 		# on passe par XDG_RUNTIME_DIR, sinon on ne voit que celles de root.
@@ -1325,7 +1325,7 @@ backup_meta() {
 			local -i nut=0
 			nut=$(_meta_timers_dump "${sd}/timers-user-${u}" _meta_user_systemctl "${u}" "${d}") || nut=0
 			if ((nut > 0)); then
-				_run_ctx "minuteries systemd (${u})" "$(plural "${nut}" "unité activée" "unités activées")"
+				_run_ctx "systemd timers (${u})" "$(plural "${nut}" "unit enabled" "units enabled")"
 			fi
 		done
 	fi
@@ -1335,7 +1335,7 @@ backup_meta() {
 	local broken
 	broken=$(find "${meta}" -xtype l -printf '%P ' 2>/dev/null | head -c 200) || broken=""
 	if [[ -n ${broken} ]]; then
-		log_warn "liens cassés dans meta/ (copiés tels quels) : ${broken}"
+		log_warn "broken links in meta/ (copied as is): ${broken}"
 	fi
 
 	# empreinte du run
@@ -1354,7 +1354,7 @@ backup_meta() {
 
 	if ((meta_stage != 0)); then
 		repo_put_tree "${meta}" "snapshots/${id}/meta" || {
-			log_error "dépôt de la partie meta impossible : $(dest_path "${dir}/meta")"
+			log_error "cannot store the meta part: $(dest_path "${dir}/meta")"
 			return 1
 		}
 	fi
@@ -1410,36 +1410,36 @@ backup_checksums() {
 		local hout hrc=0
 		hout=$(dest_verify_helper record "$(dest_path "${dir}")" "${extra[@]}" 2>&1) || hrc=$?
 		if ((hrc != 0)) || [[ ${hout} != *CHECKED=* ]]; then
-			die "${EX_BACKUP}" "empreintes impossibles en ssh : ${DEST_VERIFY_HELPER} a répondu ${hrc} (${hout:-sans message}). Installer l'assistant sur le serveur : sudo bash prepare-nas.sh --apply (ou désactiver CHECKSUMS)."
+			die "${EX_BACKUP}" "checksums impossible over ssh: ${DEST_VERIFY_HELPER} returned ${hrc} (${hout:-no message}). Install the helper on the server: sudo bash prepare-nas.sh --apply (or disable CHECKSUMS)."
 		fi
 		local hcount
 		hcount=$(printf '%s\n' "${hout}" | sed -n 's/^CHECKED=//p' | head -1)
 		if [[ ${mode} == random ]]; then
-			_run_ctx "empreintes SHA-256" "$(plural "${hcount}" fichier) (échantillon, calcul serveur)"
+			_run_ctx "SHA-256 checksums" "$(plural "${hcount}" file) (sample, computed on the server)"
 		else
-			_run_ctx "empreintes SHA-256" "$(plural "${hcount}" fichier) (calcul serveur)"
+			_run_ctx "SHA-256 checksums" "$(plural "${hcount}" file) (computed on the server)"
 		fi
 		return 0
 	fi
 	dir=$(snap_dir "${id}")
 	tmp="${dir}/.checksums.$$.tmp"
 	case ${mode} in
-	random) log_info "calcul des empreintes SHA-256 d'un échantillon limité à $(fmt_bytes "${budget}") (CHECKSUMS=random)" ;;
-	*) log_info "calcul des empreintes SHA-256 du snapshot (lecture complète)" ;;
+	random) log_info "computing SHA-256 checksums on a sample capped at $(fmt_bytes "${budget}") (CHECKSUMS=random)" ;;
+	*) log_info "computing SHA-256 checksums of the snapshot (full read)" ;;
 	esac
-	if ! ui_run_with_spinner "empreintes SHA-256 du snapshot" \
+	if ! ui_run_with_spinner "SHA-256 checksums of the snapshot" \
 		_checksums_compute "${dir}" "${mode}" "${budget}" >"${tmp}"; then
 	rm -f -- "${tmp}"
-		log_warn "échec du calcul des empreintes"
+		log_warn "checksum computation failed"
 		return 1
 	fi
 	mv -f -- "${tmp}" "${dir}/checksums.sha256"
 	local count
 	count=$(wc -l <"${dir}/checksums.sha256" | tr -d ' ')
 	if [[ ${mode} == random ]]; then
-		_run_ctx "empreintes SHA-256" "$(plural "${count}" fichier) (échantillon)"
+		_run_ctx "SHA-256 checksums" "$(plural "${count}" file) (sample)"
 	else
-		_run_ctx "empreintes SHA-256" "$(plural "${count}" fichier)"
+		_run_ctx "SHA-256 checksums" "$(plural "${count}" file)"
 	fi
 	return 0
 }
@@ -1450,13 +1450,13 @@ backup_cleanup_failed() {
 	dir=$(snap_dir "${id}")
 	if [[ ${dir} == "${SNAP_ROOT}/"* ]] && repo_dir_exists "snapshots/${id}"; then
 		local rc=0
-		ui_run_with_spinner "suppression du snapshot incomplet $(basename -- "${dir}")" \
+		ui_run_with_spinner "removing the incomplete snapshot $(basename -- "${dir}")" \
 			dest_rm_tree "${dir}" || rc=$?
 		if ((rc != 0)); then
-			log_error "suppression impossible : ${dir} (code ${rc}) — à retirer à la main"
+			log_error "removal failed: ${dir} (code ${rc}) — remove it by hand"
 			return 0
 		fi
-		log_warn_row "snapshot incomplet supprimé" "$(dest_path "${dir}")"
+		log_warn_row "incomplete snapshot removed" "$(dest_path "${dir}")"
 	fi
 	return 0
 }
@@ -1468,7 +1468,7 @@ cmd_backup() {
 	# serait alors incomplète SANS le dire — exactement ce que ce dépôt refuse.
 	# La partie full et la partie meta en dépendent toutes les deux.
 	if ((EUID != 0)) && [[ ${BSNG_TESTING:-0} != 1 ]]; then
-		die "${EX_CONFIG}" "la sauvegarde doit être lancée en root : sans lui /etc/shadow, les capacités, les xattrs et la topologie btrfs ne sont pas relevés (sudo ou pkexec)."
+		die "${EX_CONFIG}" "backup must run as root: without it /etc/shadow, capabilities, xattrs and the btrfs topology are not collected (sudo or pkexec)."
 	fi
 	need_cmd rsync
 	need_cmd findmnt
@@ -1558,7 +1558,7 @@ cmd_backup() {
 			local d
 			for d in "${DEST_META}" "${LOG_DIR}" "${SNAP_ROOT}"; do
 				repo_mkdir "${d}" 700 ||
-					die "${EX_BACKUP}" "dossier du dépôt impossible : $(dest_path "${d}")"
+					die "${EX_BACKUP}" "cannot create repository directory: $(dest_path "${d}")"
 			done
 		else
 			mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
@@ -1571,12 +1571,12 @@ cmd_backup() {
 		log_open "${BSNG_LOG_LOCAL}" noshare
 	fi
 	# heure locale pour l'humain ; le manifeste garde la valeur UTC
-	log_title "${BSNG_APP} ${BSNG_VERSION} — démarrage ${started_local}"
+	log_title "${BSNG_APP} ${BSNG_VERSION} — start ${started_local}"
 	# Une ligne vide sépare le titre du bloc de contexte : sans elle,
 	# « destination » colle au titre comme s'il en était la suite.
 	ui_blank
 	_run_ctx destination "${DEST_RAW}"
-	_run_ctx hôte "${HOST_SAFE}"
+	_run_ctx host "${HOST_SAFE}"
 	_run_ctx snapshot "${id}"
 	# Le contrôle du transport a lieu ici : le titre est déjà écrit, et sa ligne
 	# rejoint le bloc libellé/valeur au lieu d'un « [INFO] … : … » bancal.
@@ -1593,7 +1593,7 @@ cmd_backup() {
 	fi
 
 	if repo_dir_exists "snapshots/${id}"; then
-		die "${EX_BACKUP}" "le snapshot ${id} existe déjà."
+		die "${EX_BACKUP}" "snapshot ${id} already exists."
 	fi
 	if ((dry == 0)) && ! dest_is_remote; then
 		# En ssh le transfert crée lui-même la destination ; ce dossier ne sert
@@ -1611,8 +1611,8 @@ cmd_backup() {
 	if candidate=$(snap_prev_with_part "${id}" specific); then
 		prev_specific=${candidate}
 	fi
-	_run_ctx "référence full" "${prev_full:-aucun}"
-	_run_ctx "référence specific" "${prev_specific:-aucun}"
+	_run_ctx "full reference" "${prev_full:-none}"
+	_run_ctx "specific reference" "${prev_specific:-none}"
 
 	# une seule fois par run, quelles que soient les parties demandées
 	_rsync_flags_note
@@ -1649,14 +1649,14 @@ cmd_backup() {
 		excluded_list="${FULL_OVERLAP[*]}"
 		excluded_list="${excluded_list//--exclude=/} + "
 	fi
-	_run_ctx "listes d'exclusions (full)" "${excluded_list}${CFG[EXCLUDE_FULL]}"
-	_run_ctx "listes d'exclusions (specific)" "${CFG[EXCLUDE_SPECIFIC]}"
+	_run_ctx "exclusion lists (full)" "${excluded_list}${CFG[EXCLUDE_FULL]}"
+	_run_ctx "exclusion lists (specific)" "${CFG[EXCLUDE_SPECIFIC]}"
 	if [[ -n ${PROGRESS_FILE} ]]; then
-		_run_ctx progression "tail -f ${PROGRESS_FILE}"
+		_run_ctx progress "tail -f ${PROGRESS_FILE}"
 	fi
 	if ((${#FULL_OVERLAP[@]} > 0)) && ((specific_requested == 0)); then
-		log_warn "la partie spécifique n'est pas demandée : ces arbres ne seront pas sauvegardés du tout dans ce run"
-		_backup_add_warning "partial" "parties demandées : ${OPT_PARTS}" "partie spécifique non demandée : les arbres de SOURCES sont exclus de la partie complète et ne sont donc pas sauvegardés."
+		log_warn "the specific part is not requested: these trees will not be backed up at all in this run"
+		_backup_add_warning "partial" "parts requested: ${OPT_PARTS}" "specific part not requested: SOURCES trees are excluded from the full part and therefore not backed up."
 	fi
 
 	# Une ligne vide ferme le bloc de contexte : sans elle, la première partie
@@ -1684,7 +1684,7 @@ cmd_backup() {
 	done
 
 	if ((dry != 0)); then
-		log_ok "simulation terminée : aucun fichier écrit (snapshot ${id})"
+		log_ok "dry run finished: no file written (snapshot ${id})"
 		return "${EX_OK}"
 	fi
 
@@ -1716,11 +1716,11 @@ cmd_backup() {
 		# Le parcours par le montage est le seul lent : hors terminal, l'annoncer,
 		# sinon le run paraît figé (spinner non dessiné quand la sortie est un tube).
 		if ! dest_is_remote && [[ ! -t 1 ]]; then
-			log_info "comptage des fichiers du snapshot — en cours (parcours du montage)"
+			log_info "counting snapshot files — running (walking the mount)"
 		fi
 		local cf cf2
 		cf=$(mktemp "${BSNG_RUN_DIR:-/tmp}/count.XXXXXX" 2>/dev/null) || cf=$(mktemp)
-		ui_run_with_spinner "comptage des fichiers du snapshot" \
+		ui_run_with_spinner "counting snapshot files" \
 			dest_count_files "${dir}" "${cf}" || true
 		files=$(cat "${cf}" 2>/dev/null) || files=0
 		rm -f -- "${cf}"
@@ -1745,7 +1745,7 @@ cmd_backup() {
 		# cause de l'échec.
 		_flush_logs
 		backup_cleanup_failed "${id}"
-		die "${EX_BACKUP}" "sauvegarde interrompue : ${LOG_DIR}/${id}.log"
+		die "${EX_BACKUP}" "backup interrupted: ${LOG_DIR}/${id}.log"
 	fi
 
 	# Le dépôt ne peut pas stocker security.capability : rsync écrit une ligne
@@ -1755,7 +1755,7 @@ cmd_backup() {
 		local -i ncap=0
 		ncap=$(grep -c 'security\.capability' "${RSYNC_LOG}" 2>/dev/null || true)
 		if ((ncap > 0)); then
-			_run_ctx "capacités refusées par le dépôt" "$(plural "${ncap}" fichier), reposées à la restauration"
+			_run_ctx "capabilities refused by the repository" "$(plural "${ncap}" file), restored on restore"
 		fi
 	fi
 
@@ -1777,34 +1777,34 @@ cmd_backup() {
 	snap_set_latest "${id}"
 
 	ui_blank
-	log_ok "snapshot ${id} créé"
-	ui_kv "durée" "${duration}s"
+	log_ok "snapshot ${id} created"
+	ui_kv "duration" "${duration}s"
 	if ((meta_file_count > 0)); then
 		# Le total inclut meta/ : on affiche la part de données et la part de
 		# métadonnées, qui s'additionnent pour donner le total du manifeste.
-		ui_kv "fichiers" "$(_fmt_thousands "$((files - meta_file_count))") (+ $(_fmt_thousands "${meta_file_count}") métadonnées)"
+		ui_kv "files" "$(_fmt_thousands "$((files - meta_file_count))") (+ $(_fmt_thousands "${meta_file_count}") metadata)"
 	else
-		ui_kv "fichiers" "$(_fmt_thousands "${files}")"
+		ui_kv "files" "$(_fmt_thousands "${files}")"
 	fi
-	ui_kv "taille apparente" "$(fmt_bytes "${size}")"
+	ui_kv "apparent size" "$(fmt_bytes "${size}")"
 	if ((BACKUP_RSYNCED != 0)); then
 		# Le chiffre qui compte sur un dépôt dédupliqué : ce que ce run a
 		# réellement écrit. Zéro = tout était déjà là (hardlinks).
-		ui_kv "données écrites" "$(fmt_bytes "${BACKUP_LITERAL}")"
+		ui_kv "data written" "$(fmt_bytes "${BACKUP_LITERAL}")"
 	fi
 	if ((BACKUP_META_BYTES > 0)); then
 		# Hors rsync : paquets, crontabs, services, capacités… et leur volume
 		# n'apparaît nulle part ailleurs.
-		ui_kv "métadonnées" "$(fmt_bytes "${BACKUP_META_BYTES}")"
+		ui_kv "metadata" "$(fmt_bytes "${BACKUP_META_BYTES}")"
 	fi
 	if [[ ${status} == "success_warnings" ]]; then
 		# Nombre ET codes : « avertissements 24 » se lisait comme vingt-quatre
 		# avertissements alors qu'il n'y avait qu'un code, le 24.
 		local -a wcodes=()
 		IFS=, read -r -a wcodes <<<"${warning_codes}"
-		ui_kv "statut" "success_warnings"
-		ui_kv "avertissements" "$(printf '%s — code%s %s' \
-			"$(plural "${#wcodes[@]}" avertissement avertissements)" \
+		ui_kv "status" "success_warnings"
+		ui_kv "warnings" "$(printf '%s — code%s %s' \
+			"$(plural "${#wcodes[@]}" warning warnings)" \
 			"$( (( ${#wcodes[@]} > 1 )) && printf 's')" "${warning_codes//,/ }")"
 		# Ce que le code veut dire, et où lire sa cause : « code 24 » seul
 		# n'apprend rien. Ces lignes-là étaient affichées sans être journalisées,
@@ -1813,15 +1813,15 @@ cmd_backup() {
 		for wc in "${wcodes[@]}"; do
 			wtext=$(_warning_code_text "${wc}")
 			ui_kv "code ${wc}" "${wtext}"
-			_log_file INFO "avertissement code ${wc} : ${wtext}"
+			_log_file INFO "warning code ${wc}: ${wtext}"
 		done
 		if [[ -f ${RSYNC_LOG} ]]; then
-			ui_kv "journal rsync" "${LOG_DIR}/${id}.rsync.log"
-			_log_file INFO "journal rsync : ${LOG_DIR}/${id}.rsync.log"
+			ui_kv "rsync log" "${LOG_DIR}/${id}.rsync.log"
+			_log_file INFO "rsync log: ${LOG_DIR}/${id}.rsync.log"
 		fi
 	fi
 	if [[ ${checksums} == "yes" ]]; then
-		ui_kv "empreintes" "SHA-256 enregistrées"
+		ui_kv "checksums" "SHA-256 recorded"
 	fi
 	ui_kv "log" "${LOG_DIR}/${id}.log"
 	# Rappel du titre avec l'heure de FIN : la sortie est encadrée par deux
@@ -1842,7 +1842,7 @@ cmd_backup() {
 	BSNG_RUN_OK=1
 
 	ui_blank
-	log_title "${BSNG_APP} ${BSNG_VERSION} — fin ${finished_local}"
+	log_title "${BSNG_APP} ${BSNG_VERSION} — end ${finished_local}"
 
 	return "${EX_OK}"
 }
@@ -1886,11 +1886,11 @@ _flush_logs() {
 	local saved_progress=${PROGRESS_FILE:-}
 	local rc=0
 	PROGRESS_FILE=""
-	ui_run_with_spinner "envoi des journaux vers le dépôt" _flush_logs_do || rc=$?
+	ui_run_with_spinner "sending logs to the repository" _flush_logs_do || rc=$?
 	PROGRESS_FILE=${saved_progress}
 	if ((rc != 0)); then
-		log_warn_row "journaux non copiés vers le dépôt" \
-			"conservés dans ${BSNG_LOG_LOCAL}"
+		log_warn_row "logs not copied to the repository" \
+			"kept in ${BSNG_LOG_LOCAL}"
 	fi
 	return 0
 }
@@ -1925,12 +1925,12 @@ _send_mail() {
 	local email=${CFG[EMAIL]:-}
 	[[ -n ${email} ]] || return 0
 	if ! have_cmd "${mailcmd[0]}"; then
-		log_warn "commande de courriel absente : ${mailcmd[0]}"
+		log_warn "mail command missing: ${mailcmd[0]}"
 		return 1
 	fi
 	[[ -f ${body} ]] || return 1
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "envoi ${label} à ${email}"
+		ui_dry "sending ${label} to ${email}"
 		return 0
 	fi
 	# La sortie du MTA (« mail: Cannot start /usr/sbin/sendmail… ») partait
@@ -1945,11 +1945,11 @@ _send_mail() {
 		[[ -n ${reason} ]] && _log_file WARN "courriel : ${reason}"
 		[[ -n ${out} ]] && _log_file WARN "courriel : $(printf '%s' "${out}" | head -1)"
 		[[ -n ${err} ]] && rm -f -- "${err}"
-		log_warn "envoi ${label} à ${email} échoué${reason:+ : ${reason}}"
+		log_warn "sending ${label} to ${email} failed${reason:+: ${reason}}"
 		return 1
 	fi
 	[[ -n ${err} ]] && rm -f -- "${err}"
-	log_info "${done_label} à ${email}"
+	log_info "${done_label} to ${email}"
 	return 0
 }
 
@@ -1959,7 +1959,7 @@ send_email() {
 	local id=$1
 	local log=${BSNG_LOG_LOCAL:-${LOG_DIR}/${id}.log}
 	_send_mail "[${HOST_RAW}] ${BSNG_APP} ${id}" "${log}" \
-		"du courriel" "courriel envoyé"
+		"the email" "email sent"
 }
 
 # Alerte d'échec : la seule qui compte quand la sauvegarde ne s'est pas faite.
@@ -1967,27 +1967,27 @@ send_email() {
 _backup_mail_failure() {
 	local rc=$1
 	[[ -n ${CFG[EMAIL]:-} ]] || return 0
-	local id=${BSNG_RUN_ID:-inconnu}
+	local id=${BSNG_RUN_ID:-unknown}
 	local log=${BSNG_LOG_LOCAL:-${LOG_DIR}/${id}.log}
 	local body
 	body=$(mktemp) || return 0
 	{
-		printf 'sauvegarde en échec sur %s\n\n' "${HOST_RAW}"
+		printf 'backup failed on %s\n\n' "${HOST_RAW}"
 		printf 'snapshot : %s\n' "${id}"
 		printf 'code     : %s\n' "${rc}"
-		printf 'message  : %s\n' "${BSNG_LAST_ERROR:-inconnu}"
+		printf 'message  : %s\n' "${BSNG_LAST_ERROR:-unknown}"
 		# Un échec d'identité ou de transport survient avant l'ouverture du
 		# journal : ne pas annoncer un chemin qui n'existe pas.
 		if [[ -f ${log} ]]; then
-			printf 'journal  : %s\n' "${log}"
-			printf '\n--- fin du journal ---\n'
+			printf 'log      : %s\n' "${log}"
+			printf '\n--- end of log ---\n'
 			tail -n 40 -- "${log}" 2>/dev/null
 		else
-			printf 'journal  : aucun journal ouvert\n'
+			printf 'log      : no log opened\n'
 		fi
 	} >"${body}" 2>/dev/null
-	_send_mail "[${HOST_RAW}] ${BSNG_APP} ${id} — ÉCHEC" "${body}" \
-		"de l'alerte d'échec" "alerte d'échec envoyée" || true
+	_send_mail "[${HOST_RAW}] ${BSNG_APP} ${id} — FAILED" "${body}" \
+		"the failure alert" "failure alert sent" || true
 	rm -f -- "${body}"
 }
 
@@ -2017,8 +2017,8 @@ _backup_exit() {
 		# Interruption, pas échec : aucun courriel d'alerte. Les journaux sont
 		# livrés avant de supprimer le snapshot — la cause de l'arrêt reste
 		# lisible sur le dépôt.
-		log_warn_row "run interrompu" \
-			"SIG${BSNG_INTERRUPT_SIGNAL} — le snapshot en cours est supprimé"
+		log_warn_row "run interrupted" \
+			"SIG${BSNG_INTERRUPT_SIGNAL} — the snapshot in progress is removed"
 		_flush_logs
 		if [[ -n ${BSNG_RUN_ID:-} ]]; then
 			backup_cleanup_failed "${BSNG_RUN_ID}"

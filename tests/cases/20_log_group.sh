@@ -47,7 +47,7 @@ assert_eq "600" "$(stat -c %a "${plain}")" "journal sans LOG_GROUP : mode 600 at
 conf_put LOG_GROUP "groupe-inexistant-xyz" >/dev/null
 run_capture "${BSNG_BIN}" --no-color --config "${CONF}" config check
 assert_eq "3" "${RC}" "groupe inconnu : code 3 attendu"
-assert_contains "groupe inconnu" "${OUTPUT}" "groupe inconnu : message attendu"
+assert_contains "unknown group" "${OUTPUT}" "groupe inconnu : message attendu"
 
 # --- 3. groupe valide : journaux partagés ------------------------------------
 "${BSNG_BIN}" --no-color --config "${CONF}" config set LOG_GROUP "${group}" >/dev/null

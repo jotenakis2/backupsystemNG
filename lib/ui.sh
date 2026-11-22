@@ -240,16 +240,16 @@ ui_debug() {
 ui_confirm() {
 	local question=$1
 	if ((${OPT_YES:-0} != 0)); then
-		ui_info "${question} → oui (--yes)"
+		ui_info "${question} → yes (--yes)"
 		return 0
 	fi
 	if ((UI_TTY == 0)) || ! [[ -t 0 ]]; then
-		ui_warn "${question} → refusé : exécution non interactive, utiliser --yes"
+		ui_warn "${question} → refused: non-interactive run, use --yes"
 		return 1
 	fi
 	local answer
 	while :; do
-		printf '%s[ ? ]%s %s [oui/non] ' "${C_YELLOW}" "${C_RESET}" "${question}"
+		printf '%s[ ? ]%s %s [yes/no] ' "${C_YELLOW}" "${C_RESET}" "${question}"
 		IFS= read -r answer || return 1
 		answer=${answer,,}
 		case ${answer} in
@@ -424,9 +424,9 @@ ui_run_with_spinner() {
 			# ferme la ligne, il ne décale donc rien.
 			local count_cell="" flow_cell
 			if [[ -n ${PROGRESS_COUNT_FILE:-} ]]; then
-				local grp word="fichiers"
+				local grp word="files"
 				grp=$(_fmt_thousands "${shown_entries}")
-				((shown_entries == 1)) && word="fichier"
+				((shown_entries == 1)) && word="file"
 				# contenu laissé à sa longueur naturelle : la colonne est tenue par
 				# ui_pad, pas par des largeurs internes qui laissent des trous
 				# Le compteur commence à la même colonne que les valeurs du bloc de
@@ -438,10 +438,10 @@ ui_run_with_spinner() {
 			local flow_short=""
 			if ((shown_bytes == 0 && elapsed >= 5)); then
 				# rien ne circule : snapshot dédupliqué, seul le nombre de fichiers compte
-				flow_cell=$(printf '%10s' "liens")
+				flow_cell=$(printf '%10s' "links")
 				flow_short=${flow_cell}
 			else
-				flow_cell=$(printf '%10s écrits · %s/s' "$(fmt_bytes "${shown_bytes}" 2)" "$(fmt_bytes "${shown_rate}")")
+				flow_cell=$(printf '%10s written · %s/s' "$(fmt_bytes "${shown_bytes}" 2)" "$(fmt_bytes "${shown_rate}")")
 				flow_short=$(printf '%10s · %s/s' "$(fmt_bytes "${shown_bytes}" 2)" "$(fmt_bytes "${shown_rate}")")
 			fi
 			# La ligne doit tenir dans le terminal : au-delà, elle passe à la ligne
@@ -496,12 +496,12 @@ ui_run_with_spinner() {
 			local pcount="" pflow grp
 			if [[ -n ${PROGRESS_COUNT_FILE:-} ]]; then
 				grp=$(_fmt_thousands "${shown_entries}")
-				pcount=$(printf '%s fichiers · %s/s' "${grp}" "${shown_erate}")
+				pcount=$(printf '%s files · %s/s' "${grp}" "${shown_erate}")
 			fi
 			if ((shown_bytes == 0 && elapsed >= 5)); then
-				pflow="liens"
+				pflow="links"
 			else
-				pflow="$(fmt_bytes "${shown_bytes}" 2) écrits · $(fmt_bytes "${shown_rate}")/s"
+				pflow="$(fmt_bytes "${shown_bytes}" 2) written · $(fmt_bytes "${shown_rate}")/s"
 			fi
 			printf '%s | %s | %s | %s | %s\n' \
 				"$(now_local)" "$(ui_pad "$(ui_fit "${label}" 30)" 30)" \
@@ -518,7 +518,7 @@ ui_run_with_spinner() {
 		UI_SPINNER_ACTIVE=0
 	fi
 	if [[ -n ${progress} ]]; then
-		printf '%s | %-42s | terminé : code %d après %s\n' \
+		printf '%s | %-42s | finished: code %d after %s\n' \
 			"$(now_local)" "${label}" "${rc}" "${state}" >>"${progress}" 2>/dev/null || true
 	fi
 	SECONDS=$((start + elapsed))

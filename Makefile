@@ -32,16 +32,20 @@ install: install-completion
 	install -d $(DESTDIR)$(PREFIX)/share/man/man1
 	install -m 644 share/man/backupsystem.1 $(DESTDIR)$(PREFIX)/share/man/man1/backupsystem.1
 	install -d $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG
-	install -m 644 README.md README.en.md CHANGELOG.md $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG/
-# complétion zsh : le fichier doit s'appeler _backupsystem dans un répertoire de $fpath
+	install -m 644 README.md README.fr.md CHANGELOG.md $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG/
+# Complétions : zsh veut « _backupsystem » dans un répertoire de $fpath ; bash
+# veut le nom de la commande dans .../bash-completion/completions/.
 install-completion:
 	install -d $(DESTDIR)$(PREFIX)/share/zsh/site-functions
 	install -m 644 share/completions/_backupsystem $(DESTDIR)$(PREFIX)/share/zsh/site-functions/_backupsystem
+	install -d $(DESTDIR)$(PREFIX)/share/bash-completion/completions
+	install -m 644 share/completions/backupsystem.bash $(DESTDIR)$(PREFIX)/share/bash-completion/completions/backupsystem
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/backupsystem
 	rm -f $(DESTDIR)$(BINDIR)/bsng-mail
 	rm -f $(DESTDIR)$(PREFIX)/share/zsh/site-functions/_backupsystem
+	rm -f $(DESTDIR)$(PREFIX)/share/bash-completion/completions/backupsystem
 	rm -rf $(DESTDIR)$(LIBDIR)
 	rm -rf $(DESTDIR)$(SHAREDIR)
 	rm -rf $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG

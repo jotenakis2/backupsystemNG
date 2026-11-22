@@ -28,7 +28,7 @@ repo_rel() {
 	/*)
 		# Un absolu hors de la destination est une erreur d'appel, pas un
 		# chemin relatif : le recoller au dépôt écrirait ailleurs en silence.
-		die "${EX_USAGE}" "chemin hors de la destination : ${p} (attendu : relatif au dépôt, ou sous ${DEST_RAW})"
+		die "${EX_USAGE}" "path outside the destination: ${p} (expected: relative to the repository, or under ${DEST_RAW})"
 		;;
 	*) printf '%s/%s\n' "${DEST_REPO}" "${p#/}" ;;
 	esac
@@ -48,7 +48,7 @@ _repo_rsync_rc() {
 	case ${rc} in
 	0 | 23 | 24) return 0 ;;
 	*)
-		die "${EX_PREFLIGHT}" "${what} : dépôt injoignable (rsync code ${rc}, ${CFG[SSH_HOST]:-hôte inconnu}). Vérifier le réseau et l'accès ssh avant de relancer."
+		die "${EX_PREFLIGHT}" "${what}: repository unreachable (rsync code ${rc}, ${CFG[SSH_HOST]:-unknown host}). Check the network and ssh access before retrying."
 		;;
 	esac
 }
@@ -67,7 +67,7 @@ repo_list() {
 	local out rc=0
 	out=$(rsync --list-only --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
 		-- "$(dest_target "$(repo_rel "${rel}")")/" 2>/dev/null) || rc=$?
-	_repo_rsync_rc "${rc}" "listing de ${rel}"
+	_repo_rsync_rc "${rc}" "listing of ${rel}"
 	printf '%s\n' "${out}" |
 		awk 'NF >= 5 {
 			name = $NF
@@ -107,7 +107,7 @@ repo_list_snapshots() {
 	out=$(rsync --list-only -r --include='*/' --include='manifest.env' --exclude='*' \
 		--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
 		-- "$(dest_target "${base}")/" 2>/dev/null) || rc=$?
-	_repo_rsync_rc "${rc}" "listing des snapshots"
+	_repo_rsync_rc "${rc}" "listing of snapshots"
 	printf '%s\n' "${out}" |
 		awk '$NF ~ /\/manifest\.env$/ { sub(/\/manifest\.env$/, "", $NF); print $NF }'
 }
@@ -161,7 +161,7 @@ repo_list_files() {
 		# 23/24 = chemin absent ; tout le reste est une vraie panne (ssh, droits)
 		case ${rc} in
 		23 | 24) return 1 ;;
-		*) die "${EX_BACKUP}" "lecture du dépôt impossible (code ${rc}) : $(dest_path "${target}")" ;;
+		*) die "${EX_BACKUP}" "cannot read the repository (code ${rc}): $(dest_path "${target}")" ;;
 		esac
 	fi
 	# « drwxr-xr-x 4096 2026/11/21 12:00:00 . » puis « -rw-r--r-- 120 … chemin »

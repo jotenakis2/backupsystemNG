@@ -26,7 +26,7 @@ ln -sfn -- "${SNAPS}/2026-03-23T02-00-00Z" "${REPO}/latest"
 # --- simulation ----------------------------------------------------------
 run_capture bsng prune --keep-last 1 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --dry-run --yes
 assert_eq "0" "${RC}" "prune --dry-run"
-assert_contains "à supprimer" "${OUTPUT}" "liste des victimes"
+assert_contains "to delete" "${OUTPUT}" "liste des victimes"
 assert_exists "${SNAPS}/2026-01-15T02-00-00Z"
 
 # --- élagage réel ---------------------------------------------------------
@@ -56,7 +56,7 @@ printf 'snapshot disparu\n' >"${LOGS}/2026-01-01T00-00-00Z.rsync.log"
 
 run_capture bsng prune --keep-last 2 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --dry-run --yes
 assert_eq "0" "${RC}" "prune --dry-run avec journaux"
-assert_contains "journal orphelin" "${OUTPUT}" "journaux orphelins annoncés"
+assert_contains "orphan log" "${OUTPUT}" "journaux orphelins annoncés"
 assert_exists "${LOGS}/2026-01-01T00-00-00Z.log"
 
 run_capture bsng prune --keep-last 2 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --yes

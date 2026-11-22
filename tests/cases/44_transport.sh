@@ -25,7 +25,7 @@ avant=$(find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
 bsng config set DEST_TRANSPORT mountpoint >/dev/null
 run_capture bsng backup --only specific
 assert_eq "4" "${RC}" "transport mountpoint sans montage => code 4"
-assert_contains "n'est pas un point de montage" "${OUTPUT}" "message qui nomme la cause"
+assert_contains "is not a mount point" "${OUTPUT}" "message qui nomme la cause"
 apres=$(find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
 assert_eq "${avant}" "${apres}" "aucun snapshot créé par le run refusé"
 bsng config set DEST_TRANSPORT local >/dev/null
@@ -50,7 +50,7 @@ export -f mountpoint
 run_capture "${BSNG_BIN}" --no-color --config "${mig}" config set EMAIL ""
 unset -f mountpoint
 assert_eq "0" "${RC}" "config set avec la sonde simulée : ${OUTPUT}"
-assert_contains "converti en mountpoint" "${OUTPUT}" "la migration se signale"
+assert_contains "converted to mountpoint" "${OUTPUT}" "la migration se signale"
 assert_contains "$(printf 'DEST_TRANSPORT="mountpoint"')" "$(cat -- "${mig}")" \
 	"valeur réécrite dans le fichier"
 run_capture "${BSNG_BIN}" --no-color --config "${mig}" config get DEST_TRANSPORT

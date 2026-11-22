@@ -1,289 +1,365 @@
 .\" Man page for backupsystemNG
-.\" Généré à la main : garder la synchro avec `backupsystem --help`.
-.TH BACKUPSYSTEM 1 "2026-11-20" "backupsystemNG 2.0.0-dev" "Commandes utilisateur"
+.\" Written by hand: keep it in sync with `backupsystem --help`.
+.TH BACKUPSYSTEM 1 "2026-11-22" "backupsystemNG 2.0.0-dev" "User commands"
 .SH NAME
-backupsystem \- sauvegardes système par snapshots rsync
+backupsystem \- system backups through rsync snapshots
 .SH SYNOPSIS
 .B backupsystem
-.I commande
+.I command
 .RI [ options ]
 .SH DESCRIPTION
 .B backupsystemNG
-crée des instantanés d'un système de fichiers à l'aide de
+creates snapshots of a filesystem with
 .BR rsync (1),
-sous la forme d'une arborescence de snapshots successifs. Les fichiers
-inchangés sont partagés entre snapshots par liens durs
+as a tree of successive snapshots. Unchanged files are shared between snapshots
+through hard links
 .RB ( \-\-link\-dest ),
-si bien qu'un snapshot ne coûte que la différence avec le précédent.
+so a snapshot only costs the difference from the previous one.
 .PP
-Un snapshot se compose de trois parties indépendantes :
+A snapshot is made of three independent parts:
 .RS 4
 .TP
 .B full
-le système complet, hors arbres de
-.BR SOURCES .
+the whole system, excluding the
+.B SOURCES
+trees.
 .TP
 .B specific
-les arbres listés dans
+the trees listed in
 .BR SOURCES
-(par défaut
+(default
 .IR /home ).
 .TP
 .B meta
-les métadonnées reconstructibles : paquets installés, capacités de fichier,
-état SELinux.
+reconstructible metadata: installed packages, file capabilities, SELinux state,
+storage stack, real mount table.
 .RE
 .PP
-Le dépôt vit dans
-.IR DESTINATION /\fIHOTE\fR/snapshots/\fIID\fR ,
-chaque snapshot portant un
+The repository lives in
+.IR DESTINATION /\fIHOST\fR/snapshots/\fIID\fR ;
+each snapshot carries a
 .B manifest.env
-et un
+and a
 .B manifest.json
-qui décrivent le run (parties, statut, avertissements, empreintes).
-.SH COMMANDES
+describing the run (parts, status, warnings, checksums).
+.SH COMMANDS
 .TP
 .B init
-Initialise la configuration et la destination, enregistre l'empreinte du
-système de fichiers pour refuser plus tard un montage absent ou un disque
-différent.
+Initialises the configuration and the destination, and records the filesystem
+fingerprint so that a missing mount or a different disk is refused later.
 .TP
 .B backup
-Crée un snapshot. Options :
+Creates a snapshot. Options:
 .BR \-\-only
 .IR full , specific , meta
-ou
+or
 .IR all ;
 .BR \-\-tag
-pour suffixer l'identifiant ;
+to suffix the identifier;
 .B \-\-checksums
-pour calculer les empreintes SHA-256 (lecture complète du snapshot).
+to compute SHA-256 checksums (a full read of the snapshot).
+Requires root: without it
+.I /etc/shadow
+is unreadable, capabilities and xattrs are not collected, and
+.B btrfs subvolume list
+answers "Operation not permitted" — the backup would be incomplete without
+saying so.
 .TP
 .B restore
-Restaure un snapshot vers un dossier.
+Restores a snapshot into a directory. See
+.B \-\-layout
+below: a backup is a file-level image, so a plain restore into a directory
+flattens
+.IR /boot/efi ,
+.I /home
+and
+.IR /var .
 .TP
 .B list
-Liste snapshots, parties ou fichiers.
+Lists snapshots, parts or files.
 .TP
 .B prune
-Applique la politique de rétention (union des règles
+Applies the retention policy (union of
 .BR KEEP_LAST ,
 .BR KEEP_DAILY ,
 .BR KEEP_WEEKLY ,
 .BR KEEP_MONTHLY ).
 .TP
 .B archive
-Crée une archive
-.BR tar.zst
-d'un snapshot ; les ACL et xattrs sont conservés.
+Creates a
+.B tar.zst
+archive of a snapshot; ACLs and xattrs are preserved.
 .TP
 .B push
-Envoie une archive vers un remote
-.BR rclone .
+Sends an archive to an
+.B rclone
+remote.
 .TP
 .B delete
-Supprime sauvegardes, journaux ou configuration.
+Deletes backups, logs or configuration.
 .TP
 .B verify
-Contrôle l'intégrité d'un snapshot (échantillon ou empreintes enregistrées).
+Checks a snapshot's integrity against its recorded checksums. Without
+checksums it refuses (exit code 4) and names the remedies
+.RB ( "backup \-\-checksums" ,
+.BR "verify \-\-health" ).
+.B \-\-health
+is the light check: structure and readability only.
+.B \-\-sample
+bounds the number of checksums verified (0 = all).
 .TP
 .BR \-\-layout= MODE
-Disposition des systèmes de fichiers à la restauration. La sauvegarde est une
-image fichier (aucun \fB\-x\fR) : une restauration dans un dossier aplatit
-/boot/efi, /home, /var. \fBauto\fR (défaut) annonce la disposition de l'fstab du
-snapshot, demande, et monte les partitions existantes sous la cible si
-l'utilisateur valide ; \fBsmart\fR l'exige et refuse (code 4) si un périphérique
-manque ; \fBflat\fR assume l'arbre aplati. Les montages sont défaits à la
-sortie.
+Filesystem layout at restore time. A backup is a file-level image (no
+.BR \-x ):
+restoring into a directory writes
+.I /boot/efi
+on the root filesystem and folds
+.I /home
+or
+.I /var
+into
+.IR / .
+.B auto
+(default) reports the layout read from the snapshot's fstab, asks, and mounts
+the existing partitions under the target when the operator agrees;
+.B smart
+requires it and refuses (exit code 4) when a device is missing;
+.B flat
+accepts the flattened tree, explicitly. Partitions mounted for the restore are
+unmounted on exit, Ctrl-C included.
+.PP
+A partition is accepted when it has the same filesystem type and enough room
+for the data to write — not when it matches the original size: restoring 10 GiB
+of a 100 GiB root into a new 20 GiB partition is legitimate. Floors apply per
+mount point:
+.I /boot
+needs 2 GiB whatever it currently holds, an ESP on
+.I /boot/efi
+needs 250 MiB, and an ESP mounted on
+.I /boot
+therefore falls back to 2 GiB. When the UUID changed, the destination's fstab is
+rewritten and the original kept as
+.IR fstab.avant\-restauration .
+.TP
+.BR \-\-layout\-map= LIST
+Imposes the devices,
+.RB "e.g. " "/boot=/dev/sdb1,/home=/dev/sdc1" .
+Each entry is checked when the command line is parsed, and an explicit
+.I /dev/…
+path in the fstab is never substituted: it is a designation, not an identity.
 .TP
 .B chroot
-Entre dans un système restauré (\fB\-\-to DIR\fR) : monte /proc, /sys, /dev et
-/dev/pts pour la durée de la session, puis démonte à la sortie. Sert à réparer
-un arbre restauré (amorceur, comptes, paquets). \fB\-\-shell\fR choisit
-l'interpréteur. Refuse la racine, un répertoire sans /bin/sh, et un arbre qui
-porte déjà des montages sans \fB\-\-force\fR.
+Enters a restored system
+.RB ( \-\-to
+.IR DIR ):
+mounts
+.IR /proc , /sys , /dev
+and
+.I /dev/pts
+for the session, then unmounts on exit. Used to repair a restored tree
+(bootloader, accounts, packages).
+.B \-\-shell
+chooses the interpreter. Refuses the root directory, a directory without
+.IR /bin/sh ,
+and a tree that already carries mounts unless
+.B \-\-force
+is given.
 .TP
 .B schedule
-Génère et installe les unités
-.BR systemd
-(portée système, exécution en root). Pas de cron.
+Generates and installs the
+.B systemd
+units (system scope, run as root). No cron.
 .TP
 .B doctor
-Vérifie l'installation, la destination, la chaîne de transport et les
-sous\-volumes btrfs. Sort en code 4 si un contrôle échoue.
+Checks the installation, the destination, the transport chain and btrfs
+subvolumes. Exits with code 4 when a check fails.
 .TP
 .B config
-Affiche, valide ou modifie la configuration.
+Shows, validates or changes the configuration.
 .B config help
-.IR CLÉ
-donne le type, les valeurs admises, la valeur courante et la documentation
-de la clé.
+.I KEY
+gives the type, the accepted values, the current value and the documentation of
+that key.
 .TP
 .B tui
-Interface interactive.
-.SH OPTIONS GLOBALES
+Interactive interface.
+.SH GLOBAL OPTIONS
 .TP
 .BR \-c ", " \-\-config " " \fIFILE\fR
-Fichier de configuration (défaut
+Configuration file (default
 .IR /etc/backupsystemNG/backupsystemNG.conf ).
 .TP
 .BR \-\-config\-dir " " \fIDIR\fR
-Répertoire de configuration.
+Configuration directory.
 .TP
 .BR \-n ", " \-\-dry\-run
-N'exécute aucune modification.
+Change nothing.
 .TP
 .BR \-y ", " \-\-yes
-Répond oui aux confirmations (obligatoire hors terminal).
+Answer yes to confirmations (mandatory outside a terminal).
 .TP
 .BR \-q ", " \-\-quiet
-Sortie minimale ; n'émet rien sur la sortie standard.
+Minimal output; nothing on standard output.
 .TP
 .BR \-v ", " \-\-verbose
-Sortie détaillée.
+Detailed output.
 .TP
 .B \-\-json
-Sortie JSON pour
+JSON output for
 .B list
-et
+and
 .BR doctor .
 .TP
 .B \-\-no\-color
-Désactive les couleurs.
+Disables colours.
+.TP
+.B \-\-ascii
+ASCII icons instead of Nerd Font glyphs (TUI).
 .TP
 .B \-\-progress
-Progression rsync (terminal uniquement).
+rsync progress (terminal only).
 .SH CONFIGURATION
-La configuration est un fichier
-.IR CLÉ="valeur" ,
-une par ligne, analysé et non évalué comme du shell. Une clé absente prend la
-valeur du code ; une clé présente mais vide vaut « désactivé ».
+The configuration is a
+.IR KEY="value"
+file, one per line, parsed rather than evaluated as shell. A missing key takes
+the value from the code; a key present but empty means "disabled".
 .PP
-Les clés sont documentées dans le gabarit installé et consultables par
+Keys are documented in the installed template and can be queried with
 .BR "backupsystem config help" .
-Les plus structurantes :
+The most structural ones:
 .TP
 .B DESTINATION
-Racine du dépôt.
+Repository root.
 .TP
 .B DEST_TRANSPORT
-.BR mountpoint " (défaut), " local " ou " ssh .
+.BR mountpoint " (default), " local " or " ssh .
 .I mountpoint
-exige que
+requires
 .B DESTINATION
-soit un point de montage, vérifié avant le verrou.
+to be a mount point, checked before the lock.
 .I local
-accepte n'importe quel chemin de ce système, montage ou non.
+accepts any path on this system, mounted or not.
 .I ssh
-écrit les données depuis le serveur.
+writes the data from the server.
 .TP
 .B FULL_SOURCE ", " SOURCES
-Racine de la partie complète, arbres de la partie spécifique.
+Root of the full part, trees of the specific part.
 .TP
 .B RSYNC_ARGS_FULL ", " RSYNC_ARGS_SPECIFIC
-Options rsync supplémentaires. Les options de base
+Extra rsync options. The base options
 .RB ( \-a ", " \-\-delete ", " \-\-numeric\-ids ", " \-\-link\-dest )
-sont toujours passées.
+are always passed.
 .TP
 .B LOG_GROUP
-Groupe autorisé à lire journaux et manifestes (jamais les données).
+Group allowed to read logs and manifests (never the data).
 .TP
 .B ATTR_FAILURES_FATAL
-Lorsque vrai, un refus de propriété par la destination fait échouer le run et
-supprimer le snapshot : un snapshot qui ne rend pas les droits ne restaure pas
-un système.
-.SH VERROU
-Un seul run à la fois par dépôt. En transport
-.BR local " ou " mountpoint ,
-le verrou est un
+When true, a destination refusing an owner makes the run fail and deletes the
+snapshot: a snapshot that does not give permissions back does not restore a
+system.
+.SH LOCK
+One run at a time per repository. With the
+.BR local " or " mountpoint
+transport the lock is a
 .BR flock :
-le noyau le relâche à la mort du processus, donc aucun reste n'est possible.
+the kernel releases it when the process dies, so nothing can be left behind.
 .PP
-En transport
-.BR ssh ,
-c'est un répertoire créé sur le serveur
+With the
+.B ssh
+transport it is a directory created on the server
 .RB ( mkdir
-atomique) : il ne se relâche pas tout seul. Sa reprise est donc une décision :
-automatique dans un seul cas — détenteur de cette machine et pid disparu —
-refusée sinon, en nommant l'hôte, le pid et l'heure.
+is atomic): it does not clear itself. Reclaiming it is therefore a decision:
+automatic in exactly one case — the holder is on this machine and its pid is
+gone — refused otherwise, naming the host, the pid and the time.
 .PP
-.B \-\-break-lock
-lève le verrou sans rien supprimer d'autre. À n'utiliser que si l'on est sûr
-qu'aucune sauvegarde ne tourne : run tué par un arrêt brutal, machine relancée,
-sauvegarde abandonnée.
+.B \-\-break\-lock
+clears the lock without deleting anything else. Use it only when no backup can
+be running: a run killed by a hard shutdown, a rebooted machine, an abandoned
+backup.
 .SH TRANSPORT
 .B DEST_TRANSPORT
-dit comment la destination est atteinte.
+says how the destination is reached.
 .PP
-En transport
+With
 .BR mountpoint ,
 .B DESTINATION
-doit être un point de montage : un volume absent est refusé au lieu de laisser
-écrire dans le répertoire vide qui reste sur le disque racine. C'est le mode des
-NAS et des disques externes.
+must be a mount point: a missing volume is refused instead of writing into the
+empty directory left on the root disk. This is the NAS and external-disk mode.
 .PP
-En transport
+With
 .BR local ,
 .B DESTINATION
-est un chemin de ce système, montage ou pas ; un avertissement signale une
-destination sur le système de fichiers racine.
+is a path on this system, mounted or not; a warning flags a destination on the
+root filesystem.
 .PP
-Dans les deux cas, rsync écrit depuis cette machine : chaque attribut est une
-requête au serveur, refusable sur un montage réseau.
+In both cases rsync writes from this machine: every attribute is a request to
+the server, refusable on a network mount.
 .PP
-En transport
+With
 .BR ssh ,
-les données sont écrites par un rsync qui tourne sur le serveur
+the data is written by an rsync running on the server
 .RB ( SSH_HOST ),
-avec des appels système locaux. Propriétaires, groupes, ACL et xattrs sont alors
-posés normalement, et le coût par fichier disparaît. Le serveur doit autoriser
+with local system calls. Owners, groups, ACLs and xattrs are then set normally,
+and the per-file cost disappears. The server must allow
 .B rsync
-en root sans mot de passe, et l'assistant
+in root without a password, and the
 .B bsng\-rmtree
-pour les suppressions.
+helper for deletions.
 .PP
 .B DESTINATION
-reste nécessaire : manifestes, journaux, verrou et lien
+is still required: manifests, logs, the lock and the
 .B latest
-passent par le chemin local, et le préflight vérifie que les deux vues
-désignent la même arborescence (comparaison d'inodes).
+link go through the local path, and the preflight checks that both views design
+the same tree (inode comparison).
 .SH EXIT STATUS
 .RS 4
 .nf
-0   succès
-1   échec inattendu
+0   success
+1   unexpected failure
 2   usage
 3   configuration
-4   préflight (dont doctor en échec)
-5   sauvegarde
-6   restauration
+4   preflight (including doctor failures)
+5   backup
+6   restore
 7   archive / cloud
-8   verrou occupé
-9   annulé
-10  vérification en échec
+8   lock held
+9   cancelled
+10  verification failed
 .fi
 .RE
+.SH ENVIRONMENT
+.TP
+.B BSNG_TESTING
+Set to 1 it relaxes the root requirement; reserved for the automated test suite.
+Otherwise it has no effect and must never be set in production.
 .SH FILES
 .TP
 .I /etc/backupsystemNG/backupsystemNG.conf
-Configuration principale.
+Main configuration.
 .TP
 .I /etc/backupsystemNG/exclude\-full.txt ", " /etc/backupsystemNG/exclude\-specific.txt
-Listes d'exclusion rsync.
+rsync exclusion lists.
 .TP
 .IR DESTINATION /.backupsystem/
-Identité de la destination, journaux, verrou.
+Destination identity, logs, lock.
+.TP
+.IR DESTINATION /\fIHOST\fR/snapshots/\fIID\fR/meta/
+Packages, capabilities, SELinux state, fstab, real mount table
+.RB ( mounts.txt ),
+storage stack
+.RB ( storage.txt )
+and btrfs subvolume list.
 .TP
 .I /tmp/backupsystem/
-Fichiers de progression des runs en cours (locaux, effaçables).
+Progress files of running runs (local, disposable).
 .SH EXAMPLES
-Créer un snapshot complet :
+Create a full snapshot:
 .PP
 .RS 4
 .B backupsystem backup
 .RE
 .PP
-Simuler puis appliquer une restauration :
+Simulate, then apply a restore:
 .PP
 .RS 4
 .nf
@@ -292,7 +368,15 @@ backupsystem restore \-\-snapshot latest \-\-part specific \-\-to /mnt/restore
 .fi
 .RE
 .PP
-Vérifier l'installation, le transport compris :
+Restore into the original layout, then repair the bootloader from inside:
+.PP
+.RS 4
+.nf
+backupsystem restore \-\-snapshot latest \-\-part full \-\-to /mnt/restore \-\-mkdir \-\-layout=smart \-\-chroot
+.fi
+.RE
+.PP
+Check the installation, transport included:
 .PP
 .RS 4
 .B backupsystem doctor
@@ -300,4 +384,5 @@ Vérifier l'installation, le transport compris :
 .SH SEE ALSO
 .BR rsync (1),
 .BR systemd.timer (5),
-.BR btrfs (8)
+.BR btrfs (8),
+.BR cryptsetup (8)

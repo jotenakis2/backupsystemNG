@@ -6,8 +6,8 @@
 
 set -Eeuo pipefail
 
-: "${BSNG_BIN:?BSNG_BIN doit être défini par run.sh}"
-: "${BSNG_ROOT:?BSNG_ROOT doit être défini par run.sh}"
+: "${BSNG_BIN:?BSNG_BIN must be set by run.sh}"
+: "${BSNG_ROOT:?BSNG_ROOT must be set by run.sh}"
 
 TS=$(mktemp -d "${TMPDIR:-/tmp}/bsng-test.XXXXXX")
 trap 'rm -rf -- "${TS}"' EXIT
@@ -18,29 +18,29 @@ fail() {
 }
 
 assert_eq() {
-	local expected=$1 actual=$2 message=${3:-égalité}
+	local expected=$1 actual=$2 message=${3:-equality}
 	if [[ ${expected} != "${actual}" ]]; then
-		fail "${message} : attendu '${expected}', obtenu '${actual}'"
+		fail "${message}: expected '${expected}', got '${actual}'"
 	fi
 }
 
 assert_contains() {
-	local needle=$1 haystack=$2 message=${3:-contenu}
+	local needle=$1 haystack=$2 message=${3:-content}
 	if [[ ${haystack} != *"${needle}"* ]]; then
-		fail "${message} : '${needle}' absent de '${haystack}'"
+		fail "${message}: '${needle}' absent from '${haystack}'"
 	fi
 }
 
 assert_exists() {
-	[[ -e ${1} ]] || fail "devrait exister : ${1}"
+	[[ -e ${1} ]] || fail "should exist: ${1}"
 }
 
 assert_missing() {
-	[[ ! -e ${1} ]] || fail "devrait être absent : ${1}"
+	[[ ! -e ${1} ]] || fail "should be missing: ${1}"
 }
 
 assert_is_dir() {
-	[[ -d ${1} ]] || fail "devrait être un dossier : ${1}"
+	[[ -d ${1} ]] || fail "should be a directory: ${1}"
 }
 
 # Exécute une commande en capturant code et sortie.
@@ -97,6 +97,6 @@ bsng() {
 
 latest_id() {
 	local target
-	target=$(readlink -f -- "${REPO}/latest") || fail "lien latest absent"
+	target=$(readlink -f -- "${REPO}/latest") || fail "latest link missing"
 	basename -- "${target}"
 }

@@ -93,8 +93,8 @@ assert_missing "${TS}/meta/packages/mise.list"
 assert_missing "${TS}/meta/packages/npm.list"
 
 # --- la ligne de sortie nomme le compte ----------------------------------
-assert_contains "outils mise (alice)" "${out}" "ligne mise du compte"
-assert_contains "paquets npm (bob)" "${out}" "ligne npm du compte"
+assert_contains "mise tools (alice)" "${out}" "ligne mise du compte"
+assert_contains "npm packages (bob)" "${out}" "ligne npm du compte"
 
 # --- l'index renvoie aux fichiers par compte -----------------------------
 assert_contains "mise-root.list" "$(cat -- "${TS}/meta/packages/README")" "index des relevés par compte"
@@ -107,9 +107,9 @@ for user in root alice bob; do
 		"PATH du compte ${user}"
 	assert_contains "${TS}/home-${user}/completions" "$(cat -- "${env_file}")" \
 		"fpath du compte ${user}"
-	assert_contains "ZDOTDIR (lu au démarrage de zsh) : ${TS}/home-${user}/.config/zsh" \
+	assert_contains "ZDOTDIR (read at zsh startup): ${TS}/home-${user}/.config/zsh" \
 		"$(cat -- "${env_file}")" "ZDOTDIR du compte ${user}"
 done
-assert_contains "environnement (alice)" "${out}" "ligne d'environnement du compte"
+assert_contains "environment (alice)" "${out}" "ligne d'environnement du compte"
 
 printf 'relevé par compte : ok\n'

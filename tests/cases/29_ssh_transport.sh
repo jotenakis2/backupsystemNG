@@ -202,7 +202,7 @@ FAKE
 chmod +x -- "${fake_bin}/ssh"
 run_capture bsng backup --only full
 assert_eq "3" "${RC}" "une arborescence incohérente doit arrêter le run : ${OUTPUT}"
-assert_contains "ne désignent pas la même arborescence" "${OUTPUT}" "la cause est nommée"
+assert_contains "do not designate the same tree" "${OUTPUT}" "la cause est nommée"
 
 # --- 5. SSH_PATH : cible ET --link-dest exprimés dans la vue du serveur ----
 cat >"${fake_bin}/ssh" <<'FAKE'
@@ -260,7 +260,7 @@ assert_contains "--link-dest=/data/backup/ordi/${HOST_SAFE}/snapshots/" "${argv3
 mkdir -p -- "${SNAPS}/2020-01-01T00-00-00Z/full"
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "backup avec un snapshot interrompu : ${OUTPUT}"
-line=$(printf '%s\n' "${OUTPUT}" | grep 'snapshot interrompu supprimé' | head -1) || line=""
+line=$(printf '%s\n' "${OUTPUT}" | grep 'incomplete snapshot removed' | head -1) || line=""
 [[ -n ${line} ]] || fail "le nettoyage du snapshot interrompu devrait être annoncé : ${OUTPUT}"
 assert_contains "/data/backup/ordi/${HOST_SAFE}/snapshots/2020-01-01T00-00-00Z" "${line}" \
 	"chemin du snapshot vu du serveur"

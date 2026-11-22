@@ -12,7 +12,7 @@ mkdir -p -- "${TS}/vide"
 bsng config set DESTINATION "${TS}/vide" >/dev/null
 run_capture bsng backup --only full
 assert_eq "4" "${RC}" "destination non initialisée => code 4"
-assert_contains "non initialisée" "${OUTPUT}" "message explicite"
+assert_contains "not initialized" "${OUTPUT}" "message explicite"
 bsng config set DESTINATION "${DEST}" >/dev/null
 
 # --- source absente : rien ne doit être supprimé -------------------------
@@ -23,7 +23,7 @@ ref_id=$(latest_id)
 bsng config set SOURCES "${TS}/inexistant" >/dev/null
 run_capture bsng backup --only specific
 assert_eq "4" "${RC}" "source absente => code 4"
-assert_contains "dossier source absent" "${OUTPUT}" "message source absente"
+assert_contains "source directory missing" "${OUTPUT}" "message source absente"
 assert_exists "${SNAPS}/${ref_id}/full/etc/motd"
 assert_eq "${ref_id}" "$(latest_id)" "latest ne doit pas bouger"
 bsng config set SOURCES "${HOME_SRC}" >/dev/null
@@ -32,7 +32,7 @@ bsng config set SOURCES "${HOME_SRC}" >/dev/null
 bsng config set MIN_FREE "9000T" >/dev/null
 run_capture bsng backup --only full
 assert_eq "4" "${RC}" "espace insuffisant => code 4"
-assert_contains "espace libre insuffisant" "${OUTPUT}" "message espace"
+assert_contains "insufficient free space" "${OUTPUT}" "message espace"
 bsng config set MIN_FREE "1M" >/dev/null
 
 # --- verrou ---------------------------------------------------------------
@@ -58,14 +58,14 @@ if [[ -n ${fs_uuid} ]]; then
 	sed -i 's/"fs_uuid": "[^"]*"/"fs_uuid": "deadbeef-0000"/' "${IDENTITY}"
 	run_capture bsng backup --only full
 	assert_eq "4" "${RC}" "empreinte fs modifiée => code 4"
-	assert_contains "système de fichiers" "${OUTPUT}" "message système de fichiers"
+	assert_contains "wrong filesystem" "${OUTPUT}" "message système de fichiers"
 	assert_contains "--reinit" "${OUTPUT}" "message de remise à zéro"
 else
 	# systèmes de fichiers sans uuid (tmpfs, NFS/CIFS, exFAT) : device + montage
 	sed -i 's/"device": "[^"]*"/"device": "faux-device"/' "${IDENTITY}"
 	run_capture bsng backup --only full
 	assert_eq "4" "${RC}" "device modifié => code 4"
-	assert_contains "système de fichiers" "${OUTPUT}" "message système de fichiers"
+	assert_contains "wrong filesystem" "${OUTPUT}" "message système de fichiers"
 fi
 cp -a -- "${TS}/identity.bak" "${IDENTITY}"
 
@@ -85,7 +85,7 @@ if [[ ${target} == "/" ]]; then
 	run_capture "${BSNG_BIN}" --no-color init --config-dir "${TS}/etc2" \
 		--destination "${TS}/pas-un-montage" --yes
 	assert_eq "4" "${RC}" "mountpoint sans montage => code 4"
-	assert_contains "n'est pas un point de montage" "${OUTPUT}" "message explicite"
+	assert_contains "is not a mount point" "${OUTPUT}" "message explicite"
 	# Le même dossier, déclaré local, passe : c'est le choix explicite.
 	run_capture "${BSNG_BIN}" --no-color init --config-dir "${TS}/etc3" \
 		--destination "${TS}/pas-un-montage" --transport local --yes
@@ -96,6 +96,6 @@ fi
 bsng config set SOURCES "${DEST}" >/dev/null
 run_capture bsng backup --only specific
 assert_eq "4" "${RC}" "destination dans la source => code 4"
-assert_contains "récursion" "${OUTPUT}" "message récursion"
+assert_contains "recursion" "${OUTPUT}" "message récursion"
 
 printf 'garde-fous : ok\n'

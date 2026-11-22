@@ -24,7 +24,7 @@ assert_eq "0" "${RC}" "backup full : ${OUTPUT}"
 
 # --- le bloc de contexte suit une ligne vide, et annonce le transport ----
 title=${OUTPUT%%$'\n'*}
-assert_contains "démarrage" "${title}" "titre du run"
+assert_contains "start" "${title}" "titre du run"
 case ${OUTPUT} in
 "${title}"$'\n\n'*) : ;;
 *) fail "une ligne vide doit séparer le titre du bloc de contexte : ${OUTPUT}" ;;
@@ -86,7 +86,7 @@ done < <(printf '%s\n' "${OUTPUT}")
 ((n_kv > 0)) || fail "aucune ligne de bloc clé/valeur dans la sortie : ${OUTPUT}"
 
 # --- la seconde ligne de référence n'existe plus --------------------------
-refs=$(printf '%s\n' "${OUTPUT}" | grep -c 'référence full' || true)
+refs=$(printf '%s\n' "${OUTPUT}" | grep -c 'full reference' || true)
 assert_eq "1" "${refs}" "la référence de la partie complète n'apparaît qu'une fois"
 
 exit 0

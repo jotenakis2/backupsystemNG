@@ -88,8 +88,8 @@ assert_missing "${SPEC}/alice/code/app/target/CACHEDIR.TAG"
 assert_exists "${SPEC}/alice/Documents/target/budget.txt"
 # le message nomme ce qui est écarté : un compte seul ne dit pas quoi. La ligne
 # est dans la grille : libellé en colonne 1, compte et chemins en colonne 2.
-assert_contains "artefacts de compilation exclus (CACHEDIR.TAG)" "${OUTPUT}" "libellé du relevé"
-assert_contains "1 répertoire — alice/code/app/target" "${OUTPUT}" "répertoire écarté nommé dans le journal"
+assert_contains "build artifacts excluded (CACHEDIR.TAG)" "${OUTPUT}" "libellé du relevé"
+assert_contains "1 directory — alice/code/app/target" "${OUTPUT}" "répertoire écarté nommé dans le journal"
 if [[ ${OUTPUT} == *'(s)'* ]]; then
 	fail "un message contient encore « (s) » : ${OUTPUT}"
 fi
@@ -106,13 +106,13 @@ assert_exists "${SPEC}/alice/.local/share/mise/installs/node/24/bin/node"
 assert_exists "${SNAPS}/${id}/logs/exclusions.txt"
 excl=$(cat "${SNAPS}/${id}/logs/exclusions.txt")
 assert_contains "alice/app/GPUCache" "${excl}" "répertoire exclu listé"
-assert_contains "partie spécifique" "${excl}" "section de la partie spécifique"
-assert_contains "exclusions partie spécifique" "$(cat "${SNAPS}/${id}/logs/backup.log")" "résumé chiffré dans le journal"
+assert_contains "specific part" "${excl}" "section de la partie spécifique"
+assert_contains "exclusions (specific part)" "$(cat "${SNAPS}/${id}/logs/backup.log")" "résumé chiffré dans le journal"
 
 # --- sans EXCLUDE_SIZES, rien n'est mesuré : ni volume ni « non mesurées » --
 # « 0 B, 7 entrées non mesurées » laissait croire à une mesure ; par défaut la
 # ligne ne doit porter que le compte.
-excl_line=$(printf '%s\n' "${OUTPUT}" | grep 'exclusions partie spécifique' | head -1) || excl_line=""
+excl_line=$(printf '%s\n' "${OUTPUT}" | grep 'exclusions (specific part)' | head -1) || excl_line=""
 [[ -n ${excl_line} ]] || fail "résumé d'exclusions absent : ${OUTPUT}"
 if [[ ${excl_line} == *"0 B"* || ${excl_line} == *"non mesurée"* ]]; then
 	fail "EXCLUDE_SIZES=false : ni volume ni « non mesurée » : ${excl_line}"
@@ -122,9 +122,9 @@ fi
 bsng config set EXCLUDE_SIZES true >/dev/null
 run_capture bsng backup --only full,specific
 assert_eq "0" "${RC}" "backup avec EXCLUDE_SIZES"
-excl_line=$(printf '%s\n' "${OUTPUT}" | grep 'exclusions partie spécifique' | head -1) || excl_line=""
+excl_line=$(printf '%s\n' "${OUTPUT}" | grep 'exclusions (specific part)' | head -1) || excl_line=""
 case ${excl_line} in
-*"écartée, "* | *"écartées, "*) : ;;
+*"entry excluded, "* | *"entries excluded, "*) : ;;
 *) fail "EXCLUDE_SIZES=true : volume attendu après le compte : ${excl_line}" ;;
 esac
 bsng config set EXCLUDE_SIZES false >/dev/null

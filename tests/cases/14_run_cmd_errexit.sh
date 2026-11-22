@@ -54,7 +54,7 @@ out2=$(bash -c '
 	echo "RC:${rc}"
 ' _ "${BSNG_LIB_DIR}" 2>&1)
 rc=$?
-assert_contains "attendu" "${out2}" "avertissement attendu pour code attendu"
+assert_contains "expected exit code" "${out2}" "avertissement attendu pour code attendu"
 assert_contains "RC:7" "${out2}" "code 7 retourne malgre avertissement"
 
 # d) plusieurs codes attendus (rsync : 23 et 24) et un code hors liste reste une erreur
@@ -68,7 +68,7 @@ out3=$(bash -c '
 	RUN_CMD_EXPECTED_RC="23,24" run_cmd "" "code24" bash -c "exit 24" || rc=$?
 	echo "RC:${rc}"
 ' _ "${BSNG_LIB_DIR}" 2>&1)
-assert_contains "attendu" "${out3}" "liste de codes : 24 attendu"
+assert_contains "expected exit code" "${out3}" "liste de codes : 24 attendu"
 assert_contains "RC:24" "${out3}" "liste de codes : code retourné"
 out4=$(bash -c '
 	# shellcheck source=../../lib/util.sh
@@ -80,8 +80,8 @@ out4=$(bash -c '
 	RUN_CMD_EXPECTED_RC="23,24" run_cmd "" "code1" bash -c "exit 1" || rc=$?
 	echo "RC:${rc}"
 ' _ "${BSNG_LIB_DIR}" 2>&1)
-assert_contains "a échoué" "${out4}" "code hors liste : erreur signalée"
-if [[ ${out4} == *"attendu (non bloquant)"* ]]; then
+assert_contains "failed (exit code" "${out4}" "code hors liste : erreur signalée"
+if [[ ${out4} == *"expected exit code"* ]]; then
 	fail "code hors liste ne doit pas être annoncé comme attendu"
 fi
 
@@ -104,9 +104,9 @@ out5=$(bash -c '
 ' _ "${BSNG_LIB_DIR}" 2>&1)
 # Le message vient de la partie, pas de run_cmd : une seule ligne par fait, avec
 # le nombre d'entrées et la cause. run_cmd reste générique (cas ci-dessus).
-assert_contains "transfert partiel" "${out5}" "code 23 annoncé comme transfert partiel"
+assert_contains "partial transfer" "${out5}" "code 23 annoncé comme transfert partiel"
 assert_contains "RC:0" "${out5}" "code 23 non bloquant pour la sauvegarde"
-if [[ ${out5} == *"a échoué"* ]]; then
+if [[ ${out5} == *"failed (exit code"* ]]; then
 	fail "code 23 ne doit pas être annoncé comme un échec : ${out5}"
 fi
 

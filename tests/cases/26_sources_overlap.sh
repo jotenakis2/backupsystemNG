@@ -43,11 +43,11 @@ assert_eq "0" "${RC}" "backup full seul : ${OUTPUT}"
 snap2="${SNAPS}/$(latest_id)"
 journal2=$(find "${DEST}/.backupsystem/logs" -name '*.rsync.log' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
 assert_contains "--exclude=/home/\\*" "$(cat "${journal2}")" "exclusion maintenue même sans partie spécifique"
-assert_contains "ne seront pas sauvegardés du tout" "${OUTPUT}" "avertissement explicite"
+assert_contains "will not be backed up at all" "${OUTPUT}" "avertissement explicite"
 assert_contains "WARNINGS=" "$(cat "${snap2}/manifest.env")" "avertissement inscrit au manifeste"
 assert_eq "0" "$(find "${snap2}/full/home" -type f 2>/dev/null | wc -l)" "aucun fichier du home dans full"
 
 # --- 3. la restauration prévient que la partie complète est complémentaire -
 run_capture bsng restore --snapshot "$(basename "${snap}")" --part full --to "${TS}/restore" --mkdir
 assert_eq "0" "${RC}" "restauration de la partie complète : ${OUTPUT}"
-assert_contains "restaurez aussi --part specific" "${OUTPUT}" "avertissement de complémentarité"
+assert_contains "also restore --part specific" "${OUTPUT}" "avertissement de complémentarité"

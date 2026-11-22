@@ -16,12 +16,12 @@ assert_is_dir "${SNAPS}"
 # --- init est idempotent --------------------------------------------------
 run_capture "${BSNG_BIN}" --no-color init --config-dir "${CFG_DIR}"
 assert_eq "0" "${RC}" "second init doit réussir"
-assert_contains "conserve l'existant" "${OUTPUT}" "second init ne doit pas écraser"
+assert_contains "keeping existing" "${OUTPUT}" "second init ne doit pas écraser"
 
 # --- config show/check/get ------------------------------------------------
 run_capture bsng config check
 assert_eq "0" "${RC}" "config check"
-assert_contains "valide" "${OUTPUT}" "message de succès"
+assert_contains "configuration valid" "${OUTPUT}" "message de succès"
 
 run_capture bsng config get DESTINATION
 assert_eq "${DEST}" "${OUTPUT}" "config get"
@@ -44,7 +44,7 @@ sed -i '/CLE_INCONNUE/d;/ligne invalide/d' "${CONF}"
 printf 'REQUIRE_MOUNTPOINT="true"\n' >>"${CONF}"
 run_capture bsng config check
 assert_eq "0" "${RC}" "clé obsolète acceptée"
-assert_contains "obsolète" "${OUTPUT}" "avertissement de dépréciation"
+assert_contains "deprecated" "${OUTPUT}" "avertissement de dépréciation"
 
 # --- doctor --------------------------------------------------------------
 sed -i '/REQUIRE_MOUNTPOINT/d' "${CONF}"

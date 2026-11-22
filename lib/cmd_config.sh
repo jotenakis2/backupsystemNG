@@ -24,7 +24,7 @@ cmd_config() {
 		while IFS= read -r key; do
 			[[ -n ${key} ]] || continue
 			value=${CFG[${key}]:-}
-			[[ -n ${value} ]] || value="(défaut)"
+			[[ -n ${value} ]] || value="(default)"
 			ui_kv "${key}" "${value}"
 		done < <(config_listed_keys | sort)
 		UI_LABELW=${saved_labelw}
@@ -38,11 +38,11 @@ cmd_config() {
 		local want=${ARGS[1]:-}
 		if [[ -n ${want} ]]; then
 			if ! config_known_keys | grep -qx -- "${want}"; then
-				die "${EX_USAGE}" "clé inconnue : ${want}"
+				die "${EX_USAGE}" "unknown key: ${want}"
 			fi
-			ui_kv "clé" "${want}"
+			ui_kv "key" "${want}"
 			ui_kv "type" "$(config_key_type "${want}")"
-			ui_kv "valeur" "${CFG[${want}]:-(défaut)}"
+			ui_kv "value" "${CFG[${want}]:-(default)}"
 			local desc
 			desc=$(config_key_help "${want}" 2>/dev/null) || desc=""
 			if [[ -n ${desc} ]]; then
@@ -60,19 +60,19 @@ cmd_config() {
 	check)
 		config_load
 		if config_validate relaxed >/dev/null; then
-			ui_ok "configuration valide : $(config_file_path)"
+			ui_ok "configuration valid: $(config_file_path)"
 			return "${EX_OK}"
 		fi
-		ui_err "configuration invalide : $(config_file_path)"
+		ui_err "configuration invalid: $(config_file_path)"
 		config_validate relaxed || true
 		# sortie directe : un 'return' non nul déclencherait le piège ERR
 		exit "${EX_CONFIG}"
 		;;
 	get)
 		local key=${ARGS[1]:-}
-		[[ -n ${key} ]] || die "${EX_USAGE}" "clé manquante (config get CLE)"
+		[[ -n ${key} ]] || die "${EX_USAGE}" "missing key (config get KEY)"
 		config_load
-		config_is_known "${key}" || die "${EX_USAGE}" "clé inconnue : ${key}"
+		config_is_known "${key}" || die "${EX_USAGE}" "unknown key: ${key}"
 		printf '%s\n' "${CFG[${key}]:-}"
 		return "${EX_OK}"
 		;;
@@ -86,26 +86,26 @@ cmd_config() {
 		config_load "$(config_file_path)"
 		local key=${ARGS[1]:-}
 		local value=${ARGS[2]:-}
-		[[ -n ${key} ]] || die "${EX_USAGE}" "clé manquante (config set CLE VALEUR)"
+		[[ -n ${key} ]] || die "${EX_USAGE}" "missing key (config set KEY VALUE)"
 		require_root
-		config_is_known "${key}" || die "${EX_USAGE}" "clé inconnue : ${key}"
+		config_is_known "${key}" || die "${EX_USAGE}" "unknown key: ${key}"
 		if ((${OPT_DRY_RUN:-0} != 0)); then
-			ui_dry "${key}=\"${value}\" dans $(config_file_path)"
+			ui_dry "${key}=\"${value}\" in $(config_file_path)"
 			return "${EX_OK}"
 		fi
 		config_set "${key}" "${value}"
-		ui_ok "${key} mis à jour dans $(config_file_path)"
+		ui_ok "${key} updated in $(config_file_path)"
 		return "${EX_OK}"
 		;;
 	edit)
 		require_root
 		local editor=${EDITOR:-vi}
-		have_cmd "${editor}" || die "${EX_CONFIG}" "éditeur introuvable : ${editor}"
+		have_cmd "${editor}" || die "${EX_CONFIG}" "editor not found: ${editor}"
 		"${editor}" "$(config_file_path)"
 		return "${EX_OK}"
 		;;
 	*)
-		die "${EX_USAGE}" "action inconnue : ${action} (path, show, check, get, set, edit)"
+		die "${EX_USAGE}" "unknown action: ${action} (path, show, check, get, set, edit)"
 		;;
 	esac
 }

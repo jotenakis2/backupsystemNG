@@ -70,7 +70,7 @@ ln -sfn -- "${SNAPS}/2026-06-01T02-00-00Z" "${REPO}/latest"
 
 run_capture bsng prune --keep-last 1 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --yes
 assert_eq "4" "${RC}" "prune refusé sans snapshot sain"
-assert_contains "aucun snapshot sain" "${OUTPUT}" "message refus plan vide"
+assert_contains "no healthy snapshot" "${OUTPUT}" "message refus plan vide"
 assert_exists "${SNAPS}/2026-06-01T02-00-00Z" "snapshot failed non supprimé"
 
 printf 'rétention/statut : ok\n'

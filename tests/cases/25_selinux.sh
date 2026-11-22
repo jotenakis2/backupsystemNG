@@ -55,14 +55,14 @@ printf 'fcontext -a -t httpd_sys_content_t "/srv/www(/.*)?"\n' >"${snap}/meta/se
 # --- 2. restauration sur une machine sans SELinux --------------------------
 SELINUX_FS="${TS}/pas-de-selinux"
 out=$(restore_selinux "${snap}" "${TS}/restored" 2>&1 || true)
-assert_contains "SELinux inactif" "${out}" "cible sans SELinux : rien à reposer"
+assert_contains "SELinux inactive" "${out}" "cible sans SELinux : rien à reposer"
 
 # --- 3. SELinux actif, relabel désactivé (défaut) --------------------------
 export SELINUX_FS="${TS}/selinux"
 CFG[SELINUX_RELABEL]=false
 out=$(restore_selinux "${snap}" "${TS}/restored" 2>&1 || true)
 assert_contains "SELINUX_RELABEL=true" "${out}" "relabel non demandé : commande nommée"
-assert_contains "semanage absent" "${out}" "règles locales : semanage manquant signalé"
+assert_contains "semanage missing" "${out}" "règles locales : semanage manquant signalé"
 assert_missing "${TS}/restorecon.log"
 
 # --- 4. semanage présent : import nommé, jamais exécuté --------------------
@@ -78,14 +78,14 @@ assert_missing "${TS}/semanage.log"
 # --- 5. relabel activé : restorecon -R sur la cible ------------------------
 CFG[SELINUX_RELABEL]=true
 out=$(restore_selinux "${snap}" "${TS}/restored" 2>&1 || true)
-assert_contains "étiquettes SELinux reposées" "${out}" "relabel exécuté"
+assert_contains "SELinux labels reapplied" "${out}" "relabel exécuté"
 assert_contains "-R ${TS}/restored" "$(cat "${TS}/restorecon.log")" "restorecon -R sur la cible"
 
 # --- 6. simulation : rien n'est exécuté -----------------------------------
 rm -f -- "${TS}/restorecon.log"
 OPT_DRY_RUN=1
 out=$(restore_selinux "${snap}" "${TS}/restored" 2>&1 || true)
-assert_contains "prévu" "${out}" "simulation : relabel annoncé"
+assert_contains "SELinux relabel planned" "${out}" "simulation : relabel annoncé"
 assert_missing "${TS}/restorecon.log"
 
 # --- 7. snapshot sans volet SELinux : silence -----------------------------
@@ -104,7 +104,7 @@ mkdir -p -- "${root_target}/etc" "${root_target}/usr/lib/systemd/system"
 OPT_DRY_RUN=0
 out=$(restore_autorelabel "${snap}" "${root_target}" 2>&1 || true)
 assert_exists "${root_target}/.autorelabel"
-assert_contains "relabel à son prochain démarrage" "${out}" "marqueur posé et annoncé"
+assert_contains "relabel at its next boot" "${out}" "marqueur posé et annoncé"
 
 rm -f -- "${root_target}/.autorelabel"
 
@@ -118,12 +118,12 @@ assert_missing "${root_target}/.autorelabel"
 target_bare="${TS}/root-bare"
 mkdir -p -- "${target_bare}/etc" "${target_bare}/usr"
 out=$(restore_autorelabel "${snap}" "${target_bare}" 2>&1 || true)
-assert_contains "sans selinux-autorelabel.service" "${out}" "unité absente signalée"
+assert_contains "has no selinux-autorelabel.service" "${out}" "unité absente signalée"
 assert_missing "${target_bare}/.autorelabel"
 
 # --- 11. simulation : le marqueur n'est pas écrit --------------------------
 OPT_DRY_RUN=1
 out=$(restore_autorelabel "${snap}" "${root_target}" 2>&1 || true)
-assert_contains "poserait" "${out}" "simulation : marqueur annoncé"
+assert_contains "would write" "${out}" "simulation : marqueur annoncé"
 assert_missing "${root_target}/.autorelabel"
 OPT_DRY_RUN=0

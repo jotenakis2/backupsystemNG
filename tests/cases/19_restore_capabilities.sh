@@ -43,8 +43,8 @@ assert_contains "cap_dac_read_search,cap_perfmon=ep" "${appels}" "capacités rel
 if [[ ${appels} == *fantome* ]]; then
 	fail "un binaire absent de la restauration ne doit pas recevoir de capacités"
 fi
-assert_contains "capacités de fichier reposées : 1" "${OUTPUT}" "résumé dans la sortie"
-assert_contains "1 fichier absent de la restauration" "${OUTPUT}" "fichier manquant signalé"
+assert_contains "file capabilities reapplied: 1" "${OUTPUT}" "résumé dans la sortie"
+assert_contains "capabilities not reapplied: 1 missing file from the restore" "${OUTPUT}" "fichier manquant signalé"
 
 # --- --no-capabilities : aucune tentative ---------------------------------
 : >"${SETCAP_LOG}"
@@ -62,7 +62,7 @@ OUTPUT=$(
 RC=$?
 set -e
 assert_eq "0" "${RC}" "restauration en simulation"
-assert_contains "repose des capacités de fichier (2 entrées relevées)" "${OUTPUT}" "simulation de la repose"
+assert_contains "reapplying file capabilities (2 recorded entries)" "${OUTPUT}" "simulation de la repose"
 assert_eq "" "$(cat "${SETCAP_LOG}")" "aucun setcap en simulation"
 
 # --- sans relevé : silence ------------------------------------------------

@@ -10,7 +10,7 @@ sandbox_init
 # --- la TUI refuse de démarrer hors terminal -----------------------------
 run_capture bsng tui
 assert_eq "2" "${RC}" "tui sans terminal => code usage"
-assert_contains "terminal interactif" "${OUTPUT}" "message explicite"
+assert_contains "interactive terminal" "${OUTPUT}" "message explicite"
 
 # --- la commande est documentée ------------------------------------------
 run_capture "${BSNG_BIN}" --no-color help

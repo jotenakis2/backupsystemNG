@@ -48,17 +48,17 @@ snap_clean_incomplete() {
 		# terminal paraît figé. Dire après, pas avant : le message décrit ce
 		# qui a eu lieu.
 		local rc=0
-		ui_run_with_spinner "suppression du snapshot interrompu ${name}" \
+		ui_run_with_spinner "deleting incomplete snapshot ${name}" \
 			dest_rm_tree "$(snap_dir "${name}")" || rc=$?
 		if ((rc != 0)); then
 			# un snapshot sans manifeste est ignoré par list/prune : ne pas
 			# empêcher la sauvegarde du jour à cause d'un reste de la veille
-			log_warn_row "snapshot interrompu non supprimé" \
-				"$(dest_path "$(snap_dir "${name}")") — il sera repris au prochain run"
+			log_warn_row "incomplete snapshot not removed" \
+				"$(dest_path "$(snap_dir "${name}")") — it will be retried on the next run"
 		else
 			# Vue du serveur en ssh : c'est là que le snapshot vit, et le
 			# montage local n'est qu'un accès (vocation à disparaître).
-			log_warn_row "snapshot interrompu supprimé" "$(dest_path "$(snap_dir "${name}")")"
+			log_warn_row "incomplete snapshot removed" "$(dest_path "$(snap_dir "${name}")")"
 		fi
 	done < <(repo_list snapshots)
 	return 0
@@ -88,7 +88,7 @@ snap_resolve() {
 	local ref=${1:-latest}
 	if [[ ${ref} == "latest" ]]; then
 		local id
-		id=$(snap_latest) || die "${EX_PREFLIGHT}" "aucun snapshot 'latest' dans ${DEST_REPO}."
+		id=$(snap_latest) || die "${EX_PREFLIGHT}" "no 'latest' snapshot in ${DEST_REPO}."
 		SNAP_ID=${id}
 		return 0
 	fi
@@ -97,7 +97,7 @@ snap_resolve() {
 	# référence vide vaut « latest » (défaut ci-dessus). On refuse seulement ce
 	# qui sort du dépôt : un séparateur, « . » ou « .. ».
 	if [[ ${ref} == "." || ${ref} == ".." || ${ref} == */* ]]; then
-		die "${EX_USAGE}" "référence de snapshot invalide : ${ref}"
+		die "${EX_USAGE}" "invalid snapshot reference: ${ref}"
 	fi
 	if snap_exists "${ref}"; then
 		SNAP_ID=${ref}
@@ -109,9 +109,9 @@ snap_resolve() {
 		[[ ${id} == "${ref}"* ]] && matches+=("${id}")
 	done < <(snap_list)
 	case ${#matches[@]} in
-	0) die "${EX_PREFLIGHT}" "snapshot introuvable : ${ref}" ;;
+	0) die "${EX_PREFLIGHT}" "snapshot not found: ${ref}" ;;
 	1) SNAP_ID=${matches[0]} ;;
-	*) die "${EX_USAGE}" "préfixe ambigu '${ref}' : ${matches[*]}" ;;
+	*) die "${EX_USAGE}" "ambiguous prefix '${ref}': ${matches[*]}" ;;
 	esac
 	return 0
 }
@@ -216,10 +216,10 @@ snap_write_manifest() {
 	# dépôt qui doit répondre. Les manifestes sont écrits en local (répertoire
 	# volatil du run) puis déposés, comme les journaux.
 	repo_dir_exists "snapshots/${id}" ||
-		die "${EX_BACKUP}" "dossier de snapshot absent : $(dest_path "${dir}")"
+		die "${EX_BACKUP}" "snapshot directory missing: $(dest_path "${dir}")"
 
 	local stage
-	stage=$(mktemp -d) || die "${EX_BACKUP}" "répertoire temporaire impossible"
+	stage=$(mktemp -d) || die "${EX_BACKUP}" "cannot create temporary directory"
 
 	{
 		cat <<EOF
@@ -296,7 +296,7 @@ EOF
 		repo_put "${stage}/${nom}" "snapshots/${id}/${nom}" "${mode}" || rc=$?
 		done
 	rm -rf -- "${stage}"
-	((rc == 0)) || die "${EX_BACKUP}" "manifeste non écrit dans $(dest_path "${dir}")"
+	((rc == 0)) || die "${EX_BACKUP}" "manifest not written to $(dest_path "${dir}")"
 	return 0
 }
 

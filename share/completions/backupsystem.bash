@@ -1,0 +1,132 @@
+# bash completion for backupsystemNG
+# shellcheck shell=bash
+#
+# Installation : Makefile installe ce fichier dans
+#   $(PREFIX)/share/bash-completion/completions/backupsystem
+# Ce qui suffit : bash-completion 2.x le charge à la première complétion.
+#
+# Aucun helper de bash-completion n'est requis (pas de _init_completion) : la
+# complétion doit fonctionner même sur un système où le paquet n'est pas
+# installé, sinon elle échoue au lieu de se taire.
+
+_backupsystem() {
+	local cur prev words cword
+	cur=${COMP_WORDS[COMP_CWORD]}
+	prev=${COMP_WORDS[COMP_CWORD - 1]}
+
+	# La commande est le premier mot qui n'est pas une option globale.
+	local cmd="" i w
+	for ((i = 1; i < COMP_CWORD; i++)); do
+		w=${COMP_WORDS[i]}
+		case ${w} in
+		-c | --config | --config-dir | --unit-dir | --output | --archive | \
+			--remote | --tag | --snapshot | --source | --to | --only | \
+			--destination | --transport | --layout | --layout-map | --shell | \
+			--daily | --calendar | --prune-calendar | --random-delay | \
+			--keep-last | --keep-daily | --keep-weekly | --keep-monthly | \
+			--sample | --part) ((i++)) ;;
+		-*) ;;
+		*) [[ -z ${cmd} ]] && cmd=${w} ;;
+		esac
+	done
+
+	# Valeurs d'options : avant la commande, et pour toute option à argument.
+	case ${prev} in
+	-c | --config | --archive | --remote | --output | --unit-dir | --config-dir)
+		COMPREPLY=($(compgen -f -- "${cur}"))
+		return 0
+		;;
+	--to | --only | --source | --destination | --mkdir)
+		COMPREPLY=($(compgen -d -- "${cur}"))
+		return 0
+		;;
+	--part)
+		COMPREPLY=($(compgen -W "full specific meta all" -- "${cur}"))
+		return 0
+		;;
+	--transport)
+		COMPREPLY=($(compgen -W "mountpoint local ssh" -- "${cur}"))
+		return 0
+		;;
+	--layout)
+		COMPREPLY=($(compgen -W "auto smart flat" -- "${cur}"))
+		return 0
+		;;
+	--shell)
+		COMPREPLY=($(compgen -f -- "${cur}"))
+		return 0
+		;;
+	--snapshot)
+		# Les identifiants réels valent mieux que « latest », mais la commande
+		# peut échouer (pas de configuration, dépôt distant injoignable) : on se
+		# rabat alors sur « latest » sans bruit.
+		local ids
+		ids=$(backupsystem list --json 2>/dev/null |
+			sed -n 's/.*"id": *"\([^"]*\)".*/\1/p' | head -40)
+		COMPREPLY=($(compgen -W "latest ${ids}" -- "${cur}"))
+		return 0
+		;;
+	esac
+
+	# Options globales reconnues partout.
+	local -a global=(-c --config --config-dir -n --dry-run -y --yes -q --quiet
+		-v --verbose --json --no-color --ascii --progress --help --version)
+
+	if [[ -z ${cmd} ]]; then
+		COMPREPLY=($(compgen -W "init backup restore list prune archive push delete
+			verify chroot schedule doctor config tui version help
+			${global[*]}" -- "${cur}"))
+		return 0
+	fi
+
+	case ${cmd} in
+	init)
+		COMPREPLY=($(compgen -W "--destination --transport --reinit ${global[*]}" -- "${cur}"))
+		;;
+	backup)
+		COMPREPLY=($(compgen -W "--only --tag --checksums --break-lock ${global[*]}" -- "${cur}"))
+		;;
+	restore)
+		COMPREPLY=($(compgen -W "--snapshot --part --source --to --only --mkdir
+			--in-place --no-capabilities --chroot --layout --layout-map --shell
+			--force ${global[*]}" -- "${cur}"))
+		;;
+	list)
+		COMPREPLY=($(compgen -W "--snapshot --files --parts ${global[*]}" -- "${cur}"))
+		;;
+	prune)
+		COMPREPLY=($(compgen -W "--keep-last --keep-daily --keep-weekly --keep-monthly ${global[*]}" -- "${cur}"))
+		;;
+	archive)
+		COMPREPLY=($(compgen -W "--snapshot --output ${global[*]}" -- "${cur}"))
+		;;
+	push)
+		COMPREPLY=($(compgen -W "--archive --remote ${global[*]}" -- "${cur}"))
+		;;
+	delete)
+		COMPREPLY=($(compgen -W "--snapshot --logs --config ${global[*]}" -- "${cur}"))
+		;;
+	verify)
+		COMPREPLY=($(compgen -W "--snapshot --health --sample ${global[*]}" -- "${cur}"))
+		;;
+	chroot)
+		COMPREPLY=($(compgen -W "--to --shell --force ${global[*]}" -- "${cur}"))
+		;;
+	schedule)
+		COMPREPLY=($(compgen -W "--daily --calendar --prune-calendar --random-delay
+			--no-prune --no-enable --no-systemctl --unit-dir ${global[*]}" -- "${cur}"))
+		;;
+	doctor)
+		COMPREPLY=($(compgen -W "--json ${global[*]}" -- "${cur}"))
+		;;
+	config)
+		COMPREPLY=($(compgen -W "show check set help ${global[*]}" -- "${cur}"))
+		;;
+	*)
+		COMPREPLY=($(compgen -W "${global[*]}" -- "${cur}"))
+		;;
+	esac
+	return 0
+}
+
+complete -F _backupsystem backupsystem backupsystemNG

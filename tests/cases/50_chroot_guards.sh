@@ -22,19 +22,19 @@ assert_contains "--to" "${OUTPUT}" "l'option manquante est nommée"
 # --- répertoire absent ---------------------------------------------------
 run_capture bsng chroot --to "${TS}/absent"
 assert_eq "4" "${RC}" "répertoire absent => 4"
-assert_contains "répertoire absent" "${OUTPUT}" "la cause est nommée"
+assert_contains "directory missing" "${OUTPUT}" "la cause est nommée"
 
 # --- refus sur la racine -------------------------------------------------
 run_capture bsng chroot --to /
 assert_eq "2" "${RC}" "chroot --to / => usage (2)"
-assert_contains "système courant" "${OUTPUT}" "le refus explique pourquoi"
+assert_contains "already the running system" "${OUTPUT}" "le refus explique pourquoi"
 
 # --- un dossier qui n'est pas un système ---------------------------------
 mkdir -p -- "${TS}/pas-un-systeme/etc"
 run_capture bsng chroot --to "${TS}/pas-un-systeme"
 assert_eq "4" "${RC}" "sans /bin/sh => 4"
-assert_contains "/bin/sh absent" "${OUTPUT}" "le manque est nommé"
-assert_contains "racine restaurée" "${OUTPUT}" "le message dit quoi indiquer à la place"
+assert_contains "/bin/sh is missing" "${OUTPUT}" "le manque est nommé"
+assert_contains "restored root" "${OUTPUT}" "le message dit quoi indiquer à la place"
 
 # --- --shell inexistant : refus avant d'entrer ---------------------------
 SYST="${TS}/systeme"

@@ -164,7 +164,7 @@ layout_read_stack() {
 	[[ -n ${lvm} ]] && parts+=("LVM (${lvm})")
 	[[ -n ${luks} ]] && parts+=("LUKS (${luks})")
 	[[ -n ${raid} ]] && parts+=("RAID (${raid})")
-	((${#parts[@]})) || parts+=("partitions simples")
+	((${#parts[@]})) || parts+=("simple partitions")
 	local IFS=' ; '
 	_LAYOUT_STACK="${parts[*]}"
 	unset IFS
@@ -314,14 +314,14 @@ layout_report() {
 		uuid)
 			dev=${_LAYOUT_DEVS[i]}
 			busy=$(findmnt -n -o TARGET --source "${dev}" 2>/dev/null | head -1) || busy=""
-			[[ -n ${busy} ]] && dev="${dev} (déjà monté sur ${busy})"
-			[[ -n ${sub} ]] && dev="${dev}, sous-volume ${sub}"
+			[[ -n ${busy} ]] && dev="${dev} (already mounted on ${busy})"
+			[[ -n ${sub} ]] && dev="${dev}, subvolume ${sub}"
 			;;
-		capacite) dev="${_LAYOUT_DEVS[i]} — UUID différent, reconnu par sa capacité" ;;
-		impose) dev="${_LAYOUT_DEVS[i]} (imposé par --layout-map)" ;;
-		absent) dev="introuvable : ${_LAYOUT_SPECS[i]} (chemin explicite, rien à substituer)" ;;
-		trop-petit) dev="aucune partition ${_LAYOUT_FSS[i]} libre d'au moins $(fmt_bytes "$(layout_required_bytes "${_LAYOUT_MPS[i]}" "${_LAYOUT_FSS[i]}" "$(layout_needed_bytes "${_LAYOUT_MPS[i]}" || echo 0)")")" ;;
-		ambigu) dev="plusieurs partitions conviennent — --layout-map pour trancher" ;;
+		capacite) dev="${_LAYOUT_DEVS[i]} — different UUID, recognized by its capacity" ;;
+		impose) dev="${_LAYOUT_DEVS[i]} (forced by --layout-map)" ;;
+		absent) dev="not found: ${_LAYOUT_SPECS[i]} (explicit path, nothing to substitute)" ;;
+		trop-petit) dev="no free ${_LAYOUT_FSS[i]} partition of at least $(fmt_bytes "$(layout_required_bytes "${_LAYOUT_MPS[i]}" "${_LAYOUT_FSS[i]}" "$(layout_needed_bytes "${_LAYOUT_MPS[i]}" || echo 0)")")" ;;
+		ambigu) dev="several partitions match — --layout-map to decide" ;;
 		esac
 		ui_kv "${_LAYOUT_MPS[i]} (${_LAYOUT_FSS[i]})" "${dev}"
 	done
@@ -359,7 +359,7 @@ layout_mount() {
 		if [[ -n ${sub} ]]; then
 			case ${sub_seen} in
 			*"|${dev}|${sub}|"*)
-				log_error "${mp} : ${dev} sous-volume ${sub} monté deux fois dans cette restauration"
+				log_error "${mp}: ${dev} subvolume ${sub} mounted twice in this restore"
 				return 1
 				;;
 			esac
@@ -369,20 +369,20 @@ layout_mount() {
 		busy=$(findmnt -n -o TARGET,OPTIONS --source "${dev}" 2>/dev/null |
 			awk -v want="${sub}" 'want == "" || $2 ~ ("subvol=" want "(,|$)") { print $1; exit }') || busy=""
 		if [[ -n ${busy} ]]; then
-			log_error "${mp} : ${dev}${sub:+ (sous-volume ${sub})} est déjà monté sur ${busy}"
-			log_info "démonter ${busy}, ou accepter une restauration aplatie (--layout=flat)"
+			log_error "${mp}: ${dev}${sub:+ (subvolume ${sub})} is already mounted on ${busy}"
+			log_info "unmount ${busy}, or accept a flattened restore (--layout=flat)"
 			return 1
 		fi
 
 		dest="${target%/}${mp}"
 		mkdir -p -- "${dest}" || return 1
 		if ((${OPT_DRY_RUN:-0} != 0)); then
-			ui_dry "montage de ${dev}${sub:+ (${sub})} sur ${dest} (${fs})"
+			ui_dry "mounting ${dev}${sub:+ (${sub})} on ${dest} (${fs})"
 		elif mount -t "${fs}" "${opt_args[@]}" -- "${dev}" "${dest}" 2>/dev/null; then
 			_LAYOUT_MOUNTS+=("${dest}")
-			log_info "monté ${dev}${sub:+ (${sub})} sur ${dest}"
+			log_info "mounted ${dev}${sub:+ (${sub})} on ${dest}"
 		else
-			log_error "montage impossible : ${dev}${sub:+ (${sub})} sur ${dest} (${fs})"
+			log_error "mount failed: ${dev}${sub:+ (${sub})} on ${dest} (${fs})"
 			return 1
 		fi
 
@@ -439,7 +439,7 @@ layout_rewrite_fstab() {
 	fi
 
 	if [[ ! -f ${fstab} ]]; then
-		log_warn "fstab absent de la cible (${fstab}) : réécriture ignorée"
+		log_warn "fstab missing from the target (${fstab}): rewrite skipped"
 		rm -f -- "${map}"
 		return 0
 	fi
@@ -477,10 +477,10 @@ layout_rewrite_fstab() {
 	cp -p -- "${fstab}" "${fstab}.avant-restauration" || true
 	install -m 0644 -- "${out}" "${fstab}"
 	while IFS=$'\t' read -r old new; do
-		log_info "fstab réécrit : ${old} → ${new}"
+		log_info "fstab rewritten: ${old} → ${new}"
 	done <"${map}"
 	rm -f -- "${out}" "${map}"
-	log_ok "fstab de la destination réécrit (original : fstab.avant-restauration)"
+	log_ok "destination fstab rewritten (original: fstab.avant-restauration)"
 }
 
 # restore_layout FSTAB TARGET [TABLE] [MOUNTS] — décide, annonce, monte si validé.
@@ -497,23 +497,23 @@ restore_layout() {
 	layout_scan "${fstab}" || scan=$?
 
 	if ((scan == 2)); then
-		log_info "aucun système de fichiers séparé dans l'fstab du snapshot : restauration aplatie sans objet"
+		log_info "no separate filesystem in the snapshot's fstab: nothing to flatten"
 		return 0
 	fi
 
-	log_info "le snapshot a ${#_LAYOUT_MPS[@]} système(s) de fichiers séparé(s) — la sauvegarde est une image FICHIER, l'arbre restauré serait plat"
+	log_info "the snapshot has ${#_LAYOUT_MPS[@]} separate filesystems — the backup is a FILE image, the restored tree would be flat"
 	layout_read_stack "${_LAYOUT_STACK_TXT}"
 	if ((_LAYOUT_HAS_LUKS)); then
-		log_warn_row "support d'origine" "${_LAYOUT_STACK} — recréer le conteneur (cryptsetup luksFormat) et l'ouvrir AVANT de restaurer : l'en-tête LUKS n'est pas dans la sauvegarde"
+		log_warn_row "original storage" "${_LAYOUT_STACK} — recreate the container (cryptsetup luksFormat) and open it BEFORE restoring: the LUKS header is not in the backup"
 	elif ((_LAYOUT_HAS_LVM)); then
-		log_warn_row "support d'origine" "${_LAYOUT_STACK} — recréer les volumes (vgcreate/lvcreate) et les activer AVANT de restaurer"
+		log_warn_row "original storage" "${_LAYOUT_STACK} — recreate the volumes (vgcreate/lvcreate) and activate them BEFORE restoring"
 	else
-		log_info "support d'origine : ${_LAYOUT_STACK}"
+		log_info "original storage: ${_LAYOUT_STACK}"
 	fi
 	layout_report
 
 	if [[ ${mode} == flat ]]; then
-		log_warn "restauration APLATIE demandée (--layout=flat) : les contenus de ${_LAYOUT_MPS[*]} seront écrits dans le dossier cible, pas sur leurs partitions"
+		log_warn "FLATTENED restore requested (--layout=flat): the contents of ${_LAYOUT_MPS[*]} will be written into the target directory, not onto their own partitions"
 		return 0
 	fi
 
@@ -527,39 +527,43 @@ restore_layout() {
 			# un conteneur qui n'a pas été ouvert.
 			hint=""
 			case ${_LAYOUT_SPECS[i]} in
-			/dev/mapper/*) hint=" — conteneur LUKS/LVM non ouvert ? (cryptsetup open / vgchange -ay)" ;;
+			/dev/mapper/*) hint=" — LUKS/LVM container not open? (cryptsetup open / vgchange -ay)" ;;
 			esac
 			case ${_LAYOUT_STATES[i]} in
-			absent) log_warn "${_LAYOUT_MPS[i]} : ${_LAYOUT_SPECS[i]} introuvable, et désigné par son chemin — rien à substituer${hint}" ;;
-			trop-petit) log_warn "${_LAYOUT_MPS[i]} : ${_LAYOUT_SPECS[i]} introuvable, et aucune partition ${_LAYOUT_FSS[i]} libre d'au moins $(fmt_bytes "$(layout_required_bytes "${_LAYOUT_MPS[i]}" "${_LAYOUT_FSS[i]}" "$(layout_needed_bytes "${_LAYOUT_MPS[i]}" || echo 0)")")${hint}" ;;
-			ambigu) log_warn "${_LAYOUT_MPS[i]} : plusieurs partitions conviennent — l'outil ne devine pas, trancher avec --layout-map '${_LAYOUT_MPS[i]}=/dev/…'" ;;
+			absent) log_warn "${_LAYOUT_MPS[i]}: ${_LAYOUT_SPECS[i]} not found, and designated by its path — nothing to substitute${hint}" ;;
+			trop-petit) log_warn "${_LAYOUT_MPS[i]}: ${_LAYOUT_SPECS[i]} not found, and no free ${_LAYOUT_FSS[i]} partition of at least $(fmt_bytes "$(layout_required_bytes "${_LAYOUT_MPS[i]}" "${_LAYOUT_FSS[i]}" "$(layout_needed_bytes "${_LAYOUT_MPS[i]}" || echo 0)")")${hint}" ;;
+			ambigu) log_warn "${_LAYOUT_MPS[i]}: several partitions match — the tool does not guess, decide with --layout-map '${_LAYOUT_MPS[i]}=/dev/…'" ;;
 			esac
 		done
 		if [[ ${mode} == smart ]]; then
-			die "${EX_PREFLIGHT}" "--layout=smart impossible : voir ci-dessus. Créer la disposition d'abord, ou --layout=flat pour aplatir sciemment."
+			die "${EX_PREFLIGHT}" "--layout=smart impossible: see above. Create the layout first, or --layout=flat to flatten deliberately."
 		fi
-		log_warn "restauration aplatie : la disposition d'origine n'est pas reconstituable en l'état"
+		log_warn "flattened restore: the original layout cannot be rebuilt as things stand"
 		return 0
 	fi
 
 	if [[ ${mode} == auto ]]; then
 		if ((UI_TTY == 0)) || ! [[ -t 0 ]]; then
-			log_warn "exécution non interactive : restauration aplatie. Utiliser --layout=smart pour restaurer dans la disposition d'origine"
+			log_warn "non-interactive run: flattened restore. Use --layout=smart to restore into the original layout"
 			return 0
 		fi
-		local q="Monter ces systèmes de fichiers sous ${target} et restaurer dans la disposition d'origine ?"
+		local q="Mount these filesystems under ${target} and restore into the original layout?"
 		local -i i n_rewrite=0
 		for ((i = 0; i < ${#_LAYOUT_STATES[@]}; i++)); do
 			[[ ${_LAYOUT_STATES[i]} == capacite ]] && n_rewrite+=1
 		done
-		((n_rewrite)) && q+=" ${n_rewrite} partition(s) recréée(s) : leur UUID sera réécrit dans l'fstab de la destination (original conservé)."
+		if ((n_rewrite == 1)); then
+			q+=" 1 partition recreated: its UUID will be rewritten in the destination fstab (original kept)."
+		else
+			q+=" ${n_rewrite} partitions recreated: their UUIDs will be rewritten in the destination fstab (original kept)."
+		fi
 		if ! ui_confirm "${q}"; then
-			log_warn "restauration aplatie acceptée : ${target} contiendra tout dans un seul système de fichiers"
+			log_warn "flattened restore accepted: ${target} will hold everything in a single filesystem"
 			return 0
 		fi
 	fi
 
-	log_info "restauration dans la disposition d'origine"
-	layout_mount "${target}" || die "${EX_PREFLIGHT}" "montage de la disposition impossible (voir ci-dessus) ; --layout=flat pour aplatir sciemment"
+	log_info "restore into the original layout"
+	layout_mount "${target}" || die "${EX_PREFLIGHT}" "cannot mount the layout (see above); --layout=flat to flatten deliberately"
 	return 1
 }

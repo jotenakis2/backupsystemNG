@@ -73,12 +73,12 @@ assert_eq "" "${OUTPUT}" "sortie vide en mode quiet"
 # --- clé obsolète : un seul avertissement, hors de la sortie machine ------
 printf 'ARCHIVE_COMPRESS="zstd -T0"\n' >>"${CONF}"
 run_capture bsng doctor
-warns=$(printf '%s\n' "${OUTPUT}" | grep -c -- "clé obsolète ignorée") || warns=0
+warns=$(printf '%s\n' "${OUTPUT}" | grep -c -- "deprecated key ignored") || warns=0
 assert_eq "1" "${warns}" "clé obsolète : un seul avertissement malgré le double chargement"
 
 run_capture bsng config check
 assert_eq "0" "${RC}" "config check avec clé obsolète"
-assert_contains "clé obsolète ignorée" "${OUTPUT}" "avertissement conservé"
+assert_contains "deprecated key ignored" "${OUTPUT}" "avertissement conservé"
 
 if command -v jq >/dev/null 2>&1; then
 	# stdout seul : l'avertissement doit partir sur la sortie d'erreur
@@ -147,6 +147,6 @@ if [[ ${OUTPUT} == *"ÉQUIVALENCES AVEC L'ANCIENNE VERSION"* ]]; then
 fi
 run_capture bsng -R
 assert_eq "2" "${RC}" "option ancienne inconnue => usage"
-assert_contains "migrer vers les commandes modernes" "${OUTPUT}" "message de migration"
+assert_contains "migrate to the current commands" "${OUTPUT}" "message de migration"
 
 printf 'audit : ok\n'

@@ -25,23 +25,23 @@ cmd_archive() {
 	out=$(archive_output_dir)
 
 	if [[ ! -d ${out} ]]; then
-		die "${EX_PREFLIGHT}" "dossier de sortie absent : ${out}"
+		die "${EX_PREFLIGHT}" "output directory missing: ${out}"
 	fi
 	# l'archive ne doit pas entrer dans l'arborescence qu'elle archive
 	local out_real snap_real
 	out_real=$(realpath -m -- "${out}")
 	snap_real=$(realpath -m -- "${SNAP_ROOT}")
 	if [[ ${out_real} == "${snap_real}" || ${out_real} == "${snap_real}/"* ]]; then
-		die "${EX_USAGE}" "le dossier de sortie ne peut pas être dans ${SNAP_ROOT}."
+		die "${EX_USAGE}" "the output directory cannot be inside ${SNAP_ROOT}."
 	fi
 
 	file=${out}/${HOST_SAFE}-${id}.tar.zst
 	if [[ -e ${file} ]] && ((${OPT_FORCE:-0} == 0)); then
-		die "${EX_PREFLIGHT}" "archive déjà présente : ${file} (utiliser --force)."
+		die "${EX_PREFLIGHT}" "archive already present: ${file} (use --force)."
 	fi
 
 	need_cmd zstd
-	log_info "création de l'archive ${file}"
+	log_info "creating archive ${file}"
 	local rc=0
 	# --acls/--xattrs : sans eux, capacités de fichier (security.capability) et
 	# attributs utilisateur disparaissent de l'archive — donc des copies cloud.
@@ -50,10 +50,10 @@ cmd_archive() {
 	# transport est le seul chemin d'accès. Le temporaire est libéré ensuite.
 	local tar_root=${SNAP_ROOT} stage=""
 	if dest_is_remote; then
-		stage=$(mktemp -d) || die "${EX_PREFLIGHT}" "répertoire temporaire impossible"
+		stage=$(mktemp -d) || die "${EX_PREFLIGHT}" "temporary directory failed"
 		repo_fetch_tree "snapshots/${id}" "${stage}/${id}" || {
 			rm -rf -- "${stage}"
-			die "${EX_BACKUP}" "rapatriement du snapshot ${id} impossible"
+			die "${EX_BACKUP}" "cannot fetch snapshot ${id}"
 		}
 		tar_root=${stage}
 	fi
@@ -61,17 +61,17 @@ cmd_archive() {
 		run_cmd "" "tar ${id}" tar -C "${tar_root}" --acls --xattrs --xattrs-include='*' -I 'zstd -T0 -10' -cf "${file}" "${id}" || rc=$?
 	[[ -n ${stage} ]] && rm -rf -- "${stage}"
 	if ((rc != 0)); then
-		die "${EX_CLOUD}" "échec de création de l'archive."
+		die "${EX_CLOUD}" "archive creation failed."
 	fi
 
 	if ((${OPT_DRY_RUN:-0} == 0)); then
 		local size
 		size=$(stat -c '%s' -- "${file}")
 		sha256sum -- "${file}" >"${file}.sha256"
-		log_ok "archive créée"
-		ui_kv "fichier" "${file}"
-		ui_kv "taille" "$(fmt_bytes "${size}")"
-		ui_kv "empreinte" "${file}.sha256"
+		log_ok "archive created"
+		ui_kv "file" "${file}"
+		ui_kv "size" "$(fmt_bytes "${size}")"
+		ui_kv "checksum" "${file}.sha256"
 	fi
 	return "${EX_OK}"
 }
@@ -82,12 +82,12 @@ cmd_push() {
 
 	local remote=${OPT_REMOTE:-${CFG[RCLONE_REMOTE]:-}}
 	if [[ -z ${remote} ]]; then
-		die "${EX_CONFIG}" "aucun remote rclone : utiliser --remote ou RCLONE_REMOTE dans la configuration."
+		die "${EX_CONFIG}" "no rclone remote: use --remote or RCLONE_REMOTE in the configuration."
 	fi
 	# une dépendance manquante pour l'envoi relève de la famille archive/cloud
 	# (code 7), pas de la configuration : l'aide le documente ainsi.
 	if ! command -v rclone >/dev/null 2>&1; then
-		die "${EX_CLOUD}" "commande manquante : rclone (envoi vers un remote rclone)"
+		die "${EX_CLOUD}" "missing command: rclone (upload to an rclone remote)"
 	fi
 
 	local file=${OPT_ARCHIVE:-}
@@ -101,25 +101,25 @@ cmd_push() {
 		file=${out}/${HOST_SAFE}-${id}.tar.zst
 	fi
 	if [[ ! -f ${file} ]]; then
-		die "${EX_PREFLIGHT}" "archive absente : ${file} (lancer 'backupsystem archive')."
+		die "${EX_PREFLIGHT}" "archive missing: ${file} (run 'backupsystem archive')."
 	fi
 
 	local remotes
-	remotes=$(rclone listremotes 2>/dev/null) || die "${EX_CLOUD}" "rclone n'a retourné aucun remote."
+	remotes=$(rclone listremotes 2>/dev/null) || die "${EX_CLOUD}" "rclone returned no remote."
 	local name=${remote%%:*}
 	if ! printf '%s\n' "${remotes}" | grep -Fxq -- "${name}:"; then
-		die "${EX_CLOUD}" "remote rclone inconnu : ${name}: (configuré : $(printf '%s' "${remotes}" | tr '\n' ' '))"
+		die "${EX_CLOUD}" "unknown rclone remote: ${name}: (configured: $(printf '%s' "${remotes}" | tr '\n' ' '))"
 	fi
 
-	log_info "envoi de $(basename -- "${file}") vers ${remote}"
+	log_info "uploading $(basename -- "${file}") to ${remote}"
 	local rc=0
 	run_cmd "" "rclone copy" rclone copy --update -v --stats-one-line --stats=10s -- "${file}" "${remote}" || rc=$?
 	if ((rc != 0)); then
-		die "${EX_CLOUD}" "échec du transfert rclone (code ${rc})."
+		die "${EX_CLOUD}" "rclone transfer failed (code ${rc})."
 	fi
 	if [[ -f ${file}.sha256 ]]; then
-		run_cmd "" "rclone copy (empreinte)" rclone copy --update -- "${file}.sha256" "${remote}" || true
+		run_cmd "" "rclone copy (checksum)" rclone copy --update -- "${file}.sha256" "${remote}" || true
 	fi
-	log_ok "transfert terminé : ${remote}/$(basename -- "${file}")"
+	log_ok "transfer complete: ${remote}/$(basename -- "${file}")"
 	return "${EX_OK}"
 }

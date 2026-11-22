@@ -76,7 +76,7 @@ EOF
 
 PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/bt" --mkdir --part full --layout=smart --dry-run
 assert_eq "0" "${RC}" "btrfs : décision acceptée (dry-run)"
-assert_contains "sous-volume /@" "${OUTPUT}" "la racine btrfs est reconnue comme sous-volume"
+assert_contains "subvolume /@" "${OUTPUT}" "la racine btrfs est reconnue comme sous-volume"
 assert_contains "(/@home)" "${OUTPUT}" "le sous-volume de /home est monté avec son option"
 if grep -q '^.*/ (btrfs).*introuvable' <<<"${OUTPUT}"; then
 	fail "la racine btrfs a été sautée"
@@ -93,7 +93,7 @@ EOF
 
 PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/recree" --mkdir --part full --layout=smart --dry-run
 assert_eq "0" "${RC}" "partition recréée : acceptée"
-assert_contains "reconnu par sa capacité" "${OUTPUT}" "la reconnaissance par capacité est dite"
+assert_contains "recognized by its capacity" "${OUTPUT}" "la reconnaissance par capacité est dite"
 assert_contains "2222-bbbb → UUID=neuf-uuid-9999" "${OUTPUT}" "la réécriture d'fstab est annoncée avec le nouvel UUID"
 
 # --- planchers par point de montage --------------------------------------
@@ -155,7 +155,7 @@ FAUXLSBLK2
 chmod +x "${FAUX}/lsblk"
 PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/ambigu" --mkdir --part full --layout=smart --dry-run
 assert_eq "4" "${RC}" "deux candidats : refus (4)"
-assert_contains "ambigu" "${OUTPUT}" "l'ambiguïté est nommée"
+assert_contains "several partitions match" "${OUTPUT}" "l'ambiguïté est nommée"
 if grep -q "disqueA2" <<<"${OUTPUT}" && ! grep -q "disqueB2" <<<"${OUTPUT}"; then
 	fail "un candidat a été choisi sans le dire"
 fi
@@ -177,7 +177,7 @@ UUID=aaaa-btrfs /home btrfs defaults 0 0
 EOF
 PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to / --in-place --part full --dry-run
 assert_eq "0" "${RC}" "in-place : succès (dry-run)"
-assert_contains "déjà celle du système en cours" "${OUTPUT}" "l'outil explique pourquoi il ne monte rien"
+assert_contains "already that of the running system" "${OUTPUT}" "l'outil explique pourquoi il ne monte rien"
 
 # --- pile d'origine : LVM et LUKS sont annoncés avant la restauration ----
 cat >"${SNAPS}/${id}/meta/storage.txt" <<'EOF'
@@ -195,7 +195,7 @@ PATH="${FAUX}:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/l
 assert_eq "0" "${RC}" "pile LUKS : la restauration reste possible (flat)"
 assert_contains "LUKS" "${OUTPUT}" "le conteneur chiffré est nommé"
 assert_contains "luksFormat" "${OUTPUT}" "le geste à faire est nommé"
-assert_contains "en-tête LUKS n'est pas dans la sauvegarde" "${OUTPUT}" "la limite est dite"
+assert_contains "LUKS header is not in the backup" "${OUTPUT}" "la limite est dite"
 
 # LVM sans chiffrement : le message parle des volumes, pas de LUKS.
 cat >"${SNAPS}/${id}/meta/storage.txt" <<'EOF'
@@ -215,6 +215,6 @@ sda disk  1000204886016
 sda1 part btrfs 999653638144 /
 EOF
 run_capture bsng restore --snapshot "${id}" --to "${TS}/simple2" --mkdir --part full --layout=flat --dry-run
-assert_contains "partitions simples" "${OUTPUT}" "une pile simple est dite comme telle"
+assert_contains "simple partitions" "${OUTPUT}" "une pile simple est dite comme telle"
 
 printf 'scenarios : ok\n'

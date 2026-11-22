@@ -17,7 +17,7 @@ avant=$(grep '^DESTINATION=' "${CONF}")
 # le transport — c'est la validation de configuration qui la refuse.
 run_capture bsng init --destination / --yes
 assert_eq "3" "${RC}" "racine refusée => code 3"
-assert_contains "configuration inchangée" "${OUTPUT}" "message explicite"
+assert_contains "configuration unchanged" "${OUTPUT}" "message explicite"
 
 apres=$(grep '^DESTINATION=' "${CONF}")
 assert_eq "${avant}" "${apres}" "la configuration n'a pas bougé"
@@ -29,7 +29,7 @@ assert_eq "0" "${RC}" "doctor reste vert après le refus"
 if [[ -d /dev ]]; then
 	run_capture bsng init --destination /dev --yes
 	assert_eq "3" "${RC}" "devtmpfs refusé => code 3"
-	assert_contains "système de fichiers virtuel" "${OUTPUT}" "message explicite"
+	assert_contains "virtual filesystem" "${OUTPUT}" "message explicite"
 	assert_eq "${avant}" "$(grep '^DESTINATION=' "${CONF}")" "configuration toujours intacte"
 fi
 

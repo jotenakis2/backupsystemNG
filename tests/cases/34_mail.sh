@@ -41,7 +41,7 @@ bsng config set MAIL_COMMAND "${TS}/bin/faux-mail --option" >/dev/null
 export MAIL_MODE=ok
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "backup avec courriel : ${OUTPUT}"
-assert_contains "courriel envoyé à destinataire@example.org" "${OUTPUT}" "l'envoi est annoncé"
+assert_contains "email sent to destinataire@example.org" "${OUTPUT}" "l'envoi est annoncé"
 grep -q -- "--option -s" "${MAIL_LOG}" || fail "les arguments de MAIL_COMMAND ne sont pas transmis"
 
 # --- 2. échec : une seule ligne, la raison, avant « fin » -----------------
@@ -49,7 +49,7 @@ export MAIL_MODE=ko
 : >"${MAIL_LOG}"
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "un échec d'envoi ne fait pas échouer la sauvegarde : ${OUTPUT}"
-assert_contains "envoi du courriel à destinataire@example.org échoué" "${OUTPUT}" "l'échec est annoncé"
+assert_contains "sending the email to destinataire@example.org failed" "${OUTPUT}" "l'échec est annoncé"
 assert_contains "Cannot start /usr/sbin/sendmail" "${OUTPUT}" "la raison est reprise"
 # la seconde ligne du MTA reste au journal
 if [[ ${OUTPUT} == *"seconde ligne parasite"* ]]; then
@@ -57,6 +57,6 @@ if [[ ${OUTPUT} == *"seconde ligne parasite"* ]]; then
 fi
 # la dernière ligne de la sortie est le titre de fin, pas un avertissement
 last=$(printf '%s\n' "${OUTPUT}" | grep -v '^$' | tail -1)
-[[ ${last} == *"— fin "* ]] || fail "l'avertissement de courriel s'affiche après la fin : ${last}"
+[[ ${last} == *"— end "* ]] || fail "l'avertissement de courriel s'affiche après la fin : ${last}"
 
 exit 0

@@ -10,7 +10,7 @@ sandbox_init
 # --- dry-run n'écrit rien -------------------------------------------------
 run_capture bsng backup --only full,specific --dry-run
 assert_eq "0" "${RC}" "backup --dry-run"
-assert_contains "simulation terminée" "${OUTPUT}" "message de simulation"
+assert_contains "dry run finished" "${OUTPUT}" "message de simulation"
 [[ -d ${SNAPS} ]] || fail "le dossier snapshots doit exister après init"
 n=$(find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d | wc -l)
 assert_eq "0" "${n}" "aucun snapshot créé en dry-run"
@@ -73,7 +73,7 @@ pwned="${TS}/pwned"
 printf 'ARCHIVE_COMPRESS="zstd -T0 -10; touch %s"\n' "${pwned}" >>"${CONF}"
 run_capture bsng config check
 assert_eq "0" "${RC}" "config check avec ARCHIVE_COMPRESS obsolète"
-assert_contains "clé obsolète ignorée" "${OUTPUT}" "avertissement clé obsolète"
+assert_contains "deprecated key ignored" "${OUTPUT}" "avertissement clé obsolète"
 rm -f -- "${pwned}" "${TS}/out/${HOST_SAFE}-${id}.tar.zst" "${TS}/out/${HOST_SAFE}-${id}.tar.zst.sha256"
 run_capture bsng archive --snapshot "${id}" --output "${TS}/out"
 assert_eq "0" "${RC}" "archive malgré ARCHIVE_COMPRESS piégé"

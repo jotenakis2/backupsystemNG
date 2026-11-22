@@ -30,7 +30,7 @@ assert_missing "${CFG_DIR}/backupsystemNG.conf"
 run_capture bsng --dry-run --config /etc/backupsystemNG.conf delete config
 assert_eq "2" "${RC}" "répertoire système : ${OUTPUT}"
 case ${OUTPUT} in
-*"répertoire système"*) : ;;
+*"system directory"*) : ;;
 *) fail "le refus doit être explicite : ${OUTPUT}" ;;
 esac
 # et un répertoire ordinaire, hors chemins système, reste permis
@@ -121,7 +121,7 @@ run_capture bsng doctor
 set -e
 [[ ${RC} != 3 ]] || fail "doctor ne doit pas s'arrêter en code 3 sur une configuration invalide"
 case ${OUTPUT} in
-*"configuration invalide"*) : ;;
+*"configuration invalid"*) : ;;
 *) fail "doctor devrait signaler la configuration invalide : ${OUTPUT}" ;;
 esac
 

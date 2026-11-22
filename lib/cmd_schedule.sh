@@ -13,7 +13,7 @@ SCHEDULE_UNIT_PRUNE="backupsystem-prune"
 schedule_binary() {
 	local bin=${BSNG_BIN_DIR}/backupsystem
 	if [[ ! -x ${bin} ]]; then
-		bin=$(command -v backupsystem 2>/dev/null) || die "${EX_CONFIG}" "binaire backupsystem introuvable."
+		bin=$(command -v backupsystem 2>/dev/null) || die "${EX_CONFIG}" "backupsystem binary not found."
 	fi
 	readlink -f -- "${bin}"
 }
@@ -25,25 +25,25 @@ schedule_conf_path() {
 schedule_check_time() {
 	local time=$1 label=$2
 	if [[ ! ${time} =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
-		die "${EX_USAGE}" "${label} invalide : '${time}' (format HH:MM attendu)."
+		die "${EX_USAGE}" "${label} invalid: '${time}' (HH:MM expected)."
 	fi
 }
 
 schedule_check_span() {
 	local span=$1
 	if [[ ! ${span} =~ ^[0-9]+(s|m|h|d|min|sec|hr)?$ ]]; then
-		die "${EX_USAGE}" "--random-delay invalide : '${span}' (ex. 15m, 900s, 1h)."
+		die "${EX_USAGE}" "--random-delay invalid: '${span}' (e.g. 15m, 900s, 1h)."
 	fi
 }
 
 schedule_check_calendar() {
 	local expr=$1 label=$2
 	if [[ -z ${expr} ]]; then
-		die "${EX_USAGE}" "${label} vide."
+		die "${EX_USAGE}" "${label} is empty."
 	fi
 	if have_cmd systemd-analyze; then
 		if ! systemd-analyze calendar "${expr}" >/dev/null 2>&1; then
-			die "${EX_USAGE}" "${label} invalide pour systemd : '${expr}' (voir 'systemd.time(7)')."
+			die "${EX_USAGE}" "${label} invalid for systemd: '${expr}' (see 'systemd.time(7)')."
 		fi
 	fi
 }
@@ -88,7 +88,7 @@ schedule_emit_service_backup() {
 	local bin conf
 	bin=$(schedule_binary)
 	conf=$(schedule_conf_path)
-	_schedule_common_service "création d'un snapshot" \
+	_schedule_common_service "snapshot creation" \
 		"${bin}" "${conf}" "backup --quiet" "10"
 }
 
@@ -96,7 +96,7 @@ schedule_emit_service_prune() {
 	local bin conf
 	bin=$(schedule_binary)
 	conf=$(schedule_conf_path)
-	_schedule_common_service "application de la rétention" \
+	_schedule_common_service "retention enforcement" \
 		"${bin}" "${conf}" "prune --yes --quiet" "19"
 }
 
@@ -118,25 +118,25 @@ EOF
 }
 
 schedule_emit_backup_timer() {
-	schedule_emit_timer "backupsystemNG — snapshot planifié" "$(schedule_backup_calendar)" "${SCHEDULE_UNIT_BACKUP}"
+	schedule_emit_timer "backupsystemNG — scheduled snapshot" "$(schedule_backup_calendar)" "${SCHEDULE_UNIT_BACKUP}"
 }
 
 schedule_emit_prune_timer() {
-	schedule_emit_timer "backupsystemNG — élagage planifié" "${OPT_PRUNE_CALENDAR}" "${SCHEDULE_UNIT_PRUNE}"
+	schedule_emit_timer "backupsystemNG — scheduled prune" "${OPT_PRUNE_CALENDAR}" "${SCHEDULE_UNIT_PRUNE}"
 }
 
 # Écrit un fichier d'unité de façon atomique.
 schedule_write_unit() {
 	local file=$1 generator=$2
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "écriture de ${file}"
+		ui_dry "writing ${file}"
 		return 0
 	fi
 	local tmp="${file}.tmp.$$"
 	"${generator}" >"${tmp}"
 	chmod 644 -- "${tmp}"
 	mv -f -- "${tmp}" "${file}"
-	log_info "unité écrite : ${file}"
+	log_info "unit written: ${file}"
 }
 
 schedule_systemd_available() {
@@ -147,7 +147,7 @@ schedule_systemctl() {
 	local description=$1
 	shift
 	if ((${OPT_NO_SYSTEMCTL:-0} != 0)); then
-		ui_dry "${description} (systemctl ignoré)"
+		ui_dry "${description} (systemctl skipped)"
 		return 0
 	fi
 	run_cmd "" "${description}" systemctl "$@"
@@ -165,19 +165,19 @@ schedule_install() {
 		if ((${OPT_DRY_RUN:-0} != 0)); then
 			ui_dry "mkdir -p ${unit_dir}"
 		else
-			mkdir -p -- "${unit_dir}" || die "${EX_PREFLIGHT}" "impossible de créer ${unit_dir}"
+			mkdir -p -- "${unit_dir}" || die "${EX_PREFLIGHT}" "cannot create ${unit_dir}"
 		fi
 	fi
 
-	ui_step "installation de la planification systemd"
-	ui_kv "sauvegarde" "$(schedule_backup_calendar)"
+	ui_step "installing the systemd schedule"
+	ui_kv "backup" "$(schedule_backup_calendar)"
 	if ((${OPT_NO_PRUNE:-0} == 0)); then
-		ui_kv "élagage" "${OPT_PRUNE_CALENDAR}"
+		ui_kv "prune" "${OPT_PRUNE_CALENDAR}"
 	else
-		ui_kv "élagage" "désactivé (--no-prune)"
+		ui_kv "prune" "disabled (--no-prune)"
 	fi
-	ui_kv "délai aléatoire" "${OPT_RANDOM_DELAY}"
-	ui_kv "répertoire" "${unit_dir}"
+	ui_kv "random delay" "${OPT_RANDOM_DELAY}"
+	ui_kv "directory" "${unit_dir}"
 
 	schedule_write_unit "${unit_dir}/${SCHEDULE_UNIT_BACKUP}.service" schedule_emit_service_backup
 	schedule_write_unit "${unit_dir}/${SCHEDULE_UNIT_BACKUP}.timer" schedule_emit_backup_timer
@@ -190,43 +190,43 @@ schedule_install() {
 		for prune_unit in "${SCHEDULE_UNIT_PRUNE}.service" "${SCHEDULE_UNIT_PRUNE}.timer"; do
 			if [[ -e ${unit_dir}/${prune_unit} ]]; then
 				if ((${OPT_DRY_RUN:-0} != 0)); then
-					ui_dry "suppression de ${unit_dir}/${prune_unit}"
+					ui_dry "removing ${unit_dir}/${prune_unit}"
 				else
 					rm -f -- "${unit_dir}/${prune_unit}"
-					log_info "unité supprimée : ${unit_dir}/${prune_unit}"
+					log_info "unit removed: ${unit_dir}/${prune_unit}"
 				fi
 			fi
 		done
 		if ((${OPT_NO_SYSTEMCTL:-0} == 0)) && schedule_systemd_available; then
-			schedule_systemctl "désactivation du timer d'élagage" disable --now "${SCHEDULE_UNIT_PRUNE}.timer" || true
+			schedule_systemctl "disabling the prune timer" disable --now "${SCHEDULE_UNIT_PRUNE}.timer" || true
 		fi
 	fi
 
 	if ((${OPT_NO_SYSTEMCTL:-0} == 0)); then
 		if ! schedule_systemd_available; then
-			die "${EX_PREFLIGHT}" "systemd n'est pas actif (${unit_dir}) : unités écrites mais non activées."
+			die "${EX_PREFLIGHT}" "systemd is not active (${unit_dir}): units written but not enabled."
 		fi
-		if ! schedule_systemctl "rechargement de systemd" daemon-reload; then
-			die "${EX_PREFLIGHT}" "systemctl daemon-reload a échoué."
+		if ! schedule_systemctl "reloading systemd" daemon-reload; then
+			die "${EX_PREFLIGHT}" "systemctl daemon-reload failed."
 		fi
 		if ((${OPT_NO_ENABLE:-0} == 0)); then
-			if ! schedule_systemctl "activation du timer de sauvegarde" enable --now "${SCHEDULE_UNIT_BACKUP}.timer"; then
-				die "${EX_PREFLIGHT}" "systemctl enable a échoué pour ${SCHEDULE_UNIT_BACKUP}.timer (répertoire d'unités hors du chemin systemd ?)."
+			if ! schedule_systemctl "enabling the backup timer" enable --now "${SCHEDULE_UNIT_BACKUP}.timer"; then
+				die "${EX_PREFLIGHT}" "systemctl enable failed for ${SCHEDULE_UNIT_BACKUP}.timer (unit directory outside the systemd path?)."
 			fi
 			if ((${OPT_NO_PRUNE:-0} == 0)); then
-				if ! schedule_systemctl "activation du timer d'élagage" enable --now "${SCHEDULE_UNIT_PRUNE}.timer"; then
-					die "${EX_PREFLIGHT}" "systemctl enable a échoué pour ${SCHEDULE_UNIT_PRUNE}.timer."
+				if ! schedule_systemctl "enabling the prune timer" enable --now "${SCHEDULE_UNIT_PRUNE}.timer"; then
+					die "${EX_PREFLIGHT}" "systemctl enable failed for ${SCHEDULE_UNIT_PRUNE}.timer."
 				fi
 			fi
 		else
-			log_info "timers non activés (--no-enable)"
+			log_info "timers not enabled (--no-enable)"
 		fi
 	fi
 
-	log_ok "planification installée"
+	log_ok "schedule installed"
 	ui_say ""
-	ui_say "Vérifier :  backupsystem schedule status"
-	ui_say "Prochaines échéances :  systemctl list-timers 'backupsystem-*'"
+	ui_say "Check:  backupsystem schedule status"
+	ui_say "Next runs:  systemctl list-timers 'backupsystem-*'"
 	return "${EX_OK}"
 }
 
@@ -240,26 +240,26 @@ schedule_remove() {
 	)
 
 	if ((${OPT_NO_SYSTEMCTL:-0} == 0)) && schedule_systemd_available; then
-		schedule_systemctl "désactivation du timer de sauvegarde" disable --now "${SCHEDULE_UNIT_BACKUP}.timer" || true
-		schedule_systemctl "désactivation du timer d'élagage" disable --now "${SCHEDULE_UNIT_PRUNE}.timer" || true
+		schedule_systemctl "disabling the backup timer" disable --now "${SCHEDULE_UNIT_BACKUP}.timer" || true
+		schedule_systemctl "disabling the prune timer" disable --now "${SCHEDULE_UNIT_PRUNE}.timer" || true
 	fi
 
 	local file
 	for file in "${files[@]}"; do
 		if [[ -e ${unit_dir}/${file} ]]; then
 			if ((${OPT_DRY_RUN:-0} != 0)); then
-				ui_dry "suppression de ${unit_dir}/${file}"
+				ui_dry "removing ${unit_dir}/${file}"
 			else
 				rm -f -- "${unit_dir}/${file}"
-				log_info "unité supprimée : ${unit_dir}/${file}"
+				log_info "unit removed: ${unit_dir}/${file}"
 			fi
 		fi
 	done
 
 	if ((${OPT_NO_SYSTEMCTL:-0} == 0)) && schedule_systemd_available; then
-		schedule_systemctl "rechargement de systemd" daemon-reload
+		schedule_systemctl "reloading systemd" daemon-reload
 	fi
-	log_ok "planification supprimée"
+	log_ok "schedule removed"
 	return "${EX_OK}"
 }
 
@@ -300,15 +300,15 @@ schedule_status() {
 	for file in "${files[@]}"; do
 		if [[ -f ${unit_dir}/${file} ]]; then
 			present=$((present + 1))
-			ui_kv "fichier" "${unit_dir}/${file}"
+			ui_kv "file" "${unit_dir}/${file}"
 		fi
 	done
 	if ((present == 0)); then
-		ui_info "aucune unité installée dans ${unit_dir}"
+		ui_info "no unit installed in ${unit_dir}"
 		return "${EX_OK}"
 	fi
 	if ! schedule_systemd_available; then
-		ui_warn "systemd n'est pas actif : état des timers indisponible"
+		ui_warn "systemd is not active: timer state unavailable"
 		return "${EX_OK}"
 	fi
 	if ((${OPT_NO_SYSTEMCTL:-0} != 0)); then
@@ -318,8 +318,8 @@ schedule_status() {
 	for unit in "${SCHEDULE_UNIT_BACKUP}.timer" "${SCHEDULE_UNIT_PRUNE}.timer"; do
 		if [[ -f ${unit_dir}/${unit} ]]; then
 			local enabled active
-			enabled=$(systemctl is-enabled "${unit}" 2>/dev/null) || enabled="non installé"
-			active=$(systemctl is-active "${unit}" 2>/dev/null) || active="inactif"
+			enabled=$(systemctl is-enabled "${unit}" 2>/dev/null) || enabled="not installed"
+			active=$(systemctl is-active "${unit}" 2>/dev/null) || active="inactive"
 			ui_kv "${unit}" "${enabled} / ${active}"
 		fi
 	done
@@ -346,7 +346,7 @@ cmd_schedule() {
 		schedule_status
 		;;
 	*)
-		die "${EX_USAGE}" "action inconnue : ${action} (install, remove, show, status)"
+		die "${EX_USAGE}" "unknown action: ${action} (install, remove, show, status)"
 		;;
 	esac
 }

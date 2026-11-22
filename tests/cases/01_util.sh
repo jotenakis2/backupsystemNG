@@ -52,13 +52,13 @@ if is_snap_id "latest"; then
 fi
 
 # --- accords : jamais « (s) » ---------------------------------------------
-assert_eq "0 répertoire" "$(plural 0 répertoire)" "zéro reste au singulier"
-assert_eq "1 répertoire" "$(plural 1 répertoire)" "un : singulier"
-assert_eq "2 répertoires" "$(plural 2 répertoire)" "deux : pluriel régulier"
-assert_eq "3 journaux" "$(plural 3 journal journaux)" "pluriel irrégulier"
-assert_eq "1 journal" "$(plural 1 journal journaux)" "irrégulier au singulier"
-assert_eq "2 entrées relevées" "$(plural 2 "entrée relevée" "entrées relevées")" "groupe accordé au pluriel"
-assert_eq "1 entrée relevée" "$(plural 1 "entrée relevée" "entrées relevées")" "groupe accordé au singulier"
+assert_eq "0 directories" "$(plural 0 directory directories)" "zéro prend le pluriel en anglais"
+assert_eq "1 directory" "$(plural 1 directory directories)" "un : singulier"
+assert_eq "2 files" "$(plural 2 file)" "deux : pluriel régulier (+s)"
+assert_eq "3 entries" "$(plural 3 entry entries)" "pluriel irrégulier"
+assert_eq "1 entry" "$(plural 1 entry entries)" "irrégulier au singulier"
+assert_eq "2 files read" "$(plural 2 "file read" "files read")" "groupe accordé au pluriel"
+assert_eq "1 file read" "$(plural 1 "file read" "files read")" "groupe accordé au singulier"
 
 # --- chemins --------------------------------------------------------------
 assert_eq "/a/b" "$(abspath /a/./b)" "normalisation"

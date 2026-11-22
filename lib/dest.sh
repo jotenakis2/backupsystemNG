@@ -153,7 +153,7 @@ dest_target() {
 dest_rm_tree() {
 	local target=$1
 	case ${target} in
-	"" | / | /.) die "${EX_FAIL}" "refus de supprimer '${target}'" ;;
+	"" | / | /.) die "${EX_FAIL}" "refusing to delete '${target}'" ;;
 	esac
 	if dest_is_remote; then
 		# Le rsync distant tourne en root, mais un rm lancé par ssh le ferait avec
@@ -232,12 +232,12 @@ dest_check_transport() {
 		# La ligne dit ce qui a été DÉCLARÉ, pas ce que le noyau constate : un
 		# « mountpoint » dont le volume est absent est refusé plus tôt.
 		case $(dest_transport) in
-		mountpoint) DEST_TRANSPORT_DESC="point de montage (${mp})" ;;
+		mountpoint) DEST_TRANSPORT_DESC="mount point (${mp})" ;;
 		*) DEST_TRANSPORT_DESC="local (${mp})" ;;
 		esac
 		return 0
 	fi
-	need_cmd ssh || die "${EX_CONFIG}" "transport ssh demandé mais ssh est absent"
+	need_cmd ssh || die "${EX_CONFIG}" "ssh transport requested but ssh is missing"
 	# Même arborescence = même inode. Les numéros de périphérique diffèrent par
 	# construction (NFS d'un côté, disque local de l'autre) : seul l'inode compare.
 	# On compare le chemin le plus profond qui existe déjà : au premier init,
@@ -265,7 +265,7 @@ dest_check_transport() {
 		rm -f -- "${errf}"
 		r=$(printf '%s\n' "${r}" | awk 'NF { v = $1 } END { print v }')
 		if [[ -z ${r} ]]; then
-			die "${EX_CONFIG}" "transport ssh : ${CFG[SSH_HOST]} ne voit pas ${remote} — ${err:-aucune réponse}"
+			die "${EX_CONFIG}" "ssh transport: ${CFG[SSH_HOST]} cannot see ${remote} — ${err:-no response}"
 		fi
 		if [[ -n ${l} && ${l} != "${r}" ]]; then
 			# Inode identique = même arborescence. Différent ne prouve rien : sur
@@ -279,15 +279,15 @@ dest_check_transport() {
 				got=$(dest_rsh cat -- "${remote}/.bsng-probe.$$" 2>/dev/null | head -1) || got=""
 				rm -f -- "${probe}/.bsng-probe.$$" 2>/dev/null || true
 				if [[ ${got} != "${token}" ]]; then
-					die "${EX_CONFIG}" "transport ssh : ${probe} (inode ${l}) et ${remote} (inode ${r}) ne désignent pas la même arborescence (jeton relu : ${got:-rien})"
+					die "${EX_CONFIG}" "ssh transport: ${probe} (inode ${l}) and ${remote} (inode ${r}) do not designate the same tree (token read back: ${got:-nothing})"
 				fi
 			else
-				die "${EX_CONFIG}" "transport ssh : ${probe} et ${remote} ont des inodes différents et le jeton n'a pas pu être écrit dans ${probe} : vérifier SSH_PATH."
+				die "${EX_CONFIG}" "ssh transport: ${probe} and ${remote} have different inodes and the token could not be written into ${probe}: check SSH_PATH."
 			fi
 		fi
 	fi
 	if ! dest_rsh "$(dest_rsync_path)" --version >/dev/null 2>&1; then
-		die "${EX_CONFIG}" "transport ssh : « $(dest_rsync_path) » introuvable ou non autorisé sur ${CFG[SSH_HOST]} (règle sudo NOPASSWD ?)"
+		die "${EX_CONFIG}" "ssh transport: \"$(dest_rsync_path)\" not found or not permitted on ${CFG[SSH_HOST]} (sudo NOPASSWD rule?)"
 	fi
 	# La ligne est rendue par l'appelant, dans le bloc libellé/valeur : un
 	# « [INFO] … : … » casserait l'alignement en deux colonnes.
@@ -486,35 +486,35 @@ dest_verify_fs() {
 		# bon endroit. Comparer ici des faits locaux à des faits distants refuserait
 		# les dépôts initialisés avant ce changement, sans rien protéger de plus.
 		if dest_fs_read "${DEST_RAW}"; then
-			log_debug "système de fichiers du serveur : ${DEST_FS_DEVICE} sur ${DEST_FS_MOUNT}"
+			log_debug "server filesystem: ${DEST_FS_DEVICE} on ${DEST_FS_MOUNT}"
 		fi
 		return 0
 	fi
 	local rec_uuid=${ID_FS_UUID} rec_mount=${ID_FS_MOUNT} rec_dev=${ID_FS_DEVICE}
 	if ! dest_fs_read "${DEST_RAW}"; then
-		die "${EX_PREFLIGHT}" "destination inaccessible : ${DEST_RAW} (montage absent ?)."
+		die "${EX_PREFLIGHT}" "destination unreachable: ${DEST_RAW} (mount missing?)."
 	fi
 
 	if [[ -n ${rec_uuid} ]]; then
 		if [[ -z ${DEST_FS_UUID} ]]; then
-			die "${EX_PREFLIGHT}" "le système de fichiers de ${DEST_RAW} ne fournit plus d'UUID (${DEST_FS_DEVICE}) : la destination attendue est introuvable. Si le déplacement est volontaire : 'backupsystem init --reinit'."
+			die "${EX_PREFLIGHT}" "the filesystem of ${DEST_RAW} no longer provides a UUID (${DEST_FS_DEVICE}): the expected destination cannot be found. If the move was intentional: 'backupsystem init --reinit'."
 		fi
 		if [[ ${rec_uuid} != "${DEST_FS_UUID}" ]]; then
-			die "${EX_PREFLIGHT}" "mauvais système de fichiers pour ${DEST_RAW} : attendu uuid ${rec_uuid}, trouvé ${DEST_FS_UUID} sur ${DEST_FS_DEVICE}. Montage absent ou disque différent. Si le déplacement est volontaire : 'backupsystem init --reinit'."
+			die "${EX_PREFLIGHT}" "wrong filesystem for ${DEST_RAW}: expected uuid ${rec_uuid}, found ${DEST_FS_UUID} on ${DEST_FS_DEVICE}. Missing mount or different disk. If the move was intentional: 'backupsystem init --reinit'."
 		fi
-		log_debug "système de fichiers vérifié : uuid ${DEST_FS_UUID} (${DEST_FS_DEVICE})"
+		log_debug "filesystem verified: uuid ${DEST_FS_UUID} (${DEST_FS_DEVICE})"
 		return 0
 	fi
 
 	# Certains systèmes de fichiers (tmpfs, NFS/CIFS sans UUID, exFAT) n'ont
 	# pas d'UUID : on compare alors le device et le point de montage.
 	if [[ -n ${rec_dev} && ${rec_dev} != "${DEST_FS_DEVICE}" ]]; then
-		die "${EX_PREFLIGHT}" "mauvais système de fichiers pour ${DEST_RAW} : attendu ${rec_dev}, trouvé ${DEST_FS_DEVICE}."
+		die "${EX_PREFLIGHT}" "wrong filesystem for ${DEST_RAW}: expected ${rec_dev}, found ${DEST_FS_DEVICE}."
 	fi
 	if [[ -n ${rec_mount} && ${rec_mount} != "${DEST_FS_MOUNT}" ]]; then
-		die "${EX_PREFLIGHT}" "mauvais point de montage pour ${DEST_RAW} : attendu ${rec_mount}, trouvé ${DEST_FS_MOUNT}. Montage absent ?"
+		die "${EX_PREFLIGHT}" "wrong mount point for ${DEST_RAW}: expected ${rec_mount}, found ${DEST_FS_MOUNT}. Mount missing?"
 	fi
-	log_debug "système de fichiers vérifié (sans uuid) : ${DEST_FS_DEVICE} sur ${DEST_FS_MOUNT}"
+	log_debug "filesystem verified (no uuid): ${DEST_FS_DEVICE} on ${DEST_FS_MOUNT}"
 	return 0
 }
 
@@ -529,11 +529,11 @@ dest_assert_written() {
 		# en ssh c'est le dépôt qui répond, pas le montage : la question est
 		# « le serveur voit-il le snapshot ? », et la réponse vient du transport.
 		repo_dir_exists "$(repo_rel "${dir}")" ||
-			die "${EX_BACKUP}" "le dépôt n'a pas reçu le snapshot : $(dest_path "${dir}") (serveur injoignable ou droits ?)"
+			die "${EX_BACKUP}" "the repository did not receive the snapshot: $(dest_path "${dir}") (server unreachable or permissions?)"
 		return 0
 	fi
 	if [[ ! -d ${dir} ]]; then
-		die "${EX_BACKUP}" "le dépôt a disparu pendant la sauvegarde : ${dir} (montage perdu ?)"
+		die "${EX_BACKUP}" "the repository disappeared during the backup: ${dir} (mount lost?)"
 	fi
 	return 0
 }
@@ -547,10 +547,10 @@ dest_expect_mounted() {
 	local path=${1:-${DEST_RAW}}
 	[[ $(dest_transport) == "mountpoint" ]] || return 0
 	if [[ -z ${path} || ${path} == "/" ]]; then
-		die "${EX_PREFLIGHT}" "la racine n'est pas une destination : choisir un volume monté (DEST_TRANSPORT=mountpoint), ou passer DEST_TRANSPORT à local pour une sauvegarde sur le disque système."
+		die "${EX_PREFLIGHT}" "the root is not a destination: choose a mounted volume (DEST_TRANSPORT=mountpoint), or set DEST_TRANSPORT to local to back up onto the system disk."
 	fi
 	if ! mountpoint -q -- "${path}" 2>/dev/null; then
-		die "${EX_PREFLIGHT}" "destination attendue montée : ${path} n'est pas un point de montage (DEST_TRANSPORT=mountpoint). Monter le volume, ou passer DEST_TRANSPORT à local si c'est un disque local."
+		die "${EX_PREFLIGHT}" "mounted destination expected: ${path} is not a mount point (DEST_TRANSPORT=mountpoint). Mount the volume, or set DEST_TRANSPORT to local if it is a local disk."
 	fi
 	return 0
 }
@@ -558,20 +558,20 @@ dest_expect_mounted() {
 dest_verify_identity() {
 	dest_expect_mounted
 	if ! dest_is_initialized; then
-		die "${EX_PREFLIGHT}" "destination non initialisée : ${DEST_RAW}. Lancer 'backupsystem init --destination ${DEST_RAW}'."
+		die "${EX_PREFLIGHT}" "destination not initialized: ${DEST_RAW}. Run 'backupsystem init --destination ${DEST_RAW}'."
 	fi
 	local schema uuid host
 	schema=$(dest_identity_value schema) || schema=""
 	uuid=$(dest_identity_value uuid) || uuid=""
 	host=$(dest_identity_value hostname) || host=""
 	if [[ ${schema} != "${BSNG_SCHEMA}" ]]; then
-		die "${EX_PREFLIGHT}" "destination incompatible : schéma ${schema:-absent}, attendu ${BSNG_SCHEMA}. Relancer 'backupsystem init --reinit'."
+		die "${EX_PREFLIGHT}" "incompatible destination: schema ${schema:-missing}, expected ${BSNG_SCHEMA}. Run 'backupsystem init --reinit' again."
 	fi
 	if [[ -z ${uuid} ]]; then
-		die "${EX_PREFLIGHT}" "identité de destination illisible (${DEST_META}/identity.json)."
+		die "${EX_PREFLIGHT}" "destination identity unreadable (${DEST_META}/identity.json)."
 	fi
 	if [[ -n ${host} && ${host} != "${HOST_RAW}" ]]; then
-		log_warn "la destination a été initialisée par '${host}', hôte courant '${HOST_RAW}'."
+		log_warn "the destination was initialized by '${host}', current host '${HOST_RAW}'."
 	fi
 	dest_identity_fs
 	dest_verify_fs
@@ -585,7 +585,7 @@ dest_write_identity() {
 	local identity=${dir}/identity.json
 	# Écrit en local puis déposé : en ssh, « mkdir » et « > » interrogeraient le
 	# montage pour un fichier qui appartient au dépôt.
-	[[ -n ${dir} ]] || die "${EX_CONFIG}" "répertoire d'identité vide"
+	[[ -n ${dir} ]] || die "${EX_CONFIG}" "empty identity directory"
 
 	local uuid created
 	uuid=""
@@ -602,7 +602,7 @@ dest_write_identity() {
 
 	dest_fs_read "${DEST_RAW}" || true
 	local stage
-	stage=$(mktemp) || die "${EX_CONFIG}" "fichier temporaire impossible : ${identity}"
+	stage=$(mktemp) || die "${EX_CONFIG}" "cannot create temporary file: ${identity}"
 	cat >"${stage}" <<EOF
 {
   "schema": ${BSNG_SCHEMA},
@@ -622,7 +622,7 @@ EOF
 	# invisible jusqu'à la fin du processus.
 	repo_put "${stage}" "${identity}" 600 || {
 		rm -f -- "${stage}"
-		die "${EX_PREFLIGHT}" "identité non écrite : $(dest_path "${identity}")"
+		die "${EX_PREFLIGHT}" "identity not written: $(dest_path "${identity}")"
 	}
 	rm -f -- "${stage}"
 	_DEST_IDENTITY_CACHE=""
@@ -630,11 +630,11 @@ EOF
 	# un chmod local échouerait sur un chemin qui n'existe pas ici.
 	dest_is_remote || chmod 600 -- "${identity}"
 	if ((force != 0)); then
-		log_info "identité mise à jour : ${identity}"
+		log_info "identity updated: ${identity}"
 	else
-		log_info "identité créée : ${identity} (uuid ${uuid})"
+		log_info "identity created: ${identity} (uuid ${uuid})"
 	fi
-	ui_kv "système de fichiers" "${DEST_FS_DEVICE:-?} sur ${DEST_FS_MOUNT:-?} (uuid ${DEST_FS_UUID:-aucun})"
+	ui_kv "filesystem" "${DEST_FS_DEVICE:-?} on ${DEST_FS_MOUNT:-?} (uuid ${DEST_FS_UUID:-none})"
 	return 0
 }
 
@@ -803,7 +803,7 @@ _dest_lock_proven_stale() {
 # Le message doit dire quand le drapeau sert, sinon il ne sert à rien.
 _dest_lock_refuse() {
 	local details=$1
-	die "${EX_LOCKED}" "une autre sauvegarde est en cours (${details}) : rien n'a été modifié. Si ce verrou est un reste — run tué par un arrêt brutal, machine relancée, sauvegarde abandonnée — relancer avec --break-lock. Ce drapeau lève le verrou et lui seul : aucun snapshot n'est touché."
+	die "${EX_LOCKED}" "another backup is already running (${details}): nothing was modified. If this lock is leftover — run killed by a hard shutdown, machine rebooted, backup abandoned — retry with --break-lock. That flag releases the lock and nothing else: no snapshot is touched."
 }
 
 _dest_lock_stamp() {
@@ -826,19 +826,19 @@ _dest_lock_local() {
 	_dest_lock_holder_fields "${holder}"
 
 	if ((${OPT_BREAK_LOCK:-0} == 0)) && _dest_lock_proven_stale; then
-		log_warn "verrou périmé (pid ${LIC_PID} disparu) : reprise du verrou"
+		log_warn "stale lock (pid ${LIC_PID} gone): taking over the lock"
 		_DEST_LOCK_RECLAIMED=1
 	elif ((${OPT_BREAK_LOCK:-0} == 0)); then
-		_dest_lock_refuse "${lockfile}, ${holder:-détenteur inconnu}"
+		_dest_lock_refuse "${lockfile}, ${holder:-unknown holder}"
 	else
-		log_warn "verrou levé de force (--break-lock) : ${holder:-détenteur inconnu}"
+		log_warn "lock force-released (--break-lock): ${holder:-unknown holder}"
 	fi
 
 	exec 9>&-
 	rm -f -- "${lockfile}" 2>/dev/null || true
 	exec 9>>"${lockfile}"
 	if ! flock -n 9; then
-		die "${EX_LOCKED}" "verrou impossible à reprendre sur ${lockfile} (un autre run l'a pris entre-temps)."
+		die "${EX_LOCKED}" "cannot take the lock again on ${lockfile} (another run took it in the meantime)."
 	fi
 	_dest_lock_stamp >"${lockfile}"
 }
@@ -858,35 +858,35 @@ _dest_lock_remote() {
 	local rc=0 holder=''
 	repo_lock_take || rc=$?
 	if ((rc == 0)); then
-		_dest_lock_remote_owner || log_warn "verrou pris, fiche du détenteur non écrite"
+		_dest_lock_remote_owner || log_warn "lock acquired, holder record not written"
 		return 0
 	fi
 	if ((rc != 3)); then
-		die "${EX_PREFLIGHT}" "verrou distant impossible (code ${rc}) sur $(dest_path "${DEST_META}/lock")"
+		die "${EX_PREFLIGHT}" "remote lock failed (code ${rc}) on $(dest_path "${DEST_META}/lock")"
 	fi
 
 	holder=$(repo_lock_owner) || holder=''
 	_dest_lock_holder_fields "${holder}"
 
 	if ((${OPT_BREAK_LOCK:-0} == 0)) && _dest_lock_proven_stale; then
-		log_warn "verrou périmé (pid ${LIC_PID} disparu sur cette machine) : reprise"
+		log_warn "stale lock (pid ${LIC_PID} gone on this machine): taking over"
 		_DEST_LOCK_RECLAIMED=1
 	elif ((${OPT_BREAK_LOCK:-0} == 0)); then
-		local details='détenteur inconnu'
+		local details='unknown holder'
 		if [[ -n ${LIC_HOST} ]]; then
-			details="hôte ${LIC_HOST}"
+			details="host ${LIC_HOST}"
 			[[ -n ${LIC_PID} ]] && details+=", pid ${LIC_PID}"
-			[[ -n ${LIC_STARTED} ]] && details+=", depuis ${LIC_STARTED}"
+			[[ -n ${LIC_STARTED} ]] && details+=", since ${LIC_STARTED}"
 		fi
 		_dest_lock_refuse "${details}"
 	else
-		log_warn "verrou levé de force (--break-lock) : ${holder:-détenteur inconnu}"
+		log_warn "lock force-released (--break-lock): ${holder:-unknown holder}"
 		_DEST_LOCK_RECLAIMED=1
 	fi
 
-	repo_lock_drop || die "${EX_LOCKED}" "verrou impossible à lever : $(dest_path "${DEST_META}/lock")"
-	repo_lock_take || die "${EX_LOCKED}" "verrou repris entre-temps par un autre run : $(dest_path "${DEST_META}/lock")"
-	_dest_lock_remote_owner || log_warn "verrou pris, fiche du détenteur non écrite"
+	repo_lock_drop || die "${EX_LOCKED}" "cannot release the lock: $(dest_path "${DEST_META}/lock")"
+	repo_lock_take || die "${EX_LOCKED}" "lock taken over in the meantime by another run: $(dest_path "${DEST_META}/lock")"
+	_dest_lock_remote_owner || log_warn "lock acquired, holder record not written"
 }
 
 dest_lock() {
@@ -908,7 +908,7 @@ dest_lock() {
 		local others
 		others=$(_dest_other_runs)
 		if [[ -n ${others} ]]; then
-			die "${EX_LOCKED}" "une autre sauvegarde est déjà en cours (pid ${others% }). Arrêtez-la avant d'en lancer une autre."
+			die "${EX_LOCKED}" "another backup is already running (pid ${others% }). Stop it before starting another one."
 		fi
 	fi
 	# Le verrou nous appartient maintenant : un échec ultérieur peut le relâcher
@@ -999,14 +999,14 @@ dest_check_space() {
 	if [[ ${min_spec} == "auto" ]]; then
 		required=$((10 * 1024 * 1024 * 1024))
 	else
-		required=$(parse_bytes "${min_spec}") || die "${EX_CONFIG}" "MIN_FREE invalide : ${min_spec}"
+		required=$(parse_bytes "${min_spec}") || die "${EX_CONFIG}" "invalid MIN_FREE: ${min_spec}"
 	fi
 	local free
-	free=$(dest_free_bytes "${DEST_RAW}") || die "${EX_PREFLIGHT}" "impossible de lire l'espace libre de ${DEST_RAW}."
+	free=$(dest_free_bytes "${DEST_RAW}") || die "${EX_PREFLIGHT}" "cannot read free space on ${DEST_RAW}."
 	if ((free < required)); then
-		die "${EX_PREFLIGHT}" "espace libre insuffisant sur ${DEST_RAW} : $(fmt_bytes "${free}") < $(fmt_bytes "${required}") requis."
+		die "${EX_PREFLIGHT}" "insufficient free space on ${DEST_RAW}: $(fmt_bytes "${free}") < $(fmt_bytes "${required}") required."
 	fi
-	log_debug "espace libre : $(fmt_bytes "${free}") (minimum $(fmt_bytes "${required}"))"
+	log_debug "free space: $(fmt_bytes "${free}") (minimum $(fmt_bytes "${required}"))"
 	return 0
 }
 
@@ -1016,7 +1016,7 @@ dest_warn_same_device() {
 	dest_dev=$(stat -c '%d' -- "${DEST_RAW}" 2>/dev/null) || return 0
 	src_dev=$(stat -c '%d' -- "${src}" 2>/dev/null) || return 0
 	if [[ ${dest_dev} == "${src_dev}" ]]; then
-		log_warn "destination et source '${src}' sont sur le même disque : c'est une copie, pas une sauvegarde."
+		log_warn "destination and source '${src}' are on the same disk: that is a copy, not a backup."
 	fi
 	return 0
 }
@@ -1028,10 +1028,10 @@ dest_check_overlap() {
 		return 0
 	fi
 	if [[ ${DEST_RAW} == "${src}" || ${DEST_RAW} == "${src}/"* ]]; then
-		die "${EX_PREFLIGHT}" "la destination ${DEST_RAW} est à l'intérieur de la source ${src} : refus (récursion)."
+		die "${EX_PREFLIGHT}" "destination ${DEST_RAW} is inside source ${src}: refusal (recursion)."
 	fi
 	if [[ ${src} == "${DEST_RAW}/"* ]]; then
-		die "${EX_PREFLIGHT}" "la source ${src} est à l'intérieur de la destination ${DEST_RAW} : refus."
+		die "${EX_PREFLIGHT}" "source ${src} is inside destination ${DEST_RAW}: refusal."
 	fi
 	return 0
 }
@@ -1040,7 +1040,7 @@ dest_check_overlap() {
 source_validate() {
 	local src=$1
 	if [[ ! -d ${src} ]]; then
-		die "${EX_PREFLIGHT}" "dossier source absent : ${src}. Rien n'a été supprimé ni déplacé."
+		die "${EX_PREFLIGHT}" "source directory missing: ${src}. Nothing was deleted or moved."
 	fi
 	dest_check_overlap "${src}"
 	return 0
@@ -1056,7 +1056,7 @@ dest_preflight() {
 	# l'inscriptibilité du chemin local ne dit rien du serveur : en ssh le
 	# premier dépôt échouerait de toute façon, avec le message du serveur.
 	if ! dest_is_remote && [[ ! -w ${DEST_RAW} ]]; then
-		die "${EX_PREFLIGHT}" "destination non inscriptible : ${DEST_RAW}"
+		die "${EX_PREFLIGHT}" "destination not writable: ${DEST_RAW}"
 	fi
 
 	dest_check_space
@@ -1068,7 +1068,7 @@ dest_preflight() {
 			source_validate "${full_src}"
 			dest_warn_same_device "${full_src}"
 			if [[ ! -f ${CFG[EXCLUDE_FULL]} ]]; then
-				die "${EX_PREFLIGHT}" "liste d'exclusion absente : ${CFG[EXCLUDE_FULL]} (une sauvegarde complète sans exclusions est refusée)."
+				die "${EX_PREFLIGHT}" "exclusion list missing: ${CFG[EXCLUDE_FULL]} (a full backup without exclusions is refused)."
 			fi
 			;;
 		specific)
@@ -1080,13 +1080,13 @@ dest_preflight() {
 				dest_warn_same_device "${src}"
 				for other in "${srcs[@]}"; do
 					if [[ ${src} != "${other}" && ${other} == "${src}/"* ]]; then
-						log_warn "sources imbriquées : '${src}' contient '${other}' (stockage redondant)."
+						log_warn "nested sources: '${src}' contains '${other}' (redundant storage)."
 					fi
 				done
 			done
 			;;
 		meta) ;;
-		*) die "${EX_USAGE}" "partie inconnue : ${part}" ;;
+		*) die "${EX_USAGE}" "unknown part: ${part}" ;;
 		esac
 	done
 	return 0

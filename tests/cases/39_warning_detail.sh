@@ -32,12 +32,12 @@ run_capture bsng backup --only specific
 assert_eq "0" "${RC}" "backup avec code 24 : ${OUTPUT}"
 
 # --- le récapitulatif dit ce que le code veut dire -----------------------
-assert_contains "1 avertissement — code 24" "${OUTPUT}" "récapitulatif"
-assert_contains "fichiers disparus" "${OUTPUT}" "sens du code dans le récapitulatif"
-assert_contains "journal rsync" "${OUTPUT}" "journal détaillé nommé dans le récapitulatif"
+assert_contains "1 warning — code 24" "${OUTPUT}" "récapitulatif"
+assert_contains "files vanished" "${OUTPUT}" "sens du code dans le récapitulatif"
+assert_contains "rsync log" "${OUTPUT}" "journal détaillé nommé dans le récapitulatif"
 
 # --- le volume réellement écrit, distinct de la taille apparente ----------
-assert_contains "données écrites" "${OUTPUT}" "octets écrits par rsync"
+assert_contains "data written" "${OUTPUT}" "octets écrits par rsync"
 assert_contains "1.2 KiB" "${OUTPUT}" "volume écrit formaté"
 
 # --- la cause exacte : basename dans la sortie, chemin complet au journal --
@@ -48,9 +48,9 @@ log="${DEST}/.backupsystem/logs/${id}.log"
 assert_exists "${log}"
 logtxt=$(cat -- "${log}")
 assert_contains "/home/x/ghost.txt" "${logtxt}" "chemin complet dans le journal"
-assert_contains "avertissement code 24 : fichiers disparus" "${logtxt}" \
+assert_contains "warning code 24: files vanished" "${logtxt}" \
 	"le journal explique le code, pas seulement la console"
-assert_contains "journal rsync : ${DEST}/.backupsystem/logs/${id}.rsync.log" "${logtxt}" \
+assert_contains "rsync log: ${DEST}/.backupsystem/logs/${id}.rsync.log" "${logtxt}" \
 	"le journal nomme le journal rsync"
 
 # --- le code reste au manifeste -----------------------------------------

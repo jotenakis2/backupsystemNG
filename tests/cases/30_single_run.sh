@@ -53,7 +53,7 @@ assert_eq "2750" "$(stat -c %a "${dirs[0]}")" "droits posés dès la création, 
 
 run_capture bsng backup --only specific
 assert_eq "8" "${RC}" "un second run doit être refusé : ${OUTPUT}"
-assert_contains "déjà en cours" "${OUTPUT}" "le refus est explicite"
+assert_contains "already running" "${OUTPUT}" "le refus est explicite"
 
 kill -CONT "${first}" 2>/dev/null || true
 wait 2>/dev/null || true

@@ -45,7 +45,7 @@ cmd_verify() {
 	need_cmd sha256sum
 
 	if [[ -n ${OPT_SAMPLE_ARG:-} && ! ${OPT_SAMPLE_ARG} =~ ^[0-9]+$ ]]; then
-		die "${EX_USAGE}" "--sample attend un entier positif (0 = tout) : '${OPT_SAMPLE_ARG}'."
+		die "${EX_USAGE}" "--sample expects a positive integer (0 = all): '${OPT_SAMPLE_ARG}'."
 	fi
 
 	snap_resolve "${OPT_SNAPSHOT}"
@@ -63,20 +63,20 @@ cmd_verify() {
 	files=$(snap_manifest_get "${id}" FILES) || files="0"
 
 	if ! repo_file_exists "snapshots/${id}/manifest.env"; then
-		problems+=("manifeste absent ($(dest_path "${dir}/manifest.env"))")
+		problems+=("manifest missing ($(dest_path "${dir}/manifest.env"))")
 	fi
 	if [[ ${status} != "success" && ${status} != "success_warnings" ]]; then
-		problems+=("statut du manifeste : ${status}")
+		problems+=("manifest status: ${status}")
 	fi
 	local part
 	if [[ -z ${parts} ]]; then
-		problems+=("aucune partie annoncée dans le manifeste")
+		problems+=("no part announced in the manifest")
 	else
 		local -a part_list=()
 		read -r -a part_list <<<"${parts//,/ }"
 		for part in "${part_list[@]}"; do
 			if ! repo_dir_exists "snapshots/${id}/${part}"; then
-				problems+=("partie annoncée mais absente : ${part}")
+				problems+=("part announced but missing: ${part}")
 			fi
 		done
 	fi
@@ -91,7 +91,7 @@ cmd_verify() {
 	# un repli silencieux sur la lisibilité donnerait un « vérifié » qui ne parle
 	# pas de la même chose. --health est le contrôle léger, et il le dit.
 	if ((${OPT_CHECKSUMS:-0} != 0)); then
-		die "${EX_USAGE}" "verify n'accepte plus --checksums : c'est son comportement par défaut. Utiliser --health pour le contrôle de lisibilité."
+		die "${EX_USAGE}" "verify no longer accepts --checksums: that is its default behaviour. Use --health for the readability check."
 	fi
 	local -i use_checksums=0
 	if ((${OPT_HEALTH:-0} == 0)); then
@@ -103,7 +103,7 @@ cmd_verify() {
 			use_checksums=1
 		fi
 		if ((use_checksums == 0)); then
-			die "${EX_PREFLIGHT}" "le snapshot ${id} n'a pas d'empreintes : son intégrité ne peut pas être vérifiée. « backup --checksums » pour en produire, ou « verify --health » pour un contrôle de lisibilité (structure et lecture seule)."
+			die "${EX_PREFLIGHT}" "snapshot ${id} has no checksums: its integrity cannot be verified. 'backup --checksums' to produce them, or 'verify --health' for a readability check (structure and read only)."
 		fi
 	fi
 
@@ -117,7 +117,7 @@ cmd_verify() {
 		local listing=""
 		listing=$(repo_list_files "snapshots/${id}") || listing=""
 		if [[ -z ${listing} ]]; then
-			problems+=("lecture du dépôt impossible : $(dest_path "${dir}")")
+			problems+=("cannot read the repository: $(dest_path "${dir}")")
 		fi
 		local -i sample=${OPT_SAMPLE_ARG:-100}
 		((sample > 0)) || sample=100
@@ -128,7 +128,7 @@ cmd_verify() {
 			# Le contrôle tourne SUR le serveur : lecture de son disque, rien sur le
 			# réseau, et couverture complète — pas un échantillon rapatrié.
 			if ! repo_file_exists "snapshots/${id}/checksums.sha256"; then
-				die "${EX_PREFLIGHT}" "le snapshot ${id} n'a pas d'empreintes : son intégrité ne peut pas être vérifiée (backup --checksums)."
+				die "${EX_PREFLIGHT}" "snapshot ${id} has no checksums: its integrity cannot be verified (backup --checksums)."
 			fi
 			local hout hrc=0
 			hout=$(dest_verify_helper check "$(dest_path "${dir}")" 2>&1) || hrc=$?
@@ -137,14 +137,14 @@ cmd_verify() {
 			local fl
 			while IFS= read -r fl; do
 				[[ -n ${fl} ]] || continue
-				problems+=("empreinte : ${fl}")
+				problems+=("checksum: ${fl}")
 				failed=$((failed + 1))
 			done < <(printf '%s\n' "${hout}" | sed -n 's/^FAILED //p')
 			if ((hrc != 0)) && ((failed == 0)); then
 				# assistant absent, droits, disque : la raison est la dernière ligne
 				local why
 				why=$(printf '%s\n' "${hout}" | sed '/^CHECKED=/d' | sed '/^$/d' | tail -1)
-				problems+=("contrôle des empreintes impossible (code ${hrc}) : ${why:-sans message}")
+				problems+=("checksum check impossible (code ${hrc}): ${why:-no message}")
 				failed=$((failed + 1))
 			fi
 			used_checksums=1
@@ -172,14 +172,14 @@ cmd_verify() {
 						checked=$((checked + 1))
 						if ! cat -- "${stage}/${path}" >/dev/null 2>&1; then
 							failed=$((failed + 1))
-							problems+=("illisible : ${path}")
+							problems+=("unreadable: ${path}")
 						fi
 					done <"${picked}"
 				else
 					local prc=$?
 					failed=$((failed + 1))
 					err=$(grep -v '^#' "${errf}" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -1)
-					problems+=("rapatriement de l'échantillon impossible (code ${prc}) : ${err:-sans message}")
+					problems+=("sample fetch failed (code ${prc}): ${err:-no message}")
 					rm -f -- "${errf}"
 				fi
 				rm -rf -- "${stage}"
@@ -188,7 +188,7 @@ cmd_verify() {
 		rm -f -- "${picked}"
 	elif ((use_checksums != 0)); then
 		if [[ ! -f ${sumfile} ]]; then
-			die "${EX_PREFLIGHT}" "le snapshot ${id} n'a pas d'empreintes : relancer 'backup --checksums' pour en produire."
+			die "${EX_PREFLIGHT}" "snapshot ${id} has no checksums: run 'backup --checksums' to produce them."
 		fi
 		used_checksums=1
 
@@ -216,14 +216,14 @@ cmd_verify() {
 			while IFS= read -r line; do
 				# seules les lignes de fichier sont retenues (pas le résumé)
 				[[ ${line} == *FAILED* ]] || continue
-				problems+=("empreinte : ${line}")
+				problems+=("checksum: ${line}")
 				failed=$((failed + 1))
 				seen=1
 			done <<<"${out}"
 			# sha256sum peut échouer sans écrire « FAILED » (fichier de sommes
 			# malformé, disque illisible) : le code seul fait alors foi.
 			if ((seen == 0)); then
-				problems+=("empreintes : sha256sum a échoué (code ${rc})")
+				problems+=("checksums: sha256sum failed (code ${rc})")
 				failed=$((failed + 1))
 			fi
 		fi
@@ -241,11 +241,11 @@ cmd_verify() {
 			checked=$((checked + 1))
 			if ! cat -- "${file}" >/dev/null 2>&1; then
 				failed=$((failed + 1))
-				problems+=("illisible : ${file#"${dir}"/}")
+				problems+=("unreadable: ${file#"${dir}"/}")
 			fi
 		done
 		if [[ -f ${sumfile} ]]; then
-			log_info "empreintes ignorées (--no-checksums) : contrôle de lisibilité seulement."
+			log_info "checksums ignored (--no-checksums): readability check only."
 		fi
 	fi
 
@@ -283,10 +283,10 @@ cmd_verify() {
 		printf ']}\n'
 	else
 		ui_kv "snapshot" "${id}"
-		ui_kv "statut" "${status}"
-		ui_kv "fichiers (manifeste)" "${files}"
+		ui_kv "status" "${status}"
+		ui_kv "files (manifest)" "${files}"
 		case ${mode_name} in
-		checksums-full) ui_kv "contrôle" "$(plural "${checked}" empreinte) SHA-256 (tous les fichiers enregistrés)" ;;
+		checksums-full) ui_kv "check" "SHA-256 checksums: ${checked} (all recorded files)" ;;
 		checksums-random)
 			# Un échantillon n'est pas « presque complet » : on dit le volume
 			# couvert et sa part du snapshot, plutôt que de laisser croire.
@@ -297,14 +297,14 @@ cmd_verify() {
 			[[ ${cov} =~ ^[0-9]+$ ]] || cov=0
 			if ((tot > 0)); then
 				pct=$(awk -v c="${cov}" -v t="${tot}" 'BEGIN { printf "%.1f", (100 * c / t) }')
-				ui_kv "contrôle" "$(plural "${checked}" empreinte) SHA-256 — $(fmt_bytes "${cov}") sur $(fmt_bytes "${tot}") (${pct} %)"
+				ui_kv "check" "SHA-256 checksums: ${checked} — $(fmt_bytes "${cov}") of $(fmt_bytes "${tot}") (${pct} %)"
 			else
-				ui_kv "contrôle" "$(plural "${checked}" empreinte) SHA-256 d'un échantillon ($(fmt_bytes "${cov}"))"
+				ui_kv "check" "SHA-256 checksums from a sample ($(fmt_bytes "${cov}"))"
 			fi
 			;;
-		*) ui_kv "contrôle" "structure + lisibilité, $(plural "${checked}" "fichier lu" "fichiers lus") (--health)" ;;
+		*) ui_kv "check" "structure + readability, files read: ${checked} (--health)" ;;
 		esac
-		ui_kv "échecs" "${failed}"
+		ui_kv "failures" "${failed}"
 		if ((${#problems[@]} > 0)); then
 			local problem
 			for problem in "${problems[@]}"; do
@@ -314,8 +314,8 @@ cmd_verify() {
 	fi
 
 	if ((ok == 1)); then
-		log_ok "snapshot ${id} vérifié"
+		log_ok "snapshot ${id} verified"
 		return "${EX_OK}"
 	fi
-	die "${EX_VERIFY}" "vérification du snapshot ${id} en échec ($(plural "${#problems[@]}" problème))."
+	die "${EX_VERIFY}" "verification of snapshot ${id} failed ($(plural "${#problems[@]}" problem))."
 }

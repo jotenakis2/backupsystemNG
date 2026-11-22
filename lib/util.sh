@@ -148,15 +148,15 @@ fmt_duration() {
 	fi
 }
 
-# « 1 répertoire », « 3 répertoires », « 0 répertoire » : jamais « (s) ».
+# « 1 directory », « 3 directories », « 0 directories » : jamais « (s) ».
 # Le pluriel irrégulier — ou un groupe qui s'accorde au-delà du nom — se passe en
-# troisième argument : plural 3 journal journaux, plural 2 "entrée relevée"
-# "entrées relevées". En français, 0 et 1 restent au singulier.
+# troisième argument : plural 3 entry entries, plural 2 "file read" "files read".
+# En anglais, seul 1 est au singulier : 0 prend le pluriel.
 plural() {
 	local -i n=${1:-0}
 	local one=$2 many=${3:-}
 	[[ -n ${many} ]] || many=${one}s
-	if ((n > 1)); then
+	if ((n != 1)); then
 		printf '%d %s' "${n}" "${many}"
 	else
 		printf '%d %s' "${n}" "${one}"
@@ -271,7 +271,7 @@ rm_tree() {
 	local target=$1
 	case ${target} in
 	"" | / | /.)
-		die "${EX_FAIL}" "refus de supprimer '${target}'"
+		die "${EX_FAIL}" "refusing to delete '${target}'"
 		;;
 	esac
 	[[ -e ${target} || -L ${target} ]] || return 0

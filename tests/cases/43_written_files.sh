@@ -26,7 +26,7 @@ printf 'b\n' >"${HOME_SRC}/alice/b.txt"
 # --- premier passage : tout est écrit -------------------------------------
 run_capture bsng backup --only specific
 assert_eq "0" "${RC}" "premier backup : ${OUTPUT}"
-assert_contains "3 fichiers écrits" "${OUTPUT}" "bilan en fichiers écrits"
+assert_contains "3 files written" "${OUTPUT}" "bilan en fichiers écrits"
 if [[ ${OUTPUT} == *"entrées"* ]]; then
 	fail "le bilan ne doit plus parler d'entrées : ${OUTPUT}"
 fi
@@ -34,8 +34,8 @@ fi
 # --- second passage, rien de changé : aucun fichier écrit ------------------
 run_capture bsng backup --only specific
 assert_eq "0" "${RC}" "second backup : ${OUTPUT}"
-assert_contains "aucun fichier écrit" "${OUTPUT}" "run dédupliqué annoncé"
-if [[ ${OUTPUT} == *"fichiers écrits"* ]]; then
+assert_contains "no file written" "${OUTPUT}" "run dédupliqué annoncé"
+if [[ ${OUTPUT} == *"files written"* ]]; then
 	fail "un run sans écriture ne doit pas annoncer de fichiers écrits : ${OUTPUT}"
 fi
 
@@ -43,6 +43,6 @@ fi
 printf 'modifié\n' >"${HOME_SRC}/alice/b.txt"
 run_capture bsng backup --only specific
 assert_eq "0" "${RC}" "troisième backup : ${OUTPUT}"
-assert_contains "1 fichier écrit" "${OUTPUT}" "un seul fichier réécrit"
+assert_contains "1 file written" "${OUTPUT}" "un seul fichier réécrit"
 
 printf 'compteur de fichiers écrits : ok\n'

@@ -155,7 +155,7 @@ assert_eq "0" "${RC}" "seconde sauvegarde : ${OUTPUT}"
 
 run_capture bsng -c "${CONF}" list
 assert_eq "0" "${RC}" "liste : ${OUTPUT}"
-assert_contains "STATUT" "${OUTPUT}" "la liste montre les snapshots du serveur"
+assert_contains "STATUS" "${OUTPUT}" "la liste montre les snapshots du serveur"
 
 run_capture bsng -c "${CONF}" list --json
 assert_eq "0" "${RC}" "liste JSON : ${OUTPUT}"

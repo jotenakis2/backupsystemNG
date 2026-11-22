@@ -53,7 +53,7 @@ log_open() {
 	# démonté, droits) ne doit pas tuer le run — sinon la sauvegarde meurt sur
 	# EX_FAIL au lieu du code documenté.
 	if ! { mkdir -p -- "${dir}" 2>/dev/null && : >>"${file}" 2>/dev/null; }; then
-		printf '[WARN] journal inécrivable : %s — la suite ne va que sur la sortie standard\n' \
+		printf '[WARN] unwritable log: %s — further output goes to stdout only\n' \
 			"${file}" >&2
 		BSNG_LOG_FILE=""
 		return 0
@@ -161,7 +161,7 @@ _log_file() {
 	if ! printf '%s [%s] %s\n' "${ts}" "${level}" "$*" >>"${BSNG_LOG_FILE}" 2>/dev/null; then
 		if [[ -z ${_LOG_WRITE_FAILED:-} ]]; then
 			_LOG_WRITE_FAILED=1
-			printf '[WARN] journal inécrivable (%s) : la suite ne va que sur la sortie standard\n' \
+			printf '[WARN] unwritable log (%s): further output goes to stdout only\n' \
 				"${BSNG_LOG_FILE}" >&2
 		fi
 		BSNG_LOG_FILE=""
@@ -240,13 +240,13 @@ _on_err() {
 	trap - ERR
 	# Retenu pour l'alerte d'échec (piège EXIT) : sans cela, un échec inattendu
 	# partait avec « message : inconnu » alors que le seul texte utile était ici.
-	BSNG_LAST_ERROR="échec inattendu (code ${rc}, ligne ${line}) : ${cmd}"
+	BSNG_LAST_ERROR="unexpected failure (code ${rc}, line ${line}): ${cmd}"
 	BSNG_LAST_ERROR_CODE=${rc}
-	ui_err "échec inattendu (code ${rc}, ligne ${line}) : ${cmd}"
+	ui_err "unexpected failure (code ${rc}, line ${line}): ${cmd}"
 	if [[ -n ${BSNG_LOG_FILE} ]]; then
 		local ts
 		ts=$(now_local)
-		printf '%s [ERROR] échec inattendu (code %s, ligne %s) : %s\n' "${ts}" "${rc}" "${line}" "${cmd}" \
+		printf '%s [ERROR] unexpected failure (code %s, line %s): %s\n' "${ts}" "${rc}" "${line}" "${cmd}" \
 			>>"${BSNG_LOG_FILE}" 2>/dev/null || true
 	fi
 	exit "${EX_FAIL}"
@@ -272,7 +272,7 @@ run_cmd() {
 	# milieu d'un transfert) fait échouer la redirection, et le code retour
 	# devient celui de bash : on sonde l'écriture une fois, sinon sortie héritée.
 	if [[ -n ${logfile} ]] && ! : >>"${logfile}" 2>/dev/null; then
-		log_warn_row "journal inécrivable" "${logfile} (sortie renvoyée sur la sortie standard)"
+		log_warn_row "unwritable log" "${logfile} (output sent to stdout)"
 		logfile=""
 	fi
 	local desc=$1
@@ -295,7 +295,7 @@ run_cmd() {
 	# run mourrait en code 1 au lieu du code documenté.
 	if [[ -n ${logfile} ]] &&
 		! { printf '\n# %s\n# %s\n' "${desc}" "${quoted}" >>"${logfile}"; } 2>/dev/null; then
-		log_warn_row "journal inécrivable" "${logfile} — sortie non enregistrée"
+		log_warn_row "unwritable log" "${logfile} — output not recorded"
 		logfile=""
 	fi
 	if [[ -n ${logfile} && -t 1 ]] && ((${OPT_PROGRESS:-0} != 0)); then
@@ -315,10 +315,10 @@ run_cmd() {
 			# Certains appelants (rsync) tirent de ce code un message précis avec
 			# le détail qui compte ; l'annoncer ici doublerait la même information.
 			if [[ ${RUN_CMD_QUIET_EXPECTED:-0} != 1 ]]; then
-				log_warn "${desc} : code ${rc} attendu (non bloquant)"
+				log_warn "${desc}: expected exit code ${rc} (non-fatal)"
 			fi
 		else
-			log_error "${desc} a échoué (code ${rc})"
+			log_error "${desc} failed (exit code ${rc})"
 		fi
 	fi
 	return "${rc}"
@@ -345,7 +345,7 @@ require_root() {
 	if [[ ${BSNG_TESTING:-0} == 1 ]]; then
 		return 0
 	fi
-	die "${EX_CONFIG}" "cette commande doit être lancée en root (ou via pkexec)."
+	die "${EX_CONFIG}" "this command must run as root (or through pkexec)."
 }
 
 need_cmd() {
@@ -355,9 +355,9 @@ need_cmd() {
 		return 0
 	fi
 	if [[ -n ${hint} ]]; then
-		die "${EX_CONFIG}" "commande manquante : ${cmd} (${hint})"
+		die "${EX_CONFIG}" "missing command: ${cmd} (${hint})"
 	fi
-	die "${EX_CONFIG}" "commande manquante : ${cmd}"
+	die "${EX_CONFIG}" "missing command: ${cmd}"
 }
 
 have_cmd() {

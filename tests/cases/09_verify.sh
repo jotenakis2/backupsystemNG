@@ -24,18 +24,18 @@ assert_contains "CHECKSUMS=no" "$(cat "${SNAPS}/${id}/manifest.env")" "manifeste
 
 run_capture bsng verify
 assert_eq "4" "${RC}" "verify sans empreintes => code 4"
-assert_contains "n'a pas d'empreintes" "${OUTPUT}" "le refus nomme la cause"
+assert_contains "has no checksums" "${OUTPUT}" "le refus nomme la cause"
 assert_contains "--health" "${OUTPUT}" "le refus nomme le mode léger"
 assert_contains "backup --checksums" "${OUTPUT}" "le refus nomme le remède"
 
 run_capture bsng verify --health
 assert_eq "0" "${RC}" "verify --health : structure + lisibilité"
-assert_contains "lisibilité" "${OUTPUT}" "le rapport dit ce qui a été contrôlé"
+assert_contains "readability" "${OUTPUT}" "le rapport dit ce qui a été contrôlé"
 
 # --- --checksums n'est plus accepté par verify ----------------------------
 run_capture bsng verify --checksums
 assert_eq "2" "${RC}" "verify --checksums => usage (2)"
-assert_contains "comportement par défaut" "${OUTPUT}" "le message explique où est passé le drapeau"
+assert_contains "default behaviour" "${OUTPUT}" "le message explique où est passé le drapeau"
 
 # --- backup avec empreintes : verify les utilise par défaut ---------------
 sleep 1
@@ -52,13 +52,13 @@ assert_contains "SHA-256" "${OUTPUT}" "le rapport parle d'empreintes"
 # --- --health reste possible sur un snapshot qui a des empreintes ---------
 run_capture bsng verify --health
 assert_eq "0" "${RC}" "verify --health sur snapshot avec empreintes"
-assert_contains "lisibilité" "${OUTPUT}" "le mode léger s'annonce"
+assert_contains "readability" "${OUTPUT}" "le mode léger s'annonce"
 
 # --- partie annoncée mais absente ----------------------------------------
 rm -rf -- "${SNAPS}/${id}/specific"
 run_capture bsng verify
 assert_eq "10" "${RC}" "partie absente => code 10"
-assert_contains "partie annoncée mais absente" "${OUTPUT}" "message structure"
+assert_contains "part announced but missing" "${OUTPUT}" "message structure"
 
 # --- corruption de contenu ------------------------------------------------
 sleep 1
@@ -96,14 +96,14 @@ assert_eq "0" "${RC}" "verify sur un échantillon enregistré"
 # un échantillon n'est pas « presque complet » : le volume couvert et sa part
 # doivent être annoncés
 assert_contains "%" "${OUTPUT}" "la part couverte est chiffrée"
-assert_contains " sur " "${OUTPUT}" "le volume couvert et le total sont donnés"
+assert_contains " of " "${OUTPUT}" "le volume couvert et le total sont donnés"
 
 # --- valeur invalide refusée ---------------------------------------------
 run_capture bsng config set CHECKSUMS parfois
 if [[ ${RC} == 0 ]]; then
 	fail "CHECKSUMS invalide accepté"
 fi
-assert_contains "false, random ou full" "${OUTPUT}" "la valeur attendue est nommée"
+assert_contains "false, random or full" "${OUTPUT}" "la valeur attendue est nommée"
 bsng config set CHECKSUMS false >/dev/null
 
 # --- snapshot inexistant -------------------------------------------------

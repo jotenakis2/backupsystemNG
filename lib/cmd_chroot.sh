@@ -41,27 +41,27 @@ cmd_chroot() {
 
 	local dir=${OPT_TO_DIR:-${OPT_TO:-}}
 	if [[ -z ${dir} ]]; then
-		die "${EX_USAGE}" "chroot : --to DIR est obligatoire (le système restauré à ouvrir)."
+		die "${EX_USAGE}" "chroot: --to DIR is required (the restored system to open)."
 	fi
-	[[ -d ${dir} ]] || die "${EX_PREFLIGHT}" "répertoire absent : ${dir}"
-	dir=$(cd -- "${dir}" && pwd -P) || die "${EX_PREFLIGHT}" "répertoire illisible : ${dir}"
+	[[ -d ${dir} ]] || die "${EX_PREFLIGHT}" "directory missing: ${dir}"
+	dir=$(cd -- "${dir}" && pwd -P) || die "${EX_PREFLIGHT}" "directory unreadable: ${dir}"
 
 	if [[ ${dir} == "/" ]]; then
-		die "${EX_USAGE}" "chroot : refusé sur / — c'est déjà le système courant."
+		die "${EX_USAGE}" "chroot: refused on / — that is already the running system."
 	fi
 
 	# Un répertoire n'est pas un système : il faut au moins un shell. Sans cette
 	# garde, un --to mal saisi ouvre un chroot stérile et l'utilisateur croit à
 	# un problème de restauration.
 	if [[ ! -x ${dir}/bin/sh ]]; then
-		die "${EX_PREFLIGHT}" "${dir} ne contient pas de système : /bin/sh absent. Indiquer la racine restaurée, pas un sous-dossier."
+		die "${EX_PREFLIGHT}" "${dir} does not contain a system: /bin/sh is missing. Point to the restored root, not a subdirectory."
 	fi
 
 	# Ce qui est déjà monté dessous n'est pas à nous : on ne le démontera pas.
 	local existing
 	existing=$(findmnt -rno TARGET --submounts "${dir}" 2>/dev/null | grep -vx -- "${dir}" | head -5) || existing=""
 	if [[ -n ${existing} && ${OPT_FORCE:-0} -eq 0 ]]; then
-		die "${EX_PREFLIGHT}" "des systèmes de fichiers sont déjà montés sous ${dir} (${existing//$'\n'/, }) : --force pour entrer quand même."
+		die "${EX_PREFLIGHT}" "filesystems are already mounted under ${dir} (${existing//$'\n'/, }): --force to enter anyway."
 	fi
 
 	# Architecture : un binaire d'une autre architecture ne démarrera pas. Le
@@ -72,11 +72,11 @@ cmd_chroot() {
 		case ${arch} in
 		*ARM\ aarch64* | *ARM*)
 			[[ $(uname -m) == aarch64 ]] ||
-				log_warn "le système restauré semble être aarch64, cette machine est $(uname -m) : le chroot ne fonctionnera pas sans émulation"
+				log_warn "the restored system looks like aarch64, this machine is $(uname -m): the chroot will not work without emulation"
 			;;
 		*x86-64*)
 			[[ $(uname -m) == x86_64 ]] ||
-				log_warn "le système restauré semble être x86-64, cette machine est $(uname -m) : le chroot ne fonctionnera pas sans émulation"
+				log_warn "the restored system looks like x86-64, this machine is $(uname -m): the chroot will not work without emulation"
 			;;
 		esac
 	fi
@@ -89,7 +89,7 @@ cmd_chroot() {
 			shell_path=/bin/sh
 		fi
 	fi
-	[[ -x ${dir}${shell_path} ]] || die "${EX_PREFLIGHT}" "interpréteur absent dans ${dir} : ${shell_path}"
+	[[ -x ${dir}${shell_path} ]] || die "${EX_PREFLIGHT}" "interpreter missing in ${dir}: ${shell_path}"
 
 	_CHROOT_LOG=$(mktemp) || _CHROOT_LOG=""
 	# Le démontage doit se produire dans TOUS les cas : sortie normale, Ctrl-C,
@@ -115,16 +115,16 @@ cmd_chroot() {
 		if ((do_bind)); then
 			if mount --bind -- "${dst}" "${src}" 2>/dev/null; then
 				_CHROOT_MOUNTS+=("${src}")
-				_chroot_note "monté ${dst} → ${src}"
+				_chroot_note "mounted ${dst} → ${src}"
 			else
-				log_warn "montage impossible : ${dst} → ${src} (le chroot continuera sans)"
+				log_warn "mount failed: ${dst} → ${src} (the chroot will continue without it)"
 			fi
 		fi
 	done
 
-	log_info "entrée dans ${dir} (${shell_path}) — quitter le shell pour en sortir"
-	ui_kv "système" "${dir}"
-	ui_kv "interpréteur" "${shell_path}"
+	log_info "entering ${dir} (${shell_path}) — exit the shell to leave"
+	ui_kv "system" "${dir}"
+	ui_kv "interpreter" "${shell_path}"
 
 	local rc=0
 	chroot -- "${dir}" "${shell_path}" || rc=$?

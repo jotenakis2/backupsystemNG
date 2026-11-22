@@ -23,8 +23,8 @@ _restore_flush_log() {
 	((${OPT_DRY_RUN:-0} == 0)) || return 0
 	[[ -n ${RESTORE_LOG:-} && -n ${RESTORE_LOG_DEST:-} ]] || return 0
 	_deliver_file "${RESTORE_LOG}" "${RESTORE_LOG_DEST}" ||
-		log_warn_row "journal de restauration non copié" \
-			"conservé dans ${RESTORE_LOG}"
+		log_warn_row "restore log not copied" \
+			"kept in ${RESTORE_LOG}"
 	return 0
 }
 
@@ -40,8 +40,8 @@ _restore_exit() {
 	if ((BSNG_RESTORE_INTERRUPTED != 0)); then
 		# Une restauration ne se défait pas : on ne supprime rien, on dit ce qui
 		# reste sur la cible.
-		log_warn_row "restauration interrompue" \
-			"SIG${BSNG_RESTORE_SIGNAL} — les fichiers déjà restaurés sont conservés"
+		log_warn_row "restore interrupted" \
+			"SIG${BSNG_RESTORE_SIGNAL} — files already restored are kept"
 	fi
 	_restore_flush_log
 	return 0
@@ -54,31 +54,31 @@ restore_target() {
 	local to=$1
 	local -i in_place=${2:-0}
 	if [[ -z ${to} ]]; then
-		die "${EX_USAGE}" "dossier de restauration manquant (--to)."
+		die "${EX_USAGE}" "restore directory missing (--to)."
 	fi
 	if ! is_abs "${to}"; then
-		die "${EX_USAGE}" "le dossier de restauration doit être absolu : ${to}"
+		die "${EX_USAGE}" "the restore directory must be absolute: ${to}"
 	fi
 	to=$(realpath -m -- "${to}")
 	if [[ ${to} == "/" ]] && ((in_place == 0)); then
-		die "${EX_PREFLIGHT}" "restauration vers / refusée sans --in-place."
+		die "${EX_PREFLIGHT}" "restore to / refused without --in-place."
 	fi
 	if [[ ! -d ${to} ]]; then
 		if ((${OPT_MKDIR:-0} != 0)); then
 			if ((${OPT_DRY_RUN:-0} != 0)); then
-				ui_dry "création du dossier de restauration ${to}"
+				ui_dry "creating the restore directory ${to}"
 			else
 				mkdir -p -- "${to}"
-				log_info "dossier de restauration créé : ${to}"
+				log_info "restore directory created: ${to}"
 			fi
 		else
-			die "${EX_PREFLIGHT}" "dossier de restauration absent : ${to} (utiliser --mkdir)."
+			die "${EX_PREFLIGHT}" "restore directory missing: ${to} (use --mkdir)."
 		fi
 	fi
 	local src
 	while IFS= read -r src; do
 		if [[ ${to} == "${src}" ]] && ((in_place == 0)); then
-			die "${EX_PREFLIGHT}" "restauration vers ${to} : c'est la source elle-même, utiliser --in-place."
+			die "${EX_PREFLIGHT}" "restore to ${to}: that is the source itself, use --in-place."
 		fi
 	done < <(config_sources)
 	RESTORE_TARGET=${to}
@@ -148,13 +148,13 @@ restore_tree() {
 	local dest=$2
 	local desc=$3
 	if ! repo_dir_exists "$(repo_rel "${src}")"; then
-		die "${EX_PREFLIGHT}" "partie absente du snapshot : $(dest_path "${src}")"
+		die "${EX_PREFLIGHT}" "part missing from the snapshot: $(dest_path "${src}")"
 	fi
 	local -a args
 	read -r -a args <<<"$(_restore_flags "${dest}")"
 	local -i reduce=0
 	[[ ${args[*]} == "-aHAX" ]] || reduce=1
-	((reduce)) && log_info "cible ${dest} : options réduites à ${args[*]} (ACL/xattrs non stockables)"
+	((reduce)) && log_info "target ${dest}: options reduced to ${args[*]} (ACL/xattrs cannot be stored)"
 	args+=(--numeric-ids --stats)
 	if ((${OPT_PROGRESS:-0} != 0)); then
 		args+=(--info=progress2)
@@ -191,11 +191,11 @@ restore_capabilities() {
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		local -i planned=0
 		planned=$(grep -c '^/' "${caps}" 2>/dev/null || true)
-		ui_dry "repose des capacités de fichier ($(plural "${planned}" "entrée relevée" "entrées relevées"))"
+		ui_dry "reapplying file capabilities ($(plural "${planned}" "recorded entry" "recorded entries"))"
 		return 0
 	fi
 	if ! have_cmd setcap; then
-		log_warn "setcap absent : capacités de fichier non reposées (${caps})"
+		log_warn "setcap missing: file capabilities not reapplied (${caps})"
 		return 0
 	fi
 	local line path cap target
@@ -219,12 +219,12 @@ restore_capabilities() {
 		fi
 	done <"${caps}"
 	if ((failed > 0)); then
-		log_warn "capacités de fichier : $(plural "${applied}" reposée), $(plural "${failed}" échec) (système de fichiers cible ?)"
+		log_warn "file capabilities: $(plural "${applied}" "reapplied" "reapplied"), $(plural "${failed}" "failed" "failed") (target filesystem?)"
 	elif ((applied > 0)); then
-		log_info "capacités de fichier reposées : ${applied}"
+		log_info "file capabilities reapplied: ${applied}"
 	fi
 	if ((missing > 0)); then
-		log_info "capacités non reposées : $(plural "${missing}" "fichier absent" "fichiers absents") de la restauration"
+		log_info "capabilities not reapplied: $(plural "${missing}" "missing file" "missing files") from the restore"
 	fi
 	return 0
 }
@@ -239,32 +239,32 @@ restore_selinux() {
 	local meta="${snap}/meta/selinux"
 	[[ -d ${meta} ]] || return 0
 	if ! selinux_enabled; then
-		log_info "SELinux inactif sur cette machine : les étiquettes du snapshot ne sont pas reposées"
+		log_info "SELinux inactive on this machine: the snapshot's labels are not reapplied"
 		return 0
 	fi
 	if [[ -s ${meta}/semanage.txt ]]; then
 		if have_cmd semanage; then
-			log_warn "règles SELinux locales à réimporter : semanage import -f ${meta}/semanage.txt (non exécuté : la politique est globale)"
+			log_warn "local SELinux rules to re-import: semanage import -f ${meta}/semanage.txt (not run: the policy is global)"
 		else
-			log_warn "semanage absent : règles SELinux locales à réimporter depuis ${meta}/semanage.txt"
+			log_warn "semanage missing: local SELinux rules to re-import from ${meta}/semanage.txt"
 		fi
 	fi
 	if ! have_cmd restorecon; then
-		log_warn "restorecon absent : les fichiers restaurés gardent l'étiquette par défaut de leur parent"
+		log_warn "restorecon missing: restored files keep the default label of their parent"
 		return 0
 	fi
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		log_info "élargissement des étiquettes SELinux prévu (restorecon -R ${dest})"
+		log_info "SELinux relabel planned (restorecon -R ${dest})"
 		return 0
 	fi
 	if ! is_true "${CFG[SELINUX_RELABEL]:-false}"; then
-		log_info "étiquettes SELinux non reposées : SELINUX_RELABEL=true (ou restorecon -R ${dest})"
+		log_info "SELinux labels not reapplied: SELINUX_RELABEL=true (or restorecon -R ${dest})"
 		return 0
 	fi
 	if restorecon -R "${dest}" >/dev/null 2>&1; then
-		log_ok "étiquettes SELinux reposées sur ${dest}"
+		log_ok "SELinux labels reapplied on ${dest}"
 	else
-		log_warn "restorecon a échoué sur ${dest} : vérifier la politique avant de démarrer dessus"
+		log_warn "restorecon failed on ${dest}: check the policy before booting it"
 	fi
 	return 0
 }
@@ -282,29 +282,29 @@ restore_autorelabel() {
 	local root=${dest%/}
 	[[ -d ${root}/etc && -d ${root}/usr ]] || return 0
 	if [[ -z ${root} ]]; then
-		log_info "restauration dans / : pour relabeller, créer /.autorelabel puis redémarrer"
+		log_info "restore into /: to relabel, create /.autorelabel then reboot"
 		return 0
 	fi
 	local marker="${root}/.autorelabel"
 	if [[ -e ${marker} ]]; then
-		log_info "la cible porte déjà ${marker} : le prochain démarrage relabellera"
+		log_info "the target already carries ${marker}: the next boot will relabel"
 		return 0
 	fi
 	local unit
 	for unit in 		usr/lib/systemd/system/selinux-autorelabel.service 		lib/systemd/system/selinux-autorelabel.service; do
 		[[ -f ${root}/${unit} ]] || continue
 		if ((${OPT_DRY_RUN:-0} != 0)); then
-			log_info "simulation : poserait ${marker} (relabel au prochain démarrage de la cible)"
+			log_info "dry run: would write ${marker} (relabel at the target's next boot)"
 			return 0
 		fi
 		if : >"${marker}" 2>/dev/null; then
-			log_ok "étiquettes SELinux confiées à la cible : ${marker} (relabel à son prochain démarrage)"
+			log_ok "SELinux labels handed to the target: ${marker} (relabel at its next boot)"
 		else
-			log_warn "impossible d'écrire ${marker} : relabeller à la main avant de démarrer dessus"
+			log_warn "cannot write ${marker}: relabel by hand before booting it"
 		fi
 		return 0
 	done
-	log_info "cible étiquetée mais sans selinux-autorelabel.service : étiquettes laissées par défaut"
+	log_info "target is labeled but has no selinux-autorelabel.service: labels left at their default"
 	return 0
 }
 
@@ -319,16 +319,16 @@ restore_one() {
 	fi
 	# refuse uniquement un composant '..' (un fichier nommé 'a..b' reste valide)
 	if [[ /${rel}/ == */../* ]]; then
-		die "${EX_USAGE}" "chemin refusé (composant ..) : ${rel}"
+		die "${EX_USAGE}" "path refused (.. component): ${rel}"
 	fi
 	if ! repo_file_exists "$(repo_rel "${part_root}")/${rel}" &&
 		! repo_dir_exists "$(repo_rel "${part_root}")/${rel}"; then
-		die "${EX_PREFLIGHT}" "chemin absent du snapshot : ${rel}"
+		die "${EX_PREFLIGHT}" "path missing from the snapshot: ${rel}"
 	fi
 	local -a args
 	read -r -a args <<<"$(_restore_flags "${RESTORE_TARGET:-${dest}}")"
 	args+=(--numeric-ids -R)
-	log_info "restauration ciblée : ${rel} → ${dest}/"
+	log_info "targeted restore: ${rel} → ${dest}/"
 	local rc=0
 	local -a netargs=()
 	local src="${part_root}/./${rel}"
@@ -336,7 +336,7 @@ restore_one() {
 		src="$(dest_target "$(repo_rel "${part_root}")")/./${rel}"
 		netargs=(--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)")
 	fi
-	run_cmd "${RESTORE_LOG}" "restauration de ${rel}" nice -n "${CFG[NICENESS]}" \
+	run_cmd "${RESTORE_LOG}" "restore of ${rel}" nice -n "${CFG[NICENESS]}" \
 		rsync "${args[@]}" "${netargs[@]}" "${src}" "${dest}/" || rc=$?
 	return "${rc}"
 }
@@ -350,13 +350,13 @@ cmd_restore() {
 	dest_verify_identity
 
 	if ((${OPT_DELETE:-0} != 0)); then
-		die "${EX_USAGE}" "--delete n'est pas supporté en restauration ; il l'est uniquement en sauvegarde"
+		die "${EX_USAGE}" "--delete is not supported in restore; it is supported in backup only"
 	fi
 	if [[ -n ${OPT_ONLY:-} && ${OPT_PART} != "full" ]]; then
-		die "${EX_USAGE}" "--only nécessite --part full (le chemin est relatif à la racine du snapshot complet)."
+		die "${EX_USAGE}" "--only requires --part full (the path is relative to the root of the full snapshot)."
 	fi
 	if [[ -n ${OPT_SOURCE:-} && ${OPT_PART} != "specific" ]]; then
-		die "${EX_USAGE}" "--source ne s'applique qu'à --part specific."
+		die "${EX_USAGE}" "--source only applies to --part specific."
 	fi
 
 	local id snap
@@ -366,7 +366,7 @@ cmd_restore() {
 
 	# en ssh les journaux du dépôt se créent par le transport
 	if dest_is_remote; then
-		repo_mkdir "${LOG_DIR}" 700 || log_warn "dossier de journaux du dépôt inaccessible : $(dest_path "${LOG_DIR}")"
+		repo_mkdir "${LOG_DIR}" 700 || log_warn "repository log directory inaccessible: $(dest_path "${LOG_DIR}")"
 	else
 		mkdir -p -- "${LOG_DIR}"
 	fi
@@ -388,7 +388,7 @@ cmd_restore() {
 	trap '_restore_exit' EXIT
 	trap '_restore_on_signal INT' INT
 	trap '_restore_on_signal TERM' TERM
-	log_info "restauration du snapshot ${id} depuis ${snap}"
+	log_info "restoring snapshot ${id} from ${snap}"
 
 	local -a parts=()
 	if [[ ${OPT_PART} == "all" ]]; then
@@ -403,7 +403,7 @@ cmd_restore() {
 		local excluded
 		excluded=$(snap_manifest_get "${id}" FULL_EXCLUDES 2>/dev/null || true)
 		if [[ -n ${excluded} ]]; then
-			log_warn "ce snapshot a une partie complète sans ${excluded} (sauvegardé dans la partie ${excluded}) : restaurez aussi --part ${excluded} si vous voulez ces arbres"
+			log_warn "this snapshot has a full part without ${excluded} (saved in the ${excluded} part): also restore --part ${excluded} if you want those trees"
 		fi
 	fi
 
@@ -412,7 +412,7 @@ cmd_restore() {
 
 	# --to avec plusieurs cibles n'a pas de sens
 	if [[ -n ${OPT_TO:-} && ${OPT_PART} == "all" ]]; then
-		die "${EX_USAGE}" "--to ne peut pas être utilisé avec --part all (full et spécifique vont dans des dossiers différents)."
+		die "${EX_USAGE}" "--to cannot be used with --part all (full and specific go into different directories)."
 	fi
 
 	local part rc=0 full_dest=""
@@ -424,11 +424,11 @@ cmd_restore() {
 			avail=$(df -P -B1 --output=avail -- "${OPT_TO}" 2>/dev/null | tail -1 | tr -d ' ') || avail=""
 			if [[ ${avail} =~ ^[0-9]+$ ]] && ((need > avail)); then
 				local msg
-				msg="espace insuffisant dans ${OPT_TO} : $(fmt_bytes "${need}") à restaurer, $(fmt_bytes "${avail}") disponibles"
+				msg="not enough space in ${OPT_TO}: $(fmt_bytes "${need}") to restore, $(fmt_bytes "${avail}") available"
 				if ((${OPT_FORCE:-0} != 0)); then
-					log_warn "${msg} — on continue (--force)"
+					log_warn "${msg} — continuing (--force)"
 				else
-					die "${EX_PREFLIGHT}" "${msg}. Libérer de la place, viser un autre --to, ou --force pour tenter quand même."
+					die "${EX_PREFLIGHT}" "${msg}. Free some space, point --to elsewhere, or use --force to try anyway."
 				fi
 			fi
 		fi
@@ -437,7 +437,7 @@ cmd_restore() {
 		# en mode 'all', une partie absente du snapshot est signalée puis ignorée ;
 		# en mode explicite (--part X), son absence est une erreur.
 		if [[ ${OPT_PART} == "all" && ! -d ${snap}/${part} ]]; then
-			log_warn "partie '${part}' absente du snapshot ${id}, ignorée"
+			log_warn "part '${part}' missing from snapshot ${id}, skipped"
 			continue
 		fi
 		case ${part} in
@@ -456,7 +456,7 @@ cmd_restore() {
 				# Restaurer sur / : les partitions de l'fstab sont celles qui sont DÉJÀ
 				# montées. Les remonter n'a pas de sens ; l'arbre est fidèle par
 				# construction puisque rsync écrit au travers des montages.
-				log_info "restauration en place : la disposition est déjà celle du système en cours, rien à monter"
+				log_info "in-place restore: the layout is already that of the running system, nothing to mount"
 			elif [[ -n ${fstab_snap} ]]; then
 				restore_layout "${fstab_snap}" "${dest_root}" "${snap}/full" "${mounts_snap}" "${storage_snap}" || true
 				rm -f -- "${fstab_snap}" "${mounts_snap}" "${storage_snap}"
@@ -464,7 +464,7 @@ cmd_restore() {
 			if [[ -n ${OPT_ONLY:-} ]]; then
 				restore_one "${snap}" "${snap}/full" "${OPT_ONLY}" "${dest_root}" || rc=$?
 			else
-				restore_tree "${snap}/full" "${dest_root}" "restauration complète" || rc=$?
+				restore_tree "${snap}/full" "${dest_root}" "full restore" || rc=$?
 			fi
 			# Une partition recréée porte un UUID neuf : sans réécriture, le
 			# système restauré ne redémarrerait pas. L'original est conservé.
@@ -479,9 +479,9 @@ cmd_restore() {
 						# Chiffré : le cas le plus dur. L'en-tête LUKS n'est pas dans la
 						# sauvegarde — on sauvegarde des FICHIERS, pas un conteneur — donc
 						# l'UUID du nouveau conteneur est inconnu de crypttab et de root=.
-						log_warn_row "démarrage" "racine chiffrée sur un nouveau support : l'en-tête LUKS n'est PAS dans la sauvegarde (fichiers seuls). Recréer le conteneur, reporter son UUID dans etc/crypttab et root=, régénérer l'initramfs (hook crypt) — dans le chroot"
+						log_warn_row "boot" "encrypted root on a new medium: the LUKS header is NOT in the backup (files only). Recreate the container, report its UUID in etc/crypttab and root=, regenerate the initramfs (crypt hook) — from inside the chroot"
 					else
-						log_warn_row "démarrage" "la racine change de support : l'fstab est réécrit, mais PAS root= du chargeur, ni l'initramfs, ni lvm.conf — à reprendre dans le chroot avant de démarrer"
+						log_warn_row "boot" "the root moves to a new medium: fstab is rewritten, but NOT the bootloader's root=, nor the initramfs, nor lvm.conf — fix these in the chroot before booting"
 					fi
 				fi
 			fi
@@ -489,26 +489,26 @@ cmd_restore() {
 		meta)
 			restore_target "${OPT_TO:-${CFG[RESTORE_DIR_ROOT]}/root}" 0
 			local dest_meta=${RESTORE_TARGET}
-			restore_tree "${snap}/meta" "${dest_meta}" "restauration des métadonnées du système" || rc=$?
+			restore_tree "${snap}/meta" "${dest_meta}" "restore of the system metadata" || rc=$?
 			;;
 		specific)
 			local src rel dest
 			local -a selected=()
 			if [[ -n ${OPT_SOURCE:-} ]]; then
-				in_array "${OPT_SOURCE}" "${srcs[@]}" || die "${EX_USAGE}" "source non configurée : ${OPT_SOURCE}"
+				in_array "${OPT_SOURCE}" "${srcs[@]}" || die "${EX_USAGE}" "source not configured: ${OPT_SOURCE}"
 				selected=("${OPT_SOURCE}")
 			else
 				selected=("${srcs[@]}")
 			fi
 			if ((${#selected[@]} == 0)); then
-				log_warn "aucune source spécifique configurée, partie ignorée"
+				log_warn "no specific source configured, part skipped"
 				continue
 			fi
 			# Plusieurs sources dans un même --to mélangeaient leurs arbres : /srv et
 			# /opt se retrouvaient côte à côte au même niveau. Une cible par source,
 			# ou --source.
 			if [[ -n ${OPT_TO:-} ]] && ((${#selected[@]} > 1)); then
-				die "${EX_USAGE}" "--to avec $(plural "${#selected[@]}" "source spécifique" "sources spécifiques") : restaurer une source à la fois avec --source, ou sans --to (une cible par source)."
+				die "${EX_USAGE}" "--to with $(plural "${#selected[@]}" "specific source" "specific sources"): restore one source at a time with --source, or without --to (one target per source)."
 			fi
 			for src in "${selected[@]}"; do
 				rel=$(source_rel "${src}")
@@ -525,21 +525,21 @@ cmd_restore() {
 						fi
 					done
 					if ((count > 1)); then
-						die "${EX_USAGE}" "sources de même nom '${base}' : restaurer une par une avec --source et --to."
+						die "${EX_USAGE}" "sources with the same name '${base}': restore them one by one with --source and --to."
 					fi
 					dest=${OPT_TO:-${CFG[RESTORE_DIR_SPECIFIC]}/${base}}
 				fi
 				restore_target "${dest}" "${OPT_IN_PLACE:-0}"
 				dest=${RESTORE_TARGET}
 				if ! repo_dir_exists "$(repo_rel "${snap}/${rel}")"; then
-					log_warn "partie absente du snapshot : ${rel}, ignorée"
+					log_warn "part missing from the snapshot: ${rel}, skipped"
 					continue
 				fi
-				restore_tree "${snap}/${rel}" "${dest}" "restauration spécifique de ${src}" || rc=$?
+				restore_tree "${snap}/${rel}" "${dest}" "specific restore of ${src}" || rc=$?
 			done
 			;;
 		*)
-			die "${EX_USAGE}" "partie inconnue : ${part}"
+			die "${EX_USAGE}" "unknown part: ${part}"
 			;;
 		esac
 		if ((rc != 0)); then
@@ -548,7 +548,7 @@ cmd_restore() {
 	done
 
 	if ((rc != 0)); then
-		die "${EX_RESTORE}" "restauration en échec (voir ${RESTORE_LOG_DEST:-${RESTORE_LOG}})."
+		die "${EX_RESTORE}" "restore failed (see ${RESTORE_LOG_DEST:-${RESTORE_LOG}})."
 	fi
 
 	# Les capacités ne traversent pas un dépôt NFS : on les repose nous-mêmes sur
@@ -569,20 +569,20 @@ cmd_restore() {
 	if [[ -f ${idx} ]]; then
 		local n
 		n=$(find "${snap}/meta/packages" -name '*.list' 2>/dev/null | wc -l)
-		log_info "paquets hors pacman : ${n:-0} relevé(s) — commandes de reconstitution dans ${idx}"
+		log_info "packages outside pacman: ${n:-0} recorded — rebuild commands in ${idx}"
 	fi
 
-	log_ok "restauration terminée (snapshot ${id})"
+	log_ok "restore finished (snapshot ${id})"
 	# Un système restauré dans un dossier ne démarre pas de lui-même : l'amorceur
 	# vit dans la partition EFI, et son entrée NVRAM appartient à la machine. Le
 	# dire ici évite la surprise au premier redémarrage — et le chroot est là pour
 	# ça, pas pour « réparer des fichiers ».
 	if ((${OPT_IN_PLACE:-0} == 0)) && [[ -n ${full_dest:-} ]]; then
-		local boot_hint="non restauré : GRUB/systemd-boot vit dans la partition EFI et son entrée NVRAM est propre à la machine"
+		local boot_hint="not restored: GRUB/systemd-boot lives in the EFI partition and its NVRAM entry is specific to the machine"
 		if [[ -x ${full_dest}/bin/sh ]]; then
-			boot_hint+=" — pour le réinstaller : backupsystem chroot --to ${full_dest}"
+			boot_hint+=" — to reinstall it: backupsystem chroot --to ${full_dest}"
 		fi
-		log_warn_row "amorceur" "${boot_hint}"
+		log_warn_row "bootloader" "${boot_hint}"
 	fi
 	# Le journal est livré au dépôt par le piège EXIT, juste après : le chemin
 	# annoncé est celui du dépôt, qui existe à la sortie du processus.

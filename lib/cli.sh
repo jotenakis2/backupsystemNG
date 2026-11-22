@@ -10,7 +10,7 @@ declare -a ARGS=()
 _need_value() {
 	local opt=$1 remaining=$2
 	if ((remaining < 2)); then
-		die "${EX_USAGE}" "l'option ${opt} attend un argument."
+		die "${EX_USAGE}" "option ${opt} needs an argument."
 	fi
 }
 
@@ -413,9 +413,9 @@ parse_args() {
 			# Cas fréquent et muet : une VALEUR qui commence par '-', comme des
 			# options rsync. Le message doit dire la sortie, pas seulement l'erreur.
 			if ((${#pos[@]} >= 3)) && [[ ${pos[0]} == config && ${pos[1]} == set ]]; then
-				die "${EX_USAGE}" "valeur de ${pos[2]} refusée : elle commence par '-'. Placez -- avant elle : ${BSNG_APP} config set -- ${pos[2]} \"…\""
+				die "${EX_USAGE}" "value for ${pos[2]} refused: it starts with '-'. Put -- before it: ${BSNG_APP} config set -- ${pos[2]} \"…\""
 			fi
-			die "${EX_USAGE}" "option inconnue : ${arg} (voir --help ; les options de l'ancienne CLI ont été retirées, migrer vers les commandes modernes)"
+			die "${EX_USAGE}" "unknown option: ${arg} (see --help; the old CLI options were removed, migrate to the current commands)"
 			;;
 		*)
 			pos+=("${arg}")
@@ -456,11 +456,11 @@ parse_args() {
 		OPT_ONLY_RAW=""
 	fi
 	if ((_only_given != 0)) && [[ -z ${OPT_ONLY_RAW} ]]; then
-		die "${EX_USAGE}" "--only attend au moins une partie (full, specific, meta, all)."
+		die "${EX_USAGE}" "--only needs at least one part (full, specific, meta, all)."
 	fi
 	case ${OPT_LAYOUT} in
 	auto | smart | flat) ;;
-	*) die "${EX_USAGE}" "--layout : auto, smart ou flat (reçu : ${OPT_LAYOUT})" ;;
+	*) die "${EX_USAGE}" "--layout: auto, smart or flat (got: ${OPT_LAYOUT})" ;;
 	esac
 
 	# --layout-map '/boot=/dev/sdb1,/home=/dev/sdc1' : l'opérateur désigne les
@@ -473,11 +473,11 @@ parse_args() {
 			_mp=${_pair%%=*}
 			_dev=${_pair#*=}
 			if [[ -z ${_mp} || -z ${_dev} || ${_mp} == "${_pair}" ]]; then
-				die "${EX_USAGE}" "--layout-map : format attendu « /point=/dev/périphérique » (reçu : ${_pair})"
+				die "${EX_USAGE}" "--layout-map: expected « /point=/dev/device » (got: ${_pair})"
 			fi
 			[[ ${_mp} == /* ]] || _mp="/${_mp}"
 			if [[ ! -e ${_dev} ]]; then
-				die "${EX_PREFLIGHT}" "--layout-map : ${_dev} n'existe pas"
+				die "${EX_PREFLIGHT}" "--layout-map: ${_dev} does not exist"
 			fi
 			_LAYOUT_MAP["${_mp}"]=${_dev}
 		done
@@ -511,7 +511,7 @@ normalize_parts() {
 		all) out+=(full specific meta) ;;
 		full | specific | meta) out+=("${item}") ;;
 		'') ;;
-		*) die "${EX_USAGE}" "partie inconnue : ${item} (attendu : full, specific, meta, all)" ;;
+		*) die "${EX_USAGE}" "unknown part: ${item} (expected: full, specific, meta, all)" ;;
 		esac
 	done
 	# dédoublonne en conservant l'ordre
@@ -520,132 +520,131 @@ normalize_parts() {
 		in_array "${item}" "${uniq[@]}" || uniq+=("${item}")
 	done
 	if ((${#uniq[@]} == 0)); then
-		die "${EX_USAGE}" "aucune partie sélectionnée (attendu : full, specific, meta, all)."
+		die "${EX_USAGE}" "no part selected (expected: full, specific, meta, all)."
 	fi
 	printf '%s\n' "${uniq[*]}"
 }
 
 usage_full() {
 	cat <<EOF
-${BSNG_APP} ${BSNG_VERSION} — sauvegardes système par snapshots rsync
+${BSNG_APP} ${BSNG_VERSION} — system backups with rsync snapshots
 
 USAGE
-  backupsystem <commande> [options]
+  backupsystem <command> [options]
 
-COMMANDES
-  init        initialise la configuration et la destination
-  backup      crée un snapshot (complet, spécifique, métadonnées)
-  restore     restaure un snapshot vers un dossier
-  list        liste les snapshots, parties ou fichiers
-  prune       applique la politique de rétention
-  archive     crée une archive tar.zst d'un snapshot
-  push        envoie une archive vers un remote rclone
-  delete      supprime sauvegardes, logs ou configuration
-  verify      contrôle l'intégrité d'un snapshot (empreintes SHA-256)
-  chroot      entre dans un système restauré (--to DIR) pour le réparer
-  schedule    génère et installe les timers systemd (système, root)
-  doctor      vérifie l'installation et la destination
-  config      affiche / vérifie / modifie la configuration (help <clé> : type et valeurs)
-  tui         interface interactive (Gum, glyphes Nerd Font)
-  version     affiche la version
-  help        affiche cette aide
+COMMANDS
+  init        initialise the configuration and the destination
+  backup      create a snapshot (full, specific, metadata)
+  restore     restore a snapshot into a directory
+  list        list snapshots, parts or files
+  prune       apply the retention policy
+  archive     create a tar.zst archive of a snapshot
+  push        send an archive to an rclone remote
+  delete      delete backups, logs or configuration
+  verify      check a snapshot's integrity (SHA-256 checksums)
+  chroot      enter a restored system (--to DIR) to repair it
+  schedule    generate and install the systemd timers (system-wide, root)
+  doctor      check the installation and the destination
+  config      show / check / change the configuration (help <key>: type and values)
+  tui         interactive interface (Gum, Nerd Font glyphs)
+  version     print the version
+  help        print this help
 
-OPTIONS GLOBALES
-  -c, --config FILE    fichier de configuration
-      --config-dir DIR répertoire de configuration (défaut /etc/backupsystemNG)
-  -n, --dry-run        n'exécute aucune modification
-  -y, --yes            répond oui aux confirmations
-  -q, --quiet          sortie minimale
-  -v, --verbose        sortie détaillée
-      --json           sortie JSON (list, doctor)
-      --no-color       désactive les couleurs
-      --ascii          icônes ASCII au lieu des glyphes Nerd Font (TUI)
-      --progress       progression rsync (terminal uniquement)
+GLOBAL OPTIONS
+  -c, --config FILE    configuration file
+      --config-dir DIR configuration directory (default /etc/backupsystemNG)
+  -n, --dry-run        change nothing
+  -y, --yes            answer yes to confirmations
+  -q, --quiet          minimal output
+  -v, --verbose        detailed output
+      --json           JSON output (list, doctor)
+      --no-color       disable colours
+      --ascii          ASCII icons instead of Nerd Font glyphs (TUI)
+      --progress       rsync progress (terminal only)
 
-SAUVEGARDE
-  --only PARTS         parties à traiter : full, specific, meta, all
-  --tag NAME           suffixe lisible ajouté à l'identifiant du snapshot
-  --checksums          force le calcul des empreintes SHA-256 pour ce run
-                       (équivaut à CHECKSUMS=full ; en ssh, calcul sur le serveur)
-  --break-lock         lève un verrou resté d'un run interrompu (voir plus bas)
+BACKUP
+  --only PARTS         parts to process: full, specific, meta, all
+  --tag NAME           readable suffix appended to the snapshot identifier
+  --checksums          force SHA-256 checksums for this run
+                       (same as CHECKSUMS=full; over ssh, computed on the server)
+  --break-lock         clear a lock left behind by an interrupted run (see below)
 
-VERROU
-  Un seul run à la fois par dépôt. En transport ssh le verrou est un répertoire
-  créé sur le serveur : il ne se relâche pas tout seul, contrairement à un flock.
-  Il est donc levé automatiquement dans un seul cas — détenteur de CETTE machine
-  et pid disparu — et refusé sinon, avec le nom de l'hôte, du pid et de l'heure.
-  --break-lock le lève sans rien supprimer d'autre : à n'utiliser que si l'on est
-  sûr qu'aucune sauvegarde ne tourne (run tué, machine relancée).
+LOCK
+  One run at a time per repository. With the ssh transport the lock is a
+  directory created on the server: it does not clear itself, unlike a flock. It
+  is therefore cleared automatically in exactly one case — the holder is on THIS
+  machine and its pid is gone — and refused otherwise, naming the host, the pid
+  and the time. --break-lock clears it without deleting anything else: use it
+  only when no backup can be running (run killed, machine rebooted).
 
-VÉRIFICATION
-  verify compare le snapshot à ses empreintes : c'est un contrôle d'INTÉGRITÉ.
-  Sans empreintes il refuse (code 4) et nomme les remèdes. --health est le
-  contrôle léger, il ne lit que la structure et la lisibilité.
+VERIFICATION
+  verify compares the snapshot to its checksums: this is an INTEGRITY check.
+  Without checksums it refuses (exit code 4) and names the remedies. --health is
+  the light check: it reads structure and readability only.
 
-  --snapshot REF       latest (défaut), identifiant exact ou préfixe unique
-  --health             structure + lisibilité seulement (aucune empreinte)
-  --sample N           en --health : nombre de fichiers lus ; avec empreintes :
-                       nombre d'empreintes contrôlées (0 = toutes)
+  --snapshot REF       latest (default), exact identifier or unique prefix
+  --health             structure + readability only (no checksums)
+  --sample N           with --health: number of files read; with checksums:
+                       number of checksums verified (0 = all)
 
 CHROOT
-  chroot --to DIR      ouvre un shell DANS le système restauré, avec /proc, /sys,
-                       /dev et /dev/pts montés pour la durée de la session.
-  --shell CHEMIN       interpréteur à lancer (défaut : /bin/bash, sinon /bin/sh)
-  --force              entrer même si des systèmes de fichiers sont déjà montés
-                       sous DIR (ils ne seront pas démontés à la sortie)
+  chroot --to DIR      open a shell INSIDE the restored system, with /proc, /sys,
+                       /dev and /dev/pts mounted for the session.
+  --shell PATH         interpreter to run (default /bin/bash, otherwise /bin/sh)
+  --force              enter even when filesystems are already mounted under DIR
+                       (they will not be unmounted on exit)
 
 INITIALISATION
-  --destination DIR    destination à créer et/ou configurer
-  --transport MODE     comment la destination est atteinte :
-                       mountpoint (défaut) exige un volume monté, local accepte
-                       un chemin sur ce système (montage ou pas), ssh écrit
-                       depuis le serveur sans rien monter
-  --reinit             réenregistre l'empreinte du système de fichiers
-                       (destination déplacée sur un autre disque)
+  --destination DIR    destination to create and/or configure
+  --transport MODE     how the destination is reached:
+                       mountpoint (default) requires a mounted volume, local
+                       accepts a path on this system (mounted or not), ssh writes
+                       from the server without mounting anything
+  --reinit             re-record the filesystem fingerprint
+                       (destination moved to another disk)
 
-RESTAURATION
-  --snapshot REF       latest (défaut), identifiant exact ou préfixe unique
-  --part PART          full, specific, meta ou all
-  --source DIR         source précise pour --part specific
-  --chroot             après une restauration réussie, entrer dans l'arbre
-                       restauré (shell dans le système, pour le réparer)
-  --layout-map=LISTE   impose les périphériques : "/boot=/dev/sdb1,/home=/dev/sdc1"
-                       (tranche l'ambiguïté et les UUID inconnus)
-  --layout=MODE        disposition des systèmes de fichiers :
-                         auto  (défaut) annonce, demande, monte si validé
-                         smart          exige la disposition d'origine
-                         flat           assume une restauration aplatie
-  --to DIR             dossier de restauration
-  --only PATH          restaure un seul fichier ou dossier (chemin relatif à la
-                       racine du snapshot ; recrée l'arborescence sous --to)
-  --mkdir              crée le dossier de restauration
-  --in-place           autorise --to /
-  --no-capabilities    ne repose pas les capacités de fichier (setcap) après
-                       la restauration
+RESTORE
+  --snapshot REF       latest (default), exact identifier or unique prefix
+  --part PART          full, specific, meta or all
+  --source DIR         exact source for --part specific
+  --chroot             after a successful restore, enter the restored tree
+                       (a shell inside the system, to repair it)
+  --layout-map=LIST   impose the devices: "/boot=/dev/sdb1,/home=/dev/sdc1"
+                       (settles ambiguity and unknown UUIDs)
+  --layout=MODE        filesystem layout:
+                         auto  (default) reports, asks, mounts if confirmed
+                         smart          requires the original layout
+                         flat           accepts a flattened restore
+  --to DIR             restore directory
+  --only PATH          restore a single file or directory (path relative to the
+                       snapshot root; recreates the tree under --to)
+  --mkdir              create the restore directory
+  --in-place           allow --to /
+  --no-capabilities    do not set file capabilities (setcap) after the restore
 
-RÉTENTION
+RETENTION
   --keep-last N --keep-daily N --keep-weekly N --keep-monthly N
 
-PLANIFICATION (systemd système, pas de cron)
-  --daily HH:MM         heure du snapshot quotidien (défaut 02:00)
-  --calendar EXPR       expression OnCalendar complète (remplace --daily)
-  --prune-calendar EXPR élagage (défaut "Sun *-*-* 04:00:00")
-  --random-delay SPAN   délai aléatoire du timer (défaut 15m)
-  --no-prune            n'installe pas le timer d'élagage
-  --no-enable           écrit les unités sans activer les timers
-  --no-systemctl        n'appelle pas systemctl (tests, packaging)
-  --unit-dir DIR        répertoire des unités (défaut /etc/systemd/system)
+SCHEDULING (systemd system units, no cron)
+  --daily HH:MM         time of the daily snapshot (default 02:00)
+  --calendar EXPR       full OnCalendar expression (replaces --daily)
+  --prune-calendar EXPR pruning (default "Sun *-*-* 04:00:00")
+  --random-delay SPAN   timer random delay (default 15m)
+  --no-prune            do not install the pruning timer
+  --no-enable           write the units without enabling the timers
+  --no-systemctl        do not call systemctl (tests, packaging)
+  --unit-dir DIR        unit directory (default /etc/systemd/system)
 
 ARCHIVE / CLOUD
-  --output DIR         dossier de sortie de l'archive
-  --archive FILE       archive à envoyer
-  --remote REMOTE      destination rclone (ex. PCloud:backups)
+  --output DIR         archive output directory
+  --archive FILE       archive to send
+  --remote REMOTE      rclone destination (e.g. PCloud:backups)
 
-Codes de sortie : 0 ok, 1 échec inattendu, 2 usage, 3 config, 4 préflight,
-5 sauvegarde, 6 restauration, 7 archive/cloud, 8 verrou occupé, 9 annulé,
-10 vérification en échec.
+Exit codes: 0 ok, 1 unexpected failure, 2 usage, 3 config, 4 preflight,
+5 backup, 6 restore, 7 archive/cloud, 8 lock held, 9 cancelled,
+10 verification failed.
 
-Centre de configuration : ${BSNG_CONFIG_DIR}
+Configuration centre: ${BSNG_CONFIG_DIR}
 EOF
 }
 

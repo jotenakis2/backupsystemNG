@@ -7,13 +7,13 @@
 _safe_rm_tree() {
 	local path=$1 root=$2
 	local rp rr
-	rp=$(realpath -m -- "${path}") || die "${EX_FAIL}" "chemin invalide : ${path}"
-	rr=$(realpath -m -- "${root}") || die "${EX_FAIL}" "racine invalide : ${root}"
+	rp=$(realpath -m -- "${path}") || die "${EX_FAIL}" "invalid path: ${path}"
+	rr=$(realpath -m -- "${root}") || die "${EX_FAIL}" "invalid root: ${root}"
 	if [[ -z ${rp} || ${rp} == "/" ]]; then
-		die "${EX_FAIL}" "refus de supprimer ${path}"
+		die "${EX_FAIL}" "refusing to delete ${path}"
 	fi
 	if [[ ${rp} != "${rr}/"* ]]; then
-		die "${EX_FAIL}" "refus de supprimer ${rp} : hors de ${rr}"
+		die "${EX_FAIL}" "refusing to delete ${rp}: outside ${rr}"
 	fi
 	if [[ -L ${rp} ]]; then
 		rm -f -- "${rp}"
@@ -21,7 +21,7 @@ _safe_rm_tree() {
 	fi
 	# Une suppression de snapshot peut durer : indicateur obligatoire.
 	local rc=0
-	ui_run_with_spinner "suppression de $(basename -- "${rp}")" dest_rm_tree "${rp}" || rc=$?
+	ui_run_with_spinner "deleting $(basename -- "${rp}")" dest_rm_tree "${rp}" || rc=$?
 	return "${rc}"
 }
 
@@ -38,7 +38,7 @@ _prune_orphan_logs() {
 		is_snap_id "${id}" || continue
 		[[ -d $(snap_dir "${id}") ]] && continue
 		if ((${OPT_DRY_RUN:-0} != 0)); then
-			ui_dry "suppression du journal orphelin ${base}"
+			ui_dry "deleting orphan log ${base}"
 			continue
 		fi
 		if rm -f -- "${f}"; then
@@ -46,7 +46,7 @@ _prune_orphan_logs() {
 		fi
 	done
 	if ((n > 0)); then
-		log_info "$(plural "${n}" "journal orphelin supprimé" "journaux orphelins supprimés") dans ${LOG_DIR}"
+		log_info "$(plural "${n}" "orphan log deleted" "orphan logs deleted") in ${LOG_DIR}"
 	fi
 	return 0
 }
@@ -79,7 +79,7 @@ _prune_repair_latest() {
 	done < <(snap_list)
 	if [[ -n ${newest} ]]; then
 		snap_set_latest "${newest}"
-		log_info "lien latest repointé vers ${newest}"
+		log_info "latest link repointed to ${newest}"
 	else
 		rm -f -- "${DEST_REPO}/latest"
 	fi
@@ -97,7 +97,7 @@ cmd_prune() {
 	local raw
 	for raw in "${last_raw}" "${daily_raw}" "${weekly_raw}" "${monthly_raw}"; do
 		if [[ ! ${raw} =~ ^[0-9]+$ ]]; then
-			die "${EX_USAGE}" "valeur de rétention invalide : '${raw}' (entier positif attendu)."
+			die "${EX_USAGE}" "invalid retention value: '${raw}' (positive integer expected)."
 		fi
 	done
 	local -i keep_last=${last_raw}
@@ -105,7 +105,7 @@ cmd_prune() {
 	local -i keep_weekly=${weekly_raw}
 	local -i keep_monthly=${monthly_raw}
 	if ((keep_last + keep_daily + keep_weekly + keep_monthly == 0)); then
-		die "${EX_USAGE}" "politique de rétention vide : au moins un --keep-* doit être supérieur à zéro."
+		die "${EX_USAGE}" "empty retention policy: at least one --keep-* must be greater than zero."
 	fi
 
 	local -a keep=() doomed=() all=()
@@ -114,11 +114,11 @@ cmd_prune() {
 	mapfile -t all < <(snap_list)
 
 	if ((${#all[@]} == 0)); then
-		ui_ok "rien à élaguer (aucun snapshot)"
+		ui_ok "nothing to prune (no snapshot)"
 		return "${EX_OK}"
 	fi
 	if ((${#keep[@]} == 0)); then
-		die "${EX_PREFLIGHT}" "élagage refusé : aucun snapshot sain ne serait conservé."
+		die "${EX_PREFLIGHT}" "prune refused: no healthy snapshot would be kept."
 	fi
 
 	local -i kept_warnings=0 kept_ok=0
@@ -133,7 +133,7 @@ cmd_prune() {
 		fi
 	done
 	if ((kept_ok + kept_warnings == 0)); then
-		die "${EX_PREFLIGHT}" "élagage refusé : aucun snapshot sain ne serait conservé."
+		die "${EX_PREFLIGHT}" "prune refused: no healthy snapshot would be kept."
 	fi
 
 	if ((${#doomed[@]} == 0)); then
@@ -145,38 +145,38 @@ cmd_prune() {
 		if ((${OPT_DRY_RUN:-0} == 0)); then
 			_prune_repair_latest
 		fi
-		ui_ok "rien à élaguer (politique ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
+		ui_ok "nothing to prune (policy ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
 		return "${EX_OK}"
 	fi
 
-	ui_info "politique : ${keep_last} derniers, ${keep_daily} jours, ${keep_weekly} semaines, ${keep_monthly} mois"
+	ui_info "policy: last ${keep_last}, daily ${keep_daily}, weekly ${keep_weekly}, monthly ${keep_monthly}"
 	if ((kept_ok == 0 && kept_warnings > 0)); then
-		log_warn "le plan de rétention ne conserve que des snapshots success_warnings."
+		log_warn "the retention plan only keeps success_warnings snapshots."
 	fi
 	local id
 	for id in "${doomed[@]}"; do
-		is_snap_id "${id}" || die "${EX_FAIL}" "identifiant de snapshot invalide : ${id}"
-		ui_say "  à supprimer : ${id}"
+		is_snap_id "${id}" || die "${EX_FAIL}" "invalid snapshot id: ${id}"
+		ui_say "  to delete: ${id}"
 	done
 
-	if ! ui_confirm "Supprimer $(plural "${#doomed[@]}" snapshot) de ${SNAP_ROOT} ?"; then
-		die "${EX_CANCELLED}" "élagage annulé."
+	if ! ui_confirm "Delete $(plural "${#doomed[@]}" snapshot) from ${SNAP_ROOT}?"; then
+		die "${EX_CANCELLED}" "prune cancelled."
 	fi
 
 	local -i freed=0 size=0
 	for id in "${doomed[@]}"; do
 		size=$(snap_size_bytes "${id}") || size=0
 		freed=$((freed + size))
-		log_info "suppression du snapshot ${id}"
+		log_info "deleting snapshot ${id}"
 		if ((${OPT_DRY_RUN:-0} != 0)); then
-			ui_dry "suppression ${id}"
+			ui_dry "delete ${id}"
 			continue
 		fi
 		# une suppression qui échoue ne doit pas tuer l'élagage en cours :
 		# le code d'erreur est rendu par la commande, pas par le piège ERR
 		local rrc=0
 		_safe_rm_tree "$(snap_dir "${id}")" "${SNAP_ROOT}" || rrc=$?
-		((rrc == 0)) || log_warn "suppression incomplète : ${id} (code ${rrc})"
+		((rrc == 0)) || log_warn "incomplete deletion: ${id} (code ${rrc})"
 	done
 
 	# hors simulation : une réparation est une écriture
@@ -186,10 +186,10 @@ cmd_prune() {
 
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		_prune_orphan_logs
-		log_ok "simulation : $(plural "${#doomed[@]}" snapshot) seraient supprimés ($(fmt_bytes "${freed}"))"
+		log_ok "dry run: $(plural "${#doomed[@]}" snapshot) would be deleted ($(fmt_bytes "${freed}"))"
 		return "${EX_OK}"
 	fi
 	_prune_orphan_logs
-	log_ok "élagage terminé : $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") récupérés"
+	log_ok "prune finished: $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") reclaimed"
 	return "${EX_OK}"
 }

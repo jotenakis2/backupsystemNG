@@ -37,7 +37,7 @@ run_capture bsng backup --only full
 set -e
 [[ ${RC} != 0 ]] || fail "le run aurait dû échouer (MIN_FREE 9999T) : ${OUTPUT}"
 assert_exists "${TS}/mta.trace"
-if ! grep -q 'ÉCHEC' "${TS}/mta.trace"; then
+if ! grep -q 'FAILED' "${TS}/mta.trace"; then
 	fail "l'alerte d'échec doit porter « ÉCHEC » dans le sujet : $(cat "${TS}/mta.trace")"
 fi
 grep -q 'alerte@example.invalid' "${TS}/mta.trace" ||
@@ -48,7 +48,7 @@ grep -q 'alerte@example.invalid' "${TS}/mta.trace" ||
 bsng config set MIN_FREE "1M" >/dev/null
 run_capture bsng backup --only full
 assert_eq "0" "${RC}" "backup réussi : ${OUTPUT}"
-if grep -q 'ÉCHEC' "${TS}/mta.trace" 2>/dev/null; then
+if grep -q 'FAILED' "${TS}/mta.trace" 2>/dev/null; then
 	fail "aucune alerte d'échec ne doit partir sur un run réussi"
 fi
 

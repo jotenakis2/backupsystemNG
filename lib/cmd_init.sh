@@ -38,20 +38,20 @@ cmd_init() {
 			-- "${conf_file}" 2>/dev/null | head -1) || preexisting_dest=""
 	fi
 
-	ui_step "initialisation de ${BSNG_APP}"
+	ui_step "initializing ${BSNG_APP}"
 
 	if [[ ! -d ${conf_dir} ]]; then
 		if ((dry == 0)); then
 			mkdir -p -- "${conf_dir}"
 			chmod 750 -- "${conf_dir}"
 		fi
-		log_info "répertoire de configuration à créer : ${conf_dir}"
+		log_info "configuration directory to create: ${conf_dir}"
 	fi
 
 	# --- fichiers de configuration -------------------------------------
 	local template_dir=${BSNG_SHARE_DIR:-}
 	if [[ -z ${template_dir} || ! -d ${template_dir} ]]; then
-		die "${EX_CONFIG}" "gabarits introuvables (share/backupsystemNG/templates)."
+		die "${EX_CONFIG}" "templates not found (share/backupsystemNG/templates)."
 	fi
 
 	# Migration : l'ancienne liste « exclude-home.txt » est reprise sous son
@@ -59,10 +59,10 @@ cmd_init() {
 	# de l'utilisateur, pas un fichier par défaut à écraser.
 	if [[ -f ${conf_dir}/exclude-home.txt && ! -f ${conf_dir}/exclude-specific.txt ]]; then
 		if ((dry != 0)); then
-			ui_dry "migration de exclude-home.txt vers exclude-specific.txt"
+			ui_dry "migrating exclude-home.txt to exclude-specific.txt"
 		else
 			cp -p -- "${conf_dir}/exclude-home.txt" "${conf_dir}/exclude-specific.txt" 2>/dev/null &&
-				log_info "liste d'exclusions renommée : exclude-specific.txt (contenu de exclude-home.txt conservé)"
+				log_info "exclusion list renamed: exclude-specific.txt (contents of exclude-home.txt kept)"
 		fi
 	fi
 
@@ -74,26 +74,26 @@ cmd_init() {
 			dst=${conf_file}
 		fi
 		if [[ ! -f ${src} ]]; then
-			die "${EX_CONFIG}" "gabarit absent : ${src}"
+			die "${EX_CONFIG}" "template missing: ${src}"
 		fi
 		if [[ -f ${dst} ]] && ((${OPT_FORCE:-0} == 0)); then
-			log_info "conserve l'existant : ${dst}"
+			log_info "keeping existing: ${dst}"
 			continue
 		fi
 		if ((dry != 0)); then
-			ui_dry "création de ${dst}"
+			ui_dry "creating ${dst}"
 			continue
 		fi
 		install -m 644 -- "${src}" "${dst}"
-		log_info "fichier créé : ${dst}"
+		log_info "file created: ${dst}"
 	done
 	if ((dry == 0)); then
 		chmod 600 -- "${conf_file}" 2>/dev/null || true
 	fi
 
 	if ((dry != 0)) && [[ ! -f ${conf_file} ]]; then
-		ui_dry "lecture de ${conf_file} (inexistant en simulation)"
-		log_ok "simulation terminée : aucun fichier écrit"
+		ui_dry "reading ${conf_file} (absent in dry run)"
+		log_ok "dry run finished: no file written"
 		return "${EX_OK}"
 	fi
 
@@ -111,8 +111,8 @@ cmd_init() {
 		EXCLUDE_SPECIFIC) wanted=${conf_dir}/exclude-specific.txt ;;
 		esac
 		if [[ ! -f ${current} && -f ${wanted} ]]; then
-			_init_do "configuration de ${exfile} vers ${wanted}" config_set "${exfile}" "${wanted}" "${conf_file}"
-			log_info "${exfile} pointe vers ${wanted}"
+			_init_do "setting ${exfile} to ${wanted}" config_set "${exfile}" "${wanted}" "${conf_file}"
+			log_info "${exfile} points to ${wanted}"
 		fi
 	done
 	if ((dry == 0)); then
@@ -129,14 +129,14 @@ cmd_init() {
 			fs_type=$(findmnt -n -o FSTYPE -T "${OPT_DESTINATION}" 2>/dev/null) || fs_type=''
 			case ${fs_type} in
 				proc | sysfs | devtmpfs | devpts | cgroup | cgroup2 | tracefs | debugfs | securityfs | pstore | bpf | autofs | configfs | fusectl)
-					die "${EX_CONFIG}" "destination refusée : ${OPT_DESTINATION} est sur un système de fichiers virtuel (${fs_type})"
+					die "${EX_CONFIG}" "destination refused: ${OPT_DESTINATION} is on a virtual filesystem (${fs_type})"
 					;;
 			esac
 		fi
 		if ((dry == 0)) && [[ -n ${preexisting_dest} ]] &&
 			[[ ${preexisting_dest%/} != "${OPT_DESTINATION%/}" ]]; then
-			ui_confirm "Remplacer la destination ${preexisting_dest} par ${OPT_DESTINATION} ?" ||
-				die "${EX_CANCELLED}" "destination inchangée : ${preexisting_dest}"
+			ui_confirm "Replace destination ${preexisting_dest} with ${OPT_DESTINATION}?" ||
+				die "${EX_CANCELLED}" "destination unchanged: ${preexisting_dest}"
 		fi
 		if ((dry == 0)); then
 			# Valider AVANT d'écrire : une destination refusée ne doit pas laisser
@@ -146,18 +146,18 @@ cmd_init() {
 			local staged=${conf_file}.stage.$$
 			local errs=''
 			if ! cp -- "${conf_file}" "${staged}" 2>/dev/null; then
-				die "${EX_CONFIG}" "impossible de préparer une copie de travail : ${conf_file}"
+				die "${EX_CONFIG}" "cannot prepare a working copy: ${conf_file}"
 			fi
 			if ! errs=$( (config_set DESTINATION "${OPT_DESTINATION}" "${staged}" \
 				&& config_load "${staged}" && config_validate) 2>&1 ); then
 				rm -f -- "${staged}"
 				[[ -n ${errs} ]] && printf '%s\n' "${errs}" >&2
-				die "${EX_CONFIG}" "destination refusée : ${OPT_DESTINATION} (configuration inchangée)"
+				die "${EX_CONFIG}" "destination refused: ${OPT_DESTINATION} (configuration unchanged)"
 			fi
 			cp -- "${staged}" "${conf_file}"
 			rm -f -- "${staged}"
 			config_load "${conf_file}"
-			log_info "destination configurée : ${OPT_DESTINATION}"
+			log_info "destination configured: ${OPT_DESTINATION}"
 		else
 			CFG[DESTINATION]="${OPT_DESTINATION}"
 		fi
@@ -171,17 +171,17 @@ cmd_init() {
 			local tstage=${conf_file}.stage.$$
 			local terrs=''
 			cp -- "${conf_file}" "${tstage}" 2>/dev/null ||
-				die "${EX_CONFIG}" "impossible de préparer une copie de travail : ${conf_file}"
+				die "${EX_CONFIG}" "cannot prepare a working copy: ${conf_file}"
 			if ! terrs=$( (config_set DEST_TRANSPORT "${OPT_TRANSPORT}" "${tstage}" \
 				&& config_load "${tstage}" && config_validate) 2>&1 ); then
 				rm -f -- "${tstage}"
 				[[ -n ${terrs} ]] && printf '%s\n' "${terrs}" >&2
-				die "${EX_CONFIG}" "transport refusé : ${OPT_TRANSPORT} (configuration inchangée)"
+				die "${EX_CONFIG}" "transport refused: ${OPT_TRANSPORT} (configuration unchanged)"
 			fi
 			cp -- "${tstage}" "${conf_file}"
 			rm -f -- "${tstage}"
 			config_load "${conf_file}"
-			log_info "transport configuré : ${CFG[DEST_TRANSPORT]}"
+			log_info "transport configured: ${CFG[DEST_TRANSPORT]}"
 		else
 			CFG[DEST_TRANSPORT]=${OPT_TRANSPORT}
 		fi
@@ -209,13 +209,13 @@ cmd_init() {
 	if [[ -z ${CFG[DESTINATION]:-} ]] || ! dest_is_remote; then
 		if [[ ! -d ${DEST_RAW} ]]; then
 			if [[ -n ${OPT_DESTINATION:-} || ${OPT_FORCE:-0} -ne 0 ]]; then
-				_init_do "création de ${DEST_RAW}" mkdir -p -- "${DEST_RAW}"
+				_init_do "creating ${DEST_RAW}" mkdir -p -- "${DEST_RAW}"
 			else
-				die "${EX_PREFLIGHT}" "destination absente : ${DEST_RAW}. Monter le volume, ou relancer avec --destination pour la créer."
+				die "${EX_PREFLIGHT}" "destination missing: ${DEST_RAW}. Mount the volume, or run again with --destination to create it."
 			fi
 		fi
 		if [[ -d ${DEST_RAW} && ! -w ${DEST_RAW} ]]; then
-			die "${EX_PREFLIGHT}" "destination non inscriptible : ${DEST_RAW}"
+			die "${EX_PREFLIGHT}" "destination not writable: ${DEST_RAW}"
 		fi
 	fi
 
@@ -224,7 +224,7 @@ cmd_init() {
 	# en ssh l'empreinte vient du serveur (dest_fs_read interroge findmnt à
 	# distance) : le chemin local n'a pas besoin d'exister.
 	if [[ -d ${DEST_RAW} ]] || dest_is_remote; then
-		dest_fs_read "${DEST_RAW}" || die "${EX_PREFLIGHT}" "impossible de déterminer le système de fichiers de ${DEST_RAW}."
+		dest_fs_read "${DEST_RAW}" || die "${EX_PREFLIGHT}" "cannot determine the filesystem of ${DEST_RAW}."
 		fs_mount=${DEST_FS_MOUNT}
 		fs_uuid=${DEST_FS_UUID}
 		fs_device=${DEST_FS_DEVICE}
@@ -237,7 +237,7 @@ cmd_init() {
 	local)
 		kind="local"
 		if [[ ${fs_mount} == "/" ]]; then
-			log_warn "destination sur le système de fichiers racine (${DEST_RAW} → /) : une panne du disque système emporte la sauvegarde avec lui"
+			log_warn "destination on the root filesystem (${DEST_RAW} → /): a system disk failure takes the backup with it"
 		fi
 		;;
 	mountpoint)
@@ -248,14 +248,14 @@ cmd_init() {
 	if dest_is_initialized && ((${OPT_REINIT:-0} == 0)); then
 		# l'identité existante doit correspondre, sinon --reinit est requis
 		dest_verify_identity
-		log_info "destination déjà initialisée : identité et système de fichiers conservés"
+		log_info "destination already initialized: identity and filesystem kept"
 	else
 		local force=0
 		if dest_is_initialized; then
 			force=1
 		fi
 		if ((dry != 0)); then
-			ui_dry "écriture de l'identité (${kind}, uuid ${fs_uuid:-aucun}, ${fs_device:-?} sur ${fs_mount:-?})"
+			ui_dry "writing the identity (${kind}, uuid ${fs_uuid:-none}, ${fs_device:-?} on ${fs_mount:-?})"
 		else
 			dest_write_identity "${DEST_META}" "${kind}" "${force}"
 		fi
@@ -267,7 +267,7 @@ cmd_init() {
 			local d
 			for d in "${DEST_META}" "${LOG_DIR}" "${SNAP_ROOT}"; do
 				repo_mkdir "${d}" 700 ||
-					die "${EX_BACKUP}" "dossier du dépôt impossible : $(dest_path "${d}")"
+					die "${EX_BACKUP}" "cannot create repository directory: $(dest_path "${d}")"
 			done
 		else
 			mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}"
@@ -278,17 +278,17 @@ cmd_init() {
 
 	# --- récapitulatif -------------------------------------------------
 	if ((dry != 0)); then
-		log_ok "simulation terminée : aucun fichier écrit"
+		log_ok "dry run finished: no file written"
 		return "${EX_OK}"
 	fi
-	ui_ok "initialisation terminée"
+	ui_ok "initialization complete"
 	ui_kv "configuration" "${conf_file}"
 	ui_kv "destination" "${DEST_RAW}"
-	ui_kv "hôte" "${HOST_SAFE}"
+	ui_kv "host" "${HOST_SAFE}"
 	ui_kv "snapshots" "${SNAP_ROOT}"
 	ui_say ""
-	ui_say "Prochaines étapes :"
-	ui_say "  1. ajuster ${conf_file} (sources, exclusions, rétention)"
+	ui_say "Next steps:"
+	ui_say "  1. adjust ${conf_file} (sources, exclusions, retention)"
 	ui_say "  2. backupsystem doctor"
 	ui_say "  3. backupsystem backup --dry-run"
 	ui_say "  4. backupsystem backup"

@@ -146,7 +146,7 @@ rc=$?
 set -e
 [[ ${rc} != 0 ]] || fail "ssh injoignable : le listing doit échouer, pas rendre une liste vide"
 case ${sortie} in
-*"injoignable"*) : ;;
+*"unreachable"*) : ;;
 *) fail "ssh injoignable : la cause doit être nommée (obtenu : ${sortie})" ;;
 esac
 

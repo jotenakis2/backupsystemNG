@@ -18,7 +18,7 @@ cmd_list() {
 	parts | parts-of) list_parts ;;
 	files) list_files ;;
 	*)
-		die "${EX_USAGE}" "objet inconnu pour list : ${what} (snapshots, parts, files)"
+		die "${EX_USAGE}" "unknown object for list: ${what} (snapshots, parts, files)"
 		;;
 	esac
 }
@@ -54,16 +54,16 @@ list_snapshots() {
 	fi
 
 	if ((${#ids[@]} == 0)); then
-		ui_info "aucun snapshot dans ${SNAP_ROOT}"
+		ui_info "no snapshot in ${SNAP_ROOT}"
 		return "${EX_OK}"
 	fi
 
 	local id
-	printf '%-28s %-22s %-12s %-20s %s\n' "SNAPSHOT" "STATUT" "TAILLE" "PARTIES" "MARQUEUR"
+	printf '%-28s %-22s %-12s %-20s %s\n' "SNAPSHOT" "STATUS" "SIZE" "PARTS" "MARKER"
 	for id in "${ids[@]}"; do
 		local size status parts mark="" display_status wcodes
 		size=$(snap_size_bytes "${id}") || size=0
-		status=$(snap_manifest_get "${id}" STATUS) || status="inconnu"
+		status=$(snap_manifest_get "${id}" STATUS) || status="unknown"
 		parts=$(snap_manifest_get "${id}" PARTS) || parts=""
 		display_status=${status}
 		if [[ ${status} == "success_warnings" ]]; then
@@ -103,7 +103,7 @@ list_parts() {
 	fi
 
 	ui_kv "snapshot" "${id}"
-	ui_kv "chemin" "$(dest_path "${snap}")"
+	ui_kv "path" "$(dest_path "${snap}")"
 	local part
 	while IFS= read -r part; do
 		local size
@@ -133,7 +133,7 @@ list_files() {
 
 	local root=${snap}/${part}
 	if [[ ! -d ${root} ]]; then
-		die "${EX_PREFLIGHT}" "partie absente du snapshot : ${part}"
+		die "${EX_PREFLIGHT}" "part missing from snapshot: ${part}"
 	fi
 
 	local -i limit=0

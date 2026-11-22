@@ -30,21 +30,21 @@ _delete_entries() {
 		# un échec est rendu à l'appelant, il ne tue pas la boucle (piège ERR)
 		local rrc=0
 		_safe_rm_tree "${entry}" "${dir}" || rrc=$?
-		((rrc == 0)) || log_warn_row "suppression incomplète" "${entry} (code ${rrc})"
+		((rrc == 0)) || log_warn_row "incomplete deletion" "${entry} (code ${rrc})"
 	done < <(find "${dir}" -mindepth 1 -maxdepth 1)
 }
 
 delete_backups() {
-	ui_info "suppression de tous les snapshots de $(dest_path "${DEST_REPO}")"
-	ui_confirm "Supprimer ${DEST_REPO} ?" || die "${EX_CANCELLED}" "suppression annulée."
+	ui_info "deleting all snapshots in $(dest_path "${DEST_REPO}")"
+	ui_confirm "Delete ${DEST_REPO}?" || die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		ui_dry "rm -rf ${DEST_REPO}"
 		return 0
 	fi
 	local rrc=0
 	_safe_rm_tree "${DEST_REPO}" "${DEST_RAW}" || rrc=$?
-	((rrc == 0)) || die "${EX_BACKUP}" "suppression impossible : ${DEST_REPO} (code ${rrc})"
-	log_ok "snapshots supprimés : ${DEST_REPO}"
+	((rrc == 0)) || die "${EX_BACKUP}" "deletion failed: ${DEST_REPO} (code ${rrc})"
+	log_ok "snapshots deleted: ${DEST_REPO}"
 }
 
 delete_part() {
@@ -52,11 +52,11 @@ delete_part() {
 	local -a ids=()
 	mapfile -t ids < <(snap_list)
 	if ((${#ids[@]} == 0)); then
-		ui_info "aucun snapshot"
+		ui_info "no snapshot"
 		return 0
 	fi
-	ui_info "suppression de la partie '${part}' dans $(plural "${#ids[@]}" snapshot)"
-	ui_confirm "Supprimer la partie '${part}' de tous les snapshots ?" || die "${EX_CANCELLED}" "suppression annulée."
+	ui_info "deleting part '${part}' from $(plural "${#ids[@]}" snapshot)"
+	ui_confirm "Delete part '${part}' from all snapshots?" || die "${EX_CANCELLED}" "deletion cancelled."
 	local id
 	for id in "${ids[@]}"; do
 		local target
@@ -67,11 +67,11 @@ delete_part() {
 			else
 				local rrc=0
 				_safe_rm_tree "${target}" "${SNAP_ROOT}" || rrc=$?
-				((rrc == 0)) || die "${EX_BACKUP}" "suppression impossible : ${target} (code ${rrc})"
+				((rrc == 0)) || die "${EX_BACKUP}" "deletion failed: ${target} (code ${rrc})"
 			fi
 		fi
 	done
-	log_ok "partie '${part}' supprimée"
+	log_ok "part '${part}' deleted"
 }
 
 delete_restore() {
@@ -80,51 +80,51 @@ delete_restore() {
 	for dir in "${dirs[@]}"; do
 		[[ -d ${dir} ]] || continue
 		if _delete_critical_path "${dir}"; then
-			die "${EX_PREFLIGHT}" "dossier de restauration refusé (chemin système) : '${dir}'. Corriger RESTORE_DIR_* dans la configuration."
+			die "${EX_PREFLIGHT}" "restore directory refused (system path): '${dir}'. Fix RESTORE_DIR_* in the configuration."
 		fi
 	done
-	ui_info "suppression du contenu des dossiers de restauration"
+	ui_info "deleting the contents of the restore directories"
 	for dir in "${dirs[@]}"; do
 		[[ -d ${dir} ]] && ui_say "  ${dir}"
 	done
-	ui_confirm "Vider ces dossiers ?" || die "${EX_CANCELLED}" "suppression annulée."
+	ui_confirm "Empty these directories?" || die "${EX_CANCELLED}" "deletion cancelled."
 	for dir in "${dirs[@]}"; do
 		[[ -d ${dir} ]] || continue
 		if ((${OPT_DRY_RUN:-0} != 0)); then
-			ui_dry "vider ${dir}"
+			ui_dry "empty ${dir}"
 			continue
 		fi
 		_delete_entries "${dir}"
 	done
-	log_ok "dossiers de restauration vidés"
+	log_ok "restore directories emptied"
 }
 
 delete_logs() {
 	repo_dir_exists "$(repo_rel "${LOG_DIR}")" || {
-		ui_info "aucun log"
+		ui_info "no log"
 		return 0
 	}
-	ui_info "suppression des logs dans ${LOG_DIR}"
-	ui_confirm "Supprimer tous les logs ?" || die "${EX_CANCELLED}" "suppression annulée."
+	ui_info "deleting logs in ${LOG_DIR}"
+	ui_confirm "Delete all logs?" || die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "vider ${LOG_DIR}"
+		ui_dry "empty ${LOG_DIR}"
 		return 0
 	fi
 	_delete_entries "${LOG_DIR}"
-	log_ok "logs supprimés"
+	log_ok "logs deleted"
 }
 
 delete_config() {
 	local dir
 	dir=$(dirname -- "$(config_file_path)")
 	[[ -d ${dir} ]] || {
-		ui_info "aucune configuration"
+		ui_info "no configuration"
 		return 0
 	}
 	# On ne vide pas un répertoire : on retire les fichiers de l'outil. --config
 	# est global et libre ; « delete config » sur /etc/foo.conf vidait /etc.
 	if _delete_critical_path "${dir}"; then
-		die "${EX_USAGE}" "répertoire système, suppression refusée : ${dir}"
+		die "${EX_USAGE}" "system directory, deletion refused: ${dir}"
 	fi
 	local -a known=()
 	local name
@@ -134,30 +134,30 @@ delete_config() {
 		in_array "${name}" "${known[@]}" || known+=("${name}")
 	done
 	if ((${#known[@]} == 0)); then
-		ui_info "aucun fichier de ${BSNG_APP} dans ${dir}"
+		ui_info "no ${BSNG_APP} file in ${dir}"
 		return 0
 	fi
-	ui_info "suppression de $(plural "${#known[@]}" "fichier" "fichiers") de configuration dans ${dir}"
-	ui_confirm "Supprimer la configuration de ${BSNG_APP} ?" || die "${EX_CANCELLED}" "suppression annulée."
+	ui_info "deleting $(plural "${#known[@]}" "file" "files") of configuration in ${dir}"
+	ui_confirm "Delete the ${BSNG_APP} configuration?" || die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "suppression de ${known[*]}"
+		ui_dry "delete ${known[*]}"
 		return 0
 	fi
 	for name in "${known[@]}"; do
 		rc=0
 		_safe_rm_tree "${dir}/${name}" "${dir}" || rc=$?
-		((rc == 0)) || die "${EX_BACKUP}" "suppression impossible : ${dir}/${name}"
+		((rc == 0)) || die "${EX_BACKUP}" "deletion failed: ${dir}/${name}"
 	done
 	# le répertoire n'est retiré que s'il est vide (il peut contenir autre chose)
 	rmdir -- "${dir}" 2>/dev/null || true
-	log_ok "configuration supprimée"
+	log_ok "configuration deleted"
 }
 
 cmd_delete() {
 	require_root
 	local what=${ARGS[0]:-}
 	if [[ -z ${what} ]]; then
-		die "${EX_USAGE}" "cible manquante : backups, specific, full, meta, restore, logs, config, all"
+		die "${EX_USAGE}" "missing target: backups, specific, full, meta, restore, logs, config, all"
 	fi
 
 	# 'config' ne charge pas la configuration : elle peut être justement
@@ -169,7 +169,7 @@ cmd_delete() {
 		;;
 	restore | logs) ctx_load ;;
 	config) ;;
-	*) die "${EX_USAGE}" "cible inconnue : ${what}" ;;
+	*) die "${EX_USAGE}" "unknown target: ${what}" ;;
 	esac
 
 	case ${what} in

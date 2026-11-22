@@ -60,7 +60,7 @@ assert_eq "1" "$(_capability_dirs | grep -cxF "${TS}/exotic")" "CAP_ROOTS dédou
 # validation : un chemin absent est refusé par la configuration
 CFG[CAP_ROOTS]="${TS}/nexiste-pas"
 verr=$(config_validate relaxed 2>&1 || true)
-assert_contains "répertoire absent" "${verr}" "CAP_ROOTS absent signalé"
+assert_contains "missing directory" "${verr}" "CAP_ROOTS absent signalé"
 CFG[CAP_ROOTS]="relatif"
 verr=$(config_validate relaxed 2>&1 || true)
-assert_contains "chemins absolus" "${verr}" "CAP_ROOTS relatif signalé"
+assert_contains "absolute paths" "${verr}" "CAP_ROOTS relatif signalé"

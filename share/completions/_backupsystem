@@ -16,16 +16,16 @@
 __bsng_verbs() {
 	local -a verbs=(
 		init        # initialiser une destination
-		backup      # créer un snapshot
+		backup      # create a snapshot
 		restore     # restaurer une partie
 		list        # lister les snapshots
-		verify      # vérifier l'intégrité
-		chroot      # entrer dans un système restauré
-		prune       # appliquer la rétention
+		verify      # check integrity
+		chroot      # enter a restored system
+		prune       # apply retention
 		archive     # exporter un snapshot en tar.zst
 		push        # envoyer une archive (rclone)
 		delete      # supprimer journaux/restaurations/snapshots
-		schedule    # unités systemd
+		schedule    # systemd units
 		doctor      # diagnostic
 		config      # configuration
 		tui         # interface interactive
@@ -63,7 +63,7 @@ __bsng_config_keys() {
 		RESTORE_DIR_ROOT RESTORE_DIR_SPECIFIC RSYNC_ARGS_FULL RSYNC_ARGS_SPECIFIC
 		SELINUX_RELABEL SOURCES UI_TAG_STYLE SSH_HOST SSH_OPTS SSH_PATH SSH_RSYNC_PATH UMASK
 	)
-	_describe -t keys 'clé' keys
+	_describe -t keys 'key' keys
 }
 
 __bsng_rclone_remotes() {
@@ -74,7 +74,7 @@ __bsng_rclone_remotes() {
 	if (( ${#remotes} )); then
 		_describe -t remotes 'remote' remotes
 	else
-		_message 'aucun remote rclone configuré'
+		_message 'no rclone remote configured'
 	fi
 }
 
@@ -90,46 +90,46 @@ _backupsystem() {
 	_arguments -s -S \
 		'(-h --help)'{-h,--help}'[afficher l’aide]' \
 		'(-V --version)'{-V,--version}'[afficher la version]' \
-		'(-n --dry-run)'{-n,--dry-run}'[n’exécute aucune modification]' \
-		'(-y --yes)'{-y,--yes}'[répondre oui aux confirmations]' \
+		'(-n --dry-run)'{-n,--dry-run}'[change nothing]' \
+		'(-y --yes)'{-y,--yes}'[answer yes to confirmations]' \
 		'(-q --quiet)'{-q,--quiet}'[sortie minimale]' \
-		'(-v --verbose)'{-v,--verbose}'[sortie détaillée]' \
-		'--json[sortie JSON (list, doctor)]' \
-		'--no-color[désactiver les couleurs]' \
-		'--ascii[icônes ASCII (TUI)]' \
-		'--progress[progression rsync (terminal)]' \
-		'(-c --config)'{-c,--config}'[fichier de configuration]:fichier:_files' \
-		'--config-dir[répertoire de configuration]:répertoire:_directories' \
-		'--destination[destination de la sauvegarde]:répertoire:_directories' \
-		'--only[parties à traiter]:parties:(full specific meta all)' \
-		'--part[partie à restaurer]:partie:(full specific meta all)' \
-		'--snapshot[référence du snapshot]:snapshot:__bsng_snapshots' \
-		'--tag[étiquette du snapshot]:étiquette: ' \
-		'--source[répertoire source d’une restauration partielle]:répertoire:_directories' \
-		'--to[destination de la restauration]:répertoire:_directories' \
-		'--output[répertoire de sortie de l’archive]:répertoire:_directories' \
-		'--archive[archive à envoyer]:fichier:_files' \
-		'--remote[remote rclone]:remote:__bsng_rclone_remotes' \
-		'--keep-last[nombre de snapshots à conserver]:nombre: ' \
-		'--keep-daily[nombre de jours à conserver]:nombre: ' \
-		'--keep-weekly[nombre de semaines à conserver]:nombre: ' \
-		'--keep-monthly[nombre de mois à conserver]:nombre: ' \
-		'--sample[nombre d’échantillons vérifiés]:nombre: ' \
+		'(-v --verbose)'{-v,--verbose}'[detailed output]' \
+		'--json[JSON output (list, doctor)]' \
+		'--no-color[disable colours]' \
+		'--ascii[ASCII icons (TUI)]' \
+		'--progress[rsync progress (terminal)]' \
+		'(-c --config)'{-c,--config}'[configuration file]:file:_files' \
+		'--config-dir[configuration directory]:directory:_directories' \
+		'--destination[backup destination]:directory:_directories' \
+		'--only[parts to process]:parts:(full specific meta all)' \
+		'--part[part to restore]:part:(full specific meta all)' \
+		'--snapshot[snapshot reference]:snapshot:__bsng_snapshots' \
+		'--tag[snapshot tag]:tag: ' \
+		'--source[source directory of a partial restore]:directory:_directories' \
+		'--to[restore directory]:directory:_directories' \
+		'--output[archive output directory]:directory:_directories' \
+		'--archive[archive to send]:file:_files' \
+		'--remote[rclone remote]:remote:__bsng_rclone_remotes' \
+		'--keep-last[snapshots to keep]:count: ' \
+		'--keep-daily[days to keep]:count: ' \
+		'--keep-weekly[weeks to keep]:count: ' \
+		'--keep-monthly[months to keep]:count: :nombre: ' \
+		'--sample[checksums verified]:count: :nombre: ' \
 		'--daily[heure du snapshot quotidien]:heure: ' \
-		'--calendar[calendrier systemd]:calendrier: ' \
-		'--prune-calendar[calendrier systemd de l’élagage]:calendrier: ' \
-		'--random-delay[délai aléatoire]:durée: ' \
-		'--unit-dir[répertoire des unités]:répertoire:_directories' \
-		'--force[forcer]' \
-		'--in-place[écrire dans la destination elle-même]' \
-		'--no-capabilities[ne pas rejouer les capacités de fichier]' \
-		'--mkdir[créer la destination de restauration]' \
-		'--strict[doctor : échouer sur un avertissement]' \
-		'--transport[mode d’accès à la destination]:mode:(mountpoint local ssh)' \
-		'--reinit[réenregistrer l’identité du volume]' \
-		'--break-lock[lever un verrou resté d’un run interrompu]' \
-		'--no-prune[ne pas élaguer après la sauvegarde]' \
-		'--no-enable[installer sans activer les unités]' \
+		'--calendar[systemd calendar]:calendar: ' \
+		'--prune-calendar[systemd pruning calendar]:calendar: ' \
+		'--random-delay[random delay]:duration: ' \
+		'--unit-dir[unit directory]:directory:_directories' \
+		'--force[force]' \
+		'--in-place[write into the destination itself]' \
+		'--no-capabilities[do not reapply file capabilities]' \
+		'--mkdir[create the restore directory]' \
+		'--strict[doctor: fail on a warning]' \
+		'--transport[how the destination is reached]:mode:(mountpoint local ssh):mode:(mountpoint local ssh)' \
+		'--reinit[re-record the volume identity]' \
+		'--break-lock[clear a lock left by an interrupted run]' \
+		'--no-prune[do not prune after the backup]' \
+		'--no-enable[install without enabling the units]' \
 		'--no-systemctl[ne pas appeler systemctl]' \
 		'--checksums[empreintes des fichiers]' \
 		'1:verbe:->verb' \
@@ -144,14 +144,14 @@ _backupsystem() {
 		[[ -n ${words[2]:-} ]] || return 1
 		case ${words[2]} in
 		init)
-			_arguments -s -S '--destination:répertoire:_directories'
+			_arguments -s -S '--destination:directory:_directories'
 			;;
 		restore)
 			_arguments -s -S \
 				'--snapshot:snapshot:__bsng_snapshots' \
 				'--part:partie:(full specific meta all)' \
-				'--source:répertoire:_directories' \
-				'--to:répertoire:_directories' \
+				'--source:directory:_directories' \
+				'--to:directory:_directories' \
 				'--layout:disposition:(auto smart flat)'
 			;;
 		list)
@@ -160,14 +160,14 @@ _backupsystem() {
 		verify)
 			_arguments -s -S \
 				'--snapshot:snapshot:__bsng_snapshots' \
-				'--health[structure + lisibilité seulement]' \
+				'--health[structure + readability only]' \
 				'--sample:nombre: '
 			;;
 		chroot)
 			_arguments -s -S \
-				'--to:répertoire:_directories' \
-				'--shell:interpréteur: ' \
-				'--force[entrer malgré des montages existants]'
+				'--to:directory:_directories' \
+				'--shell:interpreter: ' \
+				'--force[enter despite existing mounts]'
 			;;
 		prune)
 			_arguments -s -S \
@@ -177,7 +177,7 @@ _backupsystem() {
 		archive)
 			_arguments -s -S \
 				'--snapshot:snapshot:__bsng_snapshots' \
-				'--output:répertoire:_directories'
+				'--output:directory:_directories'
 			;;
 		push)
 			_arguments -s -S \

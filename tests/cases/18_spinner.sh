@@ -19,7 +19,7 @@ line_seen() {
 	local esc
 	esc=$(printf '\033')'[K'
 	while IFS= read -r seg; do
-		[[ ${seg} == *"sauvegarde spécifique de"* && ${seg} == *"${esc}"* ]] && return 0
+		[[ ${seg} == *"specific backup of"* && ${seg} == *"${esc}"* ]] && return 0
 	done < <(printf '%s' "${out}" | tr '\r' '\n')
 	return 1
 }
@@ -123,8 +123,8 @@ assert_eq "0" "${RC}" "backup pour la progression"
 id=$(latest_id)
 assert_exists "${SNAPS}/${id}/logs/progress.txt"
 progress=$(cat "${SNAPS}/${id}/logs/progress.txt")
-assert_contains "écrits" "${progress}" "volume écrit consigné"
-assert_contains "terminé" "${progress}" "ligne de fin de progression"
+assert_contains "written" "${progress}" "volume écrit consigné"
+assert_contains "finished" "${progress}" "ligne de fin de progression"
 # heure locale avec son décalage, pas un « Z » : on lit ces lignes à l'œil
 case ${progress} in
 *[+-][0-9][0-9]:[0-9][0-9]*) ;;

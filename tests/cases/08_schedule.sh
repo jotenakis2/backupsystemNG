@@ -59,7 +59,7 @@ assert_eq "2" "${RC}" "délai invalide => usage"
 if command -v systemd-analyze >/dev/null 2>&1; then
 	run_capture bsng schedule show --calendar "n'importe quoi"
 	assert_eq "2" "${RC}" "calendrier invalide => usage"
-	assert_contains "invalide" "${OUTPUT}" "message de calendrier"
+	assert_contains "invalid" "${OUTPUT}" "message de calendrier"
 fi
 
 # --- status et remove ----------------------------------------------------
@@ -73,6 +73,6 @@ assert_missing "${UNITS}/backupsystem-backup.timer"
 assert_missing "${UNITS}/backupsystem-prune.timer"
 
 run_capture bsng schedule status --unit-dir "${UNITS}" --no-systemctl
-assert_contains "aucune unité" "${OUTPUT}" "plus d'unité installée"
+assert_contains "no unit installed" "${OUTPUT}" "plus d'unité installée"
 
 printf 'schedule : ok\n'
