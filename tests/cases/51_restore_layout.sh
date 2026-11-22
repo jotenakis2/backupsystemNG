@@ -38,7 +38,15 @@ assert_contains "FLATTENED" "${OUTPUT}" "l'aplatissement est annoncé en clair"
 assert_contains "/boot/efi" "${OUTPUT}" "le point de montage concerné est nommé"
 
 # --- mode smart : les périphériques n'existent pas -> refus --------------
-run_capture bsng restore --snapshot "${id}" --to "${TS}/smart" --mkdir --part full --layout=smart
+# Hermétique : sans faux lsblk, la machine qui exécute le cas peut posséder une
+# partition ext4 assez grande, l'outil la reconnaîtrait par capacité et le
+# message parlerait d'elle au lieu de l'UUID — un résultat qui dépend de la
+# machine n'est pas un test (constaté en CI : nvme0n1p1 de la machine virtuelle).
+mkdir -p -- "${TS}/vide-bin"
+printf '#!/usr/bin/env bash\nexit 0\n' >"${TS}/vide-bin/lsblk"
+printf '#!/usr/bin/env bash\nexit 2\n' >"${TS}/vide-bin/blkid"
+chmod +x "${TS}/vide-bin/lsblk" "${TS}/vide-bin/blkid"
+PATH="${TS}/vide-bin:${PATH}" run_capture bsng restore --snapshot "${id}" --to "${TS}/smart" --mkdir --part full --layout=smart
 assert_eq "4" "${RC}" "disposition exigée mais périphériques absents => 4"
 assert_contains "UUID=2222-bbbb" "${OUTPUT}" "le périphérique manquant est nommé"
 assert_contains "--layout=flat" "${OUTPUT}" "le refus nomme la sortie de secours"
