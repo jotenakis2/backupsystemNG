@@ -640,6 +640,17 @@ remonter : elles sont écartées et la restauration ne les touche pas.
 | disque neuf, sans partitions | hors périmètre : c'est la restauration au disque (repartitionnement), pas encore implémentée |
 | restauration interrompue | fichiers déjà écrits conservés, message explicite, montages défaits |
 
+La suite automatique n'éprouve pas un montage **réel** : le harnais n'a pas le
+droit de formater un système de fichiers. Recette manuelle, sur une partition de
+test :
+
+1. créer une image de 64 Mio, l'attacher en boucle, la formater en ext4, la
+   détacher — c'est le seul geste que l'agent ne fait pas ;
+2. déclarer ce périphérique `/dev/loopN` sur `/boot` dans l'`fstab` du snapshot ;
+3. `restore … --layout=smart`, puis vérifier deux choses : `mount` ne montre plus
+   rien sous la cible (tout a été démonté), et le périphérique de test contient
+   bien les fichiers de `/boot`.
+
 ## Réparer un système restauré : chroot
 
 Une restauration rend les fichiers ; pour agir dessus (réinstaller un amorceur,
