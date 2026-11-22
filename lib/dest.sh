@@ -825,13 +825,23 @@ _dest_lock_local() {
 	holder=$(cat -- "${lockfile}" 2>/dev/null) || holder=''
 	_dest_lock_holder_fields "${holder}"
 
+	# Détenteur VIVANT sur cette machine : le casser ouvre la porte à deux
+	# writers sur le même dépôt (latest, --link-dest, manifestes). Il faut donc
+	# une confirmation qui ne s'obtient pas par accident : le drapeau deux fois.
+	local held_live=0
+	if [[ -n ${LIC_PID} ]] && kill -0 "${LIC_PID}" 2>/dev/null; then
+		held_live=1
+	fi
+
 	if ((${OPT_BREAK_LOCK:-0} == 0)) && _dest_lock_proven_stale; then
 		log_warn "stale lock (pid ${LIC_PID} gone): taking over the lock"
 		_DEST_LOCK_RECLAIMED=1
 	elif ((${OPT_BREAK_LOCK:-0} == 0)); then
 		_dest_lock_refuse "${lockfile}, ${holder:-unknown holder}"
+	elif ((held_live)) && ((${OPT_BREAK_LOCK:-0} < 2)); then
+		die "${EX_LOCKED}" "the lockholder (pid ${LIC_PID}) is STILL RUNNING on this machine: a second writer would corrupt the repository. Pass --break-lock twice to force it, and only if you know that process is not writing."
 	else
-		log_warn "lock force-released (--break-lock): ${holder:-unknown holder}"
+		log_warn "lock force-released (--break-lock${held_live:+ ×2 on a LIVE holder}): ${holder:-unknown holder}"
 	fi
 
 	exec 9>&-

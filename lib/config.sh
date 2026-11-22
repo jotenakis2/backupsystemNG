@@ -394,6 +394,11 @@ config_validate() {
 	value=${CFG[${key}]:-}
 	if ! is_abs "${value}"; then
 		errs+=("${key} must be an absolute path: ${value}")
+	elif [[ ${value} != "/" ]] && [[ ${BSNG_TESTING:-0} != 1 ]]; then
+		# Verrouillé à la racine : c'est le système en cours qu'on sauvegarde, et
+		# les relevés (fstab, lsblk, findmnt, btrfs) doivent décrire CELUI-LÀ.
+		# Un système à l'arrêt se sauvegarde en entrant dedans par chroot.
+		errs+=("FULL_SOURCE must be / (got ${value}): to back up a system that is not running, chroot into it and run the tool there")
 	fi
 
 	if ! parse_bytes "${CFG[CHECKSUM_SAMPLE]:-512M}" >/dev/null 2>&1; then

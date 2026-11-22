@@ -1155,7 +1155,9 @@ backup_meta() {
 	# pas où le dossier vit quand les deux vues diffèrent.
 	_run_ctx "system metadata backup" "$(dest_target "${meta}")"
 
-	# fichiers système utiles
+	# Fichiers système utiles. FULL_SOURCE est verrouillé sur « / » : pour
+	# sauvegarder un système à l'arrêt, on entre dedans par chroot et on lance
+	# l'outil là — les relevés ci-dessous décrivent alors le bon système.
 	if [[ -f /etc/os-release ]]; then
 		# /etc/os-release est un lien vers ../usr/lib/os-release : copié tel quel,
 		# il arrive cassé (le lien est relatif à meta/, où usr/ n'existe pas).
@@ -1165,6 +1167,10 @@ backup_meta() {
 	if [[ -f /etc/fstab ]]; then
 		cp -L -- /etc/fstab "${meta}/fstab.txt" 2>/dev/null || true
 	fi
+	if [[ -f /etc/crypttab ]]; then
+		cp -L -- /etc/crypttab "${meta}/crypttab.txt" 2>/dev/null || true
+	fi
+
 	if have_cmd lsblk; then
 		_meta_write "${meta}/disks.txt" lsblk -f || log_warn "lsblk unavailable, disk list skipped"
 		# La PILE de stockage, pas seulement les partitions : TYPE dit si le point

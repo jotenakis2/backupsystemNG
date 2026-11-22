@@ -127,7 +127,9 @@ parse_args() {
 			shift
 			;;
 		--break-lock)
-			OPT_BREAK_LOCK=1
+			# Compteur, pas drapeau : deux occurrences valent confirmation
+			# explicite quand le détenteur est encore vivant (voir lib/dest.sh).
+			OPT_BREAK_LOCK=$((OPT_BREAK_LOCK + 1))
 			shift
 			;;
 		--in-place)
