@@ -58,7 +58,9 @@ __bsng_config_keys() {
 	local -a keys=(
 		ARCHIVE_DIR ATTR_FAILURES_FATAL BACKUP_DATA BACKUP_SYSTEM CAP_ROOTS CHECKSUMS DATA_PATHS DATA_ROOT DESTINATION DEST_TRANSPORT
 		EMAIL EXCLUDE_BUILD_DIRS EXCLUDE_DU_TIMEOUT EXCLUDE_DATA EXCLUDE_SYSTEM EXCLUDE_SIZES
-		IONICE_ARGS KEEP_DAILY KEEP_LAST KEEP_MONTHLY KEEP_WEEKLY LOG_EXCLUSIONS LOG_GROUP
+		IONICE_ARGS KEEP_DATA_DAILY KEEP_DATA_LAST KEEP_DATA_MONTHLY KEEP_DATA_WEEKLY
+		KEEP_SYSTEM_DAILY KEEP_SYSTEM_LAST KEEP_SYSTEM_MONTHLY KEEP_SYSTEM_WEEKLY LOG_EXCLUSIONS LOG_GROUP
+		PRUNE_DATA_CALENDAR PRUNE_SYSTEM_CALENDAR SCHEDULE_DATA_CALENDAR SCHEDULE_SYSTEM_CALENDAR
 		MAIL_COMMAND MIN_FREE NICENESS RCLONE_REMOTE
 		RESTORE_DIR_DATA RESTORE_DIR_SYSTEM RSYNC_ARGS_DATA RSYNC_ARGS_SYSTEM
 		SELINUX_RELABEL UI_TAG_STYLE SSH_HOST SSH_OPTS SSH_PATH SSH_RSYNC_PATH UMASK WARN_UNCOVERED_HOME
@@ -110,10 +112,14 @@ _backupsystem() {
 		'--output[archive output directory]:directory:_directories' \
 		'--archive[archive to send]:file:_files' \
 		'--remote[rclone remote]:remote:__bsng_rclone_remotes' \
-		'--keep-last[snapshots to keep]:count: ' \
-		'--keep-daily[days to keep]:count: ' \
-		'--keep-weekly[weeks to keep]:count: ' \
-		'--keep-monthly[months to keep]:count: :nombre: ' \
+		'--keep-system-last[system snapshots to keep]:count: ' \
+		'--keep-system-daily[system days to keep]:count: ' \
+		'--keep-system-weekly[system weeks to keep]:count: ' \
+		'--keep-system-monthly[system months to keep]:count: ' \
+		'--keep-data-last[data snapshots to keep]:count: ' \
+		'--keep-data-daily[data days to keep]:count: ' \
+		'--keep-data-weekly[data weeks to keep]:count: ' \
+		'--keep-data-monthly[data months to keep]:count: ' \
 		'--sample[checksums verified]:count: :nombre: ' \
 		'--daily[heure du snapshot quotidien]:heure: ' \
 		'--calendar[systemd calendar]:calendar: ' \
@@ -171,8 +177,11 @@ _backupsystem() {
 			;;
 		prune)
 			_arguments -s -S \
-				'--keep-last:nombre: ' '--keep-daily:nombre: ' \
-				'--keep-weekly:nombre: ' '--keep-monthly:nombre: '
+				'--only[families to prune]:family:(system data)' \
+				'--keep-system-last:nombre: ' '--keep-system-daily:nombre: ' \
+				'--keep-system-weekly:nombre: ' '--keep-system-monthly:nombre: ' \
+				'--keep-data-last:nombre: ' '--keep-data-daily:nombre: ' \
+				'--keep-data-weekly:nombre: ' '--keep-data-monthly:nombre: '
 			;;
 		archive)
 			_arguments -s -S \

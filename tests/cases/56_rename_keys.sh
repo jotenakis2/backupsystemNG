@@ -28,6 +28,18 @@ declare -A expected=(
 	[BACKUP_DATA]="true"
 	[RESTORE_DIR_SYSTEM]="/mnt/restore-root"
 	[RESTORE_DIR_DATA]="/mnt/restore-home"
+	[KEEP_SYSTEM_LAST]="2"
+	[KEEP_SYSTEM_DAILY]="0"
+	[KEEP_SYSTEM_WEEKLY]="4"
+	[KEEP_SYSTEM_MONTHLY]="6"
+	[KEEP_DATA_LAST]="3"
+	[KEEP_DATA_DAILY]="7"
+	[KEEP_DATA_WEEKLY]="4"
+	[KEEP_DATA_MONTHLY]="6"
+	[SCHEDULE_SYSTEM_CALENDAR]="Sun *-*-* 03:00:00"
+	[SCHEDULE_DATA_CALENDAR]="*-*-* 02:00:00"
+	[PRUNE_SYSTEM_CALENDAR]="Mon *-*-* 04:00:00"
+	[PRUNE_DATA_CALENDAR]="*-*-* 04:30:00"
 )
 for key in "${!expected[@]}"; do
 	run_capture bsng config get "${key}"
@@ -73,6 +85,27 @@ check_removed() {
 check_removed FULL_SOURCE "always /"
 check_removed BACKUP_METADATA "always collected"
 
+# --- 3b. les quatre compteurs de rétention sont refusés, la PAIRE est nommée -
+# Une seule valeur ne dit pas quelle famille elle règle : la refuser vaut mieux
+# que l'appliquer aux deux. Le refus doit nommer les DEUX remplacements.
+check_retention_split() {
+	local old=$1 cls=$2
+	cp -- "${CONF}" "${TS}/conf.orig"
+	printf '%s="1"\n' "${old}" >>"${CONF}"
+	run_capture bsng config check
+	cp -- "${TS}/conf.orig" "${CONF}"
+	assert_eq "3" "${RC}" "${old} dans le fichier => refus (3) : ${OUTPUT}"
+	[[ $(printf '%s\n' "${OUTPUT}" | grep -c "${old} was removed") -eq 1 ]] ||
+		fail "le refus de ${old} doit tenir sur une ligne : ${OUTPUT}"
+	assert_contains "KEEP_SYSTEM_${cls}" "${OUTPUT}" "le refus nomme la clé system"
+	assert_contains "KEEP_DATA_${cls}" "${OUTPUT}" "le refus nomme la clé data"
+}
+
+check_retention_split KEEP_LAST LAST
+check_retention_split KEEP_DAILY DAILY
+check_retention_split KEEP_WEEKLY WEEKLY
+check_retention_split KEEP_MONTHLY MONTHLY
+
 # --- 4. `config set` d'un ancien nom : refus d'usage, avec le nouveau ----
 run_capture bsng config set SOURCES "/home"
 assert_eq "2" "${RC}" "config set SOURCES => usage : ${OUTPUT}"
@@ -80,6 +113,9 @@ assert_contains "SOURCES was renamed DATA_PATHS" "${OUTPUT}" "le refus nomme le 
 run_capture bsng config set FULL_SOURCE "/"
 assert_eq "2" "${RC}" "config set FULL_SOURCE => usage : ${OUTPUT}"
 assert_contains "was removed" "${OUTPUT}" "le refus dit que la clé est supprimée"
+run_capture bsng config set KEEP_LAST 2
+assert_eq "2" "${RC}" "config set KEEP_LAST => usage : ${OUTPUT}"
+assert_contains "KEEP_SYSTEM_LAST and KEEP_DATA_LAST" "${OUTPUT}" "le refus nomme la paire"
 
 # --- 5. la configuration du bac à sable reste valide ---------------------
 run_capture bsng config check

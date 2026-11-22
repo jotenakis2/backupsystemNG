@@ -260,7 +260,7 @@ scenario() { # scenario <nom> <transport> <destination>
         mark "${name}_CHROOT=ko(/bin/sh absent)"
     fi
 
-    expect 0 "${name}_PRUNE" "$BS" --config "$cfg" prune --keep-last 1 --yes
+    expect 0 "${name}_PRUNE" "$BS" --config "$cfg" prune --keep-system-last 1 --yes
     mark "${name}_AFTER_PRUNE=$(count_snapshots "$cfg")"
     expect 0 "${name}_LOGS" "$BS" --config "$cfg" delete logs --yes
     expect 0 "${name}_DOCTOR" "$BS" --config "$cfg" doctor

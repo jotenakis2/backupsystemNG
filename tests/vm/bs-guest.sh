@@ -156,7 +156,7 @@ kill "$LOCK_PID" 2>/dev/null
 wait "$LOCK_PID" 2>/dev/null
 
 # 12. rétention
-run prune "$BS" prune --keep-last 2 --yes
+run prune "$BS" prune --keep-system-last 2 --yes
 printf 'MARKER:SNAPSHOTS_AFTER_PRUNE=%s\n' "$(count_snapshots)" > /dev/console
 
 # 13. suppressions non destructives (logs, dossiers de restauration)

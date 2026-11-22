@@ -194,6 +194,24 @@ _prune_one_tree() {
 	return "${EX_OK}"
 }
 
+# Politique de rétention d'une famille : l'option de la ligne de commande si
+# elle a été donnée, sinon la clé de configuration de CETTE famille. Un
+# compteur n'est jamais partagé entre les deux arbres.
+# $1 = famille (system|data), $2 = classe (last|daily|weekly|monthly).
+_prune_policy_raw() {
+	local fam=$1 class=$2
+	local famu classu opt key raw
+	famu=${fam^^}
+	classu=${class^^}
+	opt="OPT_KEEP_${famu}_${classu}"
+	key="KEEP_${famu}_${classu}"
+	raw=${!opt:-}
+	if [[ -z ${raw} ]]; then
+		raw=${CFG[${key}]:-}
+	fi
+	printf '%s\n' "${raw}"
+}
+
 cmd_prune() {
 	ctx_load
 	dest_verify_identity
@@ -204,38 +222,56 @@ cmd_prune() {
 	dest_lock
 	trap 'dest_unlock' EXIT
 
-	local last_raw=${OPT_KEEP_LAST:-${CFG[KEEP_LAST]}}
-	local daily_raw=${OPT_KEEP_DAILY:-${CFG[KEEP_DAILY]}}
-	local weekly_raw=${OPT_KEEP_WEEKLY:-${CFG[KEEP_WEEKLY]}}
-	local monthly_raw=${OPT_KEEP_MONTHLY:-${CFG[KEEP_MONTHLY]}}
-	local raw
-	for raw in "${last_raw}" "${daily_raw}" "${weekly_raw}" "${monthly_raw}"; do
-		if [[ ! ${raw} =~ ^[0-9]+$ ]]; then
-			die "${EX_USAGE}" "invalid retention value: '${raw}' (positive integer expected)."
-		fi
-	done
-	local -i keep_last=${last_raw}
-	local -i keep_daily=${daily_raw}
-	local -i keep_weekly=${weekly_raw}
-	local -i keep_monthly=${monthly_raw}
-	if ((keep_last + keep_daily + keep_weekly + keep_monthly == 0)); then
-		die "${EX_USAGE}" "empty retention policy: at least one --keep-* must be greater than zero."
+	# --only limite l'élagage à une famille : un arbre élagué, l'autre intact.
+	# Sans --only les deux passes ont lieu, chacune avec SA politique.
+	local -a families=()
+	if [[ -n ${OPT_PARTS:-} ]]; then
+		read -r -a families <<<"${OPT_PARTS}"
+	else
+		families=("${SNAP_FAMILIES[@]}")
 	fi
 
-	# Deux passes, une par arbre. Un refus dans l'une arrête tout : continuer à
-	# supprimer ailleurs après un « aucun snapshot sain à garder » serait pire
-	# que s'arrêter.
-	local fam
+	# Toutes les politiques sont validées AVANT la première suppression : un
+	# compteur invalide dans la seconde famille ne doit pas laisser la première
+	# à moitié élaguée.
+	local -a p_last=() p_daily=() p_weekly=() p_monthly=()
+	local fam raw
+	local -i i=0
+	for fam in "${families[@]}"; do
+		local -a vals=()
+		local class
+		for class in last daily weekly monthly; do
+			raw=$(_prune_policy_raw "${fam}" "${class}")
+			if [[ ! ${raw} =~ ^[0-9]+$ ]]; then
+				die "${EX_USAGE}" "invalid retention value for the ${fam} family: '${raw}' (positive integer expected)."
+			fi
+			vals+=("${raw}")
+		done
+		if ((vals[0] + vals[1] + vals[2] + vals[3] == 0)); then
+			die "${EX_USAGE}" "empty retention policy for the ${fam} tree: at least one KEEP_${fam^^}_* (or --keep-${fam}-*) must be greater than zero."
+		fi
+		p_last+=("${vals[0]}")
+		p_daily+=("${vals[1]}")
+		p_weekly+=("${vals[2]}")
+		p_monthly+=("${vals[3]}")
+	done
+
+	# Une passe par arbre sélectionné. Un refus dans l'une arrête tout :
+	# continuer à supprimer ailleurs après un « aucun snapshot sain à garder »
+	# serait pire que s'arrêter.
 	local -i rc=0
-	for fam in "${SNAP_FAMILIES[@]}"; do
+	for ((i = 0; i < ${#families[@]}; i++)); do
 		# Pose explicite : cette passe travaille dans CET arbre (liste,
 		# manifestes, latest, suppression).
-		SNAP_FAMILY=${fam}
-		_prune_one_tree "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}" || rc=$?
+		SNAP_FAMILY=${families[i]}
+		_prune_one_tree "${p_last[i]}" "${p_daily[i]}" "${p_weekly[i]}" "${p_monthly[i]}" || rc=$?
 		((rc == 0)) || break
 	done
 
 	# Les journaux sont communs aux deux arbres : une seule passe, à la fin.
+	# Elle interroge les deux arbres pour ne jamais supprimer le journal d'un
+	# snapshot encore vivant dans l'autre — ce n'est pas la rétention, qui, elle,
+	# ne regarde que l'arbre de la passe en cours.
 	if ((rc == 0)); then
 		_prune_orphan_logs
 	fi

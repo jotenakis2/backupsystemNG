@@ -209,7 +209,7 @@ else
 fi
 run_capture bsng -c "${CONF}" config set CHECKSUMS false
 
-run_capture bsng -c "${CONF}" prune --keep-last 1 --yes
+run_capture bsng -c "${CONF}" prune --keep-system-last 1 --yes
 assert_eq "0" "${RC}" "rétention : ${OUTPUT}"
 run_capture bsng -c "${CONF}" delete logs --yes
 assert_eq "0" "${RC}" "suppression des journaux : ${OUTPUT}"

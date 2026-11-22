@@ -92,11 +92,21 @@ and
 Lists snapshots, parts or files.
 .TP
 .B prune
-Applies the retention policy (union of
-.BR KEEP_LAST ,
-.BR KEEP_DAILY ,
-.BR KEEP_WEEKLY ,
-.BR KEEP_MONTHLY ).
+Applies the retention policy of each tree
+.RB ( KEEP_SYSTEM_LAST ,
+.BR KEEP_SYSTEM_DAILY ,
+.BR KEEP_SYSTEM_WEEKLY ,
+.BR KEEP_SYSTEM_MONTHLY
+for the system tree;
+.BR KEEP_DATA_LAST ,
+.BR KEEP_DATA_DAILY ,
+.BR KEEP_DATA_WEEKLY ,
+.BR KEEP_DATA_MONTHLY
+for the data tree). One pass per tree, each with its own policy and its own
+.B latest
+link;
+.B \-\-only
+limits the run to one family.
 .TP
 .B archive
 Creates a

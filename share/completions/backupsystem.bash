@@ -23,8 +23,9 @@ _backupsystem() {
 			--remote | --tag | --snapshot | --source | --to | --only | \
 			--destination | --transport | --layout | --layout-map | --shell | \
 			--daily | --calendar | --prune-calendar | --random-delay | \
-			--keep-last | --keep-daily | --keep-weekly | --keep-monthly | \
-			--sample | --part) ((i++)) ;;
+			--keep-system-last | --keep-system-daily | --keep-system-weekly | \
+			--keep-system-monthly | --keep-data-last | --keep-data-daily | \
+			--keep-data-weekly | --keep-data-monthly | --sample | --part) ((i++)) ;;
 		-*) ;;
 		*) [[ -z ${cmd} ]] && cmd=${w} ;;
 		esac
@@ -95,7 +96,7 @@ _backupsystem() {
 		COMPREPLY=($(compgen -W "--snapshot --files --parts ${global[*]}" -- "${cur}"))
 		;;
 	prune)
-		COMPREPLY=($(compgen -W "--keep-last --keep-daily --keep-weekly --keep-monthly ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--keep-system-last --keep-system-daily --keep-system-weekly --keep-system-monthly --keep-data-last --keep-data-daily --keep-data-weekly --keep-data-monthly ${global[*]}" -- "${cur}"))
 		;;
 	archive)
 		COMPREPLY=($(compgen -W "--snapshot --output ${global[*]}" -- "${cur}"))

@@ -40,11 +40,11 @@ sleep 1
 run_capture "${BSNG_BIN}" --no-color --config "${CONF}" backup --only system
 assert_eq "0" "${RC}" "backup sain de référence"
 ids=$(latest_id)
-run_capture bsng prune --keep-last 1 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --dry-run --yes
+run_capture bsng prune --keep-system-last 1 --keep-system-daily 0 --keep-system-weekly 0 --keep-system-monthly 0 --dry-run --yes
 assert_eq "0" "${RC}" "prune dry-run"
 assert_contains "${idw}" "${OUTPUT}" "snapshot en avertissement éligible au plan"
 # le dernier (sain) est conservé, l'avertissement est dans les victimes selon politique -> ici keep-last 1 garde le dernier (ids), donc idw est supprimable : normal
-run_capture bsng prune --keep-last 2 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --yes
+run_capture bsng prune --keep-system-last 2 --keep-system-daily 0 --keep-system-weekly 0 --keep-system-monthly 0 --yes
 assert_eq "0" "${RC}" "prune conserve les snapshots sains"
 assert_exists "${SYSSNAPS}/${idw}" "snapshot success_warnings conservé"
 assert_exists "${SYSSNAPS}/${ids}" "snapshot success conservé"
@@ -58,7 +58,7 @@ mkdir -p -- "${SYSSNAPS}/2026-05-02T02-00-00Z/system"
 printf 'SCHEMA=1\nSNAPSHOT_ID=2026-05-02T02-00-00Z\nSTATUS=success\nPARTS=system\n' >"${SYSSNAPS}/2026-05-02T02-00-00Z/manifest.env"
 ln -sfn -- "2026-05-02T02-00-00Z" "${SYSSNAPS}/latest"
 
-run_capture bsng prune --keep-last 1 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --yes
+run_capture bsng prune --keep-system-last 1 --keep-system-daily 0 --keep-system-weekly 0 --keep-system-monthly 0 --yes
 assert_eq "0" "${RC}" "prune avec snapshot failed"
 assert_exists "${SYSSNAPS}/2026-05-02T02-00-00Z" "snapshot sain conservé"
 assert_missing "${SYSSNAPS}/2026-05-01T02-00-00Z" "snapshot failed non conservé"
@@ -70,7 +70,7 @@ mkdir -p -- "${SYSSNAPS}/2026-06-01T02-00-00Z/system"
 printf 'SCHEMA=1\nSNAPSHOT_ID=2026-06-01T02-00-00Z\nSTATUS=failed\nPARTS=system\n' >"${SYSSNAPS}/2026-06-01T02-00-00Z/manifest.env"
 ln -sfn -- "2026-06-01T02-00-00Z" "${SYSSNAPS}/latest"
 
-run_capture bsng prune --keep-last 1 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --yes
+run_capture bsng prune --keep-system-last 1 --keep-system-daily 0 --keep-system-weekly 0 --keep-system-monthly 0 --yes
 assert_eq "4" "${RC}" "prune refusé sans snapshot sain"
 assert_contains "no healthy snapshot" "${OUTPUT}" "message refus plan vide"
 assert_exists "${SYSSNAPS}/2026-06-01T02-00-00Z" "snapshot failed non supprimé"

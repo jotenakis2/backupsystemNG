@@ -54,10 +54,16 @@ parse_args() {
 	OPT_OUTPUT=""
 	OPT_ARCHIVE=""
 	OPT_REMOTE=""
-	OPT_KEEP_LAST=""
-	OPT_KEEP_DAILY=""
-	OPT_KEEP_WEEKLY=""
-	OPT_KEEP_MONTHLY=""
+	# Rétention par famille : quatre compteurs par arbre. Vides = la
+	# configuration décide ; renseignés, ils écrasent la clé de la famille.
+	OPT_KEEP_SYSTEM_LAST=""
+	OPT_KEEP_SYSTEM_DAILY=""
+	OPT_KEEP_SYSTEM_WEEKLY=""
+	OPT_KEEP_SYSTEM_MONTHLY=""
+	OPT_KEEP_DATA_LAST=""
+	OPT_KEEP_DATA_DAILY=""
+	OPT_KEEP_DATA_WEEKLY=""
+	OPT_KEEP_DATA_MONTHLY=""
 	OPT_DESTINATION=""
 	OPT_TRANSPORT=""
 	OPT_BREAK_LOCK=0
@@ -386,41 +392,93 @@ parse_args() {
 			OPT_REMOTE=$2
 			shift 2
 			;;
-		--keep-last=*)
-			OPT_KEEP_LAST=${arg#*=}
+		--keep-system-last=*)
+			OPT_KEEP_SYSTEM_LAST=${arg#*=}
 			shift
 			;;
-		--keep-last)
+		--keep-system-last)
 			_need_value "${arg}" "$#"
-			OPT_KEEP_LAST=$2
+			OPT_KEEP_SYSTEM_LAST=$2
 			shift 2
 			;;
-		--keep-daily=*)
-			OPT_KEEP_DAILY=${arg#*=}
+		--keep-system-daily=*)
+			OPT_KEEP_SYSTEM_DAILY=${arg#*=}
 			shift
 			;;
-		--keep-daily)
+		--keep-system-daily)
 			_need_value "${arg}" "$#"
-			OPT_KEEP_DAILY=$2
+			OPT_KEEP_SYSTEM_DAILY=$2
 			shift 2
 			;;
-		--keep-weekly=*)
-			OPT_KEEP_WEEKLY=${arg#*=}
+		--keep-system-weekly=*)
+			OPT_KEEP_SYSTEM_WEEKLY=${arg#*=}
 			shift
 			;;
-		--keep-weekly)
+		--keep-system-weekly)
 			_need_value "${arg}" "$#"
-			OPT_KEEP_WEEKLY=$2
+			OPT_KEEP_SYSTEM_WEEKLY=$2
 			shift 2
 			;;
-		--keep-monthly=*)
-			OPT_KEEP_MONTHLY=${arg#*=}
+		--keep-system-monthly=*)
+			OPT_KEEP_SYSTEM_MONTHLY=${arg#*=}
 			shift
 			;;
-		--keep-monthly)
+		--keep-system-monthly)
 			_need_value "${arg}" "$#"
-			OPT_KEEP_MONTHLY=$2
+			OPT_KEEP_SYSTEM_MONTHLY=$2
 			shift 2
+			;;
+		--keep-data-last=*)
+			OPT_KEEP_DATA_LAST=${arg#*=}
+			shift
+			;;
+		--keep-data-last)
+			_need_value "${arg}" "$#"
+			OPT_KEEP_DATA_LAST=$2
+			shift 2
+			;;
+		--keep-data-daily=*)
+			OPT_KEEP_DATA_DAILY=${arg#*=}
+			shift
+			;;
+		--keep-data-daily)
+			_need_value "${arg}" "$#"
+			OPT_KEEP_DATA_DAILY=$2
+			shift 2
+			;;
+		--keep-data-weekly=*)
+			OPT_KEEP_DATA_WEEKLY=${arg#*=}
+			shift
+			;;
+		--keep-data-weekly)
+			_need_value "${arg}" "$#"
+			OPT_KEEP_DATA_WEEKLY=$2
+			shift 2
+			;;
+		--keep-data-monthly=*)
+			OPT_KEEP_DATA_MONTHLY=${arg#*=}
+			shift
+			;;
+		--keep-data-monthly)
+			_need_value "${arg}" "$#"
+			OPT_KEEP_DATA_MONTHLY=$2
+			shift 2
+			;;
+		# Les quatre anciens compteurs sont REFUSÉS, jamais pris pour la
+		# politique des deux familles : une valeur unique ne dit pas laquelle
+		# des deux elle prétend régler, et l'appliquer aux deux reproduirait le
+		# défaut que la v3 corrige. Le refus nomme la paire.
+		--keep-last | --keep-last=*)
+			die "${EX_USAGE}" "--keep-last was split per family: use --keep-system-last and --keep-data-last."
+			;;
+		--keep-daily | --keep-daily=*)
+			die "${EX_USAGE}" "--keep-daily was split per family: use --keep-system-daily and --keep-data-daily."
+			;;
+		--keep-weekly | --keep-weekly=*)
+			die "${EX_USAGE}" "--keep-weekly was split per family: use --keep-system-weekly and --keep-data-weekly."
+			;;
+		--keep-monthly | --keep-monthly=*)
+			die "${EX_USAGE}" "--keep-monthly was split per family: use --keep-system-monthly and --keep-data-monthly."
 			;;
 		-*)
 			# Cas fréquent et muet : une VALEUR qui commence par '-', comme des
@@ -507,6 +565,14 @@ parse_args() {
 			# Jamais dans une substitution de commande : un `die` n'y tuerait
 			# que le sous-shell, et l'appelant continuerait avec une liste vide
 			# (exit 1 au lieu du code d'usage 2).
+			normalize_only "${OPT_ONLY_RAW}"
+		fi
+		;;
+	prune)
+		# `prune --only data` n'élague qu'un arbre. La validation est la même
+		# que pour backup : une famille inconnue est une erreur d'usage, pas un
+		# silence qui laisserait croire qu'un arbre a été élagué.
+		if [[ -n ${OPT_ONLY_RAW} ]]; then
 			normalize_only "${OPT_ONLY_RAW}"
 		fi
 		;;
@@ -668,14 +734,25 @@ RESTORE
   --no-capabilities    do not set file capabilities (setcap) after the restore
 
 RETENTION
-  --keep-last N --keep-daily N --keep-weekly N --keep-monthly N
+  Each tree has its own policy: KEEP_<FAMILY>_LAST / _DAILY / _WEEKLY /
+  _MONTHLY in the configuration, overridable for one run:
+  --keep-system-last N --keep-system-daily N --keep-system-weekly N
+  --keep-system-monthly N, and the same with --keep-data-*.
+  Defaults: system 2/0/4/6, data 3/7/4/6.
+  prune --only FAMILY prunes one tree; without --only both are pruned, each
+  with its own policy and its own 'latest' link.
 
 SCHEDULING (systemd system units, no cron)
-  --daily HH:MM         time of the daily snapshot (default 02:00)
-  --calendar EXPR       complete OnCalendar expression (replaces --daily)
-  --prune-calendar EXPR pruning (default "Sun *-*-* 04:00:00")
+  Two pairs of units: backup+prune for the system family, backup+prune for the
+  data family. Calendars come from SCHEDULE_SYSTEM_CALENDAR,
+  SCHEDULE_DATA_CALENDAR, PRUNE_SYSTEM_CALENDAR, PRUNE_DATA_CALENDAR.
+  A family disabled by BACKUP_SYSTEM=false / BACKUP_DATA=false gets no backup
+  unit (its prune unit is still installed: existing snapshots keep a policy).
+  --daily HH:MM         time of both daily snapshots (overrides both calendars)
+  --calendar EXPR       complete OnCalendar expression (overrides both calendars)
+  --prune-calendar EXPR pruning for both families (overrides both prune calendars)
   --random-delay SPAN   timer random delay (default 15m)
-  --no-prune            do not install the pruning timer
+  --no-prune            do not install the pruning units
   --no-enable           write the units without enabling the timers
   --no-systemctl        do not call systemctl (tests, packaging)
   --unit-dir DIR        unit directory (default /etc/systemd/system)

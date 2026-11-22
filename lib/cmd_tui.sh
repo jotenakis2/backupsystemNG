@@ -365,18 +365,23 @@ _tui_verify() {
 }
 
 _tui_prune() {
-	local last daily weekly monthly
-	last=$(_tui_input "Keep the last N: " "${CFG[KEEP_LAST]}") || return 0
-	daily=$(_tui_input "Keep one per day over N days: " "${CFG[KEEP_DAILY]}") || return 0
-	weekly=$(_tui_input "Keep one per week over N weeks: " "${CFG[KEEP_WEEKLY]}") || return 0
-	monthly=$(_tui_input "Keep one per month over N months: " "${CFG[KEEP_MONTHLY]}") || return 0
-
-	local -a policy=(
-		--keep-last "${last}"
-		--keep-daily "${daily}"
-		--keep-weekly "${weekly}"
-		--keep-monthly "${monthly}"
-	)
+	# Une politique par arbre : demander un seul jeu de compteurs reviendrait à
+	# appliquer au système la fréquence des données, ce que la v3 corrige.
+	local -a policy=()
+	local fam last daily weekly monthly famu
+	for fam in system data; do
+		famu=${fam^^}
+		last=$(_tui_input "Keep the last N ${fam} snapshots: " "${CFG[KEEP_${famu}_LAST]}") || return 0
+		daily=$(_tui_input "Keep one ${fam} snapshot per day over N days: " "${CFG[KEEP_${famu}_DAILY]}") || return 0
+		weekly=$(_tui_input "Keep one ${fam} snapshot per week over N weeks: " "${CFG[KEEP_${famu}_WEEKLY]}") || return 0
+		monthly=$(_tui_input "Keep one ${fam} snapshot per month over N months: " "${CFG[KEEP_${famu}_MONTHLY]}") || return 0
+		policy+=(
+			"--keep-${fam}-last" "${last}"
+			"--keep-${fam}-daily" "${daily}"
+			"--keep-${fam}-weekly" "${weekly}"
+			"--keep-${fam}-monthly" "${monthly}"
+		)
+	done
 
 	_tui_say "Deletion preview:"
 	_tui_paged prune "${policy[@]}" --dry-run --yes

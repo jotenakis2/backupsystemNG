@@ -25,8 +25,9 @@ sauvegarde par snapshots (hardlinks).
   avec la commande de reconstitution, exécuté sous ce compte depuis son home.
   L'environnement de connexion (PATH, `fpath` zsh et `ZDOTDIR`) est relevé par
   compte dans `meta/shell/<compte>.env`, sourceable dans zsh.
-- **Politique de rétention/élagage des snapshots** : `--keep-last`,
-  `--keep-daily`, `--keep-weekly`, `--keep-monthly`.
+- **Politique de rétention/élagage des snapshots** : `--keep-system-last`,
+  `--keep-system-daily`, `--keep-system-weekly`, `--keep-system-monthly` pour
+  l'arbre système ; les quatre mêmes en `--keep-data-*` pour l'arbre data.
 - **Restauration** d'un snapshot, d'une famille (`system` ou `data`),
   d'une source configurée (`--source`) ou d'un fichier/dossier précis (`--only`,
   chemin relatif à la racine du snapshot ; l'arborescence parente est recréée

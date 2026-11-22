@@ -8,10 +8,10 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 sandbox_init
 
 # --- commentaire en fin de ligne -----------------------------------------
-printf 'KEEP_LAST="2"   # deux snapshots\n' >>"${CONF}"
-run_capture bsng config get KEEP_LAST
+printf 'KEEP_SYSTEM_LAST="2"   # deux snapshots\n' >>"${CONF}"
+run_capture bsng config get KEEP_SYSTEM_LAST
 assert_eq "2" "${OUTPUT}" "commentaire de fin de ligne accepté"
-sed -i '/^KEEP_LAST="2"/d' "${CONF}"
+sed -i '/^KEEP_SYSTEM_LAST="2"/d' "${CONF}"
 
 # un '#' sans espace ne coupe pas la valeur
 printf 'EMAIL="a#b@example.com"\n' >>"${CONF}"
@@ -41,7 +41,7 @@ run_capture bsng restore --part system --only /etc/../etc/motd --to "${TS}/r"
 assert_eq "2" "${RC}" "composant .. refusé"
 
 # --- rétention non numérique ---------------------------------------------
-run_capture bsng prune --keep-last abc --yes
+run_capture bsng prune --keep-system-last abc --yes
 assert_eq "2" "${RC}" "keep-last non numérique => usage"
 
 # --- archive dans l'arborescence des snapshots ---------------------------

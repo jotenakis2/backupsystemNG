@@ -24,13 +24,13 @@ done
 ln -sfn -- "2026-03-23T02-00-00Z" "${SYSSNAPS}/latest"
 
 # --- simulation ----------------------------------------------------------
-run_capture bsng prune --keep-last 1 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --dry-run --yes
+run_capture bsng prune --keep-system-last 1 --keep-system-daily 0 --keep-system-weekly 0 --keep-system-monthly 0 --dry-run --yes
 assert_eq "0" "${RC}" "prune --dry-run"
 assert_contains "to delete" "${OUTPUT}" "liste des victimes"
 assert_exists "${SYSSNAPS}/2026-01-15T02-00-00Z"
 
 # --- élagage réel ---------------------------------------------------------
-run_capture bsng prune --keep-last 2 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --yes
+run_capture bsng prune --keep-system-last 2 --keep-system-daily 0 --keep-system-weekly 0 --keep-system-monthly 0 --yes
 assert_eq "0" "${RC}" "prune réel"
 assert_exists "${SYSSNAPS}/2026-03-23T02-00-00Z"
 assert_exists "${SYSSNAPS}/2026-03-16T02-00-00Z"
@@ -43,7 +43,7 @@ assert_eq "2026-03-23T02-00-00Z" "$(latest_id)" "latest conservé"
 # --- refus sans confirmation en mode non interactif ----------------------
 mkdir -p -- "${SYSSNAPS}/2026-04-01T02-00-00Z/system"
 ln -sfn -- "2026-04-01T02-00-00Z" "${SYSSNAPS}/latest"
-run_capture bsng prune --keep-last 1 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 </dev/null
+run_capture bsng prune --keep-system-last 1 --keep-system-daily 0 --keep-system-weekly 0 --keep-system-monthly 0 </dev/null
 assert_eq "9" "${RC}" "sans --yes en non interactif => annulé (9)"
 
 # --- journaux orphelins purgés, journaux conservés intacts ----------------
@@ -54,12 +54,12 @@ printf 'rsync conservé\n' >"${LOGS}/2026-03-23T02-00-00Z.rsync.log"
 printf 'snapshot disparu\n' >"${LOGS}/2026-01-01T00-00-00Z.log"
 printf 'snapshot disparu\n' >"${LOGS}/2026-01-01T00-00-00Z.rsync.log"
 
-run_capture bsng prune --keep-last 2 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --dry-run --yes
+run_capture bsng prune --keep-system-last 2 --keep-system-daily 0 --keep-system-weekly 0 --keep-system-monthly 0 --dry-run --yes
 assert_eq "0" "${RC}" "prune --dry-run avec journaux"
 assert_contains "orphan log" "${OUTPUT}" "journaux orphelins annoncés"
 assert_exists "${LOGS}/2026-01-01T00-00-00Z.log"
 
-run_capture bsng prune --keep-last 2 --keep-daily 0 --keep-weekly 0 --keep-monthly 0 --yes
+run_capture bsng prune --keep-system-last 2 --keep-system-daily 0 --keep-system-weekly 0 --keep-system-monthly 0 --yes
 assert_eq "0" "${RC}" "prune réel avec journaux"
 assert_missing "${LOGS}/2026-01-01T00-00-00Z.log"
 assert_missing "${LOGS}/2026-01-01T00-00-00Z.rsync.log"

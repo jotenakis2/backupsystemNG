@@ -131,7 +131,7 @@ mkdir -p -- "$(dirname -- "${verrou}")"
 detenteur=$!
 sleep 1
 
-run_capture bsng prune --keep-last 1 --yes
+run_capture bsng prune --keep-system-last 1 --yes
 assert_eq "8" "${RC}" "prune avec un verrou tenu par un run vivant => 8"
 assert_contains "already running" "${OUTPUT}" "le refus dit qu'un run tourne"
 kill "${detenteur}" 2>/dev/null || true

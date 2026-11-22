@@ -32,21 +32,29 @@ EXCLUDE_SIZES
 EXCLUDE_SYSTEM
 HOST_LABEL
 IONICE_ARGS
-KEEP_DAILY
-KEEP_LAST
-KEEP_MONTHLY
-KEEP_WEEKLY
+KEEP_DATA_DAILY
+KEEP_DATA_LAST
+KEEP_DATA_MONTHLY
+KEEP_DATA_WEEKLY
+KEEP_SYSTEM_DAILY
+KEEP_SYSTEM_LAST
+KEEP_SYSTEM_MONTHLY
+KEEP_SYSTEM_WEEKLY
 LOG_EXCLUSIONS
 LOG_GROUP
 MAIL_COMMAND
 MIN_FREE
 NICENESS
+PRUNE_DATA_CALENDAR
+PRUNE_SYSTEM_CALENDAR
 RCLONE_REMOTE
 REQUIRE_MOUNTPOINT
 RESTORE_DIR_DATA
 RESTORE_DIR_SYSTEM
 RSYNC_ARGS_DATA
 RSYNC_ARGS_SYSTEM
+SCHEDULE_DATA_CALENDAR
+SCHEDULE_SYSTEM_CALENDAR
 SELINUX_RELABEL
 SSH_HOST
 SSH_OPTS
@@ -83,6 +91,10 @@ config_removed_keys() {
 	cat <<'KEYS'
 FULL_SOURCE=the system part is always / (mount that system and chroot into it to back up another one)
 BACKUP_METADATA=metadata is mandatory and always collected with its family
+KEEP_LAST=retention is per family now: use KEEP_SYSTEM_LAST and KEEP_DATA_LAST
+KEEP_DAILY=retention is per family now: use KEEP_SYSTEM_DAILY and KEEP_DATA_DAILY
+KEEP_WEEKLY=retention is per family now: use KEEP_SYSTEM_WEEKLY and KEEP_DATA_WEEKLY
+KEEP_MONTHLY=retention is per family now: use KEEP_SYSTEM_MONTHLY and KEEP_DATA_MONTHLY
 KEYS
 }
 
@@ -155,7 +167,12 @@ config_key_type() {
 	CHECKSUM_SAMPLE) printf 'size: 512M | 5G | 0 (all)' ;;
 	IONICE_ARGS) printf '"" | -c2 -n7 | -c3' ;;
 	SSH_RSYNC_PATH) printf 'remote command, e.g. sudo /usr/bin/rsync' ;;
-	KEEP_LAST | KEEP_DAILY | KEEP_WEEKLY | KEEP_MONTHLY | EXCLUDE_DU_TIMEOUT) printf 'integer' ;;
+	KEEP_SYSTEM_LAST | KEEP_SYSTEM_DAILY | KEEP_SYSTEM_WEEKLY | KEEP_SYSTEM_MONTHLY | \
+		KEEP_DATA_LAST | KEEP_DATA_DAILY | KEEP_DATA_WEEKLY | KEEP_DATA_MONTHLY | \
+		EXCLUDE_DU_TIMEOUT) printf 'integer' ;;
+	SCHEDULE_SYSTEM_CALENDAR | SCHEDULE_DATA_CALENDAR | PRUNE_SYSTEM_CALENDAR | PRUNE_DATA_CALENDAR)
+		printf 'systemd calendar (e.g. "*-*-* 02:00:00")'
+		;;
 	DESTINATION | EXCLUDE_SYSTEM | EXCLUDE_DATA | SSH_PATH | ARCHIVE_DIR | RESTORE_DIR_SYSTEM | RESTORE_DIR_DATA | DATA_ROOT)
 		printf 'absolute path'
 		;;
@@ -247,10 +264,23 @@ config_defaults() {
 	CFG[IONICE_ARGS]="-c2 -n7"
 	CFG[RSYNC_ARGS_SYSTEM]="-HXS"
 	CFG[RSYNC_ARGS_DATA]="-H"
-	CFG[KEEP_LAST]="3"
-	CFG[KEEP_DAILY]="7"
-	CFG[KEEP_WEEKLY]="4"
-	CFG[KEEP_MONTHLY]="6"
+	# Rétention PAR FAMILLE : le système est gros et rare, les données petites et
+	# fréquentes. Une seule politique pour les deux forçait soit à garder trop de
+	# systèmes, soit à jeter des données. Huit clés, quatre par arbre.
+	CFG[KEEP_SYSTEM_LAST]="2"
+	CFG[KEEP_SYSTEM_DAILY]="0"
+	CFG[KEEP_SYSTEM_WEEKLY]="4"
+	CFG[KEEP_SYSTEM_MONTHLY]="6"
+	CFG[KEEP_DATA_LAST]="3"
+	CFG[KEEP_DATA_DAILY]="7"
+	CFG[KEEP_DATA_WEEKLY]="4"
+	CFG[KEEP_DATA_MONTHLY]="6"
+	# Calendriers systemd, un par unité. Distincts par famille : le système est
+	# hebdomadaire (gros, peu changeant), les données quotidiennes.
+	CFG[SCHEDULE_SYSTEM_CALENDAR]="Sun *-*-* 03:00:00"
+	CFG[SCHEDULE_DATA_CALENDAR]="*-*-* 02:00:00"
+	CFG[PRUNE_SYSTEM_CALENDAR]="Mon *-*-* 04:00:00"
+	CFG[PRUNE_DATA_CALENDAR]="*-*-* 04:30:00"
 	CFG[ARCHIVE_DIR]=""
 	CFG[RCLONE_REMOTE]=""
 	CFG[RESTORE_DIR_SYSTEM]="/mnt/restore-root"
@@ -727,10 +757,19 @@ config_validate() {
 		errs+=("${key} must be an integer between 0 and 19: ${value}")
 	fi
 
-	for key in KEEP_LAST KEEP_DAILY KEEP_WEEKLY KEEP_MONTHLY; do
+	for key in KEEP_SYSTEM_LAST KEEP_SYSTEM_DAILY KEEP_SYSTEM_WEEKLY KEEP_SYSTEM_MONTHLY \
+		KEEP_DATA_LAST KEEP_DATA_DAILY KEEP_DATA_WEEKLY KEEP_DATA_MONTHLY; do
 		value=${CFG[${key}]:-}
 		if [[ ! ${value} =~ ^[0-9]+$ ]]; then
 			errs+=("${key} must be a positive integer: ${value}")
+		fi
+	done
+	# Un calendrier vide n'installerait aucun timer : le refus appartient au
+	# chargement, pas à une unité systemd sans OnCalendar.
+	for key in SCHEDULE_SYSTEM_CALENDAR SCHEDULE_DATA_CALENDAR \
+		PRUNE_SYSTEM_CALENDAR PRUNE_DATA_CALENDAR; do
+		if [[ -z ${CFG[${key}]:-} ]]; then
+			errs+=("${key} is empty (systemd calendar expression expected, e.g. \"*-*-* 02:00:00\")")
 		fi
 	done
 

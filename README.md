@@ -20,8 +20,9 @@ real history, safeguards and tests, and with the notion of snapshot backups
   (one or more directories), each with its own metadata. The system snapshot
   carries crontabs, packages, systemd services, processes, disks and the run
   fingerprint; the data snapshot carries a counted summary.
-- **Snapshot retention/pruning policy**: `--keep-last`, `--keep-daily`,
-  `--keep-weekly`, `--keep-monthly`.
+- **Snapshot retention/pruning policy**: `--keep-system-last`,
+  `--keep-system-daily`, `--keep-system-weekly`, `--keep-system-monthly` for the
+  system tree; the same four with `--keep-data-*` for the data tree.
 - **Restore** of a snapshot, a family (`system` or `data`), a configured
   source (`--source`) or a specific file/directory (`--only`, path relative to
   the snapshot root; the parent hierarchy is recreated under the target).

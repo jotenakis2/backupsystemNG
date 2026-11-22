@@ -33,14 +33,14 @@ rm -rf -- "${SYSSNAPS}/2026-02-01T02-00-00Z"
 
 # --- une simulation ne répare rien : elle n'écrit pas -------------------
 avant=$(readlink -- "${SYSSNAPS}/latest")
-run_capture bsng prune --keep-last 2 --dry-run --yes
+run_capture bsng prune --keep-system-last 2 --dry-run --yes
 assert_eq "0" "${RC}" "prune --dry-run : ${OUTPUT}"
 assert_eq "${avant}" "$(readlink -- "${SYSSNAPS}/latest")" \
 	"une simulation ne touche pas au lien latest"
 
 # --- élagage : il reste 2026-03-01 et 2026-03-20 ------------------------
-run_capture bsng prune --keep-last 2 --keep-daily 0 --keep-weekly 0 \
-	--keep-monthly 0 --yes
+run_capture bsng prune --keep-system-last 2 --keep-system-daily 0 --keep-system-weekly 0 \
+	--keep-system-monthly 0 --yes
 assert_eq "0" "${RC}" "prune : ${OUTPUT}"
 
 target=$(readlink -f -- "${SYSSNAPS}/latest") || target=""
