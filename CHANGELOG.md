@@ -2,6 +2,15 @@
 
 ## 2.0.0 — non publiée
 
+### Le rapport nomme ce qui n'est pas couvert sous /home
+
+`doctor` annonçait « /home is excluded … nothing backs up /home » dès que
+`DATA_PATHS` ne couvrait pas `/home` **lui-même** — y compris quand l'unique
+compte l'était (`DATA_ROOT=/home/mbanjieu`, `DATA_PATHS="."`). Une alerte fausse
+sur une configuration correcte, et l'habitude de l'ignorer. Le rapport liste
+désormais les entrées réellement non couvertes, et se tait quand il n'y en a
+aucune.
+
 ### Le compteur dit ce qui circule vraiment
 
 En transport ssh, la progression affichait « links » — le repli prévu quand rien

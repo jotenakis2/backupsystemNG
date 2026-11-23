@@ -406,8 +406,19 @@ cmd_doctor() {
 		# cohérence : /home exclu du système mais couvert par aucune entrée de
 		# DATA_PATHS. L'exclusion de /home ne se lit plus dans la liste
 		# EXCLUDE_SYSTEM (le code la calcule) : on interroge la couverture.
-		if [[ $(system_source) == "/" ]] && is_true "${CFG[BACKUP_SYSTEM]}" && [[ -d /home ]] && ! data_covers /home; then
-			_doc_row WARN "/home coverage" "/home is excluded from the system part and no DATA_PATHS entry covers it: nothing backs up /home"
+		# Nommer ce qui n'est PAS couvert sous /home — compter « /home non couvert »
+		# annonçait « rien ne sauvegarde /home » alors que le compte du seul
+		# utilisateur l'était, et apprenait à ignorer la ligne.
+		if [[ $(system_source) == "/" ]] && is_true "${CFG[BACKUP_SYSTEM]}" && [[ -d /home ]]; then
+			local -a uncovered=() ent
+			while IFS= read -r ent; do
+				[[ -n ${ent} ]] || continue
+				data_covers "${ent}" && continue
+				uncovered+=("${ent##*/}")
+			done < <(find /home -mindepth 1 -maxdepth 1 ! -name 'lost+found' -print 2>/dev/null | sort)
+			if ((${#uncovered[@]} > 0)); then
+				_doc_row WARN "/home coverage" "/home stays out of the system part, and nothing covers: ${uncovered[*]}"
+			fi
 		fi
 
 		if dest_is_initialized; then
