@@ -166,6 +166,20 @@ expect_mode() { # $1 chemin, $2 mode attendu, $3 groupe attendu, $4 libellé
 	fi
 }
 
+# --- avant init : l'erreur nomme le SERVEUR, pas un chemin local -------------
+# Le chemin de la destination n'existe pas sur cette machine, et le conseil
+# « init --destination <chemin distant> » enverrait créer un répertoire local
+# qui n'a aucune raison d'exister. La commande qui lit l'identité doit donc
+# nommer l'hôte et la vue du serveur, et taire --destination.
+run_capture bsng -c "${CONF}" list
+assert_eq 4 "${RC}" "list avant init : ${OUTPUT}"
+assert_contains "not initialized on olivier@nas.test" "${OUTPUT}" "l'erreur nomme l'hôte"
+assert_contains "/data/backup/ordi/identity.json" "${OUTPUT}" "l'erreur nomme le fichier côté serveur (SSH_PATH)"
+case ${OUTPUT} in
+*"init --destination"*) fail "l'erreur conseille « init --destination » en transport ssh : ${OUTPUT}" ;;
+*) ok "l'erreur ne conseille pas un --destination local" ;;
+esac
+
 # `init` sur un chemin absent de CE système : c'est le cœur du cas.
 run_capture bsng -c "${CONF}" init --destination "${ABSENT}" --yes
 assert_eq "0" "${RC}" "init sur un chemin local absent : ${OUTPUT}"
@@ -214,7 +228,6 @@ expect_mode "${snapdir}/logs" 2750 "${LGROUP}" "journaux du snapshot traversable
 expect_mode "${snapdir}/manifest.env" 640 "${LGROUP}" "manifeste lisible par le groupe"
 journal=$(find "${SERVER}/.backupsystem/logs" -maxdepth 1 -name '*.log' -printf '%p\n' | head -1)
 if [[ -z ${journal} ]]; then
-	# « ls » est proscrit par le gate (SC2012) : le listing se lit avec find.
 	fail "aucun journal livré dans ${SERVER}/.backupsystem/logs : $(find "${SERVER}/.backupsystem/logs" -mindepth 1 -maxdepth 1 -printf '%f ' 2>&1)"
 else
 	expect_mode "${journal}" 640 "${LGROUP}" "journal du run lisible par le groupe"

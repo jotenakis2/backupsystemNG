@@ -577,6 +577,12 @@ dest_expect_mounted() {
 dest_verify_identity() {
 	dest_expect_mounted
 	if ! dest_is_initialized; then
+		# Le conseil doit être suivable : en transport ssh, le chemin n'existe
+		# pas ici, et « init --destination <chemin distant> » enverrait
+		# chercher un répertoire local qui n'a aucune raison d'exister.
+		if dest_is_remote; then
+			die "${EX_PREFLIGHT}" "destination not initialized on ${CFG[SSH_HOST]}: $(dest_path "${DEST_RAW}")/identity.json is missing. Run 'backupsystem init' (no --destination needed: SSH_PATH names the server side), or point SSH_PATH at the existing repository."
+		fi
 		die "${EX_PREFLIGHT}" "destination not initialized: ${DEST_RAW}. Run 'backupsystem init --destination ${DEST_RAW}'."
 	fi
 	local schema uuid host
