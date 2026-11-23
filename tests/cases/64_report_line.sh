@@ -30,6 +30,7 @@ case ${out} in
 *$'\r'*) fail "un retour chariot subsiste dans le message" ;;
 *$'\n'*) fail "un saut de ligne subsiste dans le message" ;;
 *$'\t'*) fail "une tabulation subsiste dans le message" ;;
+*) : ;;
 esac
 assert_eq "ssh: connect to host nas port 22: Connection timed out" "${out}" "message ramené sur une ligne"
 
