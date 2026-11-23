@@ -113,6 +113,10 @@ prepare_source() {
 
 # destination montée pour de vrai : boucle ext4, donc un point de montage au sens
 # de findmnt — ce qu'exige le transport mountpoint.
+prepare_fakeroot() {
+    prepare_fakeroot
+}
+
 prepare_mount() {
     mkdir -p /srv
     rm -f /srv/mount.img
@@ -124,11 +128,7 @@ prepare_mount() {
     # pas la capacité du disque du harnais. Copier deux fois le système entier
     # dans une image de boucle la remplissait (rsync 11), et l'échec ne disait
     # rien de l'outil. L'échappatoire est celle prévue pour les tests.
-    mkdir -p /srv/fakeroot/etc /srv/fakeroot/usr/bin /srv/fakeroot/var/log
-    printf 'faux systeme\n' >/srv/fakeroot/etc/motd
-    printf 'idonness\n' >/srv/fakeroot/etc/hostname
-    dd if=/dev/urandom of=/srv/fakeroot/usr/bin/gros bs=1M count=8 status=none
-    dd if=/dev/urandom of=/srv/fakeroot/var/log/journal bs=1M count=4 status=none
+    prepare_fakeroot
     mark "MOUNT_READY=$(findmnt -n -o TARGET -T /srv/mount 2>/dev/null)"
 }
 
@@ -180,7 +180,12 @@ scenario() { # scenario <nom> <transport> <destination>
     # Le transport montage travaille sur une image de boucle : on lui donne une
     # racine système factice. Les transports local et ssh sauvegardent la vraie,
     # qui est le cas réaliste.
-    if [[ $transport == mountpoint ]]; then
+    # Le transport montage et le transport local éprouvent le TRANSPORT ; seule
+    # la passe ssh sauvegarde le vrai système, pour la vraisemblance (volume,
+    # attributs, sockets). Copier trois fois un système Debian sous TCG coûtait
+    # plus que la limite de temps de la campagne — et une campagne tuée se
+    # terminait « rc=0 », donc verte en apparence.
+    if [[ $transport == mountpoint || $transport == local ]]; then
         export BSNG_TESTING=1 BSNG_SYSTEM_SOURCE=/srv/fakeroot
     else
         unset BSNG_TESTING BSNG_SYSTEM_SOURCE
