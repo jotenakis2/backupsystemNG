@@ -1,6 +1,71 @@
 # Journal des modifications
 
-## 2.0.0 — non publiée
+## 2.0.99 — non publiée
+
+### L'aide tient ses colonnes, et se colore sur un terminal
+
+`backupsystem help` était un bloc de texte rembourré à la main. « server-setup »,
+12 caractères dans un champ de 12, n'avait plus qu'UNE espace devant sa
+description : la colonne tombait un cran plus loin que les autres, et les blocs
+d'options dérivaient du même cran. Le rembourrage est maintenant calculé
+(`_help`), et un cas mesure la sortie — chaque bloc à une seule colonne de
+description, la ligne la plus longue comprise.
+
+L'aide se colore aussi désormais : titres en gras, noms de commandes et
+drapeaux en gras bleu, descriptions en discret. Rien de tout cela hors terminal :
+`--no-color`, `NO_COLOR`, `TERM=dumb` et un tuyau donnent le même texte qu'avant,
+sans une séquence — c'est le cas de test qui le vérifie, pty compris. Les codes
+sont posés AUTOUR du nom déjà rembourré, sinon ils compteraient en octets dans
+la largeur et décaleraient la colonne sur un terminal.
+
+### Une page de manuel française, et la page anglaise rangée
+
+`backupsystem.fr.1` dit la même chose que `backupsystem.1`, la page anglaise
+faisant référence pour les deux. `make install` la dépose dans
+`share/man/fr/man1/` — la forme que man-db résout (`--locale=fr`) ; le suffixe
+`backupsystem.fr.1` dans `man1/` est ignoré par `man`, vérifié.
+
+Au passage, trois défauts de la page anglaise : les options de `restore`
+(`--layout`, `--layout-map`) étaient listées comme des COMMANDES, entre `verify`
+et `chroot` ; la section TRANSPORT annonçait encore que `DESTINATION` est
+obligatoire en ssh, alors qu'elle peut être vide et que `SSH_PATH` nomme la vue
+du serveur ; et `server-setup` manquait à la liste des commandes.
+
+### `server-setup` répare aussi le groupe des journaux
+
+`LOG_GROUP` nomme un groupe qui doit exister sur les DEUX machines : sur le
+poste, la configuration le refuse (3) tant qu'il manque ; sur le serveur, c'est
+le rsync root qui le pose sur les fichiers du dépôt, et un nom inconnu y échoue
+en silence (« Unknown --groupmap name on receiver », code 0) — l'accès promis
+n'arrivait alors jamais, sans un mot. `server-setup` le crée désormais des deux
+côtés avant d'installer quoi que ce soit, et constate son existence à la fin. Au
+passage, deux défauts de la commande : `--apply`, la forme documentée, était
+refusée en usage (2) ; et `sudo <cmd1> && <cmd2>` ne donnait root qu'à la
+première commande, donc `prepare-nas.sh` (qui exige root) ne tournait pas —
+l'installation vit maintenant dans un seul `sudo sh -c`.
+
+En transport local et mountpoint, le groupe n'avait aucun créateur :
+`server-setup` ne vaut que pour ssh, et `init` s'arrêtait sur « unknown group »
+en renvoyant à un `groupadd` manuel qu'aucune sortie ne donnait. `init` le crée
+désormais — il tourne déjà en root — annonce la création en `--dry-run`, et
+donne la commande exacte (`sudo groupadd …`) si elle échoue.
+
+Le défaut livré devient `LOG_GROUP="logbkp"` (le gabarit comme le défaut du
+code) ; une valeur vide rend le comportement d'origine, `root:root 600`. Un
+groupe inconnu est toujours refusé (3), mais le message nomme maintenant le
+remède : « as root, 'backupsystem init' creates it; otherwise: sudo groupadd … ».
+
+### En transport ssh, les journaux reviennent au groupe
+
+`LOG_GROUP` ne faisait rien en transport ssh. Les dossiers du dépôt y étaient
+créés par `rsync --chmod=D700`, sans groupe ni bit setgid, donc `root:root 700` ;
+et `log_share` est un `chgrp` local, qui ne trouvait aucun chemin de ce côté-ci
+du transport. Un journal livré en `640 root:<groupe>` restait donc inatteignable :
+le fichier était lisible, le dossier ne l'était pas. Le rsync du serveur pose
+maintenant groupe et setgid sur les dossiers de méta, de journaux et de
+snapshots (2750), les fichiers déposés par `repo_put` (identité, manifestes)
+passent en 640, et les arbres par famille restent fermés (700) : le groupe des
+journaux n'a rien à faire dans les données.
 
 ### Le rapport nomme ce qui n'est pas couvert sous /home
 
@@ -73,8 +138,6 @@ et nommée par son numéro, ce qui ramène le diagnostic à un guillemet.
 Au passage, `config_split_line` expose son résultat en global au lieu de
 l'écrire : une valeur vide (`ARCHIVE_DIR=""`) disparaissait dans la substitution
 de commande et passait pour une ligne invalide.
-
-## 2.0.0 — non publiée
 
 ### Deux familles, deux snapshots, schéma 3
 
@@ -164,8 +227,6 @@ construction. Sur une cible sans système, `--to` reste littéral.
 Les snapshots d'une génération antérieure sont refusés à l'ouverture (restaurer,
 vérifier, archiver) mais restent listables et supprimables : un dépôt écrit par
 une version précédente doit pouvoir être nettoyé avec le nouvel outil.
-
-## 2.0.0 — non publiée
 
 ### Verrou : distant, et `--break-lock`
 
