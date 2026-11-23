@@ -2,6 +2,15 @@
 
 ## 2.0.0 — non publiée
 
+### Un message capturé ne réécrit plus la ligne qui l'affiche
+
+`doctor` affichait «  ERROR] ssh transport » au lieu de « [ERROR] ssh transport ».
+Ce n'était ni le terminal ni la police : le message d'erreur de ssh contient un
+RETOUR CHARIOT, et un CR renvoie le curseur en colonne 0 — la fin du message se
+réécrivait par-dessus le début de la ligne, étiquette comprise. Tout texte
+capturé passe désormais par `ui_one_line` : CR, saut de ligne, tabulation,
+caractères de contrôle et séquences ANSI retirés avant affichage.
+
 ### Une valeur au guillemet non fermé est refusée
 
 `SSH_OPTS="… -o StrictHostKeyChecking=yes""   # e.g. "-i …"` a un guillemet de

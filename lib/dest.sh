@@ -276,7 +276,7 @@ dest_check_transport() {
 		errf=$(mktemp)
 		if ! r=$(dest_rsh stat -c %i -- "${remote}" 2>"${errf}"); then
 			r=""
-			err=$(tr '\n' ' ' <"${errf}" | cut -c1-240)
+			err=$(ui_one_line "$(<"${errf}")" | cut -c1-240)
 		fi
 		rm -f -- "${errf}"
 		r=$(printf '%s\n' "${r}" | awk 'NF { v = $1 } END { print v }')

@@ -291,6 +291,35 @@ ui_kv() {
 	ui_row "" "      " "${key}" "${value}"
 }
 
+# Ramène un texte multi-lignes à UNE ligne propre à afficher.
+#
+# Une sortie de commande capturée arrive avec ses sauts de ligne, mais aussi ses
+# retours chariot : ssh et rsync en émettent. Un CR au milieu d'une ligne de
+# rapport renvoie le curseur en colonne 0 et la suite RÉÉCRIT le début — constaté
+# sur `doctor`, où « [ERROR] ssh transport » s'affichait «  ERROR] ssh transport ».
+# Ce n'était pas le terminal de l'utilisateur : c'était son rapport qui se
+# réécrivait par-dessus lui-même.
+ui_one_line() {
+	local text=$1
+	# Les séquences ANSI sont retirées ENTIÈRES, avant que l'octet ESC ne soit
+	# effacé : sinon il resterait « [31m », qui s'affiche et casse la colonne.
+	local esc=$'\033' colour
+	while [[ ${text} =~ ${esc}\[[0-9\;]*[[:alpha:]] ]]; do
+		colour=${BASH_REMATCH[0]}
+		text=${text//"${colour}"/}
+	done
+	text=${text//$'\r'/ }          # CR : le coupable, il ne doit jamais ressortir
+	text=${text//$'\n'/ }          # saut de ligne
+	text=${text//$'\t'/ }          # tabulation : casse la grille
+	text=$(printf '%s' "${text}" | tr -d '\000-\010\013-\037\177')
+	while [[ ${text} == ' '* ]]; do text=${text# }; done
+	while [[ ${text} == *' ' ]]; do text=${text% }; done
+	text=${text//  / }             # espaces doublés par les remplacements
+	while [[ ${text} == ' '* ]]; do text=${text# }; done
+	while [[ ${text} == *' ' ]]; do text=${text% }; done
+	printf '%s' "${text}"
+}
+
 # Texte complété à droite jusqu'à `width` caractères visuels (et non octets :
 # voir display_width).
 ui_pad() {

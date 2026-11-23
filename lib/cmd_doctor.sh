@@ -74,7 +74,7 @@ _doc_ssh_chain() {
 	local err out
 	err=$(mktemp)
 	if ! dest_rsh true 2>"${err}"; then
-		_doc_row FAIL "ssh transport" "connection refused: $(tr '\n' ' ' <"${err}" | cut -c1-120)"
+		_doc_row FAIL "ssh transport" "connection refused: $(ui_one_line "$(<"${err}")" | cut -c1-120)"
 		rm -f -- "${err}"
 		return 0
 	fi
@@ -99,7 +99,7 @@ _doc_ssh_chain() {
 			_doc_row OK "ssh transport · path" "${remote} (inode ${r})"
 		fi
 	else
-		_doc_row FAIL "remote path" "${remote} unreachable: $(tr '\n' ' ' <"${err}" | cut -c1-120)"
+		_doc_row FAIL "remote path" "${remote} unreachable: $(ui_one_line "$(<"${err}")" | cut -c1-120)"
 	fi
 	rm -f -- "${err}"
 
