@@ -1,88 +1,89 @@
-# Exclusions de la partie DATA (dossiers listés dans DATA_PATHS).
-# Une entrée par ligne, syntaxe des motifs rsync.
-# Sans "/" initial, un motif porte sur le NOM du dossier, à toute profondeur.
+# Exclusions for the DATA part (the directories listed in DATA_PATHS).
+# One entry per line, rsync pattern syntax.
+# Without a leading "/", a pattern applies to the NAME of the directory, at any
+# depth.
 
-# --- Toujours inclus, avant tout le reste ----------------------------------
-# L'ordre compte : une règle d'inclusion doit précéder les motifs d'exclusion.
-# Un motif de cache attrape tout nom qui FINIT par « cache » :
-#   bcache, dm-pcache        → modules du noyau : sans eux, pas de démarrage
-#   propcache, discovery_cache, elasticache → vrais paquets Python
-# Les caches restent écartés partout ailleurs : ils se reconstruisent.
+# --- Always included, before anything else ---------------------------------
+# Order matters: an include rule must come before the exclusion patterns.
+# A cache pattern catches every name that ENDS in "cache":
+#   bcache, dm-pcache        → kernel modules: without them, no boot
+#   propcache, discovery_cache, elasticache → real Python packages
+# Caches stay excluded everywhere else: they rebuild themselves.
 + /usr/lib/modules/***
 + /usr/lib/python3*/***
 + /usr/lib/python3/dist-packages/***
 + /**/site-packages/***
 + /**/venv/***
 + /**/.venv/***
-# --- Caches applicatifs : reconstructibles, jamais nécessaires -------------
-# Le joker final couvre d'un coup .cache, GPUCache, GpuCache, Code Cache,
+# --- Application caches: reconstructible, never needed ---------------------
+# The trailing wildcard covers .cache, GPUCache, GpuCache, Code Cache,
 # ShaderCache, GrShaderCache, DawnCache, shadercache, startupCache, GLCache,
-# _cacache, sccache, ccache, mesa_shader_cache, gpu_cache, Cache, caches…
+# _cacache, sccache, ccache, mesa_shader_cache, gpu_cache, Cache, caches… in
+# one go.
 *[Cc]ache/
 *[Cc]aches/
 *CACHE/
-# Variantes accolées qui ne finissent pas par "cache"
+# Glued variants that do not end in "cache"
 Cache_Data/
 CacheStorage/
 CachedData/
 [Cc]ache2/
-# Vignettes et caches d'affichage
+# Thumbnails and display caches
 .thumbnails/
 thumbnails/
 
-# --- Dépôts de dépendances : miroirs et sources extraites ------------------
-# Recréés par 'cargo fetch' / 'go mod download'. Cargo marque lui-même
-# ~/.cargo/registry d'un CACHEDIR.TAG. Les binaires installés (~/.cargo/bin)
-# restent sauvegardés : eux ne se re-téléchargent pas.
+# --- Dependency stores: mirrors and extracted sources ----------------------
+# Recreated by 'cargo fetch' / 'go mod download'. Cargo marks
+# ~/.cargo/registry itself with a CACHEDIR.TAG. Installed binaries
+# (~/.cargo/bin) stay backed up: those do not download themselves again.
 .cargo/registry/
 go/pkg/mod/
 
-# --- Artefacts de compilation ---------------------------------------------
-# Aucun motif "target/" ici : "target" est un mot courant, et l'exclure par son
-# nom sauterait un dossier nommé target contenant de vraies données. backup
-# exclut à la place les répertoires target/ qui portent un CACHEDIR.TAG — ceux
-# que cargo a créés lui-même (Rust, Maven). Un target/ sans marqueur est
-# sauvegardé normalement. Réglage : EXCLUDE_BUILD_DIRS="false" dans
-# backupsystemNG.conf rétablit une sauvegarde intégrale, seules les lignes
-# ci-dessous décidant alors.
+# --- Build artifacts -------------------------------------------------------
+# No "target/" pattern here: "target" is a common word, and excluding it by
+# name would skip a directory called target that holds real data. backup
+# excludes instead the target/ directories carrying a CACHEDIR.TAG — the ones
+# cargo created itself (Rust, Maven). A target/ without the marker is backed up
+# as usual. Setting: EXCLUDE_BUILD_DIRS="false" in backupsystemNG.conf restores
+# a full backup, the lines below then deciding alone.
 
-# --- Podman / Buildah (rootless) ------------------------------------------
-# Les couches d'images se re-téléchargent ('podman pull'). En revanche
-# storage/volumes/ contient des DONNÉES et db.sql en est l'index : ni l'un ni
-# l'autre n'est exclu. Après restauration, les images privées de leurs couches
-# se remplacent par 'podman rmi -a' puis un re-pull.
+# --- Podman / Buildah (rootless) -------------------------------------------
+# Image layers download themselves again ('podman pull'). On the other hand
+# storage/volumes/ holds DATA and db.sql is its index: neither is excluded.
+# After a restore, images stripped of their layers are replaced with
+# 'podman rmi -a' followed by a re-pull.
 .local/share/containers/storage/overlay/
 
-# --- Outils installés : à toi de trancher ----------------------------------
-# Ces arbres ne sont PAS des caches : ce sont des runtimes installés. Laisser
-# les lignes commentées conserve la possibilité de restaurer une machine
-# hors-ligne. Décommenter allège la sauvegarde d'autant, au prix d'un
-# 'rustup toolchain install' / 'mise install' après restauration (les fichiers
-# de version — Cargo.toml, .tool-versions, ~/.config/mise — restent, eux,
-# sauvegardés). Mesuré : ~2,8 Go de toolchains rustup, ~3,9 Go de runtimes mise.
+# --- Installed tools: your call --------------------------------------------
+# These trees are NOT caches: they are installed runtimes. Leaving the lines
+# commented keeps an offline restore possible. Uncommenting lightens the backup
+# by as much, at the price of a 'rustup toolchain install' / 'mise install'
+# after the restore (the version files — Cargo.toml, .tool-versions,
+# ~/.config/mise — stay backed up). Measured: ~2.8 GB of rustup toolchains,
+# ~3.9 GB of mise runtimes.
 #.rustup/toolchains/
 #.local/share/mise/installs/
 
-# --- Dépôts git : volontairement SAUVEGARDÉS -------------------------------
-# Un .git porte l'historique : branches locales, stash, commits non poussés.
-# Rien ne le reconstruit — contrairement à un cache. Ses objets sont immuables,
-# donc les snapshots suivants les dédupliquent par hardlink (--link-dest) et le
-# coût marginal devient quasi nul. Pour alléger une machine chargée, exclure
-# des chemins précis (plugins clonés, clones de tiers) plutôt que ".git".
+# --- git repositories: deliberately BACKED UP ------------------------------
+# A .git holds the history: local branches, stash, unpushed commits. Nothing
+# rebuilds it — unlike a cache. Its objects are immutable, so the following
+# snapshots deduplicate them through hard links (--link-dest) and the marginal
+# cost becomes almost nil. To lighten a busy machine, exclude precise paths
+# (cloned plugins, third-party clones) rather than ".git".
 
-# --- Corbeilles ------------------------------------------------------------
+# --- Trash -----------------------------------------------------------------
 .local/share/Trash/
 .Trash-*/
 
-# --- Arborescences virtuelles et dépendances -------------------------------
+# --- Virtual trees and dependencies ----------------------------------------
 .gvfs/
 node_modules/
 .steam/steam/steamapps/
 
-# --- Divers ----------------------------------------------------------------
+# --- Various ---------------------------------------------------------------
 lost+found/
 *.tmp
 *.iso
-# *.img n'est pas écarté : l'initramfs de /boot peut porter cette
-# extension. Écartez-le explicitement si vous stockez des images.
+# *.img is not excluded: the initramfs in /boot may carry that extension.
+# Exclude it explicitly if you keep disk images.
 *.qcow2

@@ -2,6 +2,42 @@
 
 ## 2.0.99 — non publiée
 
+### Les listes d'exclusion livrées parlent anglais comme le reste
+
+`exclude-system.txt` et `exclude-data.txt` sont des documents livrés, lus par
+l'utilisateur au même titre que `backupsystemNG.conf` : leurs commentaires
+étaient restés en français alors que tout le reste de l'interface est en
+anglais. Traduits, motifs inchangés (45 et 27 entrées, vérifiées une à une
+contre la version précédente).
+
+### L'étiquette des simulations dit ce qu'elle est
+
+Les lignes de `--dry-run` sortaient en `[DRY]`. Elles s'affichent désormais en
+`[DEBUG]`, la même largeur d'étiquette que `[INFO]` et `[ERROR]` (7 colonnes,
+donc aucune colonne ne bouge), et le journal de run suit dans le même format.
+
+`--verbose` perd son `[DBG]` au passage : deux étiquettes pour la même idée se
+lisaient comme un reste. La trace porte donc `[DEBUG]` elle aussi, et les deux
+prennent la couleur d'`[INFO]` — c'est un plan ou une trace, pas un
+avertissement, et le jaune d'origine le faisait passer pour une alerte.
+
+### Une seule forme d'étiquette par sortie, et plus de message bash brut
+
+`init` lisait la configuration APRÈS avoir déposé ses fichiers : les lignes
+« keeping existing » et « file created » sortaient donc avec l'étiquette par
+défaut, et tout le reste avec celle de la configuration. Avec
+`UI_TAG_STYLE="bracket"`, une même sortie affichait `INFO    keeping existing`
+puis `[INFO]  identity created`. La configuration est désormais lue avant le
+premier message (lecture tolérante : `init` doit pouvoir tourner sur une
+configuration absente ou cassée, la validation stricte venant après).
+
+En transport ssh, un `--dry-run` laissait aussi fuir un message de bash —
+« core.sh: ligne N : … Aucun fichier ou dossier de ce nom » — parce que la sonde
+d'écriture du journal testait `>>fichier` avant `2>/dev/null` : bash signale
+l'échec de la redirection avant d'avoir appliqué la redirection d'erreur. Ordre
+corrigé, et l'avertissement « unwritable log » ne s'affiche plus qu'une fois par
+chemin (il apparaissait une fois par partie).
+
 ### L'aide tient ses colonnes, et se colore sur un terminal
 
 `backupsystem help` était un bloc de texte rembourré à la main. « server-setup »,
