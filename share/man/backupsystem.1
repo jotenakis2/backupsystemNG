@@ -1,6 +1,6 @@
 .\" Man page for backupsystemNG
 .\" Written by hand: keep it in sync with `backupsystem --help`.
-.TH BACKUPSYSTEM 1 "2026-11-22" "backupsystemNG 2.0.0-dev" "User commands"
+.TH BACKUPSYSTEM 1 "2026-11-23" "backupsystemNG 2.0.99" "User commands"
 .SH NAME
 backupsystem \- system backups through rsync snapshots
 .SH SYNOPSIS
@@ -79,14 +79,53 @@ answers "Operation not permitted" — the backup would be incomplete without
 saying so.
 .TP
 .B restore
-Restores a snapshot into a directory. See
-.B \-\-layout
-below: a backup is a file-level image, so a plain restore into a directory
-flattens
+Restores a snapshot into a directory.
+.SS Options of restore
+A backup is a file-level image, so a plain restore into a directory flattens
 .IR /boot/efi ,
 .I /home
 and
 .IR /var .
+.TP
+.BR \-\-layout= MODE
+Filesystem layout at restore time. A backup is a file-level image (no
+.BR \-x ):
+restoring into a directory writes
+.I /boot/efi
+on the root filesystem and folds
+.I /home
+or
+.I /var
+into
+.IR / .
+.B auto
+(default) reports the layout read from the snapshot's fstab, asks, and mounts
+the existing partitions under the target when the operator agrees;
+.B smart
+requires it and refuses (exit code 4) when a device is missing;
+.B flat
+accepts the flattened tree, explicitly. Partitions mounted for the restore are
+unmounted on exit, Ctrl-C included.
+.PP
+A partition is accepted when it has the same filesystem type and enough room
+for the data to write — not when it matches the original size: restoring 10 GiB
+of a 100 GiB root into a new 20 GiB partition is legitimate. Floors apply per
+mount point:
+.I /boot
+needs 2 GiB whatever it currently holds, an ESP on
+.I /boot/efi
+needs 250 MiB, and an ESP mounted on
+.I /boot
+therefore falls back to 2 GiB. When the UUID changed, the destination's fstab is
+rewritten and the original kept as
+.IR fstab.avant\-restauration .
+.TP
+.BR \-\-layout\-map= LIST
+Imposes the devices,
+.RB "e.g. " "/boot=/dev/sdb1,/home=/dev/sdc1" .
+Each entry is checked when the command line is parsed, and an explicit
+.I /dev/…
+path in the fstab is never substituted: it is a designation, not an identity.
 .TP
 .B list
 Lists snapshots, parts or files.
@@ -131,46 +170,6 @@ is the light check: structure and readability only.
 .B \-\-sample
 bounds the number of checksums verified (0 = all).
 .TP
-.BR \-\-layout= MODE
-Filesystem layout at restore time. A backup is a file-level image (no
-.BR \-x ):
-restoring into a directory writes
-.I /boot/efi
-on the root filesystem and folds
-.I /home
-or
-.I /var
-into
-.IR / .
-.B auto
-(default) reports the layout read from the snapshot's fstab, asks, and mounts
-the existing partitions under the target when the operator agrees;
-.B smart
-requires it and refuses (exit code 4) when a device is missing;
-.B flat
-accepts the flattened tree, explicitly. Partitions mounted for the restore are
-unmounted on exit, Ctrl-C included.
-.PP
-A partition is accepted when it has the same filesystem type and enough room
-for the data to write — not when it matches the original size: restoring 10 GiB
-of a 100 GiB root into a new 20 GiB partition is legitimate. Floors apply per
-mount point:
-.I /boot
-needs 2 GiB whatever it currently holds, an ESP on
-.I /boot/efi
-needs 250 MiB, and an ESP mounted on
-.I /boot
-therefore falls back to 2 GiB. When the UUID changed, the destination's fstab is
-rewritten and the original kept as
-.IR fstab.avant\-restauration .
-.TP
-.BR \-\-layout\-map= LIST
-Imposes the devices,
-.RB "e.g. " "/boot=/dev/sdb1,/home=/dev/sdc1" .
-Each entry is checked when the command line is parsed, and an explicit
-.I /dev/…
-path in the fstab is never substituted: it is a designation, not an identity.
-.TP
 .B chroot
 Enters a restored system
 .RB ( \-\-to
@@ -192,6 +191,12 @@ is given.
 Generates and installs the
 .B systemd
 units (system scope, run as root). No cron.
+.TP
+.B server-setup
+Installs the server-side helpers over ssh and the sudoers rule they need, and
+creates the
+.B LOG_GROUP
+group on both machines. One sudo password, on the server, once.
 .TP
 .B doctor
 Checks the installation, the destination, the transport chain and btrfs
@@ -241,6 +246,12 @@ ASCII icons instead of Nerd Font glyphs (TUI).
 .TP
 .B \-\-progress
 rsync progress (terminal only).
+.TP
+.B \-\-apply
+Really installs on the server
+.RB ( server-setup ;
+it is the default without
+.BR \-\-dry\-run ).
 .SH CONFIGURATION
 The configuration is a
 .IR KEY="value"
@@ -311,7 +322,14 @@ Extra rsync options. The base options
 are always passed.
 .TP
 .B LOG_GROUP
-Group allowed to read logs and manifests (never the data).
+Group allowed to read logs and manifests (never the data). Default
+.IR logbkp ;
+an empty value restores the original behaviour (root:root 600). The group is
+created by
+.B init
+when it is missing, and by
+.B server-setup
+on both machines with the ssh transport.
 .TP
 .B ATTR_FAILURES_FATAL
 When true, a destination refusing an owner makes the run fail and deletes the
@@ -366,11 +384,14 @@ in root without a password, and the
 .B bsng\-rmtree
 helper for deletions.
 .PP
+Nothing has to be mounted locally, and
 .B DESTINATION
-is still required: manifests, logs, the lock and the
-.B latest
-link go through the local path, and the preflight checks that both views design
-the same tree (inode comparison).
+may be empty: the repository is the server's. When the two machines see
+different paths,
+.B SSH_PATH
+names the root as the SERVER sees it
+.RB ( /media/diskusb/data/backup/ordi , for instance) and every path sent over
+the transport is translated. Left empty, the paths are identical on both sides.
 .SH EXIT STATUS
 .RS 4
 .nf

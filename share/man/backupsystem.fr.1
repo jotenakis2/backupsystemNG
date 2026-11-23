@@ -1,0 +1,508 @@
+.\" Page de manuel de backupsystemNG — version française.
+.\" Écrite à la main : à tenir en phase avec `backupsystem --help` ET avec
+.\" backupsystem.1 (l'anglais fait référence, les deux disent la même chose).
+.TH BACKUPSYSTEM 1 "2026-11-23" "backupsystemNG 2.0.99" "Commandes utilisateur"
+.SH NOM
+backupsystem \- sauvegardes système par snapshots rsync
+.SH SYNOPSIS
+.B backupsystem
+.I commande
+.RI [ options ]
+.SH DESCRIPTION
+.B backupsystemNG
+crée des snapshots d'un système de fichiers avec
+.BR rsync (1),
+sous forme d'une arborescence de snapshots successifs. Les fichiers inchangés
+sont partagés entre les snapshots grâce aux liens physiques
+.RB ( \-\-link\-dest ),
+si bien qu'un snapshot ne coûte que la différence avec le précédent.
+.PP
+Un snapshot, c'est une FAMILLE à un instant donné. Il y en a deux :
+.RS 4
+.TP
+.B system
+tout le système, moins les arbres de
+.BR DATA_PATHS .
+Machine amorçable.
+.TP
+.B data
+les arbres listés dans
+.BR DATA_PATHS ,
+relatifs à
+.BR DATA_ROOT
+(défauts :
+.B DATA_ROOT=/home
+et
+.BR DATA_PATHS=. ,
+tout
+.IR /home ).
+.RE
+.PP
+Un run sans
+.B \-\-only
+écrit les deux : deux snapshots, même identifiant.
+.B meta
+n'est pas une partie et ne se désactive pas : chaque snapshot porte un
+répertoire
+.B meta/
+pour la famille qu'il décrit — métadonnées reconstituables pour
+.B system
+(paquets installés, capacités de fichiers, état SELinux, pile de stockage,
+table de montage réelle), résumé chiffré pour
+.BR data .
+.PP
+Le dépôt vit dans
+.IR DESTINATION /\fIHOTE\fR/snapshots/\fIFAMILLE\fR/\fIID\fR ;
+chaque snapshot porte un
+.B manifest.env
+et un
+.B manifest.json
+qui décrivent le run (parties, statut, avertissements, empreintes).
+.SH COMMANDES
+.TP
+.B init
+Initialise la configuration et la destination, et enregistre l'empreinte du
+système de fichiers pour qu'un montage absent ou un autre disque soit refusé
+ensuite. Crée le groupe de
+.B LOG_GROUP
+s'il manque.
+.TP
+.B backup
+Crée un snapshot. Options :
+.BR \-\-only
+.IR system " ou " data
+(l'omettre pour les deux ; chaque famille porte ses métadonnées) ;
+.BR \-\-tag
+pour suffixer l'identifiant ;
+.B \-\-checksums
+pour calculer des empreintes SHA-256 (lecture complète du snapshot).
+Exige les droits root : sans eux
+.I /etc/shadow
+est illisible, les capacités et les xattrs ne sont pas relevés, et
+.B btrfs subvolume list
+répond « Operation not permitted » — la sauvegarde serait incomplète sans le
+dire.
+.TP
+.B restore
+Restaure un snapshot dans un répertoire.
+.SS Options de restore
+Une sauvegarde est une image au niveau fichier : une restauration ordinaire dans
+un répertoire aplatit donc
+.IR /boot/efi ,
+.I /home
+et
+.IR /var .
+.TP
+.BR \-\-layout= MODE
+Disposition du système de fichiers à la restauration. Une sauvegarde est une
+image au niveau fichier (pas de
+.BR \-x ) :
+restaurer dans un répertoire écrit
+.I /boot/efi
+sur le système de fichiers racine et replie
+.I /home
+ou
+.I /var
+dans
+.IR / .
+.B auto
+(défaut) rapporte la disposition lue dans le fstab du snapshot, demande, et
+monte les partitions existantes sous la cible si l'opérateur accepte ;
+.B smart
+l'exige et refuse (code 4) quand un périphérique manque ;
+.B flat
+accepte l'arborescence aplatie, explicitement. Les partitions montées pour la
+restauration sont démontées à la sortie, Ctrl-C compris.
+.PP
+Une partition est acceptée quand elle a le même type de système de fichiers et
+assez de place pour les données à écrire — pas quand elle a la taille d'origine :
+restaurer 10 Gio d'une racine de 100 Gio dans une partition neuve de 20 Gio est
+légitime. Des planchers s'appliquent par point de montage :
+.I /boot
+exige 2 Gio quel que soit son contenu actuel, une ESP sur
+.I /boot/efi
+exige 250 Mio, et une ESP montée sur
+.I /boot
+retombe donc sur 2 Gio. Quand l'UUID a changé, le fstab de la destination est
+réécrit et l'original conservé sous
+.IR fstab.avant\-restauration .
+.TP
+.BR \-\-layout\-map= LISTE
+Impose les périphériques,
+.RB « par exemple » " /boot=/dev/sdb1,/home=/dev/sdc1" .
+Chaque entrée est vérifiée à l'analyse de la ligne de commande, et un chemin
+.I /dev/…
+explicite dans le fstab n'est jamais substitué : c'est une désignation, pas une
+identité.
+.TP
+.B list
+Liste les snapshots, parties ou fichiers.
+.TP
+.B prune
+Applique la politique de rétention de chaque arbre
+.RB ( KEEP_SYSTEM_LAST ,
+.BR KEEP_SYSTEM_DAILY ,
+.BR KEEP_SYSTEM_WEEKLY ,
+.BR KEEP_SYSTEM_MONTHLY
+pour l'arbre système ;
+.BR KEEP_DATA_LAST ,
+.BR KEEP_DATA_DAILY ,
+.BR KEEP_DATA_WEEKLY ,
+.BR KEEP_DATA_MONTHLY
+pour l'arbre des données). Une passe par arbre, chacune avec sa politique et son
+lien
+.B latest
+propre ;
+.B \-\-only
+borne le run à une famille.
+.TP
+.B archive
+Crée une archive
+.B tar.zst
+d'un snapshot ; ACL et xattrs sont préservés.
+.TP
+.B push
+Envoie une archive vers un dépôt
+.B rclone
+distant.
+.TP
+.B delete
+Supprime des sauvegardes, des journaux ou la configuration.
+.TP
+.B verify
+Vérifie l'intégrité d'un snapshot contre ses empreintes enregistrées. Sans
+empreintes il refuse (code 4) et nomme les remèdes
+.RB ( « backup \-\-checksums » ,
+.BR « verify \-\-health » ).
+.B \-\-health
+est le contrôle léger : structure et lisibilité seulement.
+.B \-\-sample
+borne le nombre d'empreintes vérifiées (0 = toutes).
+.TP
+.B chroot
+Entre dans un système restauré
+.RB ( \-\-to
+.IR DIR ) :
+monte
+.IR /proc , /sys , /dev
+et
+.I /dev/pts
+pour la session, puis démonte à la sortie. Sert à réparer une arborescence
+restaurée (chargeur d'amorçage, comptes, paquets).
+.B \-\-shell
+choisit l'interpréteur. Refuse la racine, un répertoire sans
+.IR /bin/sh ,
+et une arborescence qui porte déjà des montages sauf avec
+.BR \-\-force .
+.TP
+.B schedule
+Génère et installe les unités
+.B systemd
+(portée système, lancées en root). Pas de cron.
+.TP
+.B server-setup
+Installe les assistants côté serveur par ssh et la règle sudoers qu'ils exigent,
+et crée le groupe
+.B LOG_GROUP
+sur les deux machines. Un seul mot de passe sudo, sur le serveur, une fois.
+.TP
+.B doctor
+Contrôle l'installation, la destination, la chaîne de transport et les
+sous-volumes btrfs. Sort en code 4 quand un contrôle échoue.
+.TP
+.B config
+Affiche, valide ou modifie la configuration.
+.B config help
+.I CLE
+donne le type, les valeurs acceptées, la valeur courante et la documentation de
+cette clé.
+.TP
+.B tui
+Interface interactive.
+.SH OPTIONS GLOBALES
+.TP
+.BR \-c ", " \-\-config " " \fIFICHER\fR
+Fichier de configuration (défaut
+.IR /etc/backupsystemNG/backupsystemNG.conf ).
+.TP
+.BR \-\-config\-dir " " \fIREP\fR
+Répertoire de configuration.
+.TP
+.BR \-n ", " \-\-dry\-run
+Ne change rien.
+.TP
+.BR \-y ", " \-\-yes
+Répond oui aux confirmations (obligatoire hors terminal).
+.TP
+.BR \-q ", " \-\-quiet
+Sortie minimale ; rien sur la sortie standard.
+.TP
+.BR \-v ", " \-\-verbose
+Sortie détaillée.
+.TP
+.B \-\-json
+Sortie JSON pour
+.B list
+et
+.BR doctor .
+.TP
+.B \-\-no\-color
+Désactive les couleurs.
+.TP
+.B \-\-ascii
+Icônes ASCII au lieu des glyphes Nerd Font (TUI).
+.TP
+.B \-\-progress
+Progression rsync (terminal seulement).
+.TP
+.B \-\-apply
+Installe réellement sur le serveur
+.RB ( server-setup ;
+c'est le comportement par défaut sans
+.BR \-\-dry\-run ).
+.SH CONFIGURATION
+La configuration est un fichier
+.IR CLE="valeur"
+d'une ligne par clé, lu et analysé, jamais évalué comme du shell. Une clé absente
+prend la valeur du code ; une clé présente mais vide veut dire « éteint ».
+.PP
+Les clés sont documentées dans le gabarit installé et se consultent avec
+.BR « backupsystem config help » .
+Les plus structurantes :
+.TP
+.B DESTINATION
+Racine du dépôt. Peut être vide en transport
+.BR ssh :
+la destination est alors celle que voit le serveur.
+.TP
+.B DEST_TRANSPORT
+.BR mountpoint " (défaut), " local " ou " ssh .
+.I mountpoint
+exige que
+.B DESTINATION
+soit un point de montage, vérifié avant le verrou.
+.I local
+accepte n'importe quel chemin de ce système, monté ou non.
+.I ssh
+fait écrire les données depuis le serveur.
+.TP
+.B SSH_HOST
+Hôte de destination en transport ssh
+.RB ( utilisateur@hôte ).
+.TP
+.B SSH_PATH
+Racine du dépôt telle que la voit le SERVEUR, quand les deux machines ne voient
+pas les mêmes chemins. Vide : les deux vues sont identiques.
+.TP
+.B DATA_ROOT
+Racine absolue des arbres de données (défaut
+.IR /home ).
+Elle doit exister et ne peut jamais être
+.IR / .
+.TP
+.B DATA_PATHS
+Arbres de la famille data, nommés de façon RELATIVE à
+.BR DATA_ROOT ,
+séparés par des espaces (défaut
+.BR "." ,
+la racine elle-même, donc tout
+.IR /home ).
+Le préfixe
+.B ./
+et un
+.B /
+final sont facultatifs :
+.BR mbanjieu ,
+.B ./mbanjieu
+et
+.B mbanjieu/
+sont la même entrée. Une entrée doit exister, rester à l'intérieur de
+.BR DATA_ROOT ,
+ne pas utiliser
+.BR .. ,
+et aucune entrée ne peut en contenir une autre. Un nom de répertoire contenant
+une espace est inexprimable ; le refus le dit.
+Il n'existe pas de clé de source pour la famille système : c'est toujours
+.IR / .
+.TP
+.B WARN_UNCOVERED_HOME
+Nomme les comptes de
+.B /home
+que ni la partie système (qui exclut
+.BR /home )
+ni la partie data ne couvrent (défaut
+.BR true ).
+Jamais fatal, une ligne par compte.
+.TP
+.B RSYNC_ARGS_SYSTEM ", " RSYNC_ARGS_DATA
+Options rsync supplémentaires. Les options de base
+.RB ( \-a ", " \-\-delete ", " \-\-numeric\-ids ", " \-\-link\-dest )
+sont toujours passées.
+.TP
+.B LOG_GROUP
+Groupe autorisé à lire les journaux et les manifestes (jamais les données).
+Défaut
+.IR logbkp ;
+une valeur vide rend le comportement d'origine, root:root 600. Le groupe est
+créé par
+.B init
+quand il manque, et par
+.B server-setup
+sur les deux machines en transport ssh.
+.TP
+.B ATTR_FAILURES_FATAL
+Quand c'est vrai, une destination qui refuse un propriétaire fait échouer le run
+et supprime le snapshot : un snapshot qui ne rend pas les permissions ne restaure
+pas un système.
+.SH VERROU
+Un seul run à la fois par dépôt. Avec le transport
+.BR local " ou " mountpoint ,
+le verrou est un
+.BR flock :
+le noyau le libère à la mort du processus, donc rien ne peut rester en place.
+.PP
+Avec le transport
+.BR ssh ,
+c'est un répertoire créé sur le serveur
+.RB ( mkdir
+est atomique) : il ne s'efface pas tout seul. Le récupérer est donc une décision :
+automatique dans un seul cas — le détenteur est sur cette machine et son pid a
+disparu — refusé autrement, en nommant l'hôte, le pid et l'heure.
+.PP
+.B \-\-break\-lock
+lève le verrou sans rien supprimer d'autre. À n'utiliser que quand aucune
+sauvegarde ne peut tourner : un run tué par une extinction brutale, une machine
+redémarrée, une sauvegarde abandonnée. C'est un compteur, pas un drapeau : devant
+un détenteur encore vivant sur cette machine, il en faut deux.
+.SH TRANSPORT
+.B DEST_TRANSPORT
+dit comment la destination est atteinte.
+.PP
+Avec
+.BR mountpoint ,
+.B DESTINATION
+doit être un point de montage : un volume absent est refusé au lieu d'écrire dans
+le répertoire vide laissé sur le disque racine. C'est le mode NAS et disque
+externe.
+.PP
+Avec
+.BR local ,
+.B DESTINATION
+est un chemin de ce système, monté ou non ; un avertissement signale une
+destination sur le système de fichiers racine.
+.PP
+Dans les deux cas c'est rsync de cette machine qui écrit : chaque attribut est
+une requête au serveur, refusable sur un montage réseau.
+.PP
+Avec
+.BR ssh ,
+les données sont écrites par un rsync qui tourne sur le serveur
+.RB ( SSH_HOST ),
+avec des appels système locaux. Propriétaires, groupes, ACL et xattrs sont alors
+posés normalement, et le coût par fichier disparaît. Le serveur doit autoriser
+.B rsync
+en root sans mot de passe, et l'assistant
+.B bsng\-rmtree
+pour les suppressions.
+.PP
+Rien n'a besoin d'être monté localement, et
+.B DESTINATION
+peut être vide : le dépôt appartient au serveur. Quand les deux machines ne
+voient pas les mêmes chemins,
+.B SSH_PATH
+nomme la racine telle que la voit le SERVEUR
+.RB ( /media/diskusb/data/backup/ordi ,
+par exemple) et chaque chemin envoyé par le transport est traduit. Laissé vide,
+les chemins sont identiques des deux côtés.
+.SH CODES DE SORTIE
+.RS 4
+.nf
+0   succès
+1   échec inattendu
+2   usage
+3   configuration
+4   préflight (échecs de doctor compris)
+5   sauvegarde
+6   restauration
+7   archive / cloud
+8   verrou occupé
+9   annulé
+10  vérification en échec
+.fi
+.RE
+.SH ENVIRONNEMENT
+.TP
+.B BSNG_TESTING
+À 1, il relâche l'exigence de root ; réservé à la suite de tests automatisée.
+Sinon il n'a aucun effet et ne doit jamais être posé en production.
+.TP
+.B BSNG_SYSTEM_SOURCE
+Avec
+.BR BSNG_TESTING=1
+seulement : le répertoire temporaire que la suite sauvegarde à la place de
+.IR / .
+Ignoré en production, où la partie système est
+.I /
+par construction.
+.SH FICHIERS
+.TP
+.I /etc/backupsystemNG/backupsystemNG.conf
+Configuration principale.
+.TP
+.I /etc/backupsystemNG/exclude\-system.txt ", " /etc/backupsystemNG/exclude\-data.txt
+Listes d'exclusion rsync.
+.TP
+.IR DESTINATION /.backupsystem/
+Identité de la destination, journaux, verrou.
+.TP
+.IR DESTINATION /\fIHOTE\fR/snapshots/\fIFAMILLE\fR/\fIID\fR/meta/
+Paquets, capacités, état SELinux, fstab, table de montage réelle
+.RB ( mounts.txt ),
+pile de stockage
+.RB ( storage.txt )
+et liste des sous-volumes btrfs.
+.TP
+.I /tmp/backupsystem/
+Fichiers de progression des runs en cours (locaux, jetables).
+.SH EXEMPLES
+Créer les deux snapshots :
+.PP
+.RS 4
+.B backupsystem backup
+.RE
+.PP
+Simuler, puis appliquer une restauration :
+.PP
+.RS 4
+.nf
+backupsystem restore \-\-snapshot latest \-\-part data \-\-to /mnt/restore \-\-dry\-run
+backupsystem restore \-\-snapshot latest \-\-part data \-\-to /mnt/restore
+.fi
+.RE
+.PP
+Restaurer dans la disposition d'origine, puis réparer le chargeur d'amorçage
+depuis l'intérieur :
+.PP
+.RS 4
+.nf
+backupsystem restore \-\-snapshot latest \-\-part system \-\-to /mnt/restore \-\-mkdir \-\-layout=smart \-\-chroot
+.fi
+.RE
+.PP
+Préparer le serveur ssh, puis contrôler l'installation, transport compris :
+.PP
+.RS 4
+.nf
+backupsystem server-setup
+backupsystem doctor
+.fi
+.RE
+.SH VOIR AUSSI
+.BR rsync (1),
+.BR systemd.timer (5),
+.BR btrfs (8),
+.BR cryptsetup (8)
+.PP
+Documentation anglaise et française :
+.IR README.md " et " README.fr.md
+à la racine du projet.

@@ -53,8 +53,9 @@ sauvegarde par snapshots (hardlinks).
 - les modules dans `/usr/local/lib/backupsystemNG` ;
 - le gabarit de configuration et les listes d'exclusion dans
   `/usr/local/share/backupsystemNG/templates` ;
-- la page de man dans `/usr/local/share/man/man1` et la documentation dans
-  `/usr/local/share/doc/backupsystemNG` ;
+- la page de man dans `/usr/local/share/man/man1`, sa version française dans
+  `/usr/local/share/man/fr/man1` (`man` la sert quand la locale est française) et
+  la documentation dans `/usr/local/share/doc/backupsystemNG` ;
 - la complétion optionnelle pour zsh dans
   `/usr/local/share/zsh/site-functions`.
 
@@ -570,7 +571,7 @@ Menus Gum avec glyphes Nerd Font, mêmes actions que la CLI (aucune logique
 dupliquée : chaque choix appelle la commande correspondante) :
 
 ```
-󰒓  backupsystemNG 2.0.0 — machine
+󰒓  backupsystemNG 2.0.99 — machine
 ╭──────────────────────────────────────╮
 │   Sauvegarder                        │  choix des parties, tag, empreintes, dry-run
 │   Restaurer                          │  snapshot, partie, source, cible

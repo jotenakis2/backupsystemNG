@@ -31,6 +31,10 @@ install: install-completion
 	install -m 644 share/nas/*.sh $(DESTDIR)$(SHAREDIR)/nas/
 	install -d $(DESTDIR)$(PREFIX)/share/man/man1
 	install -m 644 share/man/backupsystem.1 $(DESTDIR)$(PREFIX)/share/man/man1/backupsystem.1
+# Page française : man-db résout la forme « <langue>/man1/<page>.1 », PAS le
+# suffixe « <page>.fr.1 » (vérifié avec --locale=fr : le suffixe est ignoré).
+	install -d $(DESTDIR)$(PREFIX)/share/man/fr/man1
+	install -m 644 share/man/backupsystem.fr.1 $(DESTDIR)$(PREFIX)/share/man/fr/man1/backupsystem.1
 	install -d $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG
 	install -m 644 README.md README.fr.md CHANGELOG.md $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG/
 # Complétions : zsh veut « _backupsystem » dans un répertoire de $fpath ; bash
@@ -50,6 +54,7 @@ uninstall:
 	rm -rf $(DESTDIR)$(SHAREDIR)
 	rm -rf $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG
 	rm -f $(DESTDIR)$(PREFIX)/share/man/man1/backupsystem.1
+	rm -f $(DESTDIR)$(PREFIX)/share/man/fr/man1/backupsystem.1
 
 # Archive des sources telles qu'elles sont versionnées (pas de fichiers
 # oubliés, pas de résidus de tests). Le préfixe et le nom du fichier portent la

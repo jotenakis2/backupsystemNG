@@ -45,8 +45,9 @@ real history, safeguards and tests, and with the notion of snapshot backups
 - the modules in `/usr/local/lib/backupsystemNG`;
 - the configuration template and exclusion lists in
   `/usr/local/share/backupsystemNG/templates`;
-- the man page in `/usr/local/share/man/man1` and the documentation in
-  `/usr/local/share/doc/backupsystemNG`;
+- the man page in `/usr/local/share/man/man1`, its French version in
+  `/usr/local/share/man/fr/man1` (`man` picks it up when the locale is French),
+  and the documentation in `/usr/local/share/doc/backupsystemNG`;
 - the optional zsh completion in `/usr/local/share/zsh/site-functions`.
 
 It also places three scripts in `/usr/local/share/backupsystemNG/nas/`. They
@@ -531,7 +532,7 @@ Gum menus with Nerd Font glyphs, same actions as the CLI (no duplicated logic:
 each choice calls the corresponding command):
 
 ```
-󰒓  backupsystemNG 2.0.0 — machine
+󰒓  backupsystemNG 2.0.99 — machine
 ╭──────────────────────────────────────╮
 │   Backup                             │  part selection, tag, checksums, dry-run
 │   Restore                            │  snapshot, part, source, target
