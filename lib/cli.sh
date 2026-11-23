@@ -20,6 +20,7 @@ parse_args() {
 	OPT_HELP=0
 	OPT_VERSION=0
 	OPT_DRY_RUN=0
+	OPT_APPLY=0
 	OPT_YES=0
 	OPT_QUIET=0
 	OPT_VERBOSE=0
@@ -105,6 +106,14 @@ parse_args() {
 			;;
 		-n | --dry-run)
 			OPT_DRY_RUN=1
+			shift
+			;;
+		# `server-setup` agit par défaut ; le drapeau existe pour que la forme
+		# documentée « server-setup --apply » soit acceptée au lieu d'être
+		# refusée en usage (2) — elle l'était, et la commande ne pouvait donc
+		# jamais s'installer comme l'aide le disait.
+		--apply)
+			OPT_APPLY=1
 			shift
 			;;
 		-y | --yes)

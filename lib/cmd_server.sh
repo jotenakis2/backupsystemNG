@@ -52,10 +52,30 @@ _cs_check() {
 	dest_rsh sudo -n -l "${path}" >/dev/null 2>&1
 }
 
+# Nom de groupe acceptable, avant de le faire passer par sudo sur DEUX
+# machines : une valeur de configuration n'est pas une commande.
+_cs_group_name_ok() {
+	[[ $1 =~ ^[a-z_][a-z0-9_-]{0,30}$ ]]
+}
+
+# Le groupe existe-t-il ici, puis là-bas ? Constaté des deux côtés : c'est le
+# rsync root du SERVEUR qui pose le groupe sur les fichiers du dépôt, et un nom
+# inconnu y échoue en silence (« Unknown --groupmap name on receiver », code 0).
+# Un groupe absent du poste, lui, fait refuser la configuration (3) — donc
+# `server-setup` est le seul endroit d'où l'on peut encore le créer.
+_cs_group_local() { getent group "$1" >/dev/null 2>&1; }
+_cs_group_remote() { dest_rsh getent group "$1" >/dev/null 2>&1; }
+
 cmd_server_setup() {
-	ctx_load
+	# Chargement TOLÉRANT : la configuration peut nommer un groupe qui n'existe
+	# pas encore, et c'est précisément ce que cette commande vient créer. La
+	# validation stricte reprend après la création, sur un fichier inchangé.
+	ctx_load soft
 	if [[ $(dest_transport) != ssh ]]; then
 		die "${EX_USAGE}" "server-setup only applies to the ssh transport (DEST_TRANSPORT=ssh)."
+	fi
+	if ((OPT_DRY_RUN != 0 && OPT_APPLY != 0)); then
+		die "${EX_USAGE}" "--apply and --dry-run contradict each other: choose one."
 	fi
 	if ! have_cmd ssh; then
 		die "${EX_PREFLIGHT}" "ssh command missing: nothing could be installed."
@@ -65,30 +85,77 @@ cmd_server_setup() {
 		die "${EX_PREFLIGHT}" "prepare-nas.sh not found (looked in ${SHARE_DIR:-?}/nas, ${BSNG_SHARE_DIR:-?}/nas, ${BSNG_ROOT:-?}/share/nas)."
 	fi
 
+	# Le groupe des journaux se crée des DEUX côtés : sur le poste pour que la
+	# configuration soit valide et que les journaux y soient lisibles, sur le
+	# serveur pour que son rsync puisse le poser sur les fichiers du dépôt.
+	local log_group=${CFG[LOG_GROUP]:-}
+	local -a group_work=()
+	if [[ -n ${log_group} ]]; then
+		if ! _cs_group_name_ok "${log_group}"; then
+			die "${EX_CONFIG}" "LOG_GROUP is not a valid group name: ${log_group}"
+		fi
+		_cs_group_local "${log_group}" || group_work+=(local)
+		_cs_group_remote "${log_group}" || group_work+=(server)
+	fi
+
 	local missing=() name
 	for name in verify rmtree lock; do
 		_cs_check "${name}" || missing+=("${name}")
 	done
 
-	if ((${#missing[@]} == 0)); then
-		log_info "nothing to do: bsng-verify, bsng-rmtree and bsng-lock are already installed on ${CFG[SSH_HOST]}"
+	if ((${#missing[@]} == 0 && ${#group_work[@]} == 0)); then
+		if [[ -n ${log_group} ]]; then
+			log_info "nothing to do: the three helpers and the log group ${log_group} are already in place on ${CFG[SSH_HOST]}"
+		else
+			log_info "nothing to do: bsng-verify, bsng-rmtree and bsng-lock are already installed on ${CFG[SSH_HOST]}"
+		fi
 		return 0
 	fi
-	log_info "missing on ${CFG[SSH_HOST]}: ${missing[*]}"
-	log_info "files: ${_CS_FILES[*]} (from ${dir})"
+	if ((${#missing[@]} > 0)); then
+		log_info "missing on ${CFG[SSH_HOST]}: ${missing[*]}"
+		log_info "files: ${_CS_FILES[*]} (from ${dir})"
+	fi
+	for name in "${group_work[@]}"; do
+		case ${name} in
+		local) log_info "log group ${log_group} missing on this machine" ;;
+		server) log_info "log group ${log_group} missing on ${CFG[SSH_HOST]}" ;;
+		esac
+	done
 
 	# Le transfert ne demande aucun droit : il dépose l'archive dans /tmp.
 	local remote_tgz=/tmp/bsng-nas.tgz remote_dir=/tmp/bsng-nas
+	# Le groupe voyage avec l'installation : prepare-nas.sh le crée sur le
+	# serveur, puisque seule une session root peut le faire là-bas.
+	local group_arg=""
+	[[ -n ${log_group} ]] && group_arg="BSNG_LOG_GROUP=${log_group} "
 	local install_cmd
-	install_cmd="rm -rf ${remote_dir} && mkdir -p ${remote_dir} && tar -xzf ${remote_tgz} -C ${remote_dir} && bash ${remote_dir}/prepare-nas.sh --apply"
+	install_cmd="rm -rf ${remote_dir} && mkdir -p ${remote_dir} && tar -xzf ${remote_tgz} -C ${remote_dir} && ${group_arg}bash ${remote_dir}/prepare-nas.sh --apply"
 
 	if ((OPT_DRY_RUN)); then
+		for name in "${group_work[@]}"; do
+			case ${name} in
+			local) ui_dry "create group ${log_group} on this machine (local sudo)" ;;
+			server) ui_dry "create group ${log_group} on ${CFG[SSH_HOST]} (server sudo)" ;;
+			esac
+		done
 		ui_dry "send ${#_CS_FILES[@]} files to ${CFG[SSH_HOST]}:${remote_tgz}"
-		ui_dry "then: sudo ${install_cmd}"
+		ui_dry "then, as root in one shell: ${install_cmd}"
 		return 0
 	fi
 
-	log_info "this writes to ${CFG[SSH_HOST]} (root): a sudoers rule for the three helpers, and the helpers themselves."
+	for name in "${group_work[@]}"; do
+		[[ ${name} == local ]] || continue
+		log_info "creating group ${log_group} on this machine (local sudo: its password may be asked)"
+		sudo groupadd "${log_group}" ||
+			die "${EX_PREFLIGHT}" "could not create group ${log_group} on this machine."
+		_cs_group_local "${log_group}" ||
+			die "${EX_PREFLIGHT}" "group ${log_group} still unknown after 'groupadd'."
+		log_info "group ${log_group} created on this machine"
+	done
+	# La configuration redevient jugeable : le groupe qu'elle réclamait existe.
+	config_validate
+
+	log_info "this writes to ${CFG[SSH_HOST]} (root): a sudoers rule for the three helpers, the helpers themselves${log_group:+, and the log group ${log_group}}."
 	log_info "it asks for the sudo password on the server ONCE; nothing else changes."
 	ui_confirm "Install the server helpers on ${CFG[SSH_HOST]}?" || die "${EX_CANCELLED}" "cancelled"
 
@@ -103,6 +170,9 @@ cmd_server_setup() {
 
 	# 2. installer : sudo avec le TERMINAL, sinon le mot de passe n'a nulle part
 	#    où être saisi et la commande échoue sans explication.
+	#    « sudo sh -c '…' » et pas « sudo <cmd1> && <cmd2> » : sudo ne prend
+	#    qu'UNE commande, et prepare-nas.sh refuse de tourner hors de root —
+	#    la chaîne entière doit donc s'exécuter dans le même shell root.
 	if [[ ! -t 0 ]]; then
 		die "${EX_USAGE}" "installing on the server needs a terminal for the sudo password: run 'backupsystem server-setup --apply' from a shell."
 	fi
@@ -110,7 +180,7 @@ cmd_server_setup() {
 	if [[ -n ${CFG[SSH_OPTS]:-} ]]; then
 		read -r -a opts <<<"${CFG[SSH_OPTS]}"
 	fi
-	ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "sudo ${install_cmd}" || rc=$?
+	ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "sudo sh -c '${install_cmd}'" || rc=$?
 	if ((rc != 0)); then
 		die "${EX_PREFLIGHT}" "installation failed on ${CFG[SSH_HOST]} (code ${rc}). The script explains what it refused."
 	fi
@@ -126,5 +196,13 @@ cmd_server_setup() {
 		fi
 	done
 	((rc == 0)) || die "${EX_PREFLIGHT}" "server helpers incomplete: fix the sudoers rule before the first backup."
+	if [[ -n ${log_group} ]]; then
+		if _cs_group_remote "${log_group}"; then
+			log_info "group ${log_group}: present on ${CFG[SSH_HOST]}"
+		else
+			log_warn "group ${log_group} still unknown on ${CFG[SSH_HOST]}: its rsync will keep the original group on the repository files"
+			die "${EX_PREFLIGHT}" "log group missing on ${CFG[SSH_HOST]}: fix it before the first backup."
+		fi
+	fi
 	log_info "server ready: CHECKSUMS can now be computed on the server disk"
 }

@@ -170,6 +170,42 @@ else
 	run install -m 0700 -o root -g root "${source_verify}" "${VERIFY_HELPER}"
 fi
 
+say "2 quater. groupe des journaux (LOG_GROUP)"
+# Le groupe rend les journaux lisibles sans root, et c'est le rsync du SERVEUR
+# qui le pose sur les fichiers du dépôt. Il doit donc exister ICI : un nom
+# inconnu échoue en silence côté réception (« Unknown --groupmap name on
+# receiver », code 0), et l'accès promis n'arriverait jamais. Le nom vient de la
+# configuration du poste (BSNG_LOG_GROUP) ; il est revalidé, il finit dans une
+# commande root.
+LOG_GROUP=${BSNG_LOG_GROUP:-}
+if [[ -n ${LOG_GROUP} ]]; then
+	if ! [[ ${LOG_GROUP} =~ ^[a-z_][a-z0-9_-]{0,30}$ ]]; then
+		die "nom de groupe refusé : ${LOG_GROUP}"
+	fi
+	if getent group "${LOG_GROUP}" >/dev/null 2>&1; then
+		# gid lu à part : dans un argument, la substitution masquerait le code
+		# de retour du tuyau (SC2312, et le gate est sans tolérance ici).
+		gid=$(getent group "${LOG_GROUP}" | cut -d: -f3)
+		info "déjà présent : ${LOG_GROUP} (gid ${gid})"
+	else
+		run groupadd "${LOG_GROUP}"
+		((APPLY)) || info "après création : gid attribué par le serveur"
+	fi
+	# Pas de « id -nG … | grep -q » : grep ferme le tuyau, tr meurt du SIGPIPE,
+	# pipefail rend le test faux et l'avertissement apparaîtrait à tort.
+	if [[ ${APPLY} == 1 ]]; then
+		case " $(id -nG "${USER_NAME}") " in
+		*" ${LOG_GROUP} "*) ;;
+		*)
+			info "attention : ${USER_NAME} n'est pas membre de ${LOG_GROUP}"
+			info "  pour lire les journaux sans root : sudo usermod -aG ${LOG_GROUP} ${USER_NAME} (puis se reconnecter)"
+			;;
+		esac
+	fi
+else
+	info "LOG_GROUP vide : les journaux restent root:root 600"
+fi
+
 say "3. règle sudo (quatre binaires, sans mot de passe)"
 # Idempotent ET cumulatif : si le fichier existe déjà avec la seule règle rsync
 # (première version du script), la seconde doit être AJOUTÉE, pas ignorée.
@@ -223,6 +259,13 @@ if ((APPLY)); then
 		info "ok : ${USER_NAME} lance ${RSYNC} en root sans mot de passe"
 	else
 		die "la règle ne prend pas effet — vérifier ${SUDO_FILE} et /etc/sudoers"
+	fi
+	# Constater la création, pas la supposer : c'est la seule chose que le poste
+	# ne peut pas vérifier seul, et un groupe manquant n'émet aucun message.
+	if [[ -n ${LOG_GROUP} ]]; then
+		getent group "${LOG_GROUP}" >/dev/null 2>&1 ||
+			die "groupe ${LOG_GROUP} absent après création — le rsync du serveur garderait le groupe d'origine"
+		info "ok : groupe ${LOG_GROUP} présent sur le serveur"
 	fi
 else
 	info "[simulation] sudo -n rsync --version, testé depuis ${USER_NAME}"
