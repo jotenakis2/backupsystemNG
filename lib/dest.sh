@@ -122,7 +122,10 @@ dest_rsh() {
 	if [[ -n ${CFG[SSH_OPTS]:-} ]]; then
 		read -r -a opts <<<"${CFG[SSH_OPTS]}"
 	fi
-	ssh -o BatchMode=yes -o ConnectTimeout=10 "${opts[@]}" "${CFG[SSH_HOST]}" -- "$@"
+	# -n : l'entrée standard de ssh est /dev/null. Sans lui, ssh recopie notre
+	# stdin vers la commande distante — et lancé en tâche de fond, il lit le
+	# terminal, reçoit SIGTTIN et se suspend, entraînant tout le pipeline.
+	ssh -n -o BatchMode=yes -o ConnectTimeout=10 "${opts[@]}" "${CFG[SSH_HOST]}" -- "$@"
 }
 
 # rsync transporte lui-même par ssh : il lui faut la MÊME identité que le

@@ -423,9 +423,13 @@ ui_run_with_spinner() {
 		# le sous-shell hérite du drapeau : une ligne écrite depuis la commande
 		# efface d'abord la ligne en cours au lieu de s'y accoler
 		UI_SPINNER_ACTIVE=1
-		"$@" 2>"${errf}" &
+		# STDIN DÉTACHÉ : un enfant lancé en tâche de fond qui lit le terminal
+		# (ssh recopie son entrée standard vers la commande distante) reçoit
+		# SIGTTIN et s'arrête — état T. Tout le pipeline s'arrête alors avec lui,
+		# et la sauvegarde paraît figée : 32 minutes d'attente, 3 secondes de CPU.
+		"$@" 2>"${errf}" </dev/null &
 	else
-		"$@" &
+		"$@" </dev/null &
 	fi
 	local pid=$!
 	# Afficher au moins une fois, même si la commande rend la main tout de
