@@ -1,6 +1,9 @@
 # Design v3 — two families, schema 3
 
-Status: agreed with the owner (2026-11-22). Nothing implemented yet.
+Status: **implemented** (2026-11-22/23). Local gate 62 cases; VM campaigns green
+and complete on Debian 13, Fedora 45 and Rocky 10 (86 assertions each, mount,
+ssh and ssh-with-sudo transports). Not yet done: a real restore that boots — that
+one needs hardware, not emulation.
 
 ## 1. The model
 
