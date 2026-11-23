@@ -114,7 +114,11 @@ prepare_source() {
 # destination montée pour de vrai : boucle ext4, donc un point de montage au sens
 # de findmnt — ce qu'exige le transport mountpoint.
 prepare_fakeroot() {
-    prepare_fakeroot
+    mkdir -p /srv/fakeroot/etc /srv/fakeroot/usr/bin /srv/fakeroot/var/log
+    printf 'faux systeme\n' >/srv/fakeroot/etc/motd
+    printf 'idonness\n' >/srv/fakeroot/etc/hostname
+    dd if=/dev/urandom of=/srv/fakeroot/usr/bin/gros bs=1M count=8 status=none
+    dd if=/dev/urandom of=/srv/fakeroot/var/log/journal bs=1M count=4 status=none
 }
 
 prepare_mount() {
@@ -297,6 +301,7 @@ scenario() { # scenario <nom> <transport> <destination>
 
 mark "PHASE1_START"
 prepare_source
+prepare_fakeroot
 
 # 1. transport local : n'importe quel chemin
 scenario local local /srv/dest-local
