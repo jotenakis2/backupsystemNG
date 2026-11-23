@@ -10,7 +10,19 @@ set -Eeuo pipefail
 : "${BSNG_ROOT:?BSNG_ROOT must be set by run.sh}"
 
 TS=$(mktemp -d "${TMPDIR:-/tmp}/bsng-test.XXXXXX")
-trap 'rm -rf -- "${TS}"' EXIT
+
+# Le bac à sable doit mourir ENTIER. Un faux rsync, un dd bloqué sur un FIFO ou
+# un run laissé en tâche de fond survivent à la fin du cas : ils gardent leur
+# chemin ${TS} en ligne de commande et tournent des jours durant — quatre d'entre
+# eux ont été retrouvés vivants 41 heures après un test interrompu, dont un en
+# train de consommer du CPU.
+_test_cleanup() {
+	pkill -TERM -f -- "${TS}" 2>/dev/null || true
+	sleep 0.2
+	pkill -KILL -f -- "${TS}" 2>/dev/null || true
+	rm -rf -- "${TS}"
+}
+trap _test_cleanup EXIT
 
 fail() {
 	printf 'FAIL: %s\n' "$*" >&2
