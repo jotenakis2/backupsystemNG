@@ -74,6 +74,16 @@ cmd_init() {
 			-- "${conf_file}" 2>/dev/null | head -1) || preexisting_dest=""
 	fi
 
+	# La configuration est lue AVANT le premier message : `UI_TAG_STYLE` y décide
+	# du format des étiquettes, et sans cela les lignes « keeping existing »
+	# sortaient au style par défaut pendant que le reste sortait au style
+	# configuré — deux formats dans une même sortie. Lecture TOLÉRANTE : sur une
+	# configuration absente (init la crée) ou cassée (init la répare), on
+	# continue ; la validation stricte vient après le dépôt des fichiers.
+	if [[ -f ${conf_file} && -r ${conf_file} ]]; then
+		CONFIG_SOFT=1 config_load "${conf_file}" >/dev/null 2>&1 || true
+	fi
+
 	ui_step "initializing ${BSNG_APP}"
 
 	if [[ ! -d ${conf_dir} ]]; then

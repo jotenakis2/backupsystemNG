@@ -48,8 +48,8 @@ n_kv=0
 while IFS= read -r line; do
 	[[ -z ${line} ]] && continue
 
-	# --- lignes étiquetées : INFO/WARN/ERROR/DBG ---------------------------
-	if [[ ${line} =~ ^(INFO|WARN|ERROR|DBG)[[:space:]] ]]; then
+	# --- lignes étiquetées : INFO/WARN/ERROR/DEBUG -------------------------
+	if [[ ${line} =~ ^(INFO|WARN|ERROR|DEBUG)[[:space:]] ]]; then
 		n_tagged=$((n_tagged + 1))
 		# colonne 8 = séparateur, colonne 9 = premier caractère du libellé
 		[[ ${line:7:1} == " " ]] || fail "séparateur manquant après l'étiquette : ${line}"

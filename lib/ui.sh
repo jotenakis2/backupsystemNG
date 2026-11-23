@@ -225,12 +225,16 @@ ui_step() {
 
 ui_dry() {
 	((${OPT_QUIET:-0} != 0)) && return 0
-	ui_tagged "${C_YELLOW}" "DRY" "$@"
+	# Étiquette « DEBUG », même couleur que [INFO] : c'est un plan, pas un
+	# avertissement, et le jaune le faisait passer pour une alerte.
+	ui_tagged "${C_BLUE}" "DEBUG" "$@"
 }
 
+# Trace de --verbose : même étiquette que la simulation, même couleur. Le
+# journal de run, lui, écrit « DEBUG » depuis toujours (log_debug).
 ui_debug() {
 	if ((${OPT_VERBOSE:-0} != 0)); then
-		ui_tagged "${C_DIM}" "DBG" "$@"
+		ui_tagged "${C_BLUE}" "DEBUG" "$@"
 	fi
 }
 
