@@ -2,6 +2,20 @@
 
 ## 2.0.0 — non publiée
 
+### Une valeur au guillemet non fermé est refusée
+
+`SSH_OPTS="… -o StrictHostKeyChecking=yes""   # e.g. "-i …"` a un guillemet de
+trop : le commentaire était avalé dans la valeur, et le `#` qu'il contient
+devenait un **argument** de ssh — « ssh: Could not resolve hostname # », alors
+que `config check` déclarait le fichier valide. La ligne est maintenant refusée
+et nommée par son numéro, ce qui ramène le diagnostic à un guillemet.
+
+Au passage, `config_split_line` expose son résultat en global au lieu de
+l'écrire : une valeur vide (`ARCHIVE_DIR=""`) disparaissait dans la substitution
+de commande et passait pour une ligne invalide.
+
+## 2.0.0 — non publiée
+
 ### Deux familles, deux snapshots, schéma 3
 
 `full` devient `system`, `specific` devient `data`, et `meta` cesse d'être une

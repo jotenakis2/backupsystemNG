@@ -305,7 +305,11 @@ config_split_line() {
 		return 1
 	fi
 	key=${BASH_REMATCH[1]}
-	value=$(config_strip_comment "${BASH_REMATCH[2]}")
+	# Appelée SANS substitution de commande : l'état des guillemets ne survit
+	# pas à un sous-shell. Le texte nettoyé est exposé en global.
+	config_strip_comment "${BASH_REMATCH[2]}" >/dev/null
+	[[ -z ${CONFIG_OPEN_QUOTE} ]] || return 2
+	value=${CONFIG_STRIPPED}
 	value=${value%$'\r'}
 	if [[ ${#value} -ge 2 ]]; then
 		local first=${value:0:1}
@@ -316,7 +320,12 @@ config_split_line() {
 			value=${value:1:${#value}-2}
 		fi
 	fi
-	printf '%s\n%s\n' "${key}" "${value}"
+	# Résultat exposé en global, pas sur la sortie standard : une valeur vide
+	# disparaîtrait dans la substitution de commande (les sauts de ligne de fin
+	# sont retirés), et `ARCHIVE_DIR=""` passerait pour une ligne invalide.
+	CONFIG_KEY=${key}
+	CONFIG_VALUE=${value}
+	return 0
 }
 
 # Supprime un commentaire de fin de ligne sans casser les '#' entre guillemets.
@@ -350,7 +359,9 @@ config_strip_comment() {
 		*) out+="${ch}" ;;
 		esac
 	done
-	trim "${out}"
+	CONFIG_OPEN_QUOTE=${quote}
+	CONFIG_STRIPPED=$(trim "${out}")
+	printf '%s\n' "${CONFIG_STRIPPED}"
 }
 
 # Chemin effectif du fichier de configuration (--config prioritaire).
@@ -402,18 +413,22 @@ config_load() {
 	fi
 
 	_config_alias_init
-	local -a keyval=()
 	while IFS= read -r line || [[ -n ${line} ]]; do
 		lineno=$((lineno + 1))
 		line=${line%$'\r'}
 		[[ ${line} =~ ^[[:space:]]*(#|$) ]] && continue
-		mapfile -t keyval < <(config_split_line "${line}")
-		if ((${#keyval[@]} != 2)); then
+		local rc=0
+		config_split_line "${line}" || rc=$?
+		if ((rc == 2)); then
+			CONFIG_ERRORS+=("line ${lineno}: unterminated quote in the value: a '#' that follows is then read as data, not as a comment")
+			continue
+		fi
+		if ((rc != 0)); then
 			CONFIG_ERRORS+=("line ${lineno}: invalid syntax, expected KEY=\"value\"")
 			continue
 		fi
-		local key=${keyval[0]}
-		local value=${keyval[1]}
+		local key=${CONFIG_KEY}
+		local value=${CONFIG_VALUE}
 		# Clé renommée ou supprimée : refusée, en nommant le remplacement. Le
 		# message est collecté comme les autres erreurs de configuration (toutes
 		# sont affichées d'un coup) ; il est fatal en mode strict et reste une
