@@ -107,7 +107,9 @@ assert_exists "${SYSSNAPS}/${id}/logs/exclusions.txt"
 excl=$(cat "${SYSSNAPS}/${id}/logs/exclusions.txt")
 assert_contains "alice/app/GPUCache" "${excl}" "répertoire exclu listé"
 assert_contains "data part" "${excl}" "section de la partie spécifique"
-assert_contains "exclusions (data part)" "$(cat "${SYSSNAPS}/${id}/logs/backup.log")" "résumé chiffré dans le journal"
+# Le journal est découpé par partie : la ligne de la partie data est dans
+# l'arbre data, pas dans celui de system.
+assert_contains "exclusions (data part)" "$(cat "${DATASNAPS}/${id}/logs/backup.log")" "résumé chiffré dans le journal"
 
 # --- sans EXCLUDE_SIZES, rien n'est mesuré : ni volume ni « non mesurées » --
 # « 0 B, 7 entrées non mesurées » laissait croire à une mesure ; par défaut la

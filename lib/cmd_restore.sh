@@ -10,6 +10,10 @@ RESTORE_LOG_DEST=""
 BSNG_RESTORE_INTERRUPTED=0
 BSNG_RESTORE_SIGNAL=""
 BSNG_RESTORE_FLUSHED=0
+# Un run qui meurt AVANT d'avoir résolu son snapshot (référence inconnue) n'a
+# rien à livrer : un journal d'une ligne dans le dépôt serait du bruit, et le
+# message d'erreur est déjà sur la console.
+BSNG_RESTORE_RESOLVED=0
 
 _restore_on_signal() {
 	BSNG_RESTORE_INTERRUPTED=1
@@ -20,12 +24,24 @@ _restore_on_signal() {
 _restore_flush_log() {
 	((BSNG_RESTORE_FLUSHED != 0)) && return 0
 	BSNG_RESTORE_FLUSHED=1
+	((BSNG_RESTORE_RESOLVED != 0)) || return 0
 	((${OPT_DRY_RUN:-0} == 0)) || return 0
 	[[ -n ${RESTORE_LOG:-} && -n ${RESTORE_LOG_DEST:-} ]] || return 0
 	_deliver_file "${RESTORE_LOG}" "${RESTORE_LOG_DEST}" ||
 		log_warn_row "restore log not copied" \
 			"kept in ${RESTORE_LOG}"
 	return 0
+}
+
+# Taille mesurée par arbre (phase de préparation) : elle sert au pourcentage
+# monotone pendant le transfert.
+declare -gA RESTORE_SIZE_OF=()
+
+# Résout la référence du snapshot DANS un sous-shell (lister le dépôt prend
+# plusieurs secondes en ssh) et rend identifiant et arbre par un fichier d'état.
+_restore_resolve() { # $1=référence $2=fichier d'état
+	snap_resolve "$1" 1
+	printf 'id=%s\nfam=%s\n' "${SNAP_ID}" "${SNAP_FAMILY}" >"$2"
 }
 
 _restore_exit() {
@@ -69,7 +85,18 @@ restore_target() {
 				ui_dry "creating the restore directory ${to}"
 			else
 				mkdir -p -- "${to}"
-				log_info "restore directory created: ${to}"
+				_restore_ctx "restore directory created" "${to}"
+			fi
+		elif [[ -d $(dirname -- "${to}") ]]; then
+			# Chemin COMPOSÉ par l'outil, du genre <cible data>/<nom de la racine
+			# des données> : son parent existe, et exiger --mkdir pour un dossier
+			# que l'on vient de nommer soi-même n'apprend rien à personne.
+			if ((${OPT_DRY_RUN:-0} != 0)); then
+				ui_dry "creating the restore directory ${to}"
+			else
+				mkdir -- "${to}" 2>/dev/null ||
+					die "${EX_PREFLIGHT}" "cannot create ${to}"
+				_restore_ctx "restore directory created" "${to}"
 			fi
 		else
 			die "${EX_PREFLIGHT}" "restore directory missing: ${to} (use --mkdir)."
@@ -163,6 +190,47 @@ _restore_flags() {
 	printf '%s\n' "${flags}"
 }
 
+# Mêmes lignes libellé/valeur que la sauvegarde : une seule grille pour tout
+# l'outil, et le journal reçoit la même phrase que l'écran.
+# `log_info` écrit déjà la ligne ET le journal : on lui donne le texte déjà
+# aligné sur la grille (libellé sur 48), au lieu d'afficher une seconde fois
+# par ui_row — les deux sortaient sur la console.
+_restore_ctx() { # $1=libellé $2=valeur
+	log_info_row "$1" "$2"
+}
+_restore_ok() { # $1=libellé $2=bilan
+	log_ok_row "$1" "$2"
+}
+
+# Compte et volume de la dernière passe rsync écrite au journal de restauration.
+# rsync --stats écrit ces deux lignes après le transfert ; on garde les
+# dernières rencontrées (le journal est partagé entre les arbres).
+_restore_stats() { # $1=journal → « fichiers octets »
+	awk '
+		/^Number of regular files transferred:/ { n = $NF; gsub(/,/, "", n) }
+		/^Total transferred file size:/ { s = $5; gsub(/,/, "", s) }
+		END { printf "%d %d\n", n + 0, s + 0 }
+	' "${1:-/dev/null}" 2>/dev/null || printf '0 0\n'
+}
+
+# Mesure la taille des arbres d'un snapshot, côté dépôt : c'est l'attente
+# silencieuse qui précédait le premier octet (un parcours par arbre). Tourne
+# sous une seule ligne d'avancement et rend son total par un fichier d'état.
+_restore_measure() { # $1=id $2=fichier d'état $3...=arbres
+	local id=$1 state=$2
+	shift 2
+	local fam one
+	local -i total=0
+	for fam in "$@"; do
+		SNAP_FAMILY=${fam}
+		if one=$(snap_size_bytes "${id}"); then
+			total=$((total + one))
+			printf 'fam:%s=%s\n' "${fam}" "${one}" >>"${state}.fams"
+		fi
+	done
+	printf '%s\n' "${total}" >"${state}" 2>/dev/null || true
+}
+
 restore_tree() {
 	local src=$1
 	local dest=$2
@@ -176,10 +244,13 @@ restore_tree() {
 	[[ ${args[*]} == "-aHAX" ]] || reduce=1
 	((reduce)) && log_info "target ${dest}: options reduced to ${args[*]} (ACL/xattrs cannot be stored)"
 	args+=(--numeric-ids --stats)
-	if ((${OPT_PROGRESS:-0} != 0)); then
-		args+=(--info=progress2)
-	fi
-	log_info "${desc} : $(dest_path "${src}")/ → ${dest}/"
+	# Toujours : le débit affiché vient de rsync, pas de /proc (aveugle sur les
+	# transferts par splice). --progress ne fait plus que le montrer en direct
+	# sur la sortie standard.
+	args+=(--info=progress2)
+	log_info "${desc}"
+	ui_kv "from" "$(dest_path "${src}")/"
+	ui_kv "to" "${dest}/"
 	mkdir -p -- "${dest}"
 	local rc=0
 	# En ssh la source est lue SUR le serveur : un seul transfert, avec les mêmes
@@ -187,11 +258,19 @@ restore_tree() {
 	local -a netargs=()
 	if dest_is_remote; then
 		src="$(dest_target "$(repo_rel "${src}")")"
-		netargs=(--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)")
+		netargs=(--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" --stderr=errors)
 	fi
 	# Une restauration dure : elle doit montrer qu'elle avance.
+	# La ligne d'avancement lit la progression de rsync dans le journal.
+	PROGRESS_FLOW_FROM=rsync
+	PROGRESS_COUNT_FROM=rsync
+	PROGRESS_RSYNC_LOG=${RESTORE_LOG}
+	local -i saved_flow=0
+	# LC_ALL=C : les lignes de --stats (« Number of regular files transferred: »)
+	# sont traduites sinon, et le bilan relisait du vide (243 files · 15 B).
 	ui_run_with_spinner "${desc}" run_cmd "${RESTORE_LOG}" "${desc}" \
-		nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${netargs[@]}" "${src}/" "${dest}/" || rc=$?
+		env LC_ALL=C nice -n "${CFG[NICENESS]}" rsync "${args[@]}" "${netargs[@]}" \
+		"${src}/" "${dest}/" || rc=$?
 	if ((rc == 24)); then
 		return 0
 	fi
@@ -263,10 +342,12 @@ restore_capabilities() {
 			failed=$((failed + 1))
 		fi
 	done <"${caps}"
+	# Le compte n'est PAS annoncé ici : le bloc de fin le dit une seule fois
+	# (« capabilities  13 binaries reapplied »). Seul l'échec parle sur place,
+	# parce que le bloc ne le porte pas.
+	RESTORE_CAPS_APPLIED=${applied}
 	if ((failed > 0)); then
 		log_warn "file capabilities: $(plural "${applied}" "reapplied" "reapplied"), $(plural "${failed}" "failed" "failed") (target filesystem?)"
-	elif ((applied > 0)); then
-		log_info "file capabilities reapplied: ${applied}"
 	fi
 	if ((missing > 0)); then
 		log_info "capabilities not reapplied: $(plural "${missing}" "missing file" "missing files") from the restore"
@@ -380,7 +461,7 @@ restore_one() {
 	local src="${part_root}/./${rel}"
 	if dest_is_remote; then
 		src="$(dest_target "$(repo_rel "${part_root}")")/./${rel}"
-		netargs=(--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)")
+		netargs=(--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" --stderr=errors)
 	fi
 	run_cmd "${RESTORE_LOG}" "restore of ${rel}" nice -n "${CFG[NICENESS]}" \
 		rsync "${args[@]}" "${netargs[@]}" "${src}" "${dest}/" || rc=$?
@@ -438,6 +519,37 @@ cmd_restore() {
 	need_cmd findmnt
 
 	ctx_load
+
+	# Le journal s'ouvre AVANT la première ligne. Ouvert plus tard, il laissait
+	# hors du journal livré le titre de début et la ligne du transport — le
+	# fichier commençait à « from », sans dire quand le run avait commencé ni
+	# par où il parlait au dépôt. Rien n'est écrit sur le dépôt ici : le
+	# fichier est local au run et n'y est livré qu'à la sortie.
+	local runid run_dir=""
+	runid=$(snap_ts)
+	RESTORE_LOG_DEST=${LOG_DIR}/restore-${runid}.log
+	if ((${OPT_DRY_RUN:-0} == 0)); then
+		run_dir=$(bsng_run_dir) || run_dir=""
+	fi
+	if [[ -n ${run_dir} ]]; then
+		RESTORE_LOG=${run_dir}/restore-${runid}.log
+	else
+		RESTORE_LOG=${RESTORE_LOG_DEST}
+	fi
+	log_open "${RESTORE_LOG}" noshare
+	trap '_restore_exit' EXIT
+	trap '_restore_on_signal INT' INT
+	trap '_restore_on_signal TERM' TERM
+
+	# Même cadre que la sauvegarde : deux horodatages, la durée se lit sans
+	# calcul, et un run qui échoue juste après dit quand même quand il a
+	# commencé. Le bloc de contexte vient après une ligne vide, comme en backup.
+	local started_local
+	local -i run_start=${SECONDS}
+	started_local=$(now_local)
+	log_title "${BSNG_APP} ${BSNG_VERSION} — start ${started_local}"
+	ui_blank
+
 	dest_verify_identity
 
 	if ((${OPT_DELETE:-0} != 0)); then
@@ -453,9 +565,57 @@ cmd_restore() {
 	local id snap
 	# 2e argument : « --part all » doit pouvoir résoudre un identifiant présent
 	# dans les DEUX arbres (il en restaure un de chaque) au lieu de le refuser.
-	snap_resolve "${OPT_SNAPSHOT}" 1
+	# La ligne vient de la CONFIGURATION, pas d'une sonde : `dest_check_transport`
+	# ouvre une session ssh (et son coût se payait avant la première ligne, sans
+	# rien à lire). Le contrôle lui-même rejoint la phase de préparation.
+	case $(dest_transport) in
+	ssh) _restore_ctx "transport (ssh)" "${CFG[SSH_HOST]:-}" ;;
+	*) _restore_ctx "transport (local)" "${DEST_RAW}" ;;
+	esac
+	# La résolution interroge le dépôt : sous une ligne d'avancement, plutôt que
+	# plusieurs secondes d'écran figé juste après la ligne « transport ».
+	local rs_state rs_out rc_res=0
+	rs_state=$(mktemp) || rs_state=""
+	rs_out=$(mktemp) || rs_out=""
+	if [[ -n ${rs_state} && -n ${rs_out} ]]; then
+		UI_SPIN_BYTES=0
+		ui_spin_capture "repository" "${rs_out}" \
+			_restore_resolve "${OPT_SNAPSHOT}" "${rs_state}" || rc_res=$?
+		UI_SPIN_BYTES=1
+		[[ -s ${rs_out} ]] && cat -- "${rs_out}"
+	fi
+	rm -f -- "${rs_out}"
+	if ((rc_res != 0)); then
+		rm -f -- "${rs_state}"
+		exit "${rc_res}"
+	fi
+	while IFS='=' read -r need_k need_v; do
+		case ${need_k} in
+		id) SNAP_ID=${need_v} ;;
+		fam) SNAP_FAMILY=${need_v} ;;
+		*) : ;;
+		esac
+	done <"${rs_state}"
+	rm -f -- "${rs_state}"
 	id=${SNAP_ID}
 	snap=$(snap_dir "${id}")
+	# À partir d'ici le run a un sujet : son journal mérite d'être livré même
+	# s'il échoue en préflight.
+	BSNG_RESTORE_RESOLVED=1
+
+	# Progression live, comme pendant une sauvegarde : un fichier volatile
+	# local que `tail -f` suit. Restaurer un arbre complet dure, et le seul
+	# chrono ne dit pas où l'on en est.
+	PROGRESS_FILE=""
+	local pdir=""
+	if pdir=$(bsng_run_dir); then
+		PROGRESS_FILE="${pdir}/${id}.restore.progress"
+		: >"${PROGRESS_FILE}" 2>/dev/null || PROGRESS_FILE=""
+		# Même partage que pendant une sauvegarde : le groupe de journaux doit
+		# pouvoir suivre le fichier, sinon `tail -f` sur la ligne annoncée
+		# répond « Permission denied » à l'utilisateur qui a lancé le run.
+		[[ -n ${PROGRESS_FILE} ]] && _run_file_share "${PROGRESS_FILE}"
+	fi
 
 	# en ssh les journaux du dépôt se créent par le transport
 	if dest_is_remote; then
@@ -463,25 +623,7 @@ cmd_restore() {
 	else
 		mkdir -p -- "${LOG_DIR}"
 	fi
-	local runid
-	runid=$(snap_ts)
-	RESTORE_LOG_DEST=${LOG_DIR}/restore-${runid}.log
-	# Même traitement que la sauvegarde : rien n'est écrit sur le dépôt pendant
-	# le transfert, le journal y est livré à la sortie.
-	local run_dir=""
-	if ((${OPT_DRY_RUN:-0} == 0)); then
-		run_dir=$(bsng_run_dir) || run_dir=""
-	fi
-	if [[ -n ${run_dir} ]]; then
-		RESTORE_LOG=${run_dir}/restore-${runid}.log
-	else
-		RESTORE_LOG=${RESTORE_LOG_DEST}
-	fi
-	log_open "${RESTORE_LOG}" noshare
-	trap '_restore_exit' EXIT
-	trap '_restore_on_signal INT' INT
-	trap '_restore_on_signal TERM' TERM
-	log_info "restoring snapshot ${id} from ${snap}"
+
 
 	# Chaque famille a SON arbre, et la partie porte le nom de l'arbre : system
 	# dans snapshots/system, data dans snapshots/data. Une partie explicite
@@ -500,9 +642,54 @@ cmd_restore() {
 		fams=("${SNAP_FAMILY}")
 	fi
 
+	# En-tête : les mêmes lignes libellé/valeur que la sauvegarde, plutôt qu'une
+	# phrase à rallonge qui mélange l'identifiant et un chemin.
+	local from_row family_label
+	if ((${#fams[@]} == 1)); then
+		SNAP_FAMILY=${fams[0]}
+		from_row=$(snap_dir "${id}")
+	else
+		from_row=$(dirname -- "$(dirname -- "$(snap_dir "${id}")")")
+	fi
+	# `IFS=', '` ne joint qu'avec son PREMIER caractère : il rendait « system,data ».
+	family_label=$(printf '%s, ' "${fams[@]}")
+	family_label=${family_label%, }
+	# Le transport D'ABORD, comme pour la sauvegarde : on atteint le dépôt par un
+	# transport, puis on nomme le chemin. Sans cette ligne, un run ssh faisait
+	# croire à un chemin local.
+	_restore_ctx "from" "${from_row}"
+	_restore_ctx "host" "${HOST_SAFE}"
+	_restore_ctx "snapshot" "${id}"
+	_restore_ctx "trees" "${family_label}"
+	local target_row=""
+	if [[ -n ${OPT_TO:-} ]]; then
+		target_row=${OPT_TO}
+	else
+		local -a dirs=()
+		for fam in "${fams[@]}"; do
+			case ${fam} in
+			system) dirs+=("${CFG[RESTORE_DIR_SYSTEM]}") ;;
+			data) dirs+=("${CFG[RESTORE_DIR_DATA]}") ;;
+			*) : ;;
+			esac
+		done
+		local one
+		# Une cible par arbre, jointes par « , » — l'IFS par défaut ne joint
+		# qu'avec son PREMIER caractère : `${dirs[*]}` avec IFS=', ' rendait
+		# « a,b », sans l'espace demandé par la grille.
+		for one in "${dirs[@]}"; do
+			target_row+="${target_row:+, }${one}"
+		done
+	fi
+	RESTORE_TARGET_ROW=${target_row}
+	_restore_ctx "target" "${target_row}"
+	[[ -n ${PROGRESS_FILE} ]] && _restore_ctx "progress" "$(progress_follow_cmd "${PROGRESS_FILE}")"
+
 	# La partie system a pu être écrite sans les arbres déjà couverts par la
 	# partie data : restaurer `system` seul donnerait un système sans /home.
-	if [[ " ${fams[*]} " == *" system "* ]]; then
+	# Quand les DEUX arbres sont restaurés, l'avertissement n'a plus d'objet :
+	# /home revient par la partie data.
+	if [[ " ${fams[*]} " == *" system "* && " ${fams[*]} " != *" data "* ]]; then
 		SNAP_FAMILY=system
 		local excluded
 		excluded=$(snap_manifest_get "${id}" SYSTEM_EXCLUDES 2>/dev/null || true)
@@ -521,16 +708,36 @@ cmd_restore() {
 	# partielle sans que personne ne l'ait annoncé. On le dit avant, en sommant
 	# la taille des arbres réellement restaurés.
 	if ((${OPT_DRY_RUN:-0} == 0)); then
+		# Une seule étape chronométrée : c'est ici qu'on attendait sans rien
+		# dire, le temps de mesurer les arbres du snapshot sur le dépôt.
+		local t_prep=${SECONDS} prep_state prep_out rc_prep=0
+		prep_state=$(mktemp) || prep_state=""
+		prep_out=$(mktemp) || prep_out=""
+		if [[ -n ${prep_state} && -n ${prep_out} ]]; then
+			# Le contrôle du transport (une session ssh) se paie ici, sous la
+			# ligne d'avancement, au lieu de bloquer avant le premier affichage.
+			dest_check_transport 2>/dev/null || true
+			UI_SPIN_BYTES=0
+			ui_spin_capture "preparation" "${prep_out}" \
+				_restore_measure "${id}" "${prep_state}" "${fams[@]}" || rc_prep=$?
+			UI_SPIN_BYTES=1
+			[[ -s ${prep_out} ]] && cat -- "${prep_out}"
+		fi
+		rm -f -- "${prep_out}"
 		local need avail one
-		local -i total_need=0
-		for fam in "${fams[@]}"; do
-			# Pose explicite : la taille mesurée est celle de CET arbre.
-			SNAP_FAMILY=${fam}
-			if one=$(snap_size_bytes "${id}"); then
-				total_need=$((total_need + one))
-			fi
-		done
-		need=${total_need}
+		need=$(cat -- "${prep_state}" 2>/dev/null) || need=0
+		# Taille par arbre : elle sert au pourcentage monotone du transfert.
+		if [[ -s ${prep_state}.fams ]]; then
+			while IFS='=' read -r one need_fam; do
+				case ${one} in
+				fam:*) RESTORE_SIZE_OF["${one#fam:}"]=${need_fam} ;;
+				*) : ;;
+				esac
+			done <"${prep_state}.fams"
+		fi
+		rm -f -- "${prep_state}.fams"
+		rm -f -- "${prep_state}"
+		[[ ${need} =~ ^[0-9]+$ ]] || need=0
 		if [[ -n ${OPT_TO:-} && -d ${OPT_TO} ]]; then
 			avail=$(df -P -B1 --output=avail -- "${OPT_TO}" 2>/dev/null | tail -1 | tr -d ' ') || avail=""
 			if [[ ${avail} =~ ^[0-9]+$ ]] && ((need > avail)); then
@@ -543,6 +750,8 @@ cmd_restore() {
 				fi
 			fi
 		fi
+		_restore_ok "preparation" \
+			"target, size and space ready · $(fmt_duration $((SECONDS - t_prep)))"
 	fi
 	for fam in "${fams[@]}"; do
 		# Pose explicite : on restaure CET arbre (chemin, parties, manifeste).
@@ -587,11 +796,27 @@ cmd_restore() {
 				elif [[ -n ${fstab_snap} ]]; then
 					restore_layout "${fstab_snap}" "${dest_root}" "${snap}/system" "${mounts_snap}" "${storage_snap}" || true
 					rm -f -- "${fstab_snap}" "${mounts_snap}" "${storage_snap}"
+					# Rien n'a été monté : l'arbre est plat, mais son fstab décrit
+					# encore les systèmes de fichiers d'origine. Le dire ici, avant
+					# que l'opérateur ne démarre dessus.
+					if ((${#_LAYOUT_MOUNTS[@]} == 0)) && ((${OPT_DRY_RUN:-0} == 0)); then
+						log_warn_row "flattened restore" \
+							"/etc/fstab still describes the original filesystems — fix it before booting this tree"
+					fi
 				fi
 				if [[ -n ${OPT_ONLY:-} ]]; then
 					restore_one "${snap}" "${snap}/system" "${OPT_ONLY}" "${dest_root}" || rc=$?
 				else
+					local t_tree=${SECONDS}
+					PROGRESS_TOTAL_BYTES=${RESTORE_SIZE_OF[system]:-0}
 					restore_tree "${snap}/system" "${dest_root}" "system restore" || rc=$?
+					if ((rc == 0 && OPT_DRY_RUN == 0)); then
+						local st nf nsz
+						st=$(_restore_stats "${RESTORE_LOG}")
+						nf=${st% *} nsz=${st#* }
+						_restore_ok "system restore" "$(plural "${nf}" "file" "files") · $(fmt_bytes "${nsz}") · $(fmt_duration $((SECONDS - t_tree)))"
+						ui_blank
+					fi
 				fi
 				# Une partition recréée porte un UUID neuf : sans réécriture, le
 				# système restauré ne redémarrerait pas. L'original est conservé.
@@ -668,7 +893,7 @@ cmd_restore() {
 						if [[ -d ${dest}/etc && -d ${dest}/usr ]]; then
 							dest="${dest%/}${RESTORE_DATA_ROOT}"
 							[[ ${rel} == "." ]] || dest="${dest}/${rel}"
-							log_info "target holds a restored system: data laid under ${dest}"
+							_restore_ctx "data laid under" "${dest}"
 							# Le système restauré n'a PAS de /home : par construction, la
 							# partie system l'exclut. Exiger --mkdir pour un répertoire que
 							# l'outil vient lui-même de rendre nécessaire serait absurde.
@@ -678,13 +903,18 @@ cmd_restore() {
 								mkdir -p -- "${dest}"
 							fi
 						fi
-					elif [[ ${OPT_PART} == "all" ]]; then
-						# Restauration COMPLÈTE : on construit une image ailleurs, et
-						# la racine de données du snapshot est celle de la machine
-						# vivante. La partie data va donc dans son propre répertoire
-						# (RESTORE_DIR_DATA), comme avant — la poser sous la racine
-						# restaurée demanderait d'accepter une cible non vide, ce qui
-						# est une autre étape.
+					elif ((${OPT_IN_PLACE:-0} != 0)); then
+						# EN PLACE, et demandé comme tel : les données reprennent
+						# leur chemin d'origine.
+						dest=${RESTORE_DATA_ROOT}
+						[[ ${rel} == "." ]] || dest="${dest}/${rel}"
+					else
+						# Sans --to ni --in-place, on construit une IMAGE : la
+						# partie data va dans son propre répertoire
+						# (RESTORE_DIR_DATA). Prendre la racine de données du
+						# snapshot comme cible écrivait dans l'arbre VIVANT — refusé
+						# quand c'est aussi une source configurée, mais accepté en
+						# silence dès que la configuration a changé de racine.
 						dest=${CFG[RESTORE_DIR_DATA]}
 						[[ ${rel} == "." ]] || dest="${dest}/${rel}"
 					fi
@@ -694,7 +924,16 @@ cmd_restore() {
 					fi
 					restore_target "${dest}" "${OPT_IN_PLACE:-0}"
 					dest=${RESTORE_TARGET}
+					local t_tree=${SECONDS}
+					PROGRESS_TOTAL_BYTES=${RESTORE_SIZE_OF[data]:-0}
 					restore_tree "${snap}/${tree}" "${dest}" "data restore of ${srcpath}" || rc=$?
+					if ((rc == 0 && OPT_DRY_RUN == 0)); then
+						local st nf nsz
+						st=$(_restore_stats "${RESTORE_LOG}")
+						nf=${st% *} nsz=${st#* }
+						_restore_ok "data restore" "$(plural "${nf}" "file" "files") · $(fmt_bytes "${nsz}") · $(fmt_duration $((SECONDS - t_tree)))"
+					ui_blank
+					fi
 				done
 				;;
 			*)
@@ -737,21 +976,24 @@ cmd_restore() {
 	if [[ -f ${idx} ]]; then
 		local n
 		n=$(find "${sys_snap}/meta/packages" -name '*.list' 2>/dev/null | wc -l)
-		log_info "packages outside pacman: ${n:-0} recorded — rebuild commands in ${idx}"
+		RESTORE_PKGS_N=${n:-0}
+		RESTORE_PKGS_IDX=${idx}
 	fi
 
-	log_ok "restore finished (snapshot ${id})"
-	# Un système restauré dans un dossier ne démarre pas de lui-même : l'amorceur
-	# vit dans la partition EFI, et son entrée NVRAM appartient à la machine. Le
-	# dire ici évite la surprise au premier redémarrage — et le chroot est là pour
-	# ça, pas pour « réparer des fichiers ».
-	if ((${OPT_IN_PLACE:-0} == 0)) && [[ -n ${system_dest:-} ]]; then
-		local boot_hint="not restored: GRUB/systemd-boot lives in the EFI partition and its NVRAM entry is specific to the machine"
-		if [[ -x ${system_dest}/bin/sh ]]; then
-			boot_hint+=" — to reinstall it: backupsystem chroot --to ${system_dest}"
-		fi
-		log_warn_row "bootloader" "${boot_hint}"
-	fi
+	ui_blank
+	log_ok "restore finished"
+	ui_kv "snapshot" "${id}"
+	ui_kv "trees" "${family_label}"
+	# Même écriture que la sauvegarde (« 6m40s », pas des secondes nues) : avec
+	# les deux titres horodatés, la durée se lit sans soustraction. Bornée à 0,
+	# une étape qui aurait remis SECONDS sans le rendre ne doit pas s'afficher
+	# en négatif.
+	local -i run_dur=$((SECONDS - run_start))
+	((run_dur >= 0)) || run_dur=0
+	ui_kv "duration" "$(fmt_duration "${run_dur}")"
+	ui_kv "target" "${RESTORE_TARGET_ROW:-${OPT_TO:-${CFG[RESTORE_DIR_SYSTEM]}}}"
+	[[ ${RESTORE_CAPS_APPLIED:-0} -gt 0 ]] && ui_kv "capabilities" "$(plural "${RESTORE_CAPS_APPLIED}" "binary" "binaries") reapplied"
+	[[ -n ${RESTORE_PKGS_IDX:-} ]] && ui_kv "packages outside pacman" "${RESTORE_PKGS_N} recorded — rebuild commands in ${RESTORE_PKGS_IDX}"
 	# Le journal est livré au dépôt par le piège EXIT, juste après : le chemin
 	# annoncé est celui du dépôt, qui existe à la sortie du processus.
 	local shown_log=${RESTORE_LOG}
@@ -759,6 +1001,24 @@ cmd_restore() {
 		shown_log=${RESTORE_LOG_DEST}
 	fi
 	ui_kv "log" "${shown_log}"
+	# L'amorceur vient en dernier, après le journal, et détaché : c'est le seul
+	# point du bloc qui demande une action avant de démarrer sur l'arbre.
+	# Un système restauré dans un dossier ne démarre pas de lui-même : GRUB ou
+	# systemd-boot vivent dans la partition EFI, et leur entrée NVRAM appartient
+	# à la machine.
+	if ((${OPT_IN_PLACE:-0} == 0)) && [[ -n ${system_dest:-} ]]; then
+		local boot_hint="not restored: GRUB/systemd-boot lives in the EFI partition and its NVRAM entry is specific to the machine"
+		if [[ -x ${system_dest}/bin/sh ]]; then
+			boot_hint+=" — to reinstall it: backupsystem chroot --to ${system_dest}"
+		fi
+		ui_blank
+		log_warn_row "bootloader" "${boot_hint}"
+	fi
+	# Le pendant du titre de début, avec l'heure de fin : la sortie est encadrée
+	# par deux horodatages, et la durée se lit sans calcul. Il vient après
+	# l'avertissement du chargeur, qui est le dernier point demandant une action.
+	ui_blank
+	log_title "${BSNG_APP} ${BSNG_VERSION} — end $(now_local)"
 	# --chroot : entrer dans ce qu'on vient de restaurer. Le shell reste un geste
 	# demandé — jamais un effet de bord d'une restauration.
 	if ((${OPT_CHROOT:-0} != 0)); then

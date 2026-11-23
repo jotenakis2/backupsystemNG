@@ -46,6 +46,15 @@ assert_exists "${DATASNAPS}/${id2}/data/alice/notes.txt"
 mkdir -p -- "${TS}/restore-system"
 run_capture bsng restore --snapshot "${id1}" --part system --to "${TS}/restore-system"
 assert_eq "0" "${RC}" "restauration system"
+# Même cadre que la sauvegarde : la sortie s'ouvre et se ferme sur un titre
+# horodaté, la durée se lit sans calcul.
+assert_contains "— start " "$(printf '%s\n' "${OUTPUT}" | head -1)" "titre de début"
+assert_contains "— end " "$(printf '%s\n' "${OUTPUT}" | tail -1)" "titre de fin"
+# La durée est au bloc de fin, écrite comme en sauvegarde (6m40s), pas en
+# secondes nues.
+dur_row=$(printf '%s\n' "${OUTPUT}" | sed -n 's/^ *duration  *//p' | head -1)
+[[ ${dur_row} =~ ^([0-9]+s|([0-9]+m)?[0-9]+s|[0-9]+h[0-9]+m)$ ]] ||
+	fail "durée absente ou mal formée dans le bloc de fin : '${dur_row}'"
 assert_eq "bienvenue" "$(cat "${TS}/restore-system/etc/motd")" "contenu restauré"
 assert_exists "${TS}/restore-system/var/log/syslog"
 
@@ -53,7 +62,24 @@ assert_exists "${TS}/restore-system/var/log/syslog"
 # au dépôt à la sortie (même traitement que la sauvegarde).
 restore_log=$(find "${DEST}/.backupsystem/logs" -maxdepth 1 -name 'restore-*.log' | head -1) || restore_log=""
 [[ -n ${restore_log} ]] || fail "journal de restauration absent du dépôt"
-assert_contains "restoring snapshot" "$(cat -- "${restore_log}")" "journal de restauration livré"
+# L'en-tête n'est plus la phrase « restoring snapshot … » : ce sont les lignes
+# libellé/valeur de la sauvegarde, et elles disent le snapshot, l'arbre et la
+# cible réellement utilisée.
+restore_text=$(cat -- "${restore_log}")
+assert_contains "— start " "${restore_text}" "le journal ouvre sur le titre de début"
+assert_contains "transport (local)" "${restore_text}" "le journal nomme le transport"
+assert_contains "snapshot ${id1}" "${restore_text}" "le journal nomme le snapshot"
+assert_contains "trees system" "${restore_text}" "le journal nomme l'arbre restauré"
+assert_contains "target ${TS}/restore-system" "${restore_text}" "le journal nomme la cible"
+
+# La dernière ligne de progression dit que le transfert est ALLÉ AU BOUT. Ce
+# n'est pas redondant avec le code de sortie : `progress2` ne compte que les
+# octets écrits, donc sur un arbre qui porte des liens durs le pourcentage
+# plafonne (87 % sur un vrai système) et la ligne resterait à mi-course.
+restore_prog=${TMPDIR:-/tmp}/backupsystem-test/${id1}.restore.progress
+[[ -r ${restore_prog} ]] || fail "fichier de progression de restauration absent : ${restore_prog}"
+assert_contains "100%" "$(grep -a 'finished' "${restore_prog}" || true)" \
+	"la fin de progression annonce 100 %"
 
 # --- restauration spécifique ---------------------------------------------
 mkdir -p -- "${TS}/restore-home"

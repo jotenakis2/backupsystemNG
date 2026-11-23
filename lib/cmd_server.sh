@@ -19,6 +19,11 @@
 #
 #   backupsystem server-setup             décrit ce qui serait fait
 #   backupsystem server-setup --apply     installe (mot de passe sudo demandé)
+#   backupsystem server-setup --apply --force
+#                                         réinstalle même si les trois
+#                                         répondent — seule façon de remplacer
+#                                         un helper dépassé, une présence ne
+#                                         disant rien de sa version
 
 _CS_FILES=(prepare-nas.sh bsng-verify.sh bsng-rmtree.sh bsng-lock.sh)
 
@@ -66,6 +71,44 @@ _cs_group_name_ok() {
 _cs_group_local() { getent group "$1" >/dev/null 2>&1; }
 _cs_group_remote() { dest_rsh getent group "$1" >/dev/null 2>&1; }
 
+# Dépose les quatre fichiers sur le serveur, puis vérifie ce qui est arrivé.
+# Séparé de l'orchestration pour rester lisible : l'envoi, le contrôle du poids
+# et le message forment une étape, pas trois paragraphes au milieu du plan.
+_cs_send_helpers() { # $1=répertoire des fichiers $2=archive distante
+	# 1. déposer l'archive : tar côté client, cat côté serveur, aucune écriture root.
+	# L'archive est d'abord écrite dans un fichier local : un tube ne se pèse pas,
+	# et sans poids connu la copie ne peut pas être vérifiée. Le transfert passe
+	# par dest_rsh_stdin — `-n` (le ssh des commandes ordinaires) jette l'entrée
+	# standard, donc `cat >` recevait un fichier vide, et tar échouait à
+	# l'extraction en accusant gzip.
+	local rc=0 tgz local_size remote_size
+	tgz=$(mktemp) || die "${EX_PREFLIGHT}" "cannot create a local temporary file."
+	tar -C "${dir}" -czf "${tgz}" "${_CS_FILES[@]}" ||
+		die "${EX_PREFLIGHT}" "cannot build the helper archive from ${dir}."
+	local_size=$(stat -c %s -- "${tgz}" 2>/dev/null) || local_size=0
+	# La sortie d'erreur est retenue : la bannière de pam_motd sort là, et c'est
+	# justement le moment où l'on demande un mot de passe.
+	dest_rsh_stdin "cat > ${remote_tgz}" <"${tgz}" 2>/dev/null || rc=$?
+	rm -f -- "${tgz}"
+	if ((rc != 0)); then
+		die "${EX_PREFLIGHT}" "could not send the helpers to ${CFG[SSH_HOST]} (code ${rc})."
+	fi
+	# Comparaison des tailles : c'est le seul contrôle qui attrape une archive
+	# tronquée (elle existe, elle est juste incomplète). Une taille illisible
+	# n'est pas une preuve de troncature : on le note et on continue.
+	remote_size=$(dest_rsh "wc -c < ${remote_tgz}" 2>/dev/null | tr -d ' ')
+	if [[ ${remote_size} =~ ^[0-9]+$ ]]; then
+		if ((remote_size != local_size)); then
+			die "${EX_PREFLIGHT}" \
+				"incomplete transfer to ${CFG[SSH_HOST]}: ${remote_size} of ${local_size} bytes arrived at ${remote_tgz}."
+		fi
+	else
+		log_debug_row "transfer size" "unreadable on ${CFG[SSH_HOST]} — continuing"
+	fi
+	log_info "helpers sent to ${CFG[SSH_HOST]}:${remote_tgz} ($(fmt_bytes "${local_size}"))"
+	return 0
+}
+
 cmd_server_setup() {
 	# Chargement TOLÉRANT : la configuration peut nommer un groupe qui n'existe
 	# pas encore, et c'est précisément ce que cette commande vient créer. La
@@ -102,6 +145,12 @@ cmd_server_setup() {
 	for name in verify rmtree lock; do
 		_cs_check "${name}" || missing+=("${name}")
 	done
+	# --force : réinstaller même quand les trois répondent. Une présence ne dit
+	# pas la VERSION — un helper installé il y a deux mois répond exactement
+	# comme le neuf, et rien ne signalait qu'il était dépassé.
+	if ((OPT_FORCE != 0)); then
+		missing=(verify rmtree lock)
+	fi
 
 	if ((${#missing[@]} == 0 && ${#group_work[@]} == 0)); then
 		if [[ -n ${log_group} ]]; then
@@ -112,7 +161,11 @@ cmd_server_setup() {
 		return 0
 	fi
 	if ((${#missing[@]} > 0)); then
-		log_info "missing on ${CFG[SSH_HOST]}: ${missing[*]}"
+		if ((OPT_FORCE != 0)); then
+			log_info "reinstalling on ${CFG[SSH_HOST]} (--force): ${missing[*]}"
+		else
+			log_info "missing on ${CFG[SSH_HOST]}: ${missing[*]}"
+		fi
 		log_info "files: ${_CS_FILES[*]} (from ${dir})"
 	fi
 	for name in "${group_work[@]}"; do
@@ -159,14 +212,9 @@ cmd_server_setup() {
 	log_info "it asks for the sudo password on the server ONCE; nothing else changes."
 	ui_confirm "Install the server helpers on ${CFG[SSH_HOST]}?" || die "${EX_CANCELLED}" "cancelled"
 
-	# 1. déposer l'archive : tar côté client, cat côté serveur, aucune écriture root.
+	# 1. déposer l'archive sur le serveur (voir _cs_send_helpers).
 	local rc=0
-	tar -C "${dir}" -czf - "${_CS_FILES[@]}" |
-		dest_rsh "cat > ${remote_tgz}" || rc=$?
-	if ((rc != 0)); then
-		die "${EX_PREFLIGHT}" "could not send the helpers to ${CFG[SSH_HOST]} (code ${rc})."
-	fi
-	log_info "helpers sent to ${CFG[SSH_HOST]}:${remote_tgz}"
+	_cs_send_helpers "${dir}" "${remote_tgz}" || rc=$?
 
 	# 2. installer : sudo avec le TERMINAL, sinon le mot de passe n'a nulle part
 	#    où être saisi et la commande échoue sans explication.
@@ -180,7 +228,19 @@ cmd_server_setup() {
 	if [[ -n ${CFG[SSH_OPTS]:-} ]]; then
 		read -r -a opts <<<"${CFG[SSH_OPTS]}"
 	fi
-	ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "sudo sh -c '${install_cmd}'" || rc=$?
+	# La sortie traverse un filtre qui jette les lignes de bannière (« # ») : le
+	# motd du serveur s'affiche à chaque session, et vient se planter au milieu
+	# de la demande de mot de passe. Le tube ne touche pas à l'entrée standard :
+	# ssh -t garde le terminal, donc sudo peut toujours lire le mot de passe.
+	# sed -u : sans lui, la sortie attend le remplissage du tampon et l'invite
+	# « [sudo] password » n'apparaît qu'après coup.
+	# Le code de retour est celui de ssh, pas celui de sed. Le script tourne avec
+	# `pipefail`, donc l'échec du ssh fait échouer le tube : la branche `||` le
+	# récupère via PIPESTATUS, sans suspendre errexit à la main (le faire faisait
+	# voir au linter un script « errexit » et déclenchait SC2310 sur chaque appel
+	# de fonction placé dans une condition).
+	ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "sudo sh -c '${install_cmd}'" 2>&1 |
+		sed -u '/^#/d' || rc=${PIPESTATUS[0]}
 	if ((rc != 0)); then
 		die "${EX_PREFLIGHT}" "installation failed on ${CFG[SSH_HOST]} (code ${rc}). The script explains what it refused."
 	fi

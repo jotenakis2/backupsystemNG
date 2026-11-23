@@ -329,17 +329,21 @@ cmd_doctor() {
 			[[ -e ${fs_probe} ]] || fs_probe=${DEST_RAW}
 			if dest_fs_read "${fs_probe}"; then
 				local cur_uuid=${DEST_FS_UUID} cur_dev=${DEST_FS_DEVICE} cur_mount=${DEST_FS_MOUNT}
+				# Le TYPE est nommé partout où la ligne s'appelle « filesystem » :
+				# sans lui, elle décrit un périphérique et un point de montage en
+				# promettant autre chose.
+				local cur_type=${DEST_FS_TYPE:-?}
 				if [[ -n ${rec_uuid} ]]; then
 					if [[ ${rec_uuid} == "${cur_uuid}" ]]; then
-						_doc_row OK "filesystem" "uuid ${cur_uuid} (${cur_dev} on ${cur_mount})"
+						_doc_row OK "filesystem" "uuid ${cur_uuid} (${cur_type} ${cur_dev} on ${cur_mount})"
 					else
-						_doc_row FAIL "filesystem" "recorded ${rec_uuid}, found ${cur_uuid:-none} (${cur_dev} on ${cur_mount})"
+						_doc_row FAIL "filesystem" "recorded ${rec_uuid}, found ${cur_uuid:-none} (${cur_type} ${cur_dev} on ${cur_mount})"
 					fi
 				else
 					if [[ ${rec_dev} == "${cur_dev}" && ${rec_mount} == "${cur_mount}" ]]; then
 						# NFS, CIFS, tmpfs, exFAT : pas d'UUID de superbloc côté
 						# client, l'identité repose sur l'export et son montage
-						_doc_row OK "filesystem" "${cur_dev} on ${cur_mount} (no UUID: checked by device + mount point)"
+						_doc_row OK "filesystem" "${cur_type} ${cur_dev} on ${cur_mount} (no UUID: checked by device + mount point)"
 					else
 						# Deux points de vue du même disque ne se comparent pas :
 						# l'identité a été relevée depuis le montage local (NFS), et
@@ -349,7 +353,7 @@ cmd_doctor() {
 						if [[ $(dest_transport) == ssh ]]; then
 							hint=" (identity recorded from the local mount; ssh reads the server disk — re-run 'init --reinit' once)"
 						fi
-						_doc_row FAIL "filesystem" "recorded ${rec_dev} on ${rec_mount}, found ${cur_dev} on ${cur_mount}${hint}"
+						_doc_row FAIL "filesystem" "recorded ${rec_dev} on ${rec_mount}, found ${cur_type} ${cur_dev} on ${cur_mount}${hint}"
 					fi
 				fi
 				if [[ ${rec_kind} == "local" ]]; then

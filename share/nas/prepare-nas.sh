@@ -106,69 +106,52 @@ if ((APPLY)) && [[ -x ${RSYNC} ]]; then
 	info "chemin         : ${RSYNC}"
 fi
 
-say "2. assistant de suppression (bsng-rmtree)"
-if [[ -x ${HELPER} ]]; then
-	info "déjà installé : ${HELPER}"
-else
-	# Le script est livré avec l'outil (share/backupsystemNG/nas/) : le chercher
-	# là d'abord évite d'imposer « copiez-le dans votre HOME ».
-	source_helper=""
-	for candidate in \
-		"${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas/bsng-rmtree.sh" \
-		"$(dirname -- "$0")/bsng-rmtree.sh" \
-		"${HOME_DIR:-/home/${USER_NAME}}/bsng-rmtree.sh"; do
-		if [[ -r ${candidate} ]]; then
-			source_helper=${candidate}
+# Installe ou met à jour un assistant. La PRÉSENCE ne dit rien de la version :
+# un fichier installé il y a deux mois existe, répond, et restait en place parce
+# que le test ne regardait que son existence. On compare donc le contenu, et le
+# message dit lequel des deux cas on est.
+install_helper() { # $1=cible $2=nom du fichier livré, puis les emplacements à essayer
+	local target=$1 name=$2
+	shift 2
+	local src="" c
+	for c in "$@"; do
+		if [[ -r ${c} ]]; then
+			src=${c}
 			break
 		fi
 	done
-	[[ -n ${source_helper} ]] ||
-		die "bsng-rmtree.sh introuvable (cherché dans ${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas, $(dirname -- "$0"), ${HOME_DIR:-/home/${USER_NAME}})"
-	info "installation de ${HELPER} depuis ${source_helper} (racine autorisée : ${RM_ROOT})"
-	# 0700 : c'est un outil root, exécuté par sudo. Aucune raison qu'un autre
-	# compte puisse le lancer, même sans effet.
-	run install -m 0700 -o root -g root "${source_helper}" "${HELPER}"
-	run sh -c "printf '%s\\n' '${RM_ROOT}' > /etc/bsng-rmtree.root"
-	run chmod 0644 /etc/bsng-rmtree.root
-fi
+	[[ -n ${src} ]] || die "${name} introuvable (cherché dans : $*)"
+	if [[ -x ${target} ]]; then
+		if cmp -s -- "${src}" "${target}"; then
+			info "à jour, inchangé : ${target}"
+			return 0
+		fi
+		info "mis à jour : ${target} (le contenu livré diffère de l'installé)"
+	else
+		info "installation de ${target} depuis ${src}"
+	fi
+	run install -m 0700 -o root -g root "${src}" "${target}"
+}
+
+say "2. assistant de suppression (bsng-rmtree)"
+install_helper "${HELPER}" bsng-rmtree.sh \
+	"${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas/bsng-rmtree.sh" \
+	"$(dirname -- "$0")/bsng-rmtree.sh" \
+	"${HOME_DIR:-/home/${USER_NAME}}/bsng-rmtree.sh"
+# La racine autorisée accompagne l'assistant, qu'il vienne d'être installé ou
+# non : sans ce fichier, l'assistant refuse tout chemin (et le dit).
+run sh -c "printf '%s\\n' '${RM_ROOT}' > /etc/bsng-rmtree.root"
+run chmod 0644 /etc/bsng-rmtree.root
 
 say "2 bis. assistant de verrou (bsng-lock)"
-if [[ -x ${LOCK_HELPER} ]]; then
-	info "déjà installé : ${LOCK_HELPER}"
-else
-	source_lock=""
-	for candidate in \
-		"${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas/bsng-lock.sh" \
-		"$(dirname -- "$0")/bsng-lock.sh"; do
-		if [[ -r ${candidate} ]]; then
-			source_lock=${candidate}
-			break
-		fi
-	done
-	[[ -n ${source_lock} ]] ||
-		die "bsng-lock.sh introuvable (cherché dans ${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas et $(dirname -- "$0"))"
-	info "installation de ${LOCK_HELPER} depuis ${source_lock}"
-	run install -m 0700 -o root -g root "${source_lock}" "${LOCK_HELPER}"
-fi
+install_helper "${LOCK_HELPER}" bsng-lock.sh \
+	"${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas/bsng-lock.sh" \
+	"$(dirname -- "$0")/bsng-lock.sh"
 
 say "2 ter. assistant d'empreintes (bsng-verify)"
-if [[ -x ${VERIFY_HELPER} ]]; then
-	info "déjà installé : ${VERIFY_HELPER}"
-else
-	source_verify=""
-	for candidate in \
-		"${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas/bsng-verify.sh" \
-		"$(dirname -- "$0")/bsng-verify.sh"; do
-		if [[ -r ${candidate} ]]; then
-			source_verify=${candidate}
-			break
-		fi
-	done
-	[[ -n ${source_verify} ]] ||
-		die "bsng-verify.sh introuvable (cherché dans ${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas et $(dirname -- "$0"))"
-	info "installation de ${VERIFY_HELPER} depuis ${source_verify}"
-	run install -m 0700 -o root -g root "${source_verify}" "${VERIFY_HELPER}"
-fi
+install_helper "${VERIFY_HELPER}" bsng-verify.sh \
+	"${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas/bsng-verify.sh" \
+	"$(dirname -- "$0")/bsng-verify.sh"
 
 say "2 quater. groupe des journaux (LOG_GROUP)"
 # Le groupe rend les journaux lisibles sans root, et c'est le rsync du SERVEUR

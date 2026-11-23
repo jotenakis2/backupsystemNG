@@ -40,6 +40,11 @@
 /var/cache/*
 /var/log/journal/*
 /var/lib/systemd/coredump/*
+# A "+" line is an INCLUDE. rsync applies these rules in order, and the first
+# one that matches wins: the container VOLUMES come before the line below that
+# hides /var/lib/docker/*. An image layer is rebuilt by `docker pull`, a volume
+# (a database, files a container wrote) is not.
++ /var/lib/docker/volumes/***
 /var/lib/docker/*
 /var/lib/containers/*
 /var/lib/libvirt/images/*

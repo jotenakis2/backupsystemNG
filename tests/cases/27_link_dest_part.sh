@@ -15,9 +15,10 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
 
+# Le journal rsync de CETTE partie, dans son arbre.
 journal_of() {
 	local id=$1
-	find "${DEST}/.backupsystem/logs" -name "${id}.rsync.log" -print -quit
+	printf '%s/system/%s/logs/rsync.log\n' "${SNAPS}" "${id}"
 }
 
 # --- 1. un snapshot `system` seul -----------------------------------------

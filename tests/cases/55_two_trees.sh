@@ -67,14 +67,29 @@ assert_eq "0" "${RC}" "restore --part system : ${OUTPUT}"
 assert_eq "bienvenue" "$(cat -- "${TS}/restore-system/etc/motd")" "fichier système restauré"
 assert_missing "${TS}/restore-system/alice"
 
-# --- 4. sans --part, un identifiant présent des deux côtés est refusé ----
+# --- 4. sans --part, les deux arbres sont restaurés ----------------------
+# Un identifiant présent des deux côtés n'est pas une ambiguïté à refuser :
+# sans --part, la restauration est complète et traite les deux arbres.
+run_capture bsng restore --snapshot "${id_sys}" --dry-run
+assert_eq "0" "${RC}" "restore sans --part restaure les deux arbres : ${OUTPUT}"
+assert_contains "system restore" "${OUTPUT}" "l'arbre system est restauré"
+assert_contains "data restore" "${OUTPUT}" "l'arbre data est restauré"
+# Une cible par arbre, et l'en-tête le dit : les arbres comme les cibles sont
+# joints par « , » (l'IFS par défaut ne joint qu'avec son PREMIER caractère :
+# `${tab[*]}` avec IFS=', ' rendait « a,b »).
+trees_row=$(printf '%s\n' "${OUTPUT}" | sed -n 's/^INFO    trees  *//p' | head -1)
+assert_eq "system, data" "${trees_row}" "l'en-tête nomme les deux arbres"
+target_row=$(printf '%s\n' "${OUTPUT}" | sed -n 's/^INFO    target  *//p' | head -1)
+assert_eq "/mnt/restore-root, /mnt/restore-home" "${target_row}" "l'en-tête nomme les deux cibles"
+
+# ... et --to, lui, n'a pas de sens avec deux cibles.
 run_capture bsng restore --snapshot "${id_sys}" --to "${TS}/ambigu" --mkdir
-assert_eq "4" "${RC}" "restore sans --part sur un id des deux arbres => 4"
-assert_contains "--part" "${OUTPUT}" "le refus dit d'ajouter --part"
-assert_contains "both trees" "${OUTPUT}" "le refus nomme les deux arbres"
+assert_eq "2" "${RC}" "--to avec les deux arbres => code usage"
+assert_contains "--to cannot be used with" "${OUTPUT}" "le refus nomme l'incompatibilité"
 
 # verify, lui, ne modifie rien : sans --part il vérifie LES DEUX arbres, et le
-# dit. Restaurer, en revanche, doit choisir — c'est là que l'ambiguïté coûte.
+# dit. Restaurer les deux arbres est aussi le défaut ; ce qui reste interdit,
+# c'est de leur donner une seule cible.
 run_capture bsng verify --snapshot "${id_sys}" --health
 assert_eq "0" "${RC}" "verify sans --part vérifie les deux arbres"
 assert_contains "family: system" "${OUTPUT}" "l'arbre système est vérifié"

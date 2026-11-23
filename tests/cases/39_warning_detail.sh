@@ -44,14 +44,19 @@ assert_contains "1.2 KiB" "${OUTPUT}" "volume écrit formaté"
 assert_contains "ghost.txt" "${OUTPUT}" "fichier disparu nommé dans la sortie"
 
 id=$(latest_id data)
-log="${DEST}/.backupsystem/logs/${id}.log"
+log="${DATASNAPS}/${id}/logs/backup.log"
 assert_exists "${log}"
 logtxt=$(cat -- "${log}")
 assert_contains "/home/x/ghost.txt" "${logtxt}" "chemin complet dans le journal"
-assert_contains "warning code 24: files vanished" "${logtxt}" \
+# Le journal de l'arbre ne porte pas le récapitulatif du run (il vit dans la
+# partie) mais l'explication, écrite au moment du transfert : ce qui a disparu,
+# et pourquoi le code est 24.
+assert_contains "files vanished between the list and the transfer" "${logtxt}" \
 	"le journal explique le code, pas seulement la console"
-assert_contains "rsync log: ${DEST}/.backupsystem/logs/${id}.rsync.log" "${logtxt}" \
-	"le journal nomme le journal rsync"
+# Le journal rsync vit à côté du journal du run, dans le même arbre : sa
+# présence est une propriété du dossier, pas une ligne du récit (le
+# récapitulatif, lui, est au niveau du run).
+assert_exists "${DATASNAPS}/${id}/logs/rsync.log"
 
 # --- le code reste au manifeste -----------------------------------------
 assert_contains "WARNING_CODES=24" "$(cat -- "${DATASNAPS}/${id}/manifest.env")" "code au manifeste"

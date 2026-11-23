@@ -2,6 +2,380 @@
 
 ## 2.0.99 — non publiée
 
+### L'échantillon d'empreintes ne hachait rien du tout
+
+En mode `random` (le défaut de la configuration), le bilan annonçait
+`0 files (sample, computed on the server)` : l'échantillon sortait **vide**.
+La cause est une ligne d'apparence inoffensive :
+
+    ((size > cap)) && continue
+
+Quand la condition est fausse — c'est-à-dire pour tout fichier sous le plafond,
+donc toujours — l'expression rend 1, et sous `set -e` ce 1 terminait la boucle
+de sélection au premier fichier. Aucun nom n'était retenu, aucun n'était haché,
+et rien ne le signalait. Le `full` de `--checksums`, lui, ne passait pas par
+cette boucle : d'où des comptes normaux à un endroit et zéro à l'autre.
+
+Remplacé par `if ((…)); then …; fi`, dans le helper du serveur comme dans la
+branche locale. Vérifié : 3 Mio de budget → 4 fichiers hachés, lecture complète →
+21.
+
+### Les suppressions se lisent comme root, avec l'outil autorisé
+
+La comparaison d'arbres pour `changes.txt.gz` lançait `cd` sous l'identité ssh :
+les arbres sont en 2700 root, donc `bash: ligne 1 : cd: … Permission non
+accordée`, deux fois par arbre, en clair sur la console. La seule lecture root
+autorisée par le sudoers du serveur est `sudo rsync` : la liste se fait
+désormais avec `--list-only -r`, comme la mesure de taille. Mesuré sur ton
+snapshot data : 339 085 noms en 4 s, sans un octet de données rapatrié.
+
+### Le calcul des empreintes a enfin sa ligne d'avancement
+
+Il paraissait muet pour deux raisons empilées, et chacune suffisait :
+
+- `ui_spin_capture` était appelé dans une substitution de commande
+  (`hout=$(ui_spin_capture …)`). La sortie du calcul était capturée — mais la
+  ligne d'avancement s'affiche sur cette même sortie, donc elle partait dans la
+  variable au lieu du terminal. La fonction écrit maintenant le résultat dans un
+  fichier passé en argument, et n'est plus jamais appelée dans une substitution ;
+- la branche locale redirigeait la ligne d'avancement elle-même
+  (`ui_run_with_spinner … >"${tmp}"`), avec le même effet.
+
+Sur un `--checksums` complet (600 000 fichiers, 53 Gio lus sur le disque du NAS),
+l'écran restait donc figé après la dernière ligne de métadonnées pendant que le
+serveur hachait. Le chrono est seul sur la ligne : l'étape n'écrit qu'une liste
+de quelques centaines d'octets, « 48 B written · 0 B/s » n'apprenait rien.
+
+### Chaque arbre dit ce qui a été touché
+
+Un snapshot ne disait pas quels fichiers avaient changé : le bilan donnait un
+nombre, le journal rsync ses statistiques, et rien ne nommait les fichiers.
+`logs/changes.txt.gz` le fait maintenant, une ligne par fichier :
+
+    + etc/neuf.conf        créé
+    ~ etc/vieux.conf       modifié
+    - usr/a                supprimé
+
+Les répertoires sont exclus. `+` et `~` viennent du compteur rsync (qui porte
+désormais `%i %n`, donc le nom) ; `-` ne peut PAS venir de rsync : chaque
+snapshot est construit avec `--link-dest` dans un dossier neuf, donc rsync n'a
+jamais rien à supprimer. La liste des suppressions vient de la comparaison entre
+l'arbre précédent et le nouveau, faite sur le dépôt — aucun nom ne traverse le
+réseau.
+
+Coût mesuré sur 200 000 fichiers : 91 ms pour parcourir et trier les deux
+arbres, 63 ms pour compresser (5,7 Mio → 531 Kio). Un run initial qui touche
+tout produit quelques Mio par arbre ; les suivants, quelques Kio.
+
+### Les métadonnées disent leur résultat, et prennent leur temps
+
+Les deux parties n'annonçaient pas la même chose : `system metadata backup
+olivier@…:/tmp/backupsystem/meta` — un répertoire de staging, qui n'existe plus
+après le run — puis `data metadata 1 tree recorded (TREES=1, COLLECTED=ok)`,
+des compteurs internes. Et quand elles ont fini par se ressembler, les unités
+différaient encore : « records » d'un côté, « tree » de l'autre. Elles disent
+maintenant la même chose, dans le même ordre et avec les mêmes unités — les
+arbres décrits — nommés, pas seulement comptés —, fichiers écrits, volume :
+
+    [INFO] system metadata backup   1 tree (/) · 31 files · 126.7 KiB · 3s
+    [INFO] data metadata backup     1 tree (/home/mbanjieu) · 2 files · 221 B · 0s
+
+avec la mécanique des transferts : le chrono pendant la collecte, puis le bilan.
+Pas de ligne `— running` séparée — elle doublait l'annonce faite par le chrono —
+et le chrono est seul sur la ligne : la collecte n'a pas de débit qui veuille
+dire quelque chose. Le chemin de reprise part au journal
+(`system metadata stored at hôte:chemin`), et une collecte partielle devient un
+`WARN` explicite au lieu d'un `COLLECTED=partial` noyé dans la ligne.
+
+La taille des métadonnées était mesurée sur le chemin du dépôt alors que la
+collecte écrit dans un dossier local : en ssh elle valait 0, et la ligne
+`metadata` du récapitulatif disparaissait sans rien dire.
+
+### `sha256sum` n'a pas de parallélisme, `xargs` en a
+
+`sha256sum` (coreutils 9.12) est strictement mono-thread : aucune option
+`--jobs`/`--threads`, un seul cœur, un fichier à la fois. Le helper enchaînait
+`xargs -0 -r sha256sum`, donc un seul processus. Il lance maintenant
+`xargs -0 -P 0 -n 200` (un processus par cœur, 200 fichiers par lot) et retrie
+la sortie, l'ordre d'arrivée n'étant plus celui des noms. Mesuré : 1 Gio haché en
+515 ms sur un cœur ici ; le gain est réel sur les arbres pleins de petits
+fichiers, nul quand le disque commande.
+
+### `--checksums` impose une lecture complète, et le dit
+
+Le drapeau ne « demande » pas des empreintes : il force le mode le plus cher,
+même quand `CHECKSUMS=random`. L'aide le dit, et le run l'annonce avant de
+commencer :
+
+    [INFO] checksums    full read — forced by --checksums (config says random)
+
+### Interruption : le signal atteint enfin l'enfant
+
+Un `Ctrl-C` pendant le calcul des empreintes ne rendait pas la main : l'enfant
+de la ligne d'avancement est lancé en tâche de fond, et bash met `SIGINT` à
+« ignoré » pour ces processus — le `ssh`, donc le calcul côté serveur,
+continuait pendant que le script attendait. La ligne d'avancement relaie
+maintenant le signal : elle tue l'enfant, rend son trap à l'appelant, puis se
+renvoie le signal. Mesuré : sortie en 1,3 s, snapshot partiel supprimé, journaux
+conservés.
+
+Le nettoyage qui suit (journaux puis suppression de l'arbre) est annoncé, avec
+de quoi forcer l'arrêt — bash ne reprend pas la main au milieu d'un `rsync`
+bloqué.
+
+### Le répertoire de run suit le groupe de journaux
+
+`/tmp/backupsystem` était créé en `0700 root:root`, et le fichier de progression
+en `0600` : même avec `LOG_GROUP=logbkp` renseigné, un membre du groupe ne
+pouvait ni traverser le répertoire ni lire le fichier. La ligne affichée disait
+`sudo tail -f …`, ce qui masquait le problème sans le régler.
+
+Désormais, quand `LOG_GROUP` est déclaré :
+
+- le répertoire de run est en `2710 root:logbkp` (traversable par le groupe,
+  invisible aux autres, setgid pour que les fichiers créés héritent du groupe) ;
+- les fichiers volatils — journal du run, journal rsync, progression, compteur
+  d'entrées, relevé d'exclusions — sont en `0640 root:logbkp` ;
+- la commande de suivi annoncée n'ajoute `sudo` que si l'utilisateur n'est pas
+  membre du groupe.
+
+Sans `LOG_GROUP`, rien ne change : `0700` / `0600`.
+
+### Les journaux appartiennent à leur partie, une seule fois
+
+Un run à deux arbres écrivait les mêmes quatre fichiers (`backup.log`,
+`rsync.log`, `progress.txt`, `exclusions.txt`) dans `snapshots/system/<id>/logs/`
+ET dans `snapshots/data/<id>/logs/`, et gardait en plus une copie complète dans
+`<dépôt>/.backupsystem/logs/`. Pour un journal rsync de 14 Mio, cela faisait
+trois exemplaires de la même information.
+
+Désormais :
+
+- plus aucune copie au niveau du dépôt (sauf run échoué : ses arbres sont
+  supprimés, il faut bien une trace — c'est le seul cas où
+  `.backupsystem/logs/` sert encore) ;
+- chaque arbre ne reçoit que SA part : `rsync.log` et `backup.log` sont tranchés
+  aux bornes de la partie (positions d'octets), `progress.txt` à ses bornes
+  horaires (borne haute exclusive, sinon la première ligne de l'autre partie
+  tombait dans les deux), `exclusions.txt` était déjà par partie.
+
+Le récapitulatif annonce donc un `log (system)` et un `log (data)` au lieu d'un
+chemin unique.
+
+### La colonne des fichiers se tait tant qu'aucun n'est terminé
+
+`0 files done · 0/s` pendant toute une sauvegarde de gros fichiers : le compteur
+ne voit un fichier qu'une fois celui-ci TERMINÉ (le journal d'éléments de rsync
+l'écrit à ce moment-là), et sur un transfert de plusieurs Gio en un seul fichier
+il reste à zéro — un zéro qui se lit comme un gel alors que le débit est bon.
+
+La colonne n'est donc plus écrite tant qu'aucun fichier n'est terminé : la ligne
+montre le volume et le débit, qui eux avancent, et le compte apparaît avec le
+premier fichier fini (`12 files done · 1/s`). Dans `logs/progress.txt`, la
+colonne vide s'écrit `-`.
+
+### Les volumes Docker sont sauvegardés par défaut
+
+La liste d'exclusion livrée cache `/var/lib/docker/*` — les couches d'images se
+reconstruisent avec un `docker pull`. Mais `/var/lib/docker/volumes` contient les
+DONNÉES des conteneurs, qu'aucune image ne reconstruit : un volume était donc
+silencieusement absent de toutes les sauvegardes.
+
+La règle est dans la liste, comme les autres, et dans la syntaxe que rsync
+comprend déjà (`+` = inclusion) :
+
+    + /var/lib/docker/volumes/***
+    /var/lib/docker/*
+
+L'ordre fait tout : rsync applique ces règles de haut en bas et retient la
+première qui décide, donc l'inclusion doit précéder l'exclusion. Aucune clé de
+configuration n'a été ajoutée — une décision de sauvegarde se lit dans la liste.
+Une liste personnelle doit recevoir la ligne (mesuré : sans elle, le volume
+n'est pas copié) ; `init` ne réécrit pas un fichier existant.
+
+### Le bilan du snapshot ne confond plus « zéro » et « pas mesuré »
+
+`files 600 576 · apparent size 53.0 GiB · data written 2.9 KiB` : le rapport
+entre les deux chiffres se lit comme une mesure cassée. Sur ce run-là, il
+l'était — l'utilisateur avait reparti le dépôt de zéro, donc `system reference
+none`, donc tout avait été transféré. Les deux chiffres venaient des
+statistiques de rsync, qui n'étaient pas arrivées dans le journal.
+
+Trois états, désormais distingués :
+
+- statistiques présentes et zéro fichier → `no file written`, une mesure ;
+- statistiques présentes et N fichiers → `N files written` ;
+- statistiques absentes → `count unavailable (no rsync statistics)` et, au
+  bilan, `data written  unknown (rsync statistics missing from the log)`.
+
+Un montant dérisoire face à la taille apparente reste expliqué quand il est
+mesuré : `(nothing new: every file was already in the repository)` à zéro, ou
+`(deduplicated: …)` sous 1 %. Ce qualificatif ne peut plus masquer une mesure
+manquante.
+
+Et `duration` s'écrit comme partout ailleurs : `21m52s`, plus `1312s` à
+convertir de tête.
+
+### Chaque relevé d'empreintes nomme son arbre
+
+Deux lignes `SHA-256 checksums` identiques se suivaient — une par partie, system
+puis data — et rien ne disait laquelle était laquelle : on pouvait lire un
+doublon. Le libellé porte maintenant l'arbre, `SHA-256 checksums (system)` /
+`(data)`, comme les relevés d'exclusions. Les trois messages de cette étape
+(ligne d'avancement, journal, bilan) sont qualifiés de la même façon.
+
+### Le compteur de fichiers dit qu'il compte les fichiers TERMINÉS
+
+`0 files · 0/s | 3.49 GiB written · 99.7 MiB/s` : pendant le transfert d'un gros
+fichier, le compteur affichait zéro alors que des Gio circulaient. Ce n'était pas
+faux — rsync ne signale un fichier dans son journal d'éléments qu'une fois
+celui-ci TERMINÉ — mais ça se lisait comme un gel.
+
+Les deux endroits qui l'affichent (ligne d'avancement et `logs/progress.txt`)
+disent maintenant `N files done · N/s`, au singulier `1 file done`. Les largeurs
+fixées des colonnes suivent (+5 caractères).
+
+### Les métadonnées collent à leur transfert
+
+Une ligne vide séparait le relevé d'exclusions du transfert et le relevé de
+métadonnées. Les métadonnées sont DANS le snapshot : c'est la même étape du run,
+et la ligne vide faisait lire deux opérations là où il n'y en a qu'une.
+
+### La bannière du serveur ne sort plus au milieu du run
+
+Sur une vraie sauvegarde ssh, le motd de `pam_motd` (le paragraphe « You are
+entering into a secured area… ») apparaissait en plein milieu de la sortie,
+juste après la création de `meta/system`. Cause : le dépôt du staging
+(`repo_put_tree`) et la récupération d'un arbre (`repo_fetch_tree`) lançaient
+`rsync` sur le canal ssh **sans retenue de la sortie d'erreur distante** —
+chaque connexion porte la bannière — alors que `repo_put`, lui, la filtrait
+déjà. Les deux passent par `_repo_rsync_quiet`, qui garde le texte d'erreur (la
+bannière commence par `#`, donc elle se trie).
+
+Même famille, corrigée au passage : `--stderr=errors` sur les rsync de
+restauration (leur journal n'a pas à contenir la bannière) et `dest_rsh_quiet`
+pour l'envoi des assistants de `server-setup`, où la bannière arrivait juste
+avant la demande de mot de passe.
+
+Avec `--progress`, la progression de rsync sort sur la sortie STANDARD, la
+bannière sur celle d'ERREUR : le `tee` du mode `--progress` fusionnait les deux
+et l'affichait en plein écran, au milieu de la progression d'une restauration.
+Seule la sortie standard passe désormais par `tee` ; la sortie d'erreur rejoint
+le journal du run, où elle reste inoffensive. Mesuré au passage :
+`--stderr=errors` ne retient PAS cette bannière — elle est écrite sur le canal
+ssh par `pam_motd` avant que rsync ne démarre, donc ce n'est pas un de ses
+messages et il ne peut pas la filtrer.
+
+### Les relevés de métadonnées vont au journal, plus à l'écran
+
+`file capabilities 13 binaries`, `mise tools (root) 31 tools`, `npm packages
+(root) 4 packages`, `flatpak (system) 7 applications`, `environment (mbanjieu)
+PATH, 23 completion directories`, `systemd timers (mbanjieu) 13 units enabled` :
+ces lignes décrivent des FICHIERS du snapshot, pas des événements du run, et
+elles occupaient la sortie d'une sauvegarde ordinaire.
+
+Elles sont désormais écrites au journal dans tous les cas et ne reviennent à
+l'écran qu'avec `--verbose`. Restent sur la console : destination, transport,
+références, listes d'exclusion, artefacts écartés, bilan des parties et le
+récapitulatif du snapshot.
+
+### Le bilan d'une partie compte ce que rsync dit avoir transféré
+
+`system backup of / — no file written · 05m26s` sur un run qui avait écrit
+30 Gio. Le compte venait du journal d'éléments (`--log-file-format=%i`) : quand
+ce journal reste vide — constaté en ssh sur une sauvegarde de `/` — le bilan
+annonçait « no file written », c'est-à-dire l'inverse de la vérité, et invitait
+à ne pas lire le reste.
+
+Le compte vient maintenant des statistiques de rsync
+(`Number of regular files transferred:`), toujours écrites à la fin du
+transfert, et ne se replie sur le journal d'éléments que si elles manquent.
+Lecture par tranche d'offset, comme avant : le journal est commun aux parties
+d'un run.
+
+### La commande de suivi annoncée est lançable
+
+Un run réel (`sudo backupsystem backup`) affichait
+`progress  tail -f /tmp/backupsystem/<id>.progress`. Le répertoire de run est
+privé (700, root:logbkp) : collée telle quelle, la commande rendait
+« Permission denied » sur l'écran de l'utilisateur, qui est le seul à la lire.
+La ligne porte maintenant le `sudo` qu'il devra réellement taper — et rien de
+plus quand le run n'est pas privilégié (`progress_follow_cmd`, vérifiée sur les
+trois cas : root via sudo, root sans sudo, utilisateur normal).
+
+### Le débit annoncé est celui du transfert, plus le double
+
+Sur une vraie sauvegarde ssh, la ligne de progression annonçait le double du
+débit mesuré sur la machine. Le compteur lisait `/proc/<pid>/io` et **additionnait**
+l'arbre de processus : un octet de fichier y est écrit deux fois (rsync dans le
+tuyau, puis ssh vers le réseau), et en local `copy_file_range` est compté à la
+fois en lecture et en écriture — mesuré sur cette machine, un rsync local de
+512 Mio donnait 997 Mio comptés.
+
+Le compteur mesure désormais chaque processus une fois et retient le **maximum**
+de l'arbre, en préférant `write_bytes` (octets arrivés sur le stockage, donc sur
+le disque du dépôt) et en repliant sur `wchar` quand il n'y a pas d'écriture
+locale (dépôt distant). Vérifié : rsync local bridé, 261 Mio comptés pour 268
+écrits ; la somme de l'arbre, elle, en annonçait 530.
+
+La lecture de `/proc/<pid>/io` est aussi devenue sans fork (plus d'`awk` par
+processus et par seconde) et ne laisse plus fuir `No such file or directory`
+quand un processus meurt entre deux mesures.
+
+### Le type du système de fichiers est nommé là où on en parle
+
+« server filesystem: /dev/sdb1 on /media/diskusb » promettait le système de
+fichiers et ne donnait qu'un périphérique et un point de montage. `findmnt` est
+désormais interrogé aussi pour `FSTYPE` (côté serveur comme en local), et le
+type est nommé dans les trois endroits où le mot apparaît : la ligne du run
+(« ext4 on /dev/sdb1 (mounted on /media/diskusb) »), le récapitulatif d'`init`
+et les lignes `filesystem` de `doctor`.
+
+### Les lignes de tracé suivent la grille du bloc de contexte
+
+`server filesystem`, `free space`, `collecting system/data metadata` étaient des
+phrases : la valeur commençait après un libellé dont la longueur décidait de la
+colonne, alors que les lignes `INFO` du même bloc partagent une colonne fixe.
+Deux aides les mettent sur la même grille — `log_debug_row` (tracé) et
+`ui_dry_row` (plan de simulation), étiquette `DEBUG` comprise : 7 + 1 + 48 + 1,
+la valeur commence donc à la colonne 58 dans les deux styles d'étiquette.
+
+Les deux bilans de fin suivent la même grille : `dry run finished` / `no file
+written (snapshot …)` et `snapshot created` / `<id>`, en vert comme `ui_ok`, le
+journal gardant son niveau `OK`.
+
+### Le transport ouvre le bloc de contexte
+
+`destination /media/diskusb/data/backup/ordi` ne disait pas qu'un run ssh
+n'écrit pas là, mais sur le disque du serveur : le mot seul laissait chercher
+un montage local. La première ligne est désormais le transport, avec le mode
+DÉCLARÉ par la configuration dans le libellé et sa cible en valeur —
+`transport (ssh)` / `olivier@192.168.50.85`, `transport (mountpoint)` ou
+`transport (local)` / le point de montage. La `destination` suit et ne porte plus
+que le chemin, sans le répéter deux fois.
+
+Le titre de fin est écrit aussi en simulation : un run qui annonce `start` dit
+où il s'arrête, même quand il n'écrit rien.
+
+### Un run ne dit plus deux fois ce qu'il fait
+
+Quatre doublons dans une même sortie, tous reproduits sur un
+`--verbose backup --dry-run` en transport ssh :
+
+- la commande rsync s'affichait deux fois par partie : `log_debug` puis `ui_dry`
+  imprimaient la même ligne sous `--verbose --dry-run` ;
+- « unwritable log » sortait une fois par partie. En ssh le chemin du journal
+  n'est pas celui du client, et les parties tournent dans un sous-shell (spinner)
+  où un drapeau posé localement ne remonte pas : la sonde se fait maintenant une
+  fois par run, et le sous-shell reçoit la décision. Une simulation, elle,
+  n'écrit rien et n'a plus d'avertissement du tout ;
+- « server filesystem » sortait deux fois, dont une AVANT le titre du run : la
+  fonction qui vérifie l'empreinte est appelée deux fois, elle se tait désormais
+  et c'est le préflight qui parle, une fois ;
+- « collecting system metadata into /meta » : en simulation le répertoire de
+  staging n'existe pas encore, la ligne annonçait donc un chemin racine. Elle
+  nomme maintenant le chemin du dépôt, comme la partie data.
+
 ### Les listes d'exclusion livrées parlent anglais comme le reste
 
 `exclude-system.txt` et `exclude-data.txt` sont des documents livrés, lus par
@@ -188,8 +562,14 @@ changent tous les jours.
 - `--only` n'accepte plus que `system` et `data` ; `--only all` est une erreur
   d'usage qui nomme le remplacement (l'omettre).
 - `--part` choisit l'arbre en lecture : `system`, `data`, ou `all` pour les deux.
-  Un identifiant présent des deux côtés sans `--part` est refusé en nommant les
-  deux arbres.
+  Sans `--part`, la restauration traite les deux arbres, et `--to` est alors
+  refusé (deux cibles) ; `verify` les vérifie tous les deux.
+- Une restauration `data` sans `--to` ni `--in-place` va dans `RESTORE_DIR_DATA`
+  — une image, jamais l'arbre vivant. La racine enregistrée dans
+  `meta/root.conf` dit d'où viennent les chemins relatifs, plus où les reposer :
+  `--in-place` rend le chemin d'origine, `--to` choisit librement (et, sur une
+  cible qui porte déjà un système restauré, y replace les données sous leur
+  chemin absolu).
 - Clés renommées : `SOURCES`→`DATA_PATHS`, `EXCLUDE_FULL`→`EXCLUDE_SYSTEM`,
   `EXCLUDE_SPECIFIC`→`EXCLUDE_DATA`, `RSYNC_ARGS_FULL`→`RSYNC_ARGS_SYSTEM`,
   `RSYNC_ARGS_SPECIFIC`→`RSYNC_ARGS_DATA`, `BACKUP_FULL`→`BACKUP_SYSTEM`,

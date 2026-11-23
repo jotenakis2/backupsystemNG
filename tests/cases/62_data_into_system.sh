@@ -34,7 +34,12 @@ run_capture bsng restore --snapshot "${id}" --part data --to "${racine}"
 assert_eq "0" "${RC}" "restauration des données dans la racine restaurée"
 # alice est le compte du bac à sable ; son arbre doit retrouver /home devant lui.
 assert_exists "${racine}/home/alice/notes.txt" "les données reprennent leur chemin absolu"
-assert_contains "holds a restored system" "${OUTPUT}" "la disposition est annoncée"
+# ... et le run le dit : la disposition n'est pas silencieuse. Le journal porte
+# les lignes du run sans le repli de colonnes de la console.
+restore_log=$(find "${DEST}/.backupsystem/logs" -maxdepth 1 -name 'restore-*.log' \
+	-printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-) || restore_log=""
+[[ -n ${restore_log} ]] || fail "journal de restauration absent du dépôt"
+assert_contains "data laid under ${racine}/home" "$(cat -- "${restore_log}")" "la disposition est annoncée"
 
 # --- une cible qui NE porte PAS de système : --to reste littéral -----------
 # Sans système dedans, « --to » veut dire « pose-le ici » : c'est la seule

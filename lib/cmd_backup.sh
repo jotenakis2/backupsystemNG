@@ -12,8 +12,29 @@ BACKUP_ATTR_FAILURES=0
 # Octets réellement écrits par rsync (somme des « Literal data » des parties) :
 # avec --link-dest, c'est le coût du run, que la taille apparente du snapshot ne
 # montre pas. Zéro est une information (run entièrement dédupliqué).
+# Tranches du journal rsync, par famille : un run à deux arbres écrivait le MÊME
+# journal (des dizaines de Mio) dans les deux snapshots. Chaque arbre reçoit
+# désormais la tranche que SON transfert a écrite.
+declare -A BACKUP_RSYNC_FROM=()
+declare -A BACKUP_RSYNC_TO=()
+# Fenêtres du journal du run et du fichier de progression, par famille : chaque
+# arbre ne reçoit QUE ce qui concerne sa partie (voir _flush_logs_do).
+# 1 = garder aussi une copie des journaux au dépôt. Vrai par défaut : un run
+# interrompu supprime ses arbres, il faut bien une trace quelque part. Le run
+# réussi le passe à 0 (chaque arbre porte alors la sienne, sans doublon).
+BSNG_FLUSH_KEEP_REPO=1
+declare -A BACKUP_WIN_FROM=()
+declare -A BACKUP_WIN_TO=()
+# Compteur d'entrées de chaque partie : c'est lui qui porte la liste des
+# fichiers écrits, livrée en `logs/written.txt.gz`.
+declare -A BACKUP_COUNT_FILE=()
+declare -A BACKUP_TIME_FROM=()
+declare -A BACKUP_TIME_TO=()
 BACKUP_LITERAL=0
 BACKUP_RSYNCED=0
+# Les statistiques de rsync manquaient dans le journal : « écrit : 0 » serait
+# alors un mensonge, on annonce « inconnu ».
+BACKUP_STATS_MISSING=0
 # Volume de la partie métadonnées (mesuré après coup : elle n'écrit pas par rsync).
 BACKUP_META_BYTES=0
 # Journaux du run : écrits en local (répertoire de run volatil) pendant tout le
@@ -31,10 +52,18 @@ EXCL_READ=0
 BACKUP_WARNING_CODES=""
 declare -a BACKUP_WARNING_MSGS=()
 
-# Exclusion automatique du recouvrement de la racine système ⊃ DATA_PATHS (voir
-# _system_overlap_excludes) : tableau d'options rsync, et drapeau inscrit dans
-# le manifeste pour que la restauration sache que la partie system est
-# complémentaire.
+# Relevé de métadonnées : toujours au journal, à l'écran seulement en --verbose.
+# Un inventaire de paquets installés, la liste des unités activées ou les
+# capacités de fichiers sont des PIÈCES du snapshot, pas des événements du run :
+# ils n'ont pas à occuper la sortie d'une sauvegarde ordinaire.
+_run_detail() {
+	_log_file INFO "$(printf '%s %s' "$1" "$2")"
+	if ((${OPT_VERBOSE:-0} != 0 && ${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
+		ui_row "${C_BLUE}" "[INFO]" "$1" "$2"
+	fi
+	return 0
+}
+
 # Une ligne du bloc de contexte : libellé sur colonne fixe, valeur ensuite. La
 # largeur se compte en caractères (ui_pad/display_width) et non en octets, sinon
 # « référence » décale la colonne d'un cran.
@@ -45,6 +74,30 @@ _run_ctx() {
 	_log_file INFO "$(printf '%s %s' "$1" "$2")"
 }
 
+# Bilan de fin, même grille : la couleur verte garde le sens du succès
+# (ui_ok fait de même en pleine phrase), et le journal note un niveau OK — la
+# mise en page de la console ne change pas ce que le journal enregistre.
+_run_ok() {
+	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
+		ui_row "${C_GREEN}" "[INFO]" "$1" "$2"
+	fi
+	_log_file OK "$(printf '%s %s' "$1" "$2")"
+}
+
+# Titre de fin : le pendant du titre de début, y compris en simulation. Un run
+# qui annonce « start » dit où il s'arrête, même quand il n'a rien écrit.
+_run_end_title() {
+	local when=${1:-}
+	[[ -n ${when} ]] || when=$(now_local)
+	ui_blank
+	log_title "${BSNG_APP} ${BSNG_VERSION} — end ${when}"
+	return 0
+}
+
+# Exclusion automatique du recouvrement de la racine système ⊃ DATA_PATHS (voir
+# _system_overlap_excludes) : tableau d'options rsync, et drapeau inscrit dans
+# le manifeste pour que la restauration sache que la partie system est
+# complémentaire.
 SYSTEM_OVERLAP=()
 SYSTEM_EXCLUDES_FLAG=""
 
@@ -103,6 +156,21 @@ _part_result() {
 	return 0
 }
 
+# Bilan d'une partie. Trois états, et pas deux : « aucun fichier écrit » est une
+# MESURE (tout était déjà lié), alors qu'un compte introuvable n'est pas un
+# zéro — sur une vraie sauvegarde de / en ssh le journal est arrivé sans les
+# statistiques de rsync et le bilan annonçait « no file written » après 30 Gio.
+_part_bilan() {
+	local -i entries=$1 measured=$2 dt=$3
+	if ((measured == 0)); then
+		printf 'count unavailable (no rsync statistics) · %s' "$(fmt_duration "${dt}")"
+	elif ((entries == 0)); then
+		printf 'no file written · %s' "$(fmt_duration "${dt}")"
+	else
+		printf '%s · %s' "$(plural "${entries}" "file written" "files written")" "$(fmt_duration "${dt}")"
+	fi
+}
+
 _rsync_part() {
 	local label=$1 desc=$2
 	shift 2
@@ -121,13 +189,24 @@ _rsync_part() {
 		log_info "${label} — running"
 	fi
 	local -i t0=${SECONDS}
-	RUN_CMD_EXPECTED_RC="23,24" RUN_CMD_QUIET_EXPECTED=1 ui_run_with_spinner "${label}" run_cmd "${RSYNC_LOG}" "${desc}" "$@" || rc=$?
+	RUN_CMD_EXPECTED_RC="23,24" RUN_CMD_QUIET_EXPECTED=1 \
+		PROGRESS_FLOW_FROM=rsync PROGRESS_RSYNC_LOG="${RSYNC_LOG}" \
+		ui_run_with_spinner "${label}" run_cmd "${RSYNC_LOG}" "${desc}" "$@" || rc=$?
 	local -i dt=$((SECONDS - t0))
 	# Sans cette ligne, la disparition du spinner laisse la dernière ligne de
 	# contexte (« écriture par … ») comme seul repère : on ne sait plus si la
 	# partie est finie, ni en combien de temps.
 	local -i done_entries=0 have_count=0
-	if [[ -n ${PROGRESS_COUNT_FILE:-} && -r ${PROGRESS_COUNT_FILE} ]]; then
+	# Le compte vient des statistiques de rsync : voir rsync_stats_files_written
+	# (le journal d'éléments peut rester vide alors que le transfert a eu lieu).
+	local counted
+	if counted=$(rsync_stats_files_written "${RSYNC_LOG}" "${from}"); then
+		have_count=1
+		done_entries=${counted}
+	fi
+	# Repli : le journal d'éléments, quand il a bien été écrit (le spinner s'en
+	# sert aussi pour le débit en fichiers/s).
+	if ((have_count == 0)) && [[ -n ${PROGRESS_COUNT_FILE:-} && -r ${PROGRESS_COUNT_FILE} ]]; then
 		have_count=1
 		done_entries=$(rsync_written_files "${PROGRESS_COUNT_FILE}")
 	fi
@@ -135,8 +214,16 @@ _rsync_part() {
 	# statistiques (« Literal data »). Les fichiers inchangés sont liés par
 	# --link-dest et ne comptent pas ; c'est donc le coût du run, là où la
 	# taille apparente du snapshot décrit l'arbre entier.
+	# L'ABSENCE de la ligne n'est pas un zéro : elle veut dire que les
+	# statistiques ne sont pas arrivées dans le journal. On le retient, pour ne
+	# pas afficher « 0 B écrits » (faux) sur un transfert de 30 Gio.
 	if [[ -r ${RSYNC_LOG} ]] && ((from >= 0)); then
-		local -i lit=0
+		local -i lit=0 nlit=0
+		nlit=$(tail -c +"$((from + 1))" -- "${RSYNC_LOG}" 2>/dev/null |
+			grep -ac '^Literal data:' || true)
+		if ((nlit == 0)); then
+			BACKUP_STATS_MISSING=1
+		fi
 		lit=$(tail -c +"$((from + 1))" -- "${RSYNC_LOG}" 2>/dev/null |
 			grep -a '^Literal data:' | grep -ao '[0-9][0-9,]*' | tr -d ',' |
 			awk '{ s += $1 } END { print s + 0 }') || lit=0
@@ -160,17 +247,23 @@ _rsync_part() {
 		_backup_add_warning "linkdest" "${desc}" "--link-dest reference not found: whole snapshot recopied, deduplication lost."
 	fi
 
-	local bilan=""
-	if ((have_count != 0)); then
-		if ((done_entries == 0)); then
-			# Rien écrit : run entièrement dédupliqué. Le dire vaut mieux que
-			# laisser croire à un transfert qui n'a rien compté.
-			bilan="no file written · $(fmt_duration "${dt}")"
-		else
-			bilan="$(plural "${done_entries}" "file written" "files written") · $(fmt_duration "${dt}")"
-		fi
+	# Tranche de journal de CETTE partie : le journal est commun au run, mais
+	# chaque arbre ne gardera que sa part (sinon les deux snapshots portent la
+	# même copie du journal complet).
+	if [[ -n ${RSYNC_LOG} && -f ${RSYNC_LOG} && -n ${SNAP_FAMILY:-} ]]; then
+		local to_now
+		to_now=$(stat -c %s -- "${RSYNC_LOG}" 2>/dev/null) || to_now=0
+		: "${BACKUP_RSYNC_FROM[${SNAP_FAMILY}]:=${from}}"
+		BACKUP_RSYNC_TO[${SNAP_FAMILY}]=${to_now}
+	fi
+	local bilan
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		# Simulation : rien n'est mesuré, donc rien à dire des fichiers — une
+		# durée, et pas « compte introuvable », qui laisserait croire à une
+		# mesure ratée.
+		bilan=$(fmt_duration "${dt}")
 	else
-		bilan="$(fmt_duration "${dt}")"
+		bilan=$(_part_bilan "${done_entries}" "${have_count}" "${dt}")
 	fi
 	case ${rc} in
 	0)
@@ -257,6 +350,11 @@ _backup_exclusions_report() {
 	fi
 	local -a hidden=()
 	local -A why_count=()
+	# Dédoublonnage par table associative, pas par parcours du tableau : avec
+	# `in_array`, chaque ligne relisait tout ce qui était déjà retenu, et le
+	# relevé devenait quadratique — 4 500 entrées suffisaient à le faire durer
+	# plusieurs secondes, en pur bash.
+	local -A seen=()
 	local line path pat
 	while IFS= read -r line; do
 		path=${line#*hiding directory }
@@ -273,7 +371,8 @@ _backup_exclusions_report() {
 		fi
 		path=${path%% because of pattern*}
 		[[ -n ${path} ]] || continue
-		if ! in_array "${path}" "${hidden[@]}"; then
+		if [[ -z ${seen["${path}"]+set} ]]; then
+			seen["${path}"]=1
 			hidden+=("${path}")
 			why_count["${pat}"]=$(( ${why_count["${pat}"]:-0} + 1 ))
 		fi
@@ -294,6 +393,7 @@ _backup_exclusions_report() {
 			printf '# One line per hidden entry (= one directory not walked, not a file).\n'
 		} >"${out}" 2>/dev/null || return 0
 	fi
+	_run_file_share "${out}"
 	local sizes=""
 	local -i measured=0
 	# La mesure des tailles coûte un parcours complet des arbres écartés — un
@@ -481,6 +581,18 @@ _package_users() {
 	done < <(system_users)
 }
 
+# Ce compte appartient-il à la partie data ? Son home tombe-t-il sous
+# DATA_ROOT, à un endroit que `data` sauvegarde ? Si oui, ses relevés — outils,
+# crontab, minuteries — décrivent le contenu de ce home : ils vont dans la
+# partie data, pour qu'un snapshot data restauré seul dise quoi réinstaller.
+# Les compter deux fois (system ET data) décrirait deux fois le même home.
+_account_in_data() {
+	local user=$1 home=""
+	home=$(_user_home "${user}") || return 1
+	[[ -n ${home} ]] || return 1
+	data_tree_rel "${home}" >/dev/null 2>&1
+}
+
 _user_home() {
 	local u=$1 h
 	h=$(getent passwd "${u}" 2>/dev/null | cut -d: -f6) || h=""
@@ -634,7 +746,7 @@ _pkg_inventory_user() {
 	# (compte sans outil) et ne doit alors rien dire.
 	local -i i
 	for ((i = 0; i < ${#rows[@]}; i += 2)); do
-		_run_ctx "${rows[i]}" "${rows[i + 1]}"
+		_run_detail "${rows[i]}" "${rows[i + 1]}"
 	done
 	return 0
 }
@@ -710,28 +822,62 @@ _backup_shell_env() {
 			if ((${#fpath[@]} > 0)); then
 				desc+=", $(plural "${#fpath[@]}" "completion directory" "completion directories")"
 			fi
-			_run_ctx "environment (${user})" "${desc}"
+			_run_detail "environment (${user})" "${desc}"
 		fi
 	done < <(_package_users)
 	return 0
 }
 
-_backup_packages_tools() {
-	local meta=$1
+# Relevés propres aux COMPTES d'une partie : outils installés (mise, npm, cargo,
+# rustup, pip) et crontab. La partie data les porte pour les homes qu'elle
+# sauvegarde, la partie system pour les comptes hors DATA_ROOT.
+_backup_account_records() { # $1=meta $2=system|data
+	local meta=$1 scope=$2 user home
+	_backup_packages_tools "${meta}" "${scope}"
+	mkdir -p -- "${meta}/cron" 2>/dev/null || return 0
+	have_cmd crontab || return 0
+	while IFS= read -r user; do
+		[[ -n ${user} && ${user} != root ]] || continue
+		home=$(_user_home "${user}") || continue
+		[[ -n ${home} ]] || continue
+		if [[ ${scope} == system ]]; then
+			_account_in_data "${user}" && continue
+		else
+			_account_in_data "${user}" || continue
+		fi
+		crontab -u "${user}" -l >"${meta}/cron/crontab-${user}.txt" 2>/dev/null ||
+			rm -f -- "${meta}/cron/crontab-${user}.txt"
+	done < <(_package_users)
+	return 0
+}
+
+_backup_packages_tools() { # $1=répertoire meta $2=system|data (défaut system)
+	local meta=$1 scope=${2:-system}
 	local dir="${meta}/packages"
 	mkdir -p -- "${dir}" 2>/dev/null || return 0
 
-	local user home
+	local user home in_data=1
 	while IFS= read -r user; do
 		[[ -n ${user} ]] || continue
 		home=$(_user_home "${user}") || continue
+		in_data=0
+		_account_in_data "${user}" && in_data=1
+		# root reste avec la machine : son home n'est pas un arbre de données.
+		if [[ ${user} == root ]]; then
+			[[ ${scope} == system ]] || continue
+		elif [[ ${scope} == system && ${in_data} == 1 ]]; then
+			continue
+		elif [[ ${scope} == data && ${in_data} == 0 ]]; then
+			continue
+		fi
 		_pkg_inventory_user "${dir}" "${user}" "${home}"
 	done < <(_package_users)
 
 	# --- flatpak système : une seule fois, pas une par compte -----------------
 	# « flatpak list » sans --user mélange système et utilisateur : lancé pour
 	# chaque compte, il recopiait N fois les mêmes applications système.
-	if have_cmd flatpak; then
+	# Et c'est un fait de la MACHINE : la partie data n'a pas à le porter.
+	if [[ ${scope} == system ]] && have_cmd flatpak; then
 		local -a fps=()
 		mapfile -t fps < <(flatpak list --system --columns=application,version,origin,size 2>/dev/null || true)
 		if ((${#fps[@]} > 0)); then
@@ -741,7 +887,7 @@ _backup_packages_tools() {
 				printf '\n'
 				printf '%s\n' "${fps[@]}"
 			} >"${dir}/flatpak-system.list" 2>/dev/null || rm -f -- "${dir}/flatpak-system.list"
-			_run_ctx "flatpak (system)" "$(plural "${#fps[@]}" application)"
+			_run_detail "flatpak (system)" "$(plural "${#fps[@]}" application)"
 		fi
 	fi
 
@@ -813,7 +959,7 @@ _system_overlap_excludes() {
 	local p
 	for p in "${pats[@]}"; do
 		printf '%s\n' "${p}"
-	done | awk '!seen[$0]++ { print "--exclude=" $0 }'
+	done | awk '!seen[$0]++ { print "--exclude=" $0 }' || true
 }
 
 # Comptes de /home, vus depuis la racine système : en production /home, dans le
@@ -928,6 +1074,7 @@ _progress_count_enable() {
 	fi
 	PROGRESS_COUNT_FILE=${dir}/${safe}.count
 	: >"${PROGRESS_COUNT_FILE}" 2>/dev/null || PROGRESS_COUNT_FILE=""
+	_run_file_share "${PROGRESS_COUNT_FILE}"
 	return 0
 }
 
@@ -958,9 +1105,9 @@ backup_system() {
 		# une ligne par entrée cachée, donc par répertoire élagué — pas par fichier
 		args+=(--debug=FILTER1)
 	fi
-	if ((${OPT_PROGRESS:-0} != 0)); then
-		args+=(--info=progress2)
-	fi
+	# Toujours : c'est la source du pourcentage et du débit affichés (le détail
+	# par fichier reste réservé à --progress, qui l'imprime en direct).
+	args+=(--info=progress2)
 	# La destination ne doit jamais être incluse dans son propre snapshot. En
 	# transport ssh, c'est le rsync DU SERVEUR qui applique les filtres : il faut
 	# lui donner le chemin tel qu'il le voit, pas celui du montage.
@@ -991,8 +1138,9 @@ backup_system() {
 		fi
 	fi
 	_progress_count_enable "${id}-system"
+	BACKUP_COUNT_FILE[system]=${PROGRESS_COUNT_FILE}
 	if [[ -n ${PROGRESS_COUNT_FILE} ]]; then
-		args+=("--log-file=${PROGRESS_COUNT_FILE}" "--log-file-format=%i")
+		args+=("--log-file=${PROGRESS_COUNT_FILE}" "--log-file-format=%i %n")
 	fi
 	local prc=0 tgt
 	tgt=$(dest_target "${dir}/system")
@@ -1059,9 +1207,7 @@ backup_data() {
 		local -a extra=()
 		read -r -a extra <<<"$(_rsync_flags "${CFG[RSYNC_ARGS_DATA]}")"
 		args+=("${extra[@]}")
-		if ((${OPT_PROGRESS:-0} != 0)); then
-			args+=(--info=progress2)
-		fi
+		args+=(--info=progress2)
 		if [[ -f ${CFG[EXCLUDE_DATA]} ]]; then
 			args+=("--exclude-from=${CFG[EXCLUDE_DATA]}")
 		else
@@ -1103,8 +1249,9 @@ backup_data() {
 			fi
 		fi
 		_progress_count_enable "${id}-data-${src}"
+		[[ -n ${PROGRESS_COUNT_FILE} ]] && BACKUP_COUNT_FILE[data]=${PROGRESS_COUNT_FILE}
 		if [[ -n ${PROGRESS_COUNT_FILE} ]]; then
-			args+=("--log-file=${PROGRESS_COUNT_FILE}" "--log-file-format=%i")
+			args+=("--log-file=${PROGRESS_COUNT_FILE}" "--log-file-format=%i %n")
 		fi
 		local prc=0 tgt
 		tgt=$(dest_target "${dest}")
@@ -1180,7 +1327,7 @@ _capability_dirs() {
 		*/containers/storage | */containers/storage/* | */.cache | */.cache/*) continue ;;
 		esac
 		[[ -d ${d} ]] && printf '%s\n' "${d}"
-	done | awk '!seen[$0]++'
+	done | awk '!seen[$0]++' || true
 }
 
 _meta_write() {
@@ -1248,15 +1395,49 @@ backup_meta() {
 		mkdir -p -- "${meta}"
 	fi
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "collecting system metadata into ${meta}"
+		# Le dépôt, pas le répertoire de staging : en simulation `run_dir` est
+		# vide (rien n'est créé), et le message annonçait « /meta ».
+		ui_dry_row "collecting system metadata" "$(dest_path "$(snap_dir "${id}")/meta")"
 		return 0
 	fi
 	mkdir -p -- "${meta}"
+	local started=${SECONDS} rc=0
+	# Le chrono suffit à annoncer l'étape : pas de ligne « — running » séparée,
+	# qui doublait l'information avant chaque collecte.
+	UI_SPIN_BYTES=0
+	ui_run_with_spinner "system metadata backup" _meta_system_do "${meta}" || rc=$?
+	UI_SPIN_BYTES=1
+	((rc == 0)) || return "${rc}"
+	local -i elapsed=$((SECONDS - started))
+	BACKUP_META_BYTES=$(_local_size_bytes "${meta}" 2>/dev/null) || BACKUP_META_BYTES=0
+	[[ ${BACKUP_META_BYTES} =~ ^[0-9]+$ ]] || BACKUP_META_BYTES=0
+	local -i mfiles=0
+	mfiles=$(find "${meta}" -type f 2>/dev/null | wc -l) || mfiles=0
+	# L'emplacement exact de la partie est une information de reprise : il va au
+	# journal. Il se lit sur le DÉPÔT, pas sur le dossier de staging — celui-ci
+	# vit ici, et l'annoncer en « hôte:/tmp/... » désignait un chemin qui
+	# n'existe que sur le poste, sous une forme qui désigne le serveur.
+	_log_file INFO "system metadata stored at $(dest_target "$(snap_dir "${id}")/meta")"
+	# « 1 tree » tout seul ne dit rien : on nomme l'arbre que ces relevés
+	# décrivent. Le bloc système décrit la racine de la machine sauvegardée.
+	_run_ok "system metadata backup" \
+		"1 tree (/) · $(plural "${mfiles}" file files) · $(fmt_bytes "${BACKUP_META_BYTES}") · $(fmt_duration "${elapsed}")"
+	if ((meta_stage != 0)); then
+		repo_put_tree "${meta}" "$(snap_rel "${id}")/meta" || {
+			log_error "cannot store the meta part: $(dest_path "${dir}/meta")"
+			return 1
+		}
+	fi
+	return 0
+}
 
-	# Emplacement exact de la partie : « hôte:chemin » en ssh (la référence
-	# utilisable telle quelle), le chemin local sinon. Le montage seul ne dit
-	# pas où le dossier vit quand les deux vues diffèrent.
-	_run_ctx "system metadata backup" "$(dest_target "${meta}")"
+# Collecte des métadonnées système dans $1. Séparée de l'orchestration pour
+# tourner sous la ligne d'avancement ; elle n'a pas d'état à rendre (les tailles
+# et le nombre de relevés sont mesurés après, sur le dossier écrit).
+_meta_system_do() {
+	local meta=$1
+
+
 
 	# Fichiers système utiles. La racine système est verrouillée sur « / » : pour
 	# sauvegarder un système à l'arrêt, on entre dedans par chroot et on lance
@@ -1322,7 +1503,10 @@ backup_meta() {
 	local user
 	while IFS= read -r user; do
 		[[ -n ${user} ]] || continue
-		crontab -l -u "${user}" >"${meta}/cron/crontab-${user}.txt" 2>/dev/null || rm -f -- "${meta}/cron/crontab-${user}.txt"
+		# Un compte dont le home est sauvegardé par la partie data a sa crontab
+		# LÀ-BAS : deux copies décriraient deux fois le même compte.
+		_account_in_data "${user}" && continue
+		crontab -u "${user}" -l >"${meta}/cron/crontab-${user}.txt" 2>/dev/null || rm -f -- "${meta}/cron/crontab-${user}.txt"
 	done < <(system_users)
 
 	# paquets
@@ -1376,7 +1560,7 @@ backup_meta() {
 				sh -c 'getcap -r "$@" 2>/dev/null | sort -u >"$1"' _ "${meta}/capabilities.txt" "${capdirs[@]}" || true
 		fi
 		if [[ -s ${meta}/capabilities.txt ]]; then
-			_run_ctx "file capabilities" "$(plural "$(wc -l <"${meta}/capabilities.txt")" binary binaries)"
+			_run_detail "file capabilities" "$(plural "$(wc -l <"${meta}/capabilities.txt")" binary binaries)"
 		else
 			rm -f -- "${meta}/capabilities.txt"
 		fi
@@ -1398,9 +1582,9 @@ backup_meta() {
 			semanage export >"${meta}/selinux/semanage.txt" 2>/dev/null || rm -f -- "${meta}/selinux/semanage.txt"
 		fi
 		if [[ -s ${meta}/selinux/semanage.txt ]]; then
-			_run_ctx "SELinux rules" "$(plural "$(wc -l <"${meta}/selinux/semanage.txt")" "local rule recorded" "local rules recorded") in meta/selinux/semanage.txt (labels recomputed by restorecon)"
+			_run_detail "SELinux rules" "$(plural "$(wc -l <"${meta}/selinux/semanage.txt")" "local rule recorded" "local rules recorded") in meta/selinux/semanage.txt (labels recomputed by restorecon)"
 		else
-			_run_ctx "SELinux" "labels not stored, restorecon recomputes them on restore"
+			_run_detail "SELinux" "labels not stored, restorecon recomputes them on restore"
 		fi
 	fi
 
@@ -1421,7 +1605,7 @@ backup_meta() {
 		local -i ntim=0
 		ntim=$(_meta_timers_dump "${sd}/timers-system" systemctl) || ntim=0
 		if ((ntim > 0)); then
-			_run_ctx "systemd timers (system)" "$(plural "${ntim}" "unit enabled" "units enabled")"
+			_run_detail "systemd timers (system)" "$(plural "${ntim}" "unit enabled" "units enabled")"
 		fi
 		# Les minuteries --user vivent sur le bus de chaque compte : depuis root
 		# on passe par XDG_RUNTIME_DIR, sinon on ne voit que celles de root.
@@ -1434,7 +1618,7 @@ backup_meta() {
 			local -i nut=0
 			nut=$(_meta_timers_dump "${sd}/timers-user-${u}" _meta_user_systemctl "${u}" "${d}") || nut=0
 			if ((nut > 0)); then
-				_run_ctx "systemd timers (${u})" "$(plural "${nut}" "unit enabled" "units enabled")"
+				_run_detail "systemd timers (${u})" "$(plural "${nut}" "unit enabled" "units enabled")"
 			fi
 		done
 	fi
@@ -1454,20 +1638,11 @@ backup_meta() {
 		printf 'tool=%s\n' "${BSNG_APP}"
 		printf 'version=%s\n' "${BSNG_VERSION}"
 	} >"${meta}/run-info.txt"
+}
 
-	# Volume du dossier meta/. Les métadonnées ne passent pas par rsync : sans
-	# cette mesure, « données écrites » ne décrirait que system/data et
-	# laisserait croire que le run n'a presque rien écrit.
-	BACKUP_META_BYTES=$(dest_size_bytes "${meta}" 2>/dev/null) || BACKUP_META_BYTES=0
-	[[ ${BACKUP_META_BYTES} =~ ^[0-9]+$ ]] || BACKUP_META_BYTES=0
-
-	if ((meta_stage != 0)); then
-		repo_put_tree "${meta}" "$(snap_rel "${id}")/meta" || {
-			log_error "cannot store the meta part: $(dest_path "${dir}/meta")"
-			return 1
-		}
-	fi
-	return 0
+# Dépôt du résumé data sur le dépôt (sous la ligne d'avancement).
+_meta_data_deliver() {
+	repo_put_tree "$1" "$2"
 }
 
 # Métadonnées de l'arbre data : un RÉSUMÉ, pas la collection système (paquets,
@@ -1492,7 +1667,7 @@ backup_meta_data() {
 		fi
 	done
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "collecting data metadata into $(dest_path "$(snap_dir "${id}")/meta")"
+		ui_dry_row "collecting data metadata" "$(dest_path "$(snap_dir "${id}")/meta")"
 		return 0
 	fi
 	local stage
@@ -1516,13 +1691,44 @@ backup_meta_data() {
 		printf 'DATA_ROOT=%s\n' "$(data_root_recorded)"
 		printf 'DATA_PATHS=%s\n' "${CFG[DATA_PATHS]:-}"
 	} >"${stage}/root.conf"
-	repo_put_tree "${stage}" "$(snap_rel "${id}")/meta" || {
+	# Les homes de cette partie : ce que leurs comptes ont installé, et quand ils
+	# se réveillent. Sans cela, restaurer la seule partie data redonne les
+	# fichiers mais laisse deviner quoi réinstaller.
+	_backup_account_records "${stage}" data
+	local -i mbytes=0 mfiles=0
+	mbytes=$(_local_size_bytes "${stage}" 2>/dev/null) || mbytes=0
+	mfiles=$(find "${stage}" -type f 2>/dev/null | wc -l) || mfiles=0
+	# Les arbres décrits, nommés : « 1 tree » n'apprenait rien, et le résumé
+	# enregistre précisément ces chemins (TREE_1=… dans summary.env).
+	local tree_list="" e shown=0
+	for e in "${srcs[@]}"; do
+		((shown >= 2)) && { tree_list+=", …"; break; }
+		[[ -n ${tree_list} ]] && tree_list+=", "
+		tree_list+="${e}"
+		shown=$((shown + 1))
+	done
+	[[ ${mbytes} =~ ^[0-9]+$ ]] || mbytes=0
+	# Même forme que la partie system : ouverture, chrono pendant le dépôt du
+	# résumé sur le dépôt, puis le bilan.
+	local started=${SECONDS} rc=0
+	UI_SPIN_BYTES=0
+	ui_run_with_spinner "data metadata backup" _meta_data_deliver "${stage}" "$(snap_rel "${id}")/meta" || rc=$?
+	UI_SPIN_BYTES=1
+	if ((rc != 0)); then
 		rm -rf -- "${stage}"
 		log_error "cannot store the data metadata: $(dest_path "$(snap_dir "${id}")/meta")"
 		return 1
-	}
+	fi
 	rm -rf -- "${stage}"
-	_run_ctx "data metadata" "$(plural "${trees}" tree trees) recorded (TREES=${trees}, COLLECTED=${collected})"
+	_run_ok "data metadata backup" \
+		"$(plural "${trees}" tree trees) (${tree_list}) · $(plural "${mfiles}" file files) · $(fmt_bytes "${mbytes}") · $(fmt_duration "$((SECONDS - started))")"
+	# Une collecte partielle n'est pas un détail de forme : un arbre déclaré
+	# hors de DATA_ROOT n'a pas été enregistré. Le résumé du snapshot le dit
+	# (COLLECTED=partial), et la console aussi.
+	if [[ ${collected} != ok ]]; then
+		log_warn_row "data metadata backup" \
+			"collection partial — a declared tree lies outside DATA_ROOT (COLLECTED=${collected})"
+	fi
 	return 0
 }
 
@@ -1540,13 +1746,21 @@ _checksums_compute() {
 		local path
 		{
 			while IFS=$'\t' read -r -d '' size path; do
-				((size > cap)) && continue
-				((total + size > budget)) && break
+				# « ((condition)) && action » rend 1 quand la condition est
+				# FAUSSE — et sous `set -e`, ce 1 tuait la boucle dès le premier
+				# fichier sous le plafond : l'échantillon sortait vide, et le
+				# bilan annonçait « 0 files » sans que rien ne signale l'erreur.
+				if ((size > cap)); then
+					continue
+				fi
+				if ((total + size > budget)); then
+					break
+				fi
 				printf '%s\0' "${path}"
 				total=$((total + size))
 			done < <(find . -type f ! -name 'checksums.sha256' ! -name '.checksums.*.tmp' \
 				-printf '%s\t%p\0' | shuf -z)
-		} | sort -z | xargs -0 -r sha256sum
+		} | sort -z | xargs -0 -P 0 -n 200 -r sha256sum | LC_ALL=C sort -k2
 		return
 	fi
 	find . -type f ! -name 'checksums.sha256' ! -name '.checksums.*.tmp' -print0 |
@@ -1555,6 +1769,25 @@ _checksums_compute() {
 
 # Calcule checksums.sha256 à la racine du snapshot (chemins relatifs, triés).
 # Coût : lecture complète du snapshot. À la demande (CHECKSUMS ou --checksums).
+# Taille apparente d'un dossier LOCAL. `dest_size_bytes` interroge le dépôt par
+# le transport : sur un dossier de staging (les métadonnées s'écrivent ici, puis
+# rejoignent le dépôt) il mesurait le mauvais chemin, et rendait 0 en ssh — la
+# ligne « metadata » du récapitulatif disparaissait alors sans rien dire.
+_local_size_bytes() {
+	local out
+	out=$(du -s --apparent-size -B1 -- "$1" 2>/dev/null | awk 'NF { v = $1 } END { print v }')
+	[[ ${out} =~ ^[0-9]+$ ]] || return 1
+	printf '%s\n' "${out}"
+}
+
+# Assistant distant sous la ligne d'avancement : sa sortie est capturée, son
+# code de retour remonte.
+_checksums_record_remote() {
+	local dir=$1
+	shift
+	dest_verify_helper record "$(dest_path "${dir}")" "$@"
+}
+
 backup_checksums() {
 	local id=$1 mode=${2:-full} dir tmp
 	# Budget d'octets pour l'échantillon : le coût ne dépend ni de la taille du
@@ -1572,39 +1805,57 @@ backup_checksums() {
 		dir=$(snap_dir "${id}")
 		local -a extra=()
 		[[ ${mode} == random ]] && extra=(--budget "${budget}")
-		local hout hrc=0
-		hout=$(dest_verify_helper record "$(dest_path "${dir}")" "${extra[@]}" 2>&1) || hrc=$?
+		local hout hrc=0 ck_out=""
+		# Sous la ligne d'avancement : le calcul lit le disque du NAS (600 000
+		# fichiers à parcourir, 1 Gio à hacher) et dure des minutes. Sans cela,
+		# le run restait muet après la dernière ligne de métadonnées, et
+		# paraissait bloqué.
+		# Surtout PAS de substitution de commande ici : elle capterait la ligne
+		# d'avancement elle-même, et l'étape redeviendrait muette. La sortie de
+		# la commande va dans un fichier, l'affichage reste sur le terminal.
+		ck_out=$(mktemp)
+		# Le « débit » de cette étape ne veut rien dire (quelques centaines
+		# d'octets de liste écrites) : seul le chrono compte.
+		UI_SPIN_BYTES=0
+		ui_spin_capture "SHA-256 checksums (${SNAP_FAMILY})" "${ck_out}" \
+			_checksums_record_remote "${dir}" "${extra[@]}" || hrc=$?
+		UI_SPIN_BYTES=1
+		hout=$(cat -- "${ck_out}" 2>/dev/null)
+		rm -f -- "${ck_out}"
 		if ((hrc != 0)) || [[ ${hout} != *CHECKED=* ]]; then
 			die "${EX_BACKUP}" "checksums impossible over ssh: ${DEST_VERIFY_HELPER} returned ${hrc} (${hout:-no message}). Install the helper on the server: sudo bash prepare-nas.sh --apply (or disable CHECKSUMS)."
 		fi
 		local hcount
 		hcount=$(printf '%s\n' "${hout}" | sed -n 's/^CHECKED=//p' | head -1)
 		if [[ ${mode} == random ]]; then
-			_run_ctx "SHA-256 checksums" "$(plural "${hcount}" file) (sample, computed on the server)"
+			_run_ctx "SHA-256 checksums (${SNAP_FAMILY})" "$(plural "${hcount}" file) (sample, computed on the server)"
 		else
-			_run_ctx "SHA-256 checksums" "$(plural "${hcount}" file) (computed on the server)"
+			_run_ctx "SHA-256 checksums (${SNAP_FAMILY})" "$(plural "${hcount}" file) (computed on the server)"
 		fi
 		return 0
 	fi
 	dir=$(snap_dir "${id}")
 	tmp="${dir}/.checksums.$$.tmp"
 	case ${mode} in
-	random) log_info "computing SHA-256 checksums on a sample capped at $(fmt_bytes "${budget}") (CHECKSUMS=random)" ;;
-	*) log_info "computing SHA-256 checksums of the snapshot (full read)" ;;
+	random) log_info "computing SHA-256 checksums of the ${SNAP_FAMILY} snapshot on a sample capped at $(fmt_bytes "${budget}") (CHECKSUMS=random)" ;;
+	*) log_info "computing SHA-256 checksums of the ${SNAP_FAMILY} snapshot (full read)" ;;
 	esac
-	if ! ui_run_with_spinner "SHA-256 checksums of the snapshot" \
-		_checksums_compute "${dir}" "${mode}" "${budget}" >"${tmp}"; then
-	rm -f -- "${tmp}"
+	UI_SPIN_BYTES=0
+	if ! ui_run_with_spinner "SHA-256 checksums (${SNAP_FAMILY})" \
+		_ui_capture_to "${tmp}" _checksums_compute "${dir}" "${mode}" "${budget}"; then
+		UI_SPIN_BYTES=1
+		rm -f -- "${tmp}"
 		log_warn "checksum computation failed"
 		return 1
 	fi
+	UI_SPIN_BYTES=1
 	mv -f -- "${tmp}" "${dir}/checksums.sha256"
 	local count
 	count=$(wc -l <"${dir}/checksums.sha256" | tr -d ' ')
 	if [[ ${mode} == random ]]; then
-		_run_ctx "SHA-256 checksums" "$(plural "${count}" file) (sample)"
+		_run_ctx "SHA-256 checksums (${SNAP_FAMILY})" "$(plural "${count}" file) (sample)"
 	else
-		_run_ctx "SHA-256 checksums" "$(plural "${count}" file)"
+		_run_ctx "SHA-256 checksums (${SNAP_FAMILY})" "$(plural "${count}" file)"
 	fi
 	return 0
 }
@@ -1662,15 +1913,121 @@ _backup_run_parts() {
 	data) backup_data "${id}" "${prev}" || return $? ;;
 	*) die "${EX_USAGE}" "unknown family: ${fam} (expected: system, data)" ;;
 	esac
-	# Une ligne vide : chaque bloc (transfert + relevé des exclusions, puis
-	# métadonnées) se lit séparément. Sans elle, la ligne d'exclusions colle au
-	# premier message des métadonnées.
-	ui_blank
+	# Les métadonnées font partie du snapshot : pas de ligne vide entre le
+	# transfert de la partie et son relevé, c'est la même étape du run.
 	if [[ ${fam} == "data" ]]; then
 		backup_meta_data "${id}" || return $?
 	else
 		backup_meta "${id}" || return $?
 	fi
+	return 0
+}
+
+# Tout ce qu'il faut avant d'écrire le premier octet, exécuté sous la ligne
+# d'avancement : préflight, restes d'un run interrompu, existence du snapshot,
+# dossiers des arbres, références. Rien de ce qui tient dans un descripteur
+# (le verrou) ni aucun tableau partagé ne doit passer par ici : le sous-shell
+# les perdrait. Le résultat revient par le fichier d'état.
+_backup_prepare() { # $1=id $2=fichier d'état $3=dry
+	local id=$1 state=$2 dry=$3
+	local fam candidate
+
+	dest_preflight
+
+	if ((dry == 0)); then
+		# Les restes d'un run interrompu se nettoient ARBRE PAR ARBRE.
+		for fam in "${SNAP_FAMILIES[@]}"; do
+			SNAP_FAMILY=${fam}
+			snap_clean_incomplete
+		done
+		SNAP_FAMILY=system
+	fi
+
+	if repo_dir_exists "snapshots/system/${id}" || repo_dir_exists "snapshots/data/${id}"; then
+		die "${EX_BACKUP}" "snapshot ${id} already exists."
+	fi
+
+	if ((dry == 0)); then
+		for fam in "${fams[@]}"; do
+			SNAP_FAMILY=${fam}
+			_make_snap_dirs "${id}"
+		done
+	fi
+
+	: >"${state}"
+	for fam in "${fams[@]}"; do
+		# La référence appartient à CET arbre : poser l'arbre avant de la
+		# chercher, sinon le manifeste lu serait celui de l'autre famille.
+		SNAP_FAMILY=${fam}
+		candidate=""
+		if candidate=$(snap_prev_with_part "${id}" "${fam}"); then
+			:
+		else
+			candidate=""
+		fi
+		printf 'prev:%s=%s\n' "${fam}" "${candidate}" >>"${state}"
+	done
+	{
+		printf 'fs_type=%s\n' "${DEST_FS_TYPE:-}"
+		printf 'fs_device=%s\n' "${DEST_FS_DEVICE:-}"
+		printf 'fs_mount=%s\n' "${DEST_FS_MOUNT:-}"
+	} >>"${state}"
+	SNAP_FAMILY=system
+	return 0
+}
+
+# Compte les fichiers et mesure la taille de chaque arbre, pour le résumé.
+# Séparée pour tourner sous une seule ligne d'avancement : ces parcours sont
+# ce qui fait attendre après les empreintes, et deux spinners qui apparaissent
+# puis s'effacent ne disent rien de la durée totale.
+# Un seul parcours par arbre pour la conclusion : le compte des fichiers et,
+# quand il y a un instantané précédent, la liste des disparus. Deux parcours
+# par arbre coûtaient une minute chacun sur un dépôt USB ; le compte se lit sur
+# la liste déjà construite.
+
+# Listes de suppressions préparées par la conclusion, livrées par le flush.
+declare -gA DEL_FILE=()
+
+_backup_conclude() { # $1=id $2=fichier d'état
+	local id=$1 state=$2 fam cf n size
+	: >"${state}"
+	for fam in "${fams[@]}"; do
+		SNAP_FAMILY=${fam}
+		cf=$(mktemp) || continue
+		dest_count_files "$(snap_dir "${id}")" "${cf}" || true
+		n=$(cat -- "${cf}" 2>/dev/null) || n=0
+		rm -f -- "${cf}"
+		[[ ${n} =~ ^[0-9]+$ ]] || n=0
+		printf 'files:%s=%s\n' "${fam}" "${n}" >>"${state}"
+		# Métadonnées de la partie : quelques fichiers, comptés à part.
+		if repo_dir_exists "$(snap_rel "${id}")/meta"; then
+			cf=$(mktemp) || cf=""
+			if [[ -n ${cf} ]]; then
+				dest_count_files "$(snap_dir "${id}")/meta" "${cf}" || true
+				n=$(cat -- "${cf}" 2>/dev/null) || n=0
+				rm -f -- "${cf}"
+				[[ ${n} =~ ^[0-9]+$ ]] || n=0
+				printf 'meta:%s=%s\n' "${fam}" "${n}" >>"${state}"
+			fi
+		fi
+		size=$(snap_size_bytes "${id}") || size=0
+		[[ ${size} =~ ^[0-9]+$ ]] || size=0
+		printf 'size:%s=%s\n' "${fam}" "${size}" >>"${state}"
+		# Suppressions : deux parcours côté dépôt, ici, pour que l'attente soit
+		# dans ce chrono et non dans celui de la livraison des journaux.
+		local prev="" dl=""
+		prev=$(snap_prev_with_part "${id}" "${fam}" 2>/dev/null) || prev=""
+		if [[ -n ${prev} ]]; then
+			dl=$(mktemp) || dl=""
+			if [[ -n ${dl} ]] && _changes_deletions "$(snap_dir "${prev}")/${fam}" \
+				"$(snap_dir "${id}")/${fam}" "$(dest_rsync_path)" >"${dl}" 2>/dev/null; then
+				printf 'del:%s=%s\n' "${fam}" "${dl}" >>"${state}"
+			else
+				[[ -n ${dl} ]] && rm -f -- "${dl}"
+			fi
+		fi
+	done
+	SNAP_FAMILY=system
 	return 0
 }
 
@@ -1776,11 +2133,21 @@ cmd_backup() {
 	BSNG_RUN_ID=${id}
 
 	# Progression live : fichier volatile LOCAL, jamais sur le dépôt.
+	# Seule une sauvegarde peut ne rien écrire tout en avançant (déduplication) :
+	# c'est le seul endroit où « links » a un sens.
+	UI_SPIN_ZERO_TEXT="links"
 	PROGRESS_FILE=""
 	if [[ -n ${run_dir} ]]; then
 		PROGRESS_FILE=${run_dir}/${id}.progress
 		: >"${PROGRESS_FILE}" 2>/dev/null || PROGRESS_FILE=""
+		_run_file_share "${PROGRESS_FILE}"
 	fi
+	# Les autres fichiers volatils du run (journal, journal rsync, relevé
+	# d'exclusions) suivent la même règle que la progression : lisibles par le
+	# groupe de journaux, invisibles aux autres.
+	_run_file_share "${BSNG_LOG_LOCAL}"
+	[[ -n ${RSYNC_LOG:-} ]] && _run_file_share "${RSYNC_LOG}"
+	[[ -n ${BSNG_EXCL_LOCAL:-} ]] && _run_file_share "${BSNG_EXCL_LOCAL}"
 	# Le suivi est coupé pendant la livraison des journaux ; le chemin doit donc
 	# survivre à part, sinon `progress.txt` ne serait jamais copié.
 	BSNG_PROGRESS_LOCAL=${PROGRESS_FILE}
@@ -1810,53 +2177,46 @@ cmd_backup() {
 			log_share "${DEST_META}" "${DEST_REPO}" "${SNAP_ROOT}" "${LOG_DIR}" "${LOG_DIR}"/*.log
 		fi
 		: >>"${RSYNC_LOG}" 2>/dev/null || true
+		_run_file_share "${RSYNC_LOG}"
 		log_open "${BSNG_LOG_LOCAL}" noshare
+		# Sonde UNIQUE du journal rsync, une fois les dossiers du dépôt créés.
+		# En ssh son chemin reste celui du serveur : il n'existe pas ici, le run
+		# continue sans journal, et l'avertissement ne doit sortir qu'une fois —
+		# les parties s'exécutent dans un sous-shell (spinner), donc un drapeau
+		# posé là-bas ne remonterait pas et il sortait une fois par partie.
+		RUNCMD_UNWRITABLE_LOG=""
+		if [[ -n ${RSYNC_LOG} ]] && ! { : 2>/dev/null >>"${RSYNC_LOG}"; }; then
+			RUNCMD_UNWRITABLE_LOG=${RSYNC_LOG}
+			log_warn_row "unwritable log" "${RSYNC_LOG} (output sent to stdout)"
+		fi
 	fi
 	# heure locale pour l'humain ; le manifeste garde la valeur UTC
 	log_title "${BSNG_APP} ${BSNG_VERSION} — start ${started_local}"
 	# Une ligne vide sépare le titre du bloc de contexte : sans elle,
 	# « destination » colle au titre comme s'il en était la suite.
 	ui_blank
-	_run_ctx destination "${DEST_RAW}"
-	_run_ctx host "${HOST_SAFE}"
-	_run_ctx snapshot "${id}"
+	# Le transport D'ABORD : on atteint le dépôt par un transport, puis on nomme
+	# le chemin. « destination » seule laissait croire à un chemin local dans un
+	# run ssh, où ce chemin n'existe que sur le serveur.
 	# Le contrôle du transport a lieu ici : le titre est déjà écrit, et sa ligne
 	# rejoint le bloc libellé/valeur au lieu d'un « [INFO] … : … » bancal.
 	dest_check_transport
 	if [[ -n ${DEST_TRANSPORT_DESC} ]]; then
-		_run_ctx transport "${DEST_TRANSPORT_DESC}"
+		_run_ctx "transport ($(dest_transport))" "${DEST_TRANSPORT_DESC}"
 	fi
+	_run_ctx destination "${DEST_RAW}"
+	_run_ctx host "${HOST_SAFE}"
+	_run_ctx snapshot "${id}"
+	local -A prev_of=()
 
-	dest_preflight
-
-	if ((dry == 0)); then
-		dest_lock
-		# Les restes d'un run interrompu se nettoient ARBRE PAR ARBRE.
-		local fam_clean
-		for fam_clean in "${SNAP_FAMILIES[@]}"; do
-			SNAP_FAMILY=${fam_clean}
-			snap_clean_incomplete
-		done
-		SNAP_FAMILY=system
-	fi
-
-	if repo_dir_exists "snapshots/system/${id}" || repo_dir_exists "snapshots/data/${id}"; then
-		die "${EX_BACKUP}" "snapshot ${id} already exists."
-	fi
-
-	local rc=0
+	# --- préparation : tout ce qu'il faut avant le premier octet --------------
+	# Une seule ligne, avec son chrono : ce sont six ou sept allers-retours vers
+	# le dépôt (type de FS, espace libre, verrou, restes d'un run interrompu,
+	# existence du snapshot, dossiers des arbres, références). À la sortie, le
+	# run a tout pour commencer.
 	local -a parts=()
 	read -r -a parts <<<"${OPT_PARTS}"
 	local part
-
-	# Remis à zéro AVANT tout avertissement : les codes posés plus bas (famille
-	# data non demandée, --link-dest, rsync 23/24) doivent survivre.
-	BACKUP_WARNING_CODES=""
-	BACKUP_LITERAL=0
-	BACKUP_RSYNCED=0
-	BACKUP_META_BYTES=0
-	BACKUP_WARNING_MSGS=()
-
 	# Chaque demande est une FAMILLE, et chaque famille porte son arbre : le nom
 	# de la partie, le nom de l'arbre et le nom du dossier sont le même mot.
 	local -a fams=()
@@ -1889,6 +2249,62 @@ cmd_backup() {
 		done
 	fi
 
+
+	# Le verrou tient par un descripteur du shell : il reste dans le parent,
+	# un sous-shell le relâcherait en mourant.
+	((dry == 0)) && dest_lock
+
+	local prep_state prep_out rc_prep=0 prep_started=${SECONDS}
+	prep_state=$(mktemp)
+	prep_out=$(mktemp)
+	UI_SPIN_BYTES=0
+	ui_spin_capture "preparation" "${prep_out}" _backup_prepare "${id}" "${prep_state}" "${dry}" || rc_prep=$?
+	UI_SPIN_BYTES=1
+	# Ce que la préparation avait à dire (espace libre, disques partagés) sort
+	# après le chrono : sous la ligne d'avancement, il serait capturé et muet.
+	if [[ -s ${prep_out} ]]; then
+		cat -- "${prep_out}"
+	fi
+	rm -f -- "${prep_out}"
+	if ((rc_prep != 0)); then
+		rm -f -- "${prep_state}"
+		exit "${rc_prep}"
+	fi
+	# Le sous-shell a calculé ; on récupère de quoi continuer.
+	local k v fam_prep
+	while IFS='=' read -r k v; do
+		case ${k} in
+		prev:*) prev_of["${k#prev:}"]=${v} ;;
+		fs_type) DEST_FS_TYPE=${v} ;;
+		fs_device) DEST_FS_DEVICE=${v} ;;
+		fs_mount) DEST_FS_MOUNT=${v} ;;
+		*) : ;;
+		esac
+	done <"${prep_state}"
+	rm -f -- "${prep_state}"
+	# Le bilan ferme la préparation : à partir d'ici, tout ce qu'il faut pour
+	# écrire le premier octet est en place. Les références trouvées suivent, en
+	# lignes de contexte.
+	_run_ok "preparation" \
+		"destination, lock and references ready · $(fmt_duration "$((SECONDS - prep_started))")"
+	for fam_prep in "${fams[@]}"; do
+		_run_ctx "${fam_prep} reference" "${prev_of[${fam_prep}]:-none}"
+	done
+
+	local rc=0
+	local -a parts=()
+	read -r -a parts <<<"${OPT_PARTS}"
+	local part
+
+	# Remis à zéro AVANT tout avertissement : les codes posés plus bas (famille
+	# data non demandée, --link-dest, rsync 23/24) doivent survivre.
+	BACKUP_WARNING_CODES=""
+	BACKUP_LITERAL=0
+	BACKUP_RSYNCED=0
+	BACKUP_STATS_MISSING=0
+	BACKUP_META_BYTES=0
+	BACKUP_WARNING_MSGS=()
+
 	# Règle simple et sans exception : la partie system ne copie JAMAIS /home ni
 	# les arbres de DATA_PATHS. Ils appartiennent à la partie data, un point
 	# c'est tout — une exclusion qui dépend des familles demandées rend le
@@ -1912,7 +2328,9 @@ cmd_backup() {
 	_run_ctx "exclusion lists (system)" "${excluded_list}${CFG[EXCLUDE_SYSTEM]}"
 	_run_ctx "exclusion lists (data)" "${CFG[EXCLUDE_DATA]}"
 	if [[ -n ${PROGRESS_FILE} ]]; then
-		_run_ctx progress "tail -f ${PROGRESS_FILE}"
+		# La commande que l'UTILISATEUR peut réellement lancer : le répertoire de
+		# run est privé (700) et le run tourne sous sudo.
+		_run_ctx progress "$(progress_follow_cmd "${PROGRESS_FILE}")"
 	fi
 	# Couverture de /home : jamais fatal, une ligne par compte, une fois.
 	_coverage_warnings "${data_requested}"
@@ -1931,40 +2349,46 @@ cmd_backup() {
 		done
 	fi
 
-	# Une référence par FAMILLE, PRISE DANS L'ARBRE DE LA FAMILLE : poser l'arbre
-	# avant chaque calcul, sinon le manifeste lu serait celui de l'autre famille
-	# et --link-dest pointerait sur un dossier inexistant.
-	local prev_ref="" candidate fam
-	local -A prev_of=()
-	for fam in "${fams[@]}"; do
-		# Pose explicite : la référence appartient à CET arbre.
-		SNAP_FAMILY=${fam}
-		prev_ref=""
-		if candidate=$(snap_prev_with_part "${id}" "${fam}"); then
-			prev_ref=${candidate}
-		fi
-		prev_of["${fam}"]=${prev_ref}
-		_run_ctx "${fam} reference" "${prev_ref:-none}"
-	done
-
 	# une seule fois par run, quelles que soient les familles demandées
 	_rsync_flags_note
 
 	# Une ligne vide ferme le bloc de contexte : sans elle, la première famille
 	# colle à « progression » (ou à la dernière liste d'exclusions).
 	ui_blank
-	local -i tree_seen=0
+	local -i tree_seen=0 log_pos=0
+	local last_fam=""
 	for fam in "${fams[@]}"; do
 		# Pose explicite : cette famille s'écrit dans CET arbre.
 		SNAP_FAMILY=${fam}
 		((tree_seen > 0)) && ui_blank
 		tree_seen=1
+		# La fenêtre de CETTE famille s'ouvre ici (les journaux sont des flux :
+		# on les tranche par position/instant, pas par contenu).
+		log_pos=0
+		[[ -f ${BSNG_LOG_LOCAL} ]] && log_pos=$(stat -c %s -- "${BSNG_LOG_LOCAL}" 2>/dev/null)
+		BACKUP_WIN_FROM[${fam}]=${log_pos}
+		BACKUP_TIME_FROM[${fam}]=$(now_local)
+		if [[ -n ${last_fam} ]]; then
+			BACKUP_WIN_TO[${last_fam}]=$((log_pos - 1))
+			BACKUP_TIME_TO[${last_fam}]=$(now_local)
+		fi
+		last_fam=${fam}
 		_backup_run_parts "${id}" "${prev_of[${fam}]:-}" "${fam}" || rc=$?
 		((rc == 0)) || break
 	done
+	if [[ -n ${last_fam} ]]; then
+		log_pos=$(stat -c %s -- "${BSNG_LOG_LOCAL}" 2>/dev/null) || log_pos=0
+		BACKUP_WIN_TO[${last_fam}]=${log_pos}
+		# Pas de borne haute : la dernière partie va jusqu'à la fin du run.
+		BACKUP_TIME_TO["${last_fam}"]=""
+	fi
 
 	if ((dry != 0)); then
-		log_ok "dry run finished: no file written (snapshot ${id})"
+		# Une ligne vide ferme le bloc des transferts : le bilan de fin se lit
+		# comme un résultat, pas comme la dernière ligne d'un des deux relevés.
+		ui_blank
+		_run_ok "dry run finished" "no file written (snapshot ${id})"
+		_run_end_title
 		return "${EX_OK}"
 	fi
 
@@ -1973,12 +2397,23 @@ cmd_backup() {
 	# il ne couvre qu'une partie des fichiers — le manifeste dit lequel des deux.
 	# Chaque arbre a son checksums.sha256 : les empreintes se calculent par arbre.
 	local checksums="no"
-	local ck_mode=${CFG[CHECKSUMS]:-false}
+	local ck_mode=${CFG[CHECKSUMS]:-false} ck_forced=0
 	if ((${OPT_CHECKSUMS:-0} != 0)); then
+		# Le drapeau ne « demande » pas des empreintes : il impose le mode le plus
+		# cher, y compris quand la configuration dit `random`. Un run qui passe de
+		# quelques secondes à une heure doit le dire avant de commencer.
+		[[ ${ck_mode} == false ]] || ck_forced=1
 		ck_mode=full
 	fi
 	if ((rc == 0)) && [[ ${ck_mode} != "false" ]]; then
+		# Une ligne vide sépare le calcul des empreintes des transferts : c'est
+		# une autre étape, sur le disque du dépôt, pas la fin de la précédente.
+		ui_blank
 		checksums=${ck_mode}
+		if ((ck_forced != 0)); then
+			_run_ctx "checksums" \
+				"full read — forced by --checksums (config says ${CFG[CHECKSUMS]:-false})"
+		fi
 		local fam
 		for fam in "${fams[@]}"; do
 			# Pose explicite : les empreintes sont celles de CET arbre.
@@ -1996,39 +2431,33 @@ cmd_backup() {
 	local -i duration=$((SECONDS))
 
 	local -i files=0 meta_file_count=0
+	local -A size_of=()
 	if ((rc == 0)); then
-		# Par NFS, ce parcours prend des minutes : il doit être visible, et rester
-		# muet sur la sortie standard pour ne pas casser la ligne du spinner.
-		# Le parcours par le montage est le seul lent : hors terminal, l'annoncer,
-		# sinon le run paraît figé (spinner non dessiné quand la sortie est un tube).
-		if ! dest_is_remote && [[ ! -t 1 ]]; then
-			log_info "counting snapshot files — running (walking the mount)"
+		# Compter les fichiers et mesurer chaque arbre demande de le PARCOURIR :
+		# deux familles, deux parcours, plus la mesure de chaque arbre pour le
+		# manifeste. Une seule phase, un seul chrono, et le résumé s'affiche
+		# quand tout est là.
+		local conc_state conc_out rc_conc=0
+		conc_state=$(mktemp)
+		conc_out=$(mktemp)
+		UI_SPIN_BYTES=0
+		ui_spin_capture "conclusion" "${conc_out}" _backup_conclude "${id}" "${conc_state}" || rc_conc=$?
+		UI_SPIN_BYTES=1
+		[[ -s ${conc_out} ]] && cat -- "${conc_out}"
+		rm -f -- "${conc_out}"
+		if ((rc_conc == 0)); then
+			local ck cv
+			while IFS='=' read -r ck cv; do
+				case ${ck} in
+				files:*) files=$((files + cv)) ;;
+				meta:*) meta_file_count=$((meta_file_count + cv)) ;;
+				size:*) size_of["${ck#size:}"]=${cv} ;;
+				del:*) DEL_FILE["${ck#del:}"]=${cv} ;;
+				*) : ;;
+				esac
+			done <"${conc_state}"
 		fi
-		local cf cf2
-		local -i tree_files=0 tree_meta=0
-		local fam
-		for fam in "${fams[@]}"; do
-			# Pose explicite : on compte les fichiers de CET arbre.
-			SNAP_FAMILY=${fam}
-			cf=$(mktemp "${BSNG_RUN_DIR:-/tmp}/count.XXXXXX" 2>/dev/null) || cf=$(mktemp)
-			ui_run_with_spinner "counting snapshot files (${fam})" \
-				dest_count_files "$(snap_dir "${id}")" "${cf}" || true
-			tree_files=$(cat "${cf}" 2>/dev/null) || tree_files=0
-			rm -f -- "${cf}"
-			[[ ${tree_files} =~ ^[0-9]+$ ]] || tree_files=0
-			files=$((files + tree_files))
-			# Part des métadonnées dans ce total : arbre meta/ seul (les journaux
-			# ne sont livrés qu'après, ils n'y sont pas encore). L'arbre est
-			# petit, pas besoin d'indicateur d'activité.
-			if repo_dir_exists "$(snap_rel "${id}")/meta"; then
-				cf2=$(mktemp "${BSNG_RUN_DIR:-/tmp}/count.XXXXXX" 2>/dev/null) || cf2=$(mktemp)
-				dest_count_files "$(snap_dir "${id}")/meta" "${cf2}" || true
-				tree_meta=$(cat "${cf2}" 2>/dev/null) || tree_meta=0
-				rm -f -- "${cf2}"
-				[[ ${tree_meta} =~ ^[0-9]+$ ]] || tree_meta=0
-				meta_file_count=$((meta_file_count + tree_meta))
-			fi
-		done
+		rm -f -- "${conc_state}"
 	fi
 
 	if ((rc != 0)); then
@@ -2081,7 +2510,7 @@ cmd_backup() {
 		# avertissements alors que le snapshot est creux. On vérifie avant de
 		# signer le manifeste.
 		dest_assert_written "$(snap_dir "${id}")"
-		size=$(snap_size_bytes "${id}") || size=0
+		size=${size_of[${fam}]:-0}
 		total_size=$((total_size + size))
 		# SYSTEM_EXCLUDES ne décrit que la partie system : il n'a de sens que
 		# dans l'arbre system.
@@ -2095,14 +2524,16 @@ cmd_backup() {
 	size=${total_size}
 
 	ui_blank
-	log_ok "snapshot ${id} created"
+	_run_ok "snapshot created" "${id}"
 	# Deux arbres = deux snapshots : le dire une fois, sans répéter les compteurs.
 	local trees_desc=""
 	for fam in "${fams[@]}"; do
 		trees_desc+="${trees_desc:+, }${fam}"
 	done
 	ui_kv "trees" "${trees_desc}"
-	ui_kv "duration" "${duration}s"
+	# Même écriture que partout ailleurs (« 21m52s »), pas des secondes nues :
+	# 1312s se convertit de tête, 21m52s se lit.
+	ui_kv "duration" "$(fmt_duration "${duration}")"
 	if ((meta_file_count > 0)); then
 		# Le total inclut meta/ : on affiche la part de données et la part de
 		# métadonnées, qui s'additionnent pour donner le total du manifeste.
@@ -2111,10 +2542,23 @@ cmd_backup() {
 		ui_kv "files" "$(_fmt_thousands "${files}")"
 	fi
 	ui_kv "apparent size" "$(fmt_bytes "${size}")"
-	if ((BACKUP_RSYNCED != 0)); then
+	if ((BACKUP_STATS_MISSING != 0)); then
+		# Ni zéro ni une valeur : la mesure n'a pas eu lieu. Le dire évite de
+		# chercher une panne de déduplication qui n'existe pas.
+		ui_kv "data written" "unknown (rsync statistics missing from the log)"
+	elif ((BACKUP_RSYNCED != 0)); then
 		# Le chiffre qui compte sur un dépôt dédupliqué : ce que ce run a
-		# réellement écrit. Zéro = tout était déjà là (hardlinks).
-		ui_kv "data written" "$(fmt_bytes "${BACKUP_LITERAL}")"
+		# réellement écrit. Un rapport dérisoire face à la taille apparente (2,9
+		# Kio pour 53 Gio) se lit comme une mesure cassée : on dit que c'est de la
+		# déduplication, sinon on cherche une panne qui n'existe pas.
+		local written_desc
+		written_desc=$(fmt_bytes "${BACKUP_LITERAL}")
+		if ((BACKUP_LITERAL == 0)); then
+			written_desc+=" (nothing new: every file was already in the repository)"
+		elif ((size > 0 && BACKUP_LITERAL < size / 100)); then
+			written_desc+=" (deduplicated: the rest was already in the repository)"
+		fi
+		ui_kv "data written" "${written_desc}"
 	fi
 	if ((BACKUP_META_BYTES > 0)); then
 		# Hors rsync : paquets, crontabs, services, capacités… et leur volume
@@ -2140,14 +2584,21 @@ cmd_backup() {
 			_log_file INFO "warning code ${wc}: ${wtext}"
 		done
 		if [[ -f ${RSYNC_LOG} ]]; then
-			ui_kv "rsync log" "${LOG_DIR}/${id}.rsync.log"
-			_log_file INFO "rsync log: ${LOG_DIR}/${id}.rsync.log"
+			for fam_log in "${fams[@]}"; do
+				ui_kv "rsync log (${fam_log})" "${SNAP_ROOT}/${fam_log}/${id}/logs/rsync.log"
+				_log_file INFO "rsync log (${fam_log}): ${SNAP_ROOT}/${fam_log}/${id}/logs/rsync.log"
+			done
 		fi
 	fi
 	if [[ ${checksums} == "yes" ]]; then
 		ui_kv "checksums" "SHA-256 recorded"
 	fi
-	ui_kv "log" "${LOG_DIR}/${id}.log"
+	# Les journaux vivent dans l'arbre de leur partie : on les nomme un par un
+	# plutôt que d'envoyer vers un dossier commun qui n'existe plus.
+	local fam_log
+	for fam_log in "${fams[@]}"; do
+		ui_kv "log (${fam_log})" "${SNAP_ROOT}/${fam_log}/${id}/logs/backup.log"
+	done
 	# Rappel du titre avec l'heure de FIN : la sortie est encadrée par deux
 	# horodatages, et la durée se lit sans calcul.
 	local finished_local
@@ -2159,27 +2610,157 @@ cmd_backup() {
 		send_email "${id}" || true
 	fi
 
-	# Journaux livrés au dépôt avant le titre de fin (et donc avant que le
-	# shell ne rende la main) : le chemin annoncé dans le récapitulatif existe.
-	_flush_logs
+	# Journaux livrés dans chaque arbre avant le titre de fin (et donc avant que
+	# le shell ne rende la main) : les chemins annoncés dans le récapitulatif
+	# existent.
+	_flush_logs ok
 
 	BSNG_RUN_OK=1
 
-	ui_blank
-	log_title "${BSNG_APP} ${BSNG_VERSION} — end ${finished_local}"
+	_run_end_title "${finished_local}"
 
 	return "${EX_OK}"
 }
 
 # Livraison proprement dite (appelée sous le suivi d'activité : quelques Mo sur
 # un réseau lent, comme un petit transfert).
+# Liste des fichiers d'un arbre, vue du dépôt.
+# En ssh, on ne peut PAS parcourir l'arbre sous l'identité ssh : les arbres sont
+# en 2700 root (un `cd` y répond « Permission non accordée »). La seule lecture
+# root que le sudoers du serveur autorise est `sudo rsync` — on liste donc avec
+# lui, exactement comme dest_size_bytes.
+# Les noms d'un arbre sont demandés deux fois par run : une fois pour compter
+# les fichiers (phase de conclusion), une fois pour comparer aux suppressions.
+# Le second appel relit la liste mise en cache ici — un parcours de 300 000
+# entrées coûte plusieurs secondes sur un dépôt distant.
+_tree_list() { # $1=arbre
+	local tree=$1 cachef="" key
+	if [[ -n ${TREE_LIST_CACHE_DIR:-} && -d ${TREE_LIST_CACHE_DIR} ]]; then
+		key=$(printf '%s' "${tree}" | cksum | cut -d' ' -f1)
+		cachef="${TREE_LIST_CACHE_DIR}/${key}.list"
+		if [[ -s ${cachef} ]]; then
+			cat -- "${cachef}"
+			return 0
+		fi
+	fi
+	local out
+	if dest_is_remote; then
+		# Barre finale : les noms sortent relatifs à l'arbre (« mbanjieu/… »),
+		# pas préfixés par son nom — le compteur rsync, lui, donne des chemins
+		# relatifs, et les deux listes doivent se comparer.
+		out=$(dest_rsh "$(dest_rsync_path) --list-only -r $(printf '%q' "${tree}/")" 2>/dev/null |
+			awk 'NF >= 5 && ($1 ~ /^-/ || $1 ~ /^l/) {
+				$1 = $2 = $3 = $4 = ""
+				sub(/^ +/, "")
+				print
+			}' | LC_ALL=C sort) || true
+	else
+		out=$( (cd "${tree}" 2>/dev/null && find . \( -type f -o -type l \) -printf '%P\n') | LC_ALL=C sort) || true
+	fi
+	if [[ -n ${cachef} && -n ${out} ]]; then
+		printf '%s\n' "${out}" >"${cachef}" 2>/dev/null || true
+	fi
+	[[ -n ${out} ]] && printf '%s\n' "${out}"
+	return 0
+}
+
+# Fichiers présents dans l'instantané précédent et absents du nouveau.
+# La déduplication passe par --link-dest vers un dossier NEUF : rsync n'a donc
+# jamais rien à supprimer et n'écrit aucune ligne « *deleting ». La seule source
+# exacte est la comparaison des deux arbres, faite sur le dépôt — aucun nom ne
+# traverse le réseau.
+# Liste ce qui a disparu entre deux arbres, calculée LÀ OÙ SONT LES FICHIERS.
+# Les noms ne traversent plus le réseau : deux parcours côté dépôt, une
+# comparaison, et seules les lignes de résultat remontent (quelques octets au
+# lieu des 20 Mo de noms par arbre).
+_changes_deletions() { # $1=arbre précédent $2=arbre courant $3=chemin rsync (distant)
+	local prev=$1 cur=$2 rp
+	# En local, `rsync` tout court : le chemin « sudo rsync » ne vaut que pour
+	# le serveur, et l'employer ici réclame un mot de passe (ou une empreinte).
+	if dest_is_remote; then
+		rp=${3:-rsync}
+	else
+		rp=rsync
+	fi
+	local script
+	script=$(cat <<EOF
+set -e
+d=\$(mktemp -d)
+trap 'rm -rf "\$d"' EXIT
+${rp} --list-only -r $(printf '%q' "${prev}/") 2>/dev/null |
+	awk 'NF >= 5 && (\$1 ~ /^-/ || \$1 ~ /^l/) { \$1=\$2=\$3=\$4=""; sub(/^ +/, ""); print }' |
+	LC_ALL=C sort >"\$d/prev"
+${rp} --list-only -r $(printf '%q' "${cur}/") 2>/dev/null |
+	awk 'NF >= 5 && (\$1 ~ /^-/ || \$1 ~ /^l/) { \$1=\$2=\$3=\$4=""; sub(/^ +/, ""); print }' |
+	LC_ALL=C sort >"\$d/cur"
+[ -s "\$d/cur" ] || exit 3
+LC_ALL=C comm -23 "\$d/prev" "\$d/cur" | sed 's/^/- /'
+EOF
+)
+	if dest_is_remote; then
+		dest_rsh "${script}" 2>/dev/null
+	else
+		bash -c "${script}" 2>/dev/null
+	fi
+}
+
+_tree_deletions() { # $1=arbre précédent $2=arbre courant
+	local prev=$1 cur=$2 n_cur
+	# Une liste courante vide (arbre absent, droit refusé) ferait passer tout
+	# l'arbre précédent pour supprimé : on refuse de conclure.
+	n_cur=$(_tree_list "${cur}" | wc -l) || return 1
+	((n_cur > 0)) || return 1
+	# Substitutions de processus, pas de fichiers temporaires : deux listes de
+	# 300 000 lignes écrites puis relues, c'était l'essentiel de ce que la ligne
+	# d'avancement comptait comme « transféré » pendant la livraison des journaux.
+	# Les deux listes sont triées en LC_ALL=C (l'ordre de rsync, octet par
+	# octet) ; `comm` DOIT comparer dans la même collation, sinon il déclare
+	# « le fichier n'est pas dans l'ordre trié » et rend un résultat partiel.
+	LC_ALL=C comm -23 <(_tree_list "${prev}") <(_tree_list "${cur}")
+	return 0
+}
+
+# Tranche d'un flux : de l'octet `from` à l'octet `to` (bornes incluses).
+_slice_bytes() { # $1=fichier $2=from $3=to
+	local file=$1 from=$2 to=$3
+	if ((to > from)); then
+		tail -c +"$((from + 1))" -- "${file}" 2>/dev/null | head -c "$((to - from))" || true
+	fi
+}
+
+# Tranche d'un flux horodaté : lignes dont l'instant tombe dans [from, to].
+# Les journaux commencent tous par « 2026-11-23T18:12:01+01:00 » (25 caractères),
+# comparable comme du texte tant que le décalage horaire ne change pas en
+# cours de run.
+_slice_window() { # $1=fichier $2=instant de début $3=instant de fin (vide : la fin)
+	local file=$1 from=$2 to=$3
+	[[ -f ${file} ]] || return 0
+	[[ -n ${from} ]] || { cat -- "${file}"; return 0; }
+	# Borne haute EXCLUSIVE : la fenêtre d'une famille s'arrête à l'instant où
+	# la suivante commence, donc une ligne de cette seconde appartient à la
+	# suivante — sinon la première ligne de l'autre partie se retrouvait dans
+	# les deux journaux.
+	if [[ -z ${to} ]]; then
+		awk -v from="${from}" '
+			{ ts = substr($0, 1, 25); if (ts >= from) print }' "${file}"
+	else
+		awk -v from="${from}" -v to="${to}" '
+			{ ts = substr($0, 1, 25); if (ts >= from && ts < to) print }' "${file}"
+	fi
+}
+
 _flush_logs_do() {
 	local id=${BSNG_RUN_ID}
 	local rc=0 fam dir
 	local saved_family=${SNAP_FAMILY}
-	_deliver_file "${BSNG_LOG_LOCAL}" "${LOG_DIR}/${id}.log" || rc=1
-	if [[ -n ${RSYNC_LOG:-} ]]; then
-		_deliver_file "${RSYNC_LOG}" "${LOG_DIR}/${id}.rsync.log" || rc=1
+	# Aucune copie au niveau du dépôt : chaque arbre porte les journaux de SA
+	# partie, et rien n'est stocké deux fois. Seule exception, le run qui a
+	# échoué : ses arbres vont être supprimés, il faut bien garder une trace.
+	if ((BSNG_FLUSH_KEEP_REPO != 0)); then
+		_deliver_file "${BSNG_LOG_LOCAL}" "${LOG_DIR}/${id}.log" || rc=1
+		if [[ -n ${RSYNC_LOG:-} ]]; then
+			_deliver_file "${RSYNC_LOG}" "${LOG_DIR}/${id}.rsync.log" || rc=1
+		fi
 	fi
 	# Copies dans chaque arbre écrit par le run, s'il existe encore (un run
 	# échoué l'a supprimé). L'existence se demande AU DÉPÔT : en ssh, le chemin
@@ -2189,16 +2770,93 @@ _flush_logs_do() {
 		SNAP_FAMILY=${fam}
 		repo_dir_exists "$(snap_rel "${id}")/logs" || continue
 		dir=$(snap_dir "${id}")
-		_deliver_file "${BSNG_LOG_LOCAL}" "${dir}/logs/backup.log" || rc=1
+		local slice
+		slice=$(mktemp)
+		# Récit du run : la fenêtre de CETTE partie (transfert, relevé
+		# d'exclusions, métadonnées), pas celui des deux.
+		_slice_bytes "${BSNG_LOG_LOCAL}" "${BACKUP_WIN_FROM[${fam}]:-0}" "${BACKUP_WIN_TO[${fam}]:-0}" >"${slice}"
+		_deliver_file "${slice}" "${dir}/logs/backup.log" || rc=1
 		if [[ -n ${RSYNC_LOG:-} ]]; then
-			_deliver_file "${RSYNC_LOG}" "${dir}/logs/rsync.log" || rc=1
+			# La tranche de CET arbre, pas le journal entier : il contient la
+			# sortie des deux parties, et le recopier deux fois doublait le
+			# volume stocké pour la même information.
+			local from=${BACKUP_RSYNC_FROM[${fam}]:-} to=${BACKUP_RSYNC_TO[${fam}]:-0}
+			if [[ -n ${from} ]]; then
+				_slice_bytes "${RSYNC_LOG}" "${from}" "${to}" >"${slice}"
+				_deliver_file "${slice}" "${dir}/logs/rsync.log" || rc=1
+			else
+				_deliver_file "${RSYNC_LOG}" "${dir}/logs/rsync.log" || rc=1
+			fi
 		fi
 		if [[ -n ${BSNG_PROGRESS_LOCAL:-} ]]; then
-			_deliver_file "${BSNG_PROGRESS_LOCAL}" "${dir}/logs/progress.txt" || rc=1
+			local tfrom=${BACKUP_TIME_FROM[${fam}]:-} tto=${BACKUP_TIME_TO[${fam}]:-}
+			if [[ -n ${tfrom} ]]; then
+				_slice_window "${BSNG_PROGRESS_LOCAL}" "${tfrom}" "${tto}" >"${slice}"
+				_deliver_file "${slice}" "${dir}/logs/progress.txt" || rc=1
+			else
+				_deliver_file "${BSNG_PROGRESS_LOCAL}" "${dir}/logs/progress.txt" || rc=1
+			fi
 		fi
 		if [[ -n ${BSNG_EXCL_LOCAL:-} ]]; then
 			_deliver_file "${BSNG_EXCL_LOCAL}" "${dir}/logs/exclusions.txt" || rc=1
 		fi
+		# Liste des entrées touchées : le compteur du run porte une ligne par
+		# entrée (« date heure [pid] >f+++++++++ chemin »). Une fois le run fini,
+		# l'horodatage et le pid ne veulent plus rien dire. On ne garde donc que
+		# les FICHIERS (pas les répertoires) et ce qu'il leur est arrivé :
+		# « + » créé, « ~ » modifié, « - » supprimé. Les échantillons de rsync
+		# (%i, 11 caractères) portent tout : type en 2e position, attributs
+		# ensuite — neuf « + » signifient « entrée entièrement nouvelle ».
+		local cnt=${BACKUP_COUNT_FILE[${fam}]:-} wl="" wrote=0
+		local prev_id=${prev_of[${fam}]:-}
+		if [[ -n ${cnt} && -s ${cnt} ]] || [[ -n ${DEL_FILE[${fam}]:-} ]]; then
+			wl=$(mktemp)
+		fi
+		if [[ -n ${wl} && -n ${cnt} && -s ${cnt} ]]; then
+			wrote=1
+			sed -n 's/^[^]]*\] //p' -- "${cnt}" |
+				awk '
+					{
+						flag = $1; path = $0
+						sub(/^[^ ]+ +/, "", path)
+						if (path == "") next
+						if (flag == "*deleting") {
+							# un répertoire supprimé se reconnaît à sa barre finale
+							if (path !~ /\/$/) print "- " path
+							next
+						}
+						if (length(flag) != 11) next
+						kind = substr(flag, 2, 1)
+						if (kind != "f" && kind != "L") next
+						if (substr(flag, 3) ~ /^\+\+\+\+\+\+\+\+\+$/) print "+ " path
+						else print "~ " path
+					}' | LC_ALL=C sort >"${wl}"
+		fi
+		# Ce qui a disparu depuis l'instantané précédent : la liste a été
+		# calculée par la phase de conclusion, sur le disque du dépôt. Ici on
+		# ne fait que la joindre au reste.
+		local dl=${DEL_FILE[${fam}]:-}
+		if [[ -n ${dl} && -s ${dl} ]]; then
+			[[ -f ${wl} ]] || : >"${wl}"
+			cat -- "${dl}" >>"${wl}"
+			wrote=1
+		fi
+		if [[ -f ${wl} ]]; then
+			LC_ALL=C sort -k2 -o "${wl}" "${wl}"
+			wrote=1
+		fi
+		if ((wrote != 0)); then
+			[[ -n ${DEL_FILE[${fam}]:-} ]] && rm -f -- "${DEL_FILE[${fam}]}" && unset 'DEL_FILE[${fam}]'
+			if command -v gzip >/dev/null 2>&1; then
+				gzip -c -- "${wl}" >"${wl}.gz" && rm -f -- "${wl}"
+				_deliver_file "${wl}.gz" "${dir}/logs/changes.txt.gz" || rc=1
+				rm -f -- "${wl}.gz"
+			else
+				_deliver_file "${wl}" "${dir}/logs/changes.txt" || rc=1
+				rm -f -- "${wl}"
+			fi
+		fi
+		rm -f -- "${slice}"
 	done
 	# Cet utilitaire a changé d'arbre pour copier : il le rend à l'appelant.
 	SNAP_FAMILY=${saved_family}
@@ -2208,7 +2866,13 @@ _flush_logs_do() {
 # Livre une seule fois les journaux du run. Appelé avant le titre de fin, sur
 # échec, et dans le piège EXIT (Ctrl+C) : idempotent.
 _flush_logs() {
+	# $1 = « ok » quand le run est un succès : ses arbres gardent chacun sa part
+	# des journaux, donc aucune copie au niveau du dépôt. Sans argument (échec,
+	# interruption, filet EXIT), la copie complète est conservée.
+	local mode=${1:-keep}
 	((BSNG_LOGS_FLUSHED != 0)) && return 0
+	BSNG_FLUSH_KEEP_REPO=1
+	[[ ${mode} == ok ]] && BSNG_FLUSH_KEEP_REPO=0
 	BSNG_LOGS_FLUSHED=1
 	((${OPT_DRY_RUN:-0} == 0)) || return 0
 	[[ -n ${BSNG_RUN_ID:-} && -n ${BSNG_LOG_LOCAL:-} ]] || return 0
@@ -2217,7 +2881,13 @@ _flush_logs() {
 	local saved_progress=${PROGRESS_FILE:-}
 	local rc=0
 	PROGRESS_FILE=""
-	ui_run_with_spinner "sending logs to the repository" _flush_logs_do || rc=$?
+	# « sending logs » annonçait un volume (200 Mo) qui n'était pas celui des
+	# journaux livrés (15 Mo) : l'étape calcule aussi les changements, et ce
+	# calcul écrivait deux listes complètes en temporaire. Le libellé dit les
+	# deux, et l'octet n'est plus compté ici — seul le temps parle.
+	UI_SPIN_BYTES=0
+	ui_run_with_spinner "sending logs and changes" _flush_logs_do || rc=$?
+	UI_SPIN_BYTES=1
 	PROGRESS_FILE=${saved_progress}
 	if ((rc != 0)); then
 		log_warn_row "logs not copied to the repository" \
@@ -2331,6 +3001,17 @@ _backup_mail_failure() {
 BSNG_INTERRUPTED=0
 BSNG_INTERRUPT_SIGNAL=""
 _backup_on_signal() {
+	# Deuxième signal : on laisse le nettoyage en plan plutôt que de faire
+	# patienter encore. Le snapshot incomplet reste sur le dépôt, où `status`
+	# le montre — c'est préférable à un Ctrl-C qui ne répond plus.
+	if ((BSNG_INTERRUPTED != 0)); then
+		# `exit` depuis un trap ne rend pas toujours la main quand un enfant
+		# (rsync, ssh) occupe le shell : on se tue, sans filet EXIT.
+		trap - EXIT INT TERM
+		printf '\n%s interrupted twice — the incomplete snapshot is left in place\n' \
+			"backupsystemNG" >&2
+		kill -KILL $$
+	fi
 	BSNG_INTERRUPTED=1
 	BSNG_INTERRUPT_SIGNAL=$1
 	exit "${EX_CANCELLED}"
@@ -2350,9 +3031,23 @@ _backup_exit() {
 		# lisible sur le dépôt.
 		log_warn_row "run interrupted" \
 			"SIG${BSNG_INTERRUPT_SIGNAL} — the snapshot in progress is removed"
-		_flush_logs
+		# Les deux étapes qui suivent ne sont pas instantanées sur un gros run :
+		# copie des journaux par le transport, puis suppression de l'arbre. On
+		# l'annonce — et on donne de quoi forcer l'arrêt, puisque bash ne reprend
+		# pas la main au milieu d'un enfant en cours (rsync, ssh).
+		ui_kv "cleanup" "logs, then removal — force with: kill -9 $$"
+		# Les deux étapes sont lancées en tâche de fond puis attendues : `wait`
+		# rend la main dès qu'un signal arrive, donc un second Ctrl-C est traité
+		# immédiatement au lieu d'attendre la fin du transfert de journaux ou de
+		# la suppression de l'arbre.
+		local slow_pid=0
+		_flush_logs &
+		slow_pid=$!
+		wait "${slow_pid}" 2>/dev/null || true
 		if [[ -n ${BSNG_RUN_ID:-} ]]; then
-			backup_cleanup_failed "${BSNG_RUN_ID}"
+			backup_cleanup_failed "${BSNG_RUN_ID}" &
+			slow_pid=$!
+			wait "${slow_pid}" 2>/dev/null || true
 		fi
 	# Un run qui double une sauvegarde en cours n'est pas un échec : l'autre run
 	# fait le travail, et alerter à chaque chevauchement (minuteur + run manuel)

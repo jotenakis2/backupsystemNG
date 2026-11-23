@@ -230,6 +230,14 @@ ui_dry() {
 	ui_tagged "${C_BLUE}" "DEBUG" "$@"
 }
 
+# Plan en deux colonnes : un chemin annoncé par une simulation commence à la
+# même colonne que les valeurs du bloc de contexte, pas au bout d'une phrase
+# dont la longueur dépend du libellé.
+ui_dry_row() {
+	((${OPT_QUIET:-0} != 0)) && return 0
+	ui_row "${C_BLUE}" "DEBUG" "$1" "$2"
+}
+
 # Trace de --verbose : même étiquette que la simulation, même couleur. Le
 # journal de run, lui, écrit « DEBUG » depuis toujours (log_debug).
 ui_debug() {
@@ -242,7 +250,7 @@ ui_debug() {
 # boucle infinie sur stdin).
 # Retourne 0 si accepté.
 ui_confirm() {
-	local question=$1
+	local question=$1 default=${2:-}
 	if ((${OPT_YES:-0} != 0)); then
 		ui_info "${question} → yes (--yes)"
 		return 0
@@ -251,15 +259,26 @@ ui_confirm() {
 		ui_warn "${question} → refused: non-interactive run, use --yes"
 		return 1
 	fi
+	# Le défaut est écrit en CAPITALES, comme dans la réponse par défaut d'un
+	# shell : on voit ce que fait un « Entrée » sans avoir à le deviner.
+	local hint="[yes/no]"
+	case ${default} in
+	yes) hint="[YES/no]" ;;
+	no) hint="[yes/NO]" ;;
+	*) : ;;
+	esac
 	local answer
 	while :; do
-		printf '%s[ ? ]%s %s [yes/no] ' "${C_YELLOW}" "${C_RESET}" "${question}"
+		printf '%s[ ? ]%s %s %s ' "${C_YELLOW}" "${C_RESET}" "${question}" "${hint}"
 		IFS= read -r answer || return 1
 		answer=${answer,,}
 		case ${answer} in
 		o | ou | oui | y | yes) return 0 ;;
 		n | non | no) return 1 ;;
-		'') return 1 ;;
+		'')
+			[[ ${default} == yes ]] && return 0
+			return 1
+			;;
 		esac
 	done
 }
@@ -386,6 +405,28 @@ _fmt_thousands() {
 	printf '%s%s' "${n}" "${out}"
 }
 
+# Exécute une commande sous la ligne d'avancement et rend sa sortie standard.
+# Sans cela, une commande dont on veut le texte (un assistant distant, par
+# exemple) ne peut pas être décorée : elle tourne dans une substitution de
+# commande, sans rien à l'écran, et le run paraît figé pendant des minutes.
+# Le tube porte la sortie de la COMMANDE, pas celle de la ligne d'avancement :
+# rediriger la fonction entière cachait la ligne elle-même dans le fichier, et
+# le calcul d'empreintes restait muet à l'écran pour la deuxième fois.
+ui_spin_capture() { # $1=libellé $2=fichier recevant la sortie, puis la commande
+	local label=$1 out=$2
+	shift 2
+	local rc=0
+	ui_run_with_spinner "${label}" _ui_capture_to "${out}" "$@" || rc=$?
+	return "${rc}"
+}
+
+# Exécute une commande en gardant sa sortie standard pour l'appelant.
+_ui_capture_to() {
+	local f=$1
+	shift
+	"$@" >"${f}"
+}
+
 ui_run_with_spinner() {
 	local label=$1
 	shift
@@ -405,6 +446,12 @@ ui_run_with_spinner() {
 		return
 	fi
 	local -i elapsed=0 rc=0 prev_t=-1 bytes shown_bytes=0 shown_rate=0 num_t=-1
+	local -i p_xfr=-1 p_xfr_prev=-1 p_xfr_t=-1 p_xfr_rate=0
+	local -i p_bytes=0 p_bytes_prev=0 p_bytes_t=-1 p_bytes_rate=0 p_bytes_shown=0
+	local -i p_xfr_shown=0 log_off=0
+	if [[ ${PROGRESS_FLOW_FROM:-} == rsync && -n ${PROGRESS_RSYNC_LOG:-} ]]; then
+		log_off=$(( $(stat -c %s -- "${PROGRESS_RSYNC_LOG}" 2>/dev/null || printf 0) + 1 ))
+	fi
 	# Compteur : fichiers écrits par rsync, relu localement depuis son journal.
 	local -i entries=0 shown_entries=0 shown_erate=0 ent_t=-1
 	local state
@@ -436,6 +483,21 @@ ui_run_with_spinner() {
 		"$@" </dev/null &
 	fi
 	local pid=$!
+	# Le signal doit ATTEINDRE l'enfant : lancé en tâche de fond, il a SIGINT
+	# ignoré (règle de bash pour les processus en arrière-plan). Sans ce
+	# relais, un Ctrl-C quittait le script en laissant le ssh — et le calcul
+	# d'empreintes côté serveur — tourner dans son coin.
+	local prev_int prev_term
+	prev_int=$(trap -p INT)
+	prev_term=$(trap -p TERM)
+	# Le relais tue l'enfant, rend son trap à l'appelant, puis se renvoie le
+	# signal : la sortie reste celle que le programme avait prévue.
+	# shellcheck disable=SC2064 # pid et les traps sont figés ici, c'est voulu
+	# Guillemets simples : le corps est évalué à l'arrivée du signal, pas ici.
+	# `pid`, `prev_int` et `prev_term` sont des locales de cette fonction, donc
+	# visibles du trap (portée dynamique).
+	trap 'kill -TERM "${pid}" 2>/dev/null; eval "${prev_int:-trap - INT}"; kill -INT $$' INT
+	trap 'kill -TERM "${pid}" 2>/dev/null; eval "${prev_term:-trap - TERM}"; kill -TERM $$' TERM
 	# Afficher au moins une fois, même si la commande rend la main tout de
 	# suite : sinon un transfert court ne montre rien du tout.
 	while :; do
@@ -443,6 +505,60 @@ ui_run_with_spinner() {
 		# Compteurs rafraîchis une fois par seconde : lecture de /proc, donc
 		# gratuite, mais dix fois par seconde serait dix fois pour rien.
 		if ((num_t < 0 || elapsed > num_t)); then
+			# Débit lu chez rsync lui-même quand l'appelant le demande
+			# (--info=progress2) : /proc ne voit ni splice ni copy_file_range, et
+			# une restauration passait donc pour un transfert nul.
+			if [[ ${PROGRESS_FLOW_FROM:-} == rsync && -n ${PROGRESS_RSYNC_LOG:-} ]]; then
+				local p_last p_pct p_rate
+				p_last=$(tail -c "+${log_off}" -- "${PROGRESS_RSYNC_LOG}" 2>/dev/null |
+					tail -c 800 | tr '\r' '\n' | grep -E '[0-9]+%' | tail -1) || p_last=""
+				if [[ -n ${p_last} ]]; then
+					# On ne reprend PAS le pourcentage de rsync : avec la récursion
+					# incrémentale, `to-chk` grandit quand de nouveaux fichiers sont
+					# découverts, et le pourcentage redescend. On lit les OCTETS
+					# CUMULÉS transférés (premier champ, monotone) et on calcule
+					# nous-mêmes le pourcentage et le débit.
+					# Les séparateurs de milliers suivent la LOCALE : « 61,524,669B »
+					# en anglais, « 61.524.669B » en français. On prend donc le
+					# premier champ et on retire les deux formes.
+					p_bytes=$(printf '%s' "${p_last}" | awk '{print $1}' |
+						tr -d 'B,.') || p_bytes=""
+					if [[ ${p_bytes} =~ ^[0-9]+$ ]]; then
+						((p_bytes < p_bytes_shown)) && p_bytes=${p_bytes_shown}
+						if ((p_bytes_t >= 0 && elapsed > p_bytes_t && p_bytes >= p_bytes_prev)); then
+							p_bytes_rate=$(((p_bytes - p_bytes_prev) / (elapsed - p_bytes_t)))
+						fi
+						p_bytes_prev=${p_bytes}
+						p_bytes_t=${elapsed}
+						p_bytes_shown=${p_bytes}
+						local p_pct=""
+						if [[ ${PROGRESS_TOTAL_BYTES:-0} =~ ^[0-9]+$ ]] && ((${PROGRESS_TOTAL_BYTES:-0} > 0)); then
+							p_pct="$(((p_bytes * 100) / ${PROGRESS_TOTAL_BYTES:-1}))% · "
+						fi
+						PROGRESS_FLOW_TEXT="${p_pct}$(fmt_bytes "${p_bytes}" 2) · $(fmt_bytes "${p_bytes_rate}")/s"
+					fi
+					# Même ligne : « (xfr#1223, to-chk=0/1864) ». Le différentiel
+					# d'une seconde à l'autre donne le files/s — utile quand le
+					# transfert fait beaucoup d'allers-retours courts.
+					if [[ ${PROGRESS_COUNT_FROM:-} == rsync ]]; then
+					p_xfr=$(printf '%s' "${p_last}" | grep -oE 'xfr#[0-9]+' | tail -1 |
+						tr -dc '0-9') || p_xfr=""
+					if [[ ${p_xfr} =~ ^[0-9]+$ ]]; then
+						((p_xfr < p_xfr_shown)) && p_xfr=${p_xfr_shown}
+						p_xfr_shown=${p_xfr}
+						if ((p_xfr_t >= 0 && elapsed > p_xfr_t && p_xfr >= p_xfr_prev)); then
+							p_xfr_rate=$(((p_xfr - p_xfr_prev) / (elapsed - p_xfr_t)))
+						fi
+						p_xfr_prev=${p_xfr}
+						p_xfr_t=${elapsed}
+						local x_grp x_word="files done"
+						x_grp=$(_fmt_thousands "${p_xfr}")
+						((p_xfr == 1)) && x_word="file done"
+						PROGRESS_COUNT_TEXT="${x_grp} ${x_word} · ${p_xfr_rate}/s"
+					fi
+					fi
+				fi
+			fi
 			bytes=$(proc_write_bytes "${pid}") || bytes=0
 			# compteur monotone : une fois le processus terminé, /proc ne répond
 			# plus et le total retomberait à zéro
@@ -474,23 +590,39 @@ ui_run_with_spinner() {
 			# Même grille que les lignes libellé/valeur (étiquette sur 30) : la
 			# deuxième colonne démarre au même endroit partout. L'indicateur
 			# ferme la ligne, il ne décale donc rien.
+			# UI_SPIN_BYTES=0 : l'étape n'a pas de débit qui veuille dire quoi que
+			# ce soit (collecte de métadonnées) — seul le chrono compte.
 			local count_cell="" flow_cell
-			if [[ -n ${PROGRESS_COUNT_FILE:-} ]]; then
-				local grp word="files"
+			# Zéro fichier TERMINÉ pendant qu'un gros fichier passe : le compteur
+			# n'a rien à dire, et « 0 files » se lit comme un gel. On n'affiche
+			# donc la cellule qu'à partir du premier fichier terminé.
+			if [[ -n ${PROGRESS_COUNT_TEXT:-} ]]; then
+				count_cell=${PROGRESS_COUNT_TEXT}
+			elif [[ -n ${PROGRESS_COUNT_FILE:-} ]] && ((shown_entries > 0)); then
+				local grp word="files done"
 				grp=$(_fmt_thousands "${shown_entries}")
-				((shown_entries == 1)) && word="file"
-				# contenu laissé à sa longueur naturelle : la colonne est tenue par
-				# ui_pad, pas par des largeurs internes qui laissent des trous
-				# Le compteur commence à la même colonne que les valeurs du bloc de
-				# contexte : une seule grille pour tout le run.
+				((shown_entries == 1)) && word="file done"
+				# « done » n'est pas décoratif : le compteur ne voit un fichier
+				# qu'une fois TERMINÉ. Pendant le premier gros fichier il valait
+				# « 0 files » alors que des Gio circulaient, ce qui se lisait comme
+				# un gel.
 				count_cell=$(printf '%s %s · %s/s' "${grp}" "${word}" "${shown_erate}")
 			fi
 			# Deux formes : complète (« … écrits · …/s ») et courte, sans le mot.
 			# Sur un terminal étroit, la courte garde les chiffres au lieu de tout perdre.
 			local flow_short=""
-			if ((shown_bytes == 0 && elapsed >= 5)); then
-				# rien ne circule : snapshot dédupliqué, seul le nombre de fichiers compte
-				flow_cell=$(printf '%10s' "links")
+			if ((${UI_SPIN_BYTES:-1} == 0)); then
+				flow_cell=""
+				flow_short=""
+			elif [[ -n ${PROGRESS_FLOW_TEXT:-} ]]; then
+				flow_cell=$(printf '%10s' "${PROGRESS_FLOW_TEXT}")
+				flow_short=${flow_cell}
+			elif ((shown_bytes == 0 && elapsed >= 5)); then
+				# Rien ne circule. Pendant une SAUVEGARDE c'est normal : un
+				# instantané dédupliqué ne copie rien, et « links » le dit.
+				# Pendant une RESTAURATION, il n'y a pas de déduplication à
+				# annoncer — afficher « links » y était un contresens.
+				flow_cell=$(printf '%10s' "${UI_SPIN_ZERO_TEXT:-}")
 				flow_short=${flow_cell}
 			else
 				flow_cell=$(printf '%10s written · %s/s' "$(fmt_bytes "${shown_bytes}" 2)" "$(fmt_bytes "${shown_rate}")")
@@ -504,8 +636,9 @@ ui_run_with_spinner() {
 			# Largeurs FIXES des deux cellules : prises sur le contenu courant, elles
 			# changeraient de largeur à chaque changement de valeur et feraient danser
 			# toutes les colonnes de droite (1 086 entrées · 1/s, puis · 12/s).
-			local -i cols avail fixed labelw=${UI_LABELW} wc=28 wf
+			local -i cols avail fixed labelw=${UI_LABELW} wc=33 wf
 			local count_ok=1 flow_mode=2 # 2 : complète, 1 : courte, 0 : absente
+			((${UI_SPIN_BYTES:-1} == 0)) && flow_mode=0
 			[[ -n ${count_cell} ]] || count_ok=0
 			cols=$(_ui_cols 2>/dev/null) || cols=0
 			((cols > 0)) || cols=100
@@ -545,19 +678,39 @@ ui_run_with_spinner() {
 		if [[ -n ${progress} ]] && ((prev_t < 0 || elapsed - prev_t >= 5)); then
 			# Même information que l'écran : un run dédupliqué n'écrit presque
 			# aucun octet, et « 0 B/s » ferait croire à un gel dans le journal.
-			local pcount="" pflow grp
-			if [[ -n ${PROGRESS_COUNT_FILE:-} ]]; then
+			local pcount="-" pflow grp
+			# Le compte peut venir de rsync (xfr#) quand l'appelant le demande.
+			[[ -n ${PROGRESS_COUNT_TEXT:-} ]] && pcount=${PROGRESS_COUNT_TEXT}
+			if [[ -n ${PROGRESS_COUNT_FILE:-} ]] && ((shown_entries > 0)); then
+				local word="files done"
 				grp=$(_fmt_thousands "${shown_entries}")
-				pcount=$(printf '%s files · %s/s' "${grp}" "${shown_erate}")
+				((shown_entries == 1)) && word="file done"
+				# Même vocabulaire qu'à l'écran : un fichier n'est compté qu'une
+				# fois terminé. À zéro, la colonne reste vide plutôt que
+				# d'annoncer « 0 files » pendant tout le transfert d'un gros
+				# fichier.
+				pcount=$(printf '%s %s · %s/s' "${grp}" "${word}" "${shown_erate}")
 			fi
-			if ((shown_bytes == 0 && elapsed >= 5)); then
-				pflow="links"
+			if [[ -n ${PROGRESS_FLOW_TEXT:-} ]]; then
+				pflow=${PROGRESS_FLOW_TEXT}
+			elif ((shown_bytes == 0 && elapsed >= 5)); then
+				pflow=${UI_SPIN_ZERO_TEXT:-}
 			else
 				pflow="$(fmt_bytes "${shown_bytes}" 2) written · $(fmt_bytes "${shown_rate}")/s"
 			fi
+			# Colonnes de largeur FIXE, et les mêmes sur les trois formes de
+			# ligne (en cours, terminée). Sans cela, un débit long
+			# (« 101.12 KiB written · 102.4 KiB/s ») décalait la dernière colonne,
+			# et les lignes « finished » n'avaient pas la même grille.
+			# Largeurs mesurées sur les cas extrêmes : 32 (libellé le plus long),
+			# 34 (« 600 626 files done · 9999/s » au plus large), 40 (« 1024.00 MiB written ·
+			# 1024.0 MiB/s »).
+			# `ui_pad` compte les CARACTÈRES, pas les octets : « … » et « · » en
+			# font trois et deux, et un padding en octets décalait la colonne
+			# d'une ligne à l'autre.
 			printf '%s | %s | %s | %s | %s\n' \
-				"$(now_local)" "$(ui_pad "$(ui_fit "${label}" 30)" 30)" \
-				"$(ui_pad "${pcount}" 26)" "$(ui_pad "${pflow}" 18)" "${state}" \
+				"$(now_local)" "$(ui_fit "${label}" 32)" \
+				"$(ui_pad "${pcount}" 34)" "$(ui_pad "${pflow}" 40)" "${state}" \
 				>>"${progress}" 2>/dev/null || true
 			prev_t=${elapsed}
 		fi
@@ -570,13 +723,35 @@ ui_run_with_spinner() {
 		UI_SPINNER_ACTIVE=0
 	fi
 	if [[ -n ${progress} ]]; then
-		printf '%s | %-42s | finished: code %d after %s\n' \
-			"$(now_local)" "${label}" "${rc}" "${state}" >>"${progress}" 2>/dev/null || true
+		# `--info=progress2` ne compte que les octets ÉCRITS : les liens durs
+		# recréés ne sont jamais transférés, donc le rapport au total mesuré
+		# plafonne (87 % sur un arbre système complet, 2 Gio de liens durs).
+		# Le transfert est fini et réussi : la dernière ligne doit le dire à
+		# 100 %, sinon elle se lit comme un run interrompu.
+		local fin_flow="-"
+		if ((rc == 0)) && [[ ${PROGRESS_FLOW_FROM:-} == rsync ]] &&
+			[[ ${PROGRESS_TOTAL_BYTES:-0} =~ ^[0-9]+$ ]] && ((${PROGRESS_TOTAL_BYTES:-0} > 0)); then
+			local -i fin_avg=0
+			((elapsed > 0 && p_bytes_shown > 0)) && fin_avg=$((p_bytes_shown / elapsed))
+			fin_flow="100%"
+			((${p_bytes_shown:-0} > 0)) && fin_flow+=" · $(fmt_bytes "${p_bytes_shown}" 2) · $(fmt_bytes "${fin_avg}")/s"
+		fi
+		printf '%s | %s | %s | %s | %s\n' \
+			"$(now_local)" "$(ui_fit "${label}" 32)" \
+			"$(ui_pad "-" 34)" "$(ui_pad "${fin_flow}" 40)" \
+			"finished: code ${rc} after ${state}" >>"${progress}" 2>/dev/null || true
 	fi
 	SECONDS=$((start + elapsed))
+	# Les traps de l'appelant reprennent la main : le suivant ne doit pas
+	# hériter du relais de cet appel.
+	eval "${prev_int:-trap - INT}"
+	eval "${prev_term:-trap - TERM}"
 	if [[ -n ${errf} ]]; then
 		if [[ -s ${errf} ]]; then
-			cat -- "${errf}"
+			# La sortie d'erreur de l'enfant contient la bannière de pam_motd de
+			# la session ssh : elle est faite de lignes « # » et n'a rien à faire
+			# au milieu du récapitulatif d'un transfert. Le reste passe.
+			grep -v '^#' -- "${errf}" 2>/dev/null || true
 		fi
 		rm -f -- "${errf}"
 	fi

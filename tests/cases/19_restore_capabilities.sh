@@ -43,7 +43,11 @@ assert_contains "cap_dac_read_search,cap_perfmon=ep" "${appels}" "capacités rel
 if [[ ${appels} == *fantome* ]]; then
 	fail "un binaire absent de la restauration ne doit pas recevoir de capacités"
 fi
-assert_contains "file capabilities reapplied: 1" "${OUTPUT}" "résumé dans la sortie"
+assert_contains "1 binary reapplied" "${OUTPUT}" "le compte est dans le bloc de fin"
+# et il n'est plus dit une seconde fois au milieu du run
+if [[ ${OUTPUT} == *"file capabilities reapplied"* ]]; then
+	fail "le compte des capacités est annoncé deux fois (bloc de fin + ligne INFO)"
+fi
 assert_contains "capabilities not reapplied: 1 missing file from the restore" "${OUTPUT}" "fichier manquant signalé"
 
 # --- --no-capabilities : aucune tentative ---------------------------------

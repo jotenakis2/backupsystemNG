@@ -151,8 +151,7 @@ Options globales : `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
 /mnt/backup/
 ├── .backupsystem/
 │   ├── identity.json       # identité du dépôt + empreinte du système de fichiers
-│   ├── lock                # verrou flock
-│   └── logs/               # journaux des runs
+│   └── lock                # verrou flock
 └── <hôte>/
     └── snapshots/
         ├── system/                   # la machine : / sans les arbres de données
@@ -160,20 +159,20 @@ Options globales : `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
         │   └── 2026-11-10T03-00-00+0100/
         │       ├── system/           # racine complète
         │       ├── meta/             # crontabs, paquets, services…
-        │       ├── logs/
+        │       ├── logs/             # backup.log, rsync.log, progress.txt, changes.txt.gz, exclusions.txt
         │       └── manifest.env|json
         └── data/                     # les arbres de données seuls
             ├── latest -> 2026-11-10T03-00-00+0100
             └── 2026-11-10T03-00-00+0100/
                 ├── data/home/        # un dossier par chemin de données
                 ├── meta/             # summary.env (compteurs)
-                ├── logs/
+                ├── logs/             # les quatre mêmes, pour CETTE partie
                 └── manifest.env|json
 ```
 
 Un run sans `--only` écrit les deux arbres, un snapshot chacun, de même
 identifiant. `--part system` lit l'arbre system, `--part data` l'arbre data ;
-sans `--part`, un identifiant présent des deux côtés est refusé. `meta/` n'est
+sans `--part`, la restauration traite les deux arbres. `meta/` n'est
 pas une partie : il est toujours écrit, avec la famille qu'il décrit.
 
 Une sauvegarde est donc consultable et restaurable avec de simples `ls` et

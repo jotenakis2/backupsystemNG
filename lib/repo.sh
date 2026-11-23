@@ -92,6 +92,10 @@ repo_list() {
 # l'arbre et ne rapporte que les manifestes : un appel, pas un par snapshot.
 # (Un motif « snapshots/*/manifest.env » ne servirait à rien : le shell distant
 # le développe, mais rsync n'affiche alors que le nom de base, sans le dossier.)
+# La liste des snapshots d'un arbre est demandée plusieurs fois par run
+# (nettoyage des restes, références) : une seule requête au dépôt suffit.
+declare -gA REPO_SNAP_CACHE=()
+
 repo_list_snapshots() {
 	local base
 	base=$(repo_rel "snapshots/${SNAP_FAMILY}")
@@ -113,13 +117,27 @@ repo_list_snapshots() {
 		shopt -u nullglob
 		return 0
 	fi
+	# Une seule requête par arbre et par run : la liste est demandée pour le
+	# nettoyage des restes, puis pour les références.
+	if [[ -n ${REPO_SNAP_CACHE[${SNAP_FAMILY}]+set} ]]; then
+		printf '%s\n' "${REPO_SNAP_CACHE[${SNAP_FAMILY}]}"
+		return 0
+	fi
 	local out rc=0
-	out=$(rsync --list-only -r --include='*/' --include='manifest.env' --exclude='*' \
+	# Deux niveaux, pas plus : `--include='*/'` faisait descendre rsync dans TOUT
+	# l'arbre des snapshots pour y chercher des manifestes — soit, à chaque
+	# appel, les 600 000 répertoires d'un snapshot complet à parcourir. Les
+	# manifestes sont à la profondeur 2 (`<id>/manifest.env`) : on inclut un
+	# seul niveau de dossiers et on coupe tout le reste.
+	out=$(rsync --list-only -r --include='/*/' --include='/*/manifest.env' --exclude='*' \
 		--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
 		-- "$(dest_target "${base}")/" 2>/dev/null) || rc=$?
 	_repo_rsync_rc "${rc}" "listing of snapshots/${SNAP_FAMILY}"
-	printf '%s\n' "${out}" |
-		awk '$NF ~ /\/manifest\.env$/ { sub(/\/manifest\.env$/, "", $NF); print $NF }'
+	local names
+	names=$(printf '%s\n' "${out}" |
+		awk '$NF ~ /\/manifest\.env$/ { sub(/\/manifest\.env$/, "", $NF); print $NF }')
+	REPO_SNAP_CACHE[${SNAP_FAMILY}]=${names}
+	printf '%s\n' "${names}"
 }
 
 repo_dir_exists() {
@@ -198,6 +216,24 @@ repo_list_files() {
 		}'
 }
 
+# rsync sur le canal ssh, bannière du serveur RETENUE.
+#
+# pam_motd écrit la bannière du serveur sur la sortie d'erreur de CHAQUE
+# connexion ; un rsync qui la relaie la fait apparaître en plein milieu de la
+# sortie du run — constaté juste après la création de meta/system, c'est-à-dire
+# au dépôt du staging. Le texte d'erreur, lui, est conservé : la bannière
+# commence par « # », donc elle se trie.
+_repo_rsync_quiet() {
+	local errf rc=0
+	errf=$(mktemp)
+	rsync "$@" 2>"${errf}" || rc=$?
+	if ((rc != 0)) && [[ -s ${errf} ]]; then
+		grep -v '^#' "${errf}" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -3 >&2 || true
+	fi
+	rm -f -- "${errf}"
+	return "${rc}"
+}
+
 # Récupère un sous-arbre du dépôt dans un répertoire local (restauration,
 # archive) : rsync depuis le serveur, ou copie locale. Les attributs sont
 # conservés — c'est la même exigence que pour la sauvegarde.
@@ -211,7 +247,7 @@ repo_fetch_tree() {
 		rsync -aHAX --numeric-ids -- "${target}/" "${to}/" || return $?
 		return 0
 	fi
-	rsync -aHAX --numeric-ids --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+	_repo_rsync_quiet -aHAX --numeric-ids --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
 		-- "$(dest_target "${target}")/" "${to}/" || return $?
 	return 0
 }
@@ -235,7 +271,7 @@ repo_put_tree() {
 	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
 		args+=(--chown=":${CFG[LOG_GROUP]}")
 	fi
-	rsync "${args[@]}" --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+	_repo_rsync_quiet "${args[@]}" --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
 		-- "${src}/" "$(dest_target "${target}")/" || return $?
 	return 0
 }

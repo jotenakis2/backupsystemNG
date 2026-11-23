@@ -5,6 +5,7 @@
 # shellcheck disable=SC2016 # expressions évaluées par le bash enfant qui source ui.sh
 # shellcheck source=../lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
+ok() { printf 'ok: %s\n' "$*"; }
 
 sandbox_init
 
@@ -124,6 +125,28 @@ id=$(latest_id data)
 assert_exists "${DATASNAPS}/${id}/logs/progress.txt"
 progress=$(cat "${DATASNAPS}/${id}/logs/progress.txt")
 assert_contains "written" "${progress}" "volume écrit consigné"
+# Le compteur de fichiers ne voit un fichier qu'une fois TERMINÉ. À zéro, il n'a
+# rien à dire : la colonne reste vide (« - ») plutôt que d'annoncer « 0 files »
+# pendant tout le transfert d'un gros fichier, ce qui se lit comme un gel. Quand
+# il y a un compte, le mot « done » dit ce qu'il mesure.
+case ${progress} in
+*"0 files"*)
+	fail "le compteur annonce encore « 0 files » : ${progress}"
+	;;
+*) : ;;
+esac
+case ${progress} in
+*" files · "*)
+	fail "un compte de fichiers doit dire « done » : ${progress}"
+	;;
+*) : ;;
+esac
+case ${progress} in
+*"files done"* | *"| -"*)
+	ok "compteur de fichiers : soit vide, soit « done »"
+	;;
+*) fail "colonne des fichiers inattendue : ${progress}" ;;
+esac
 assert_contains "finished" "${progress}" "ligne de fin de progression"
 # heure locale avec son décalage, pas un « Z » : on lit ces lignes à l'œil
 case ${progress} in

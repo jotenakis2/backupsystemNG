@@ -251,6 +251,11 @@ _snap_resolve_core() {
 	# ne choisit pas d'arbre, c'est la référence qui décide.
 	if ((${OPT_PART_SET:-0} != 0)); then
 		part=${OPT_PART:-}
+	elif ((allow_both != 0)); then
+		# Lecture des DEUX arbres (restore) : ne rien préciser vaut « all ».
+		# Demander l'arbre pour une opération qui sait les prendre tous les deux
+		# n'apportait rien, sinon un refus à la première tentative.
+		part="all"
 	fi
 
 	if [[ ${ref} != "latest" && ${ref} != "" ]]; then

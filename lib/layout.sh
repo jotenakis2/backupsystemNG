@@ -305,8 +305,33 @@ layout_scan() {
 }
 
 # layout_report — la disposition, en une grille : point, type, périphérique.
+# « déjà monté sur … » sortait dans CHAQUE valeur et décalait la colonne : on le
+# rassemble dans une ligne d'avertissement, dite une seule fois.
+declare -g _LAYOUT_BUSY=()
+
+# Inscrit la réécriture d'fstab pour un point de montage dont la partition a été
+# recréée (donc dont l'UUID change). Séparé du montage : un opérateur qui a monté
+# la disposition lui-même a droit à la même réécriture, sinon le système restauré
+# garde les anciens UUID et ne redémarre pas.
+_layout_record_rewrite() { # $1=index
+	local idx=$1
+	[[ ${_LAYOUT_STATES[idx]} == capacite || ${_LAYOUT_STATES[idx]} == impose ]] || return 0
+	local dev=${_LAYOUT_DEVS[idx]}
+	local new_spec uuid
+	uuid=$(blkid -s UUID -o value -- "${dev}" 2>/dev/null) || uuid=""
+	if [[ -n ${uuid} ]]; then
+		new_spec="UUID=${uuid}"
+	else
+		new_spec=${dev}
+	fi
+	_LAYOUT_REWRITE+=("${_LAYOUT_SPECS[idx]}"$'\t'"${new_spec}")
+	[[ ${_LAYOUT_MPS[idx]} == "/" ]] && _LAYOUT_ROOT_REWRITTEN=1
+	return 0
+}
+
 layout_report() {
 	local -i i
+	_LAYOUT_BUSY=()
 	for ((i = 0; i < ${#_LAYOUT_MPS[@]}; i++)); do
 		local dev sub busy
 		sub=$(_layout_subvol "${_LAYOUT_OPTS[i]}")
@@ -314,8 +339,8 @@ layout_report() {
 		uuid)
 			dev=${_LAYOUT_DEVS[i]}
 			busy=$(findmnt -n -o TARGET --source "${dev}" 2>/dev/null | head -1) || busy=""
-			[[ -n ${busy} ]] && dev="${dev} (already mounted on ${busy})"
-			[[ -n ${sub} ]] && dev="${dev}, subvolume ${sub}"
+			[[ -n ${busy} ]] && _LAYOUT_BUSY+=("${busy}")
+			[[ -n ${sub} ]] && dev="${dev} · subvolume ${sub}"
 			;;
 		capacite) dev="${_LAYOUT_DEVS[i]} — different UUID, recognized by its capacity" ;;
 		impose) dev="${_LAYOUT_DEVS[i]} (forced by --layout-map)" ;;
@@ -379,13 +404,21 @@ layout_mount() {
 
 		busy=$(findmnt -n -o TARGET,OPTIONS --source "${dev}" 2>/dev/null |
 			awk -v want="${sub}" 'want == "" || $2 ~ ("subvol=" want "(,|$)") { print $1; exit }') || busy=""
+		dest="${target%/}${mp}"
 		if [[ -n ${busy} ]]; then
+			# Déjà monté LÀ OÙ ON LE VEUT : l'opérateur a préparé la disposition
+			# lui-même. Ce n'est pas une erreur, c'est le travail déjà fait — et
+			# on ne le démontera pas à la sortie, on ne l'a pas monté.
+			if [[ ${busy} == "${dest}" ]]; then
+				log_info_row "already mounted" "${dev}${sub:+ (${sub})} on ${dest}"
+				_layout_record_rewrite "${idx}"
+				continue
+			fi
 			log_error "${mp}: ${dev}${sub:+ (subvolume ${sub})} is already mounted on ${busy}"
-			log_info "unmount ${busy}, or accept a flattened restore (--layout=flat)"
+			log_info_row "unmount it" "${busy} — or accept a flattened restore (--layout=flat)"
 			return 1
 		fi
 
-		dest="${target%/}${mp}"
 		mkdir -p -- "${dest}" || return 1
 		# Une cible non vide peut contenir « boot -> /boot » : écrire au travers
 		# écrirait dans le vrai /boot de la machine, et setcap sur ses binaires.
@@ -418,17 +451,7 @@ layout_mount() {
 
 		# Partition recréée : l'fstab restauré doit porter le nouveau UUID, sinon
 		# le système restauré ne redémarrera pas.
-		if [[ ${_LAYOUT_STATES[idx]} == capacite || ${_LAYOUT_STATES[idx]} == impose ]]; then
-			local new_spec uuid
-			uuid=$(blkid -s UUID -o value -- "${dev}" 2>/dev/null) || uuid=""
-			if [[ -n ${uuid} ]]; then
-				new_spec="UUID=${uuid}"
-			else
-				new_spec=${dev}
-			fi
-			_LAYOUT_REWRITE+=("${_LAYOUT_SPECS[idx]}"$'\t'"${new_spec}")
-			[[ ${mp} == "/" ]] && _LAYOUT_ROOT_REWRITTEN=1
-		fi
+		_layout_record_rewrite "${idx}"
 	done < <(printf '%s\n' "${order[@]}" | sort -n -k1,1)
 
 	return 0
@@ -531,16 +554,36 @@ restore_layout() {
 		return 0
 	fi
 
-	log_info "the snapshot has ${#_LAYOUT_MPS[@]} separate filesystems — the backup is a FILE image, the restored tree would be flat"
+	# Le compte d'un côté, ce qu'il implique de l'autre : la ligne portait les
+	# deux et ne se lisait donc ni comme un compte ni comme une conséquence.
+	# L'unité est dans la valeur, comme « 4580 entries excluded » : « 6 » seul
+	# sous un libellé « filesystems » laissait deviner ce que le 6 comptait.
+	log_info_row "original layout" \
+		"$(plural "${#_LAYOUT_MPS[@]}" "filesystem" "filesystems")"
+	# Pas de ligne « backup format : FILE image » : c'est vrai de TOUS les
+	# snapshots, donc ce n'est pas une information sur celui-ci. La conséquence
+	# (arbre plat) est dite là où elle se décide : la question du montage, ou
+	# l'avertissement quand aucun montage n'est possible.
 	layout_read_stack "${_LAYOUT_STACK_TXT}"
 	if ((_LAYOUT_HAS_LUKS)); then
 		log_warn_row "original storage" "${_LAYOUT_STACK} — recreate the container (cryptsetup luksFormat) and open it BEFORE restoring: the LUKS header is not in the backup"
 	elif ((_LAYOUT_HAS_LVM)); then
 		log_warn_row "original storage" "${_LAYOUT_STACK} — recreate the volumes (vgcreate/lvcreate) and activate them BEFORE restoring"
 	else
-		log_info "original storage: ${_LAYOUT_STACK}"
+		log_info_row "original storage" "${_LAYOUT_STACK}"
 	fi
 	layout_report
+	# Cas partiel : quelques systèmes de fichiers sont déjà montés ailleurs. On
+	# le dit une fois ici, plutôt que dans chaque ligne du tableau.
+	if ((${#_LAYOUT_BUSY[@]} > 0)) && ((${#_LAYOUT_BUSY[@]} < ${#_LAYOUT_MPS[@]})); then
+		local busy_list
+		busy_list=$(printf '%s\n' "${_LAYOUT_BUSY[@]}" | sort -u | paste -sd ', ' -)
+		log_warn_row "already mounted" "${busy_list} — unmount them to use the original layout"
+	fi
+	# Le tableau de la disposition est un bloc : une ligne vide le ferme, sinon
+	# l'avertissement d'aplatissement et le premier transfert se collent à sa
+	# dernière ligne et le run perd sa respiration.
+	ui_blank
 
 	if [[ ${mode} == flat ]]; then
 		log_warn "FLATTENED restore requested (--layout=flat): the contents of ${_LAYOUT_MPS[*]} will be written into the target directory, not onto their own partitions"
@@ -577,18 +620,48 @@ restore_layout() {
 			log_warn "non-interactive run: flattened restore. Use --layout=smart to restore into the original layout"
 			return 0
 		fi
-		local q="Mount these filesystems under ${target} and restore into the original layout?"
+		# La question doit dire ce que chaque réponse FAIT : « oui » monte chaque
+		# système de fichiers sous la cible et y verse les fichiers à leur place
+		# d'origine, « non » aplatit tout dans un seul arbre. Et pas un mot sur
+		# les UUID quand aucune partition n'est recréée.
+		local q="Restore into the original layout (${#_LAYOUT_MPS[@]} filesystems)?"
 		local -i i n_rewrite=0
 		for ((i = 0; i < ${#_LAYOUT_STATES[@]}; i++)); do
 			[[ ${_LAYOUT_STATES[i]} == capacite ]] && n_rewrite+=1
 		done
+		# Aucun de ces systèmes de fichiers n'est libre ? La question n'a pas
+		# d'objet : « oui » échouerait sur « already mounted on / ». Autant le
+		# dire avant, plutôt que de faire répondre oui pour rien.
+		local -i n_busy=0
+		for ((i = 0; i < ${#_LAYOUT_SPECS[@]}; i++)); do
+			[[ -n $(findmnt -n -o TARGET --source "${_LAYOUT_SPECS[i]}" 2>/dev/null) ]] && n_busy+=1
+		done
+		if ((n_busy == ${#_LAYOUT_SPECS[@]})); then
+			log_warn_row "flattened restore" \
+				"${n_busy} filesystems, all mounted on this machine — unmount them, or use a live medium"
+			# Le résultat est connu d'avance : un seul arbre, sans les points de
+			# montage. Ce n'est pas la question « disposition d'origine ? », c'est
+			# un avertissement à confirmer — et la réponse par défaut est non.
+			if ((UI_TTY != 0)) && [[ -t 0 ]] && ((${OPT_YES:-0} == 0)); then
+				# La question se détache du bloc au-dessus : une ligne avant, une
+				# après. Sans elles, l'invite collait au tableau et la réponse au
+				# premier transfert.
+				ui_blank
+				ui_confirm "Go on anyway? The restore will be FLAT: /home, /boot … become plain directories." no ||
+					die "${EX_PREFLIGHT}" "restore cancelled before writing anything"
+				ui_blank
+			fi
+			return 0
+		fi
+		log_info "yes: each filesystem is mounted under ${target} and filled at its own mount point"
+		log_info "no: everything goes into one flat tree, where /home, /boot … become plain directories"
 		if ((n_rewrite == 1)); then
-			q+=" 1 partition recreated: its UUID will be rewritten in the destination fstab (original kept)."
-		else
-			q+=" ${n_rewrite} partitions recreated: their UUIDs will be rewritten in the destination fstab (original kept)."
+			q+=" 1 partition is recreated, so its UUID is rewritten in the restored fstab (the original is kept)."
+		elif ((n_rewrite > 1)); then
+			q+=" ${n_rewrite} partitions are recreated, so their UUIDs are rewritten in the restored fstab (the original is kept)."
 		fi
 		if ! ui_confirm "${q}"; then
-			log_warn "flattened restore accepted: ${target} will hold everything in a single filesystem"
+			log_warn_row "flattened restore accepted" "${target} will hold everything in a single filesystem"
 			return 0
 		fi
 	fi

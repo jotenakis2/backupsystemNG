@@ -94,4 +94,42 @@ if [[ ${out} == *MOTD* ]]; then
 	fail "la bannière ssh est passée malgré l'échec : ${out}"
 fi
 
+# --- le dépôt du staging meta/ (repo_put_tree) traverse le même canal -------
+# Constaté sur une vraie sauvegarde : la bannière du serveur apparaissait en
+# plein milieu du run, juste après « meta/system » — c'est-à-dire au dépôt du
+# répertoire de métadonnées. Ce rsync-là n'avait aucune retenue de sortie
+# d'erreur, contrairement à repo_put.
+mkdir -p -- "${TS}/meta/shell" "${TS}/meta/packages"
+printf 'x\n' >"${TS}/meta/shell/root.env"
+set +e
+out=$(PATH="${TS}/bin:${PATH}" bash -c '
+	source "$1/util.sh"
+	source "$1/ui.sh"
+	source "$1/core.sh"
+	source "$1/dest.sh"
+	source "$1/repo.sh"
+	declare -A CFG=()
+	CFG[DEST_TRANSPORT]=ssh
+	CFG[SSH_HOST]=fauxhote
+	CFG[SSH_PATH]=""
+	CFG[SSH_OPTS]=""
+	CFG[LOG_GROUP]=""
+	DEST_RAW=$2
+	DEST_REPO=$2
+	DEST_META=$2/.backupsystem
+	repo_put_tree "$2/meta" "snapshots/system/demo/meta"
+' _ "${BSNG_ROOT}/lib" "${TS}" 2>&1)
+rc=$?
+set -e
+
+assert_eq "0" "${rc}" "dépôt du staging en ssh : ${out}"
+assert_exists "${TS}/snapshots/system/demo/meta/shell/root.env"
+if [[ ${out} == *MOTD* ]]; then
+	fail "la bannière ssh est passée au dépôt du staging : ${out}"
+fi
+if [[ -n ${out} ]]; then
+	fail "le dépôt du staging doit être muet : ${out}"
+fi
+printf 'dépôt du staging sans bannière : ok\n'
+
 printf 'livraison sans bannière : ok\n'

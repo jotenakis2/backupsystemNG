@@ -81,35 +81,102 @@ find_files() {
 	find . -type f ! -name 'checksums.sha256' ! -name '.checksums.*' -print0
 }
 
+# Inventaire « taille <TAB> chemin » terminé par NUL, pour le tirage au sort.
+# `find -printf` parcourt l'arbre métadonnée par métadonnée : sur 600 000
+# fichiers d'un disque USB, cela faisait trois minutes à lui seul. `rsync
+# --list-only` lit le même arbre en quelques secondes et donne aussi la taille.
+# Nombre de hachages simultanés. Sur un disque rotatif, plusieurs lecteurs
+# concurrents se disputent la tête : deux recouvrent la latence sans faire
+# sauter le disque d'un secteur à l'autre. Sur SSD/NVMe, un par cœur.
+checksum_jobs() {
+	local dev base rot="" target
+	target=$(readlink -f -- "${PWD}" 2>/dev/null) || target=${PWD}
+	dev=$(df --output=source -- "${target}" 2>/dev/null | tail -1) || dev=""
+	base=${dev##*/}
+	case ${dev} in
+	/dev/mapper/*)
+		local real
+		real=$(readlink -f -- "/dev/mapper/${base}" 2>/dev/null) || real=""
+		base=${real##*/}
+		;;
+	/dev/*/*)
+		base=${dev#/dev/}
+		base=${base%%[0-9]*}
+		;;
+	*) : ;;
+	esac
+	if [[ -n ${base} ]]; then
+		rot=$(cat "/sys/block/${base}/queue/rotational" 2>/dev/null) || rot=""
+	fi
+	if [[ ${rot} == 1 ]]; then
+		printf '2\n'
+	else
+		nproc 2>/dev/null || printf '1\n'
+	fi
+}
+
+# Repli sur find si rsync refuse (arbre exotique), pour ne pas casser la mesure.
+inventory_sized() {
+	local out
+	out=$(mktemp) || return 1
+	if rsync --list-only -r --no-human-readable ./ 2>/dev/null |
+		awk '$1 ~ /^-/ && $NF != "checksums.sha256" && $NF !~ /^\.checksums\./ {
+			size = $2
+			$1 = $2 = $3 = $4 = ""
+			sub(/^ +/, "")
+			printf "%s\t%s\0", size, $0
+		}' >"${out}" && [[ -s ${out} ]]; then
+		cat -- "${out}"
+		rm -f -- "${out}"
+		return 0
+	fi
+	rm -f -- "${out}"
+	find . -type f ! -name 'checksums.sha256' ! -name '.checksums.*' -printf '%s\t%p\0'
+}
+
 case ${action} in
 record)
+	# sha256sum n'a AUCUNE option de parallélisme (coreutils 9.12) : c'est xargs
+	# qui fournit les processus. Sans -P, un seul cœur travaille, alors que le
+	# disque peut en nourrir plusieurs. La sortie est retriée : avec -P, l'ordre
+	# d'arrivée n'est plus celui des noms.
 	tmp=$(mktemp .checksums.XXXXXX) || exit 1
 	rc=0
 	total=0
+	JOBS=$(checksum_jobs)
 	if ((budget > 0)); then
 		# Tirage aléatoire jusqu'à épuisement du BUDGET d'octets, plafond par
 		# fichier : le coût ne dépend ni du nombre de fichiers ni du hasard.
 		# Boucle bash plutôt qu'awk : printf "%s\0" n'est pas portable (mawk).
 		total=0
 		lignes=$(mktemp) || exit 1
-		find . -type f ! -name 'checksums.sha256' ! -name '.checksums.*' \
-			-printf '%s\t%p\0' >"${lignes}"
+		inventory_sized >"${lignes}"
 		shuf -z <"${lignes}" >"${lignes}.melange"
 		{
 			while IFS=$'\t' read -r -d '' size path; do
-				((size > cap)) && continue
-				((total + size > budget)) && break
+				# « ((condition)) && action » rend 1 quand la condition est
+				# FAUSSE — et sous `set -e`, ce 1 tuait la boucle dès le premier
+				# fichier sous le plafond : l'échantillon sortait vide, et le
+				# bilan annonçait « 0 files » sans que rien ne signale l'erreur.
+				if ((size > cap)); then
+					continue
+				fi
+				if ((total + size > budget)); then
+					break
+				fi
 				printf '%s\0' "${path}"
 				total=$((total + size))
 			done <"${lignes}.melange"
-		} | sort -z | xargs -0 -r sha256sum >"${tmp}"
+		} | sort -z | xargs -0 -P "${JOBS}" -n 200 -r sha256sum | LC_ALL=C sort -k2 >"${tmp}"
 		rc=$?
 		rm -f -- "${lignes}" "${lignes}.melange"
 	elif ((sample > 0)); then
-		find_files | shuf -z -n "${sample}" | sort -z | xargs -0 -r sha256sum >"${tmp}"
+		find_files | shuf -z -n "${sample}" | sort -z |
+			xargs -0 -P "${JOBS}" -n 200 -r sha256sum | LC_ALL=C sort -k2 >"${tmp}"
 		rc=$?
 	else
-		find_files | sort -z | xargs -0 -r sha256sum >"${tmp}"
+		find_files | sort -z | xargs -0 -P "${JOBS}" -n 200 -r sha256sum |
+			LC_ALL=C sort -k2 >"${tmp}"
 		rc=$?
 	fi
 	# Un fichier illisible sort de sha256sum sans ligne d'empreinte : le fichier

@@ -85,6 +85,12 @@ case $cmd in
 	set -- $rest
 	BSNG_VERIFY_ROOT=__SERVER__ exec bash "__HELPER__" "$@"
 	;;
+# Type du système de fichiers côté serveur : le bac à sable vit sur un système
+# quelconque, et le cas vérifie que le TYPE est nommé — pas lequel c'est.
+*"findmnt -n -o FSTYPE "*)
+	printf 'ext4\n'
+	exit 0
+	;;
 *"rsync --version"*)
 	printf 'rsync  version 3.5.0  protocol version 32\n'
 	exit 0
@@ -226,27 +232,82 @@ fi
 expect_mode "${snapdir}" 2750 "${LGROUP}" "dossier du snapshot traversable"
 expect_mode "${snapdir}/logs" 2750 "${LGROUP}" "journaux du snapshot traversables"
 expect_mode "${snapdir}/manifest.env" 640 "${LGROUP}" "manifeste lisible par le groupe"
-journal=$(find "${SERVER}/.backupsystem/logs" -maxdepth 1 -name '*.log' -printf '%p\n' | head -1)
-if [[ -z ${journal} ]]; then
-	fail "aucun journal livré dans ${SERVER}/.backupsystem/logs : $(find "${SERVER}/.backupsystem/logs" -mindepth 1 -maxdepth 1 -printf '%f ' 2>&1)"
+# Les journaux vivent dans chaque arbre (un par partie), plus au niveau du
+# dépôt : on vérifie celui de l'arbre qui vient d'être écrit.
+journal="${snapdir}/logs/backup.log"
+if [[ ! -f ${journal} ]]; then
+	fail "aucun journal dans l'arbre : $(find "${snapdir}/logs" -mindepth 1 -maxdepth 1 -printf '%f ' 2>&1)"
 else
 	expect_mode "${journal}" 640 "${LGROUP}" "journal du run lisible par le groupe"
 fi
+depot_logs=$(find "${SERVER}/.backupsystem/logs" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
+assert_eq 0 "${depot_logs}" "aucun journal stocké deux fois au niveau du dépôt"
 
-# --- --dry-run : le journal distant ne produit ni erreur bash ni doublon -----
-# En ssh, le chemin du journal n'existe pas de ce côté-ci du transport : la
-# sonde d'écriture échoue, et c'est prévu. Elle doit se taire (« 2>/dev/null »
-# vient AVANT la redirection qui échoue, sinon bash imprime son propre message)
-# et l'avertissement ne doit apparaître qu'UNE fois, pas une par partie.
+# --- --dry-run : rien n'est écrit, donc rien à avertir -----------------------
+# En ssh, le chemin du journal n'existe pas de ce côté-ci du transport. Une
+# simulation n'écrit aucun journal : la sonde n'a donc rien à décider, et son
+# avertissement serait de la fausse alerte — il sortait deux fois, une par
+# partie. Le message de bash, lui, ne doit jamais apparaître (« 2>/dev/null »
+# vient AVANT la redirection qui échoue).
 run_capture bsng -c "${CONF}" backup --dry-run --only system,data
 assert_eq 0 "${RC}" "backup --dry-run en ssh : ${OUTPUT}"
 n_warn=$(printf '%s\n' "${OUTPUT}" | grep -c "unwritable log") || n_warn=0
-assert_eq 1 "${n_warn}" "l'avertissement de journal s'affiche une seule fois"
+assert_eq 0 "${n_warn}" "aucun avertissement de journal en simulation"
 case ${OUTPUT} in
 *"core.sh"* | *"Aucun fichier"* | *"No such file"*)
 	fail "un message bash brut fuit dans la sortie : $(printf '%s' "${OUTPUT}" | grep -E 'core\.sh|Aucun fichier|No such file' | head -2 | tr '\n' '|')"
 	;;
 *) ok "aucun message bash brut dans la sortie du dry-run" ;;
+esac
+
+# --- --verbose --dry-run : chaque commande s'annonce UNE fois ----------------
+# `log_debug` puis `ui_dry` imprimaient le même rsync deux fois. Et une
+# information ne sort qu'une fois : « server filesystem » était dit par la
+# vérification d'identité ET par le préflight, dont une avant le titre.
+run_capture bsng -c "${CONF}" --verbose backup --dry-run --only system,data
+assert_eq 0 "${RC}" "--verbose --dry-run : ${OUTPUT}"
+n_rsync=$(printf '%s\n' "${OUTPUT}" | grep -cE '^(DEBUG|\[DEBUG\]) +rsync ') || n_rsync=0
+assert_eq 2 "${n_rsync}" "une seule ligne de plan par partie (deux parties)"
+n_fs=$(printf '%s\n' "${OUTPUT}" | grep -c "server filesystem") || n_fs=0
+assert_eq 1 "${n_fs}" "le disque du serveur est annoncé une seule fois"
+# Le mot « filesystem » promet le système de fichiers : la ligne doit le nommer.
+# (`findmnt -o FSTYPE` est simulé côté serveur : le bac à sable vit sur un
+# système quelconque, c'est le TYPE qui compte, pas lequel c'est. Sans la
+# lecture, la ligne retombe sur « unknown type ».)
+assert_contains "ext4 on " "${OUTPUT}" "le type du système de fichiers est nommé"
+# Et cette ligne suit la grille du bloc de contexte : étiquette (7) + espace +
+# libellé (48) + espace, donc la valeur commence à la colonne 58, qu'elle soit
+# INFO ou DEBUG, avec ou sans crochets autour de l'étiquette.
+n_align=$(printf '%s\n' "${OUTPUT}" | awk '
+	/^(INFO|DEBUG|\[INFO\]|\[DEBUG\]) +(transport|destination|host|snapshot|server filesystem|free space|collecting (system|data) metadata|dry run finished) / {
+		if (substr($0, 57, 1) == " " && substr($0, 58, 1) != " ") n++
+	}
+	END { print n + 0 }')
+assert_eq 9 "${n_align}" "les lignes de contexte partagent la même colonne de valeurs (DEBUG comprise)"
+n_meta=$(printf '%s\n' "${OUTPUT}" | grep -cE '(^| )/meta$') || n_meta=0
+assert_eq 0 "${n_meta}" "le chemin des métadonnées n'est pas « /meta »"
+# Le transport vient EN TÊTE : on atteint le dépôt par un transport, puis on
+# nomme le chemin — et le libellé porte le mode, pas seulement « destination »,
+# qui laissait croire à un chemin local dans un run ssh.
+assert_contains "transport (ssh)" "${OUTPUT}" "la première ligne du bloc est le transport"
+assert_contains "olivier@nas.test" "${OUTPUT}" "le transport porte son hôte"
+assert_contains "destination" "${OUTPUT}" "la destination suit le transport"
+n_tr=$(printf '%s\n' "${OUTPUT}" | grep -cE '^(INFO|\[INFO\]) +transport' ) || n_tr=0
+assert_eq 1 "${n_tr}" "une seule ligne de transport, et elle porte le mode"
+# L'ordre compte : on atteint le dépôt par un transport, puis on nomme le chemin.
+nr_tr=$(printf '%s\n' "${OUTPUT}" | grep -nE '^(INFO|\[INFO\]) +transport' | head -1 | cut -d: -f1)
+nr_dest=$(printf '%s\n' "${OUTPUT}" | grep -nE '^(INFO|\[INFO\]) +destination' | head -1 | cut -d: -f1)
+if [[ -n ${nr_tr} && -n ${nr_dest} && ${nr_tr} -lt ${nr_dest} ]]; then
+	ok "le transport précède la destination"
+else
+	fail "l'ordre annoncé est faux : transport ligne ${nr_tr:-absent}, destination ligne ${nr_dest:-absente}"
+fi
+# Un run qui annonce « start » dit où il s'arrête : la simulation se ferme sur
+# son titre de fin, comme un vrai run.
+last=$(printf '%s\n' "${OUTPUT}" | grep -v '^[[:space:]]*$' | tail -1)
+case ${last} in
+*"backupsystemNG"*"— end "*) ok "la simulation se ferme sur le titre de fin" ;;
+*) fail "la simulation ne se ferme pas sur le titre de fin : ${last}" ;;
 esac
 
 run_capture bsng -c "${CONF}" list

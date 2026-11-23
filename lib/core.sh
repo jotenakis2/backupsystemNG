@@ -61,6 +61,10 @@ log_open() {
 	BSNG_LOG_FILE=${file}
 	if [[ ${share} == share ]]; then
 		log_share "${dir}" "${file}"
+	else
+		# Fichier volatil du run (/tmp) : il suit la règle de la progression,
+		# pas celle du dépôt — lisible par le groupe de journaux, et lui seul.
+		_run_file_share "${file}"
 	fi
 }
 
@@ -106,8 +110,19 @@ bsng_run_dir() {
 			fi
 		fi
 		if mkdir -p -- "${dir}" 2>/dev/null; then
-			# les libellés contiennent des chemins : répertoire privé
-			chmod 700 -- "${dir}" 2>/dev/null || true
+			# Les libellés contiennent des chemins : jamais lisible par tous. Mais
+			# quand un groupe de journaux est déclaré (LOG_GROUP), c'est lui qui
+			# doit pouvoir suivre un run en cours — 2710 : traversable par le
+			# groupe, illisible pour les autres, et le setgid fait hériter le
+			# groupe aux fichiers créés ensuite.
+			local group
+			group=$(_log_group)
+			if [[ -n ${group} ]]; then
+				chgrp -- "${group}" "${dir}" 2>/dev/null || true
+				chmod 2710 -- "${dir}" 2>/dev/null || true
+			else
+				chmod 700 -- "${dir}" 2>/dev/null || true
+			fi
 			if [[ -w ${dir} && ! -L ${dir} ]]; then
 				printf '%s\n' "${dir}"
 				return 0
@@ -137,22 +152,117 @@ proc_descendants() {
 	printf '%s\n' "${out[@]}"
 }
 
-# Octets écrits cumulés par un processus et ses descendants. 0 si /proc est
-# illisible (processus terminé).
+# Octets écrits cumulés par le run, lus dans /proc. 0 si /proc est illisible
+# (processus terminé).
 #
-# wchar, PAS write_bytes : ce dernier ne compte que les octets « envoyés à la
-# couche de stockage ». En transport ssh, le client n'écrit rien sur un disque —
-# il écrit dans un socket — donc write_bytes reste à 0 pendant qu'un flux de
-# 40 Mo/s traverse le réseau. C'est exactement ce qui faisait afficher « links »
-# (le repli prévu quand rien ne circule) sur une sauvegarde qui transférait.
-# wchar compte tous les octets passés à write(2), tuyaux et sockets compris.
+# Deux pièges, tous deux mesurés sur cette machine avec un rsync de 100 Mio :
+#
+#  1. la SOMME de l'arbre compte plusieurs fois le même octet. Un octet de
+#     fichier est écrit par rsync dans un tuyau, puis recopié par le processus
+#     du transport (ssh) vers le réseau : deux write(2) pour une donnée. En
+#     local, rsync écrit en plus la même charge par son pair (générateur /
+#     récepteur). La somme affichait donc le double du débit réel — comparé par
+#     l'utilisateur à son compteur réseau ;
+#  2. wchar d'un SEUL processus local valait déjà 2× la charge : rsync recopie
+#     avec copy_file_range, et le noyau compte ces octets à la fois en lecture
+#     et en écriture.
+#
+# On mesure donc chaque processus une fois, et on retient le MAXIMUM de l'arbre
+# — la plus grosse copie d'un même flux — et non la somme. La grandeur retenue
+# est celle qui n'est pas doublée par un tuyau : write_bytes (octets arrivés sur
+# la couche de stockage, donc sur le disque du dépôt) quand il y en a, sinon
+# wchar (dépôt distant : le client n'écrit que dans un socket, et ces octets
+# sont exactement le débit du lien).
 proc_write_bytes() {
-	local pid bytes total=0
+	local pid wc wb rb best_file=0 best_stream=0 best_read=0
+	local key val
 	for pid in $(proc_descendants "$1"); do
-		bytes=$(awk '/^wchar:/{print $2}' "/proc/${pid}/io" 2>/dev/null) || bytes=0
-		total=$((total + ${bytes:-0}))
+		wc=0
+		wb=0
+		rb=0
+		# Redirection d'erreur sur le GROUPE : un /proc disparu entre la lecture
+		# de l'arbre et l'ouverture fait écrire à bash « No such file or
+		# directory » avant que « 2>/dev/null » posé sur le « done » ne
+		# s'applique — le message fuyait dans la sortie du run.
+		{
+			while read -r key val; do
+				case ${key} in
+				wchar:) wc=${val} ;;
+				write_bytes:) wb=${val} ;;
+				read_bytes:) rb=${val} ;;
+				esac
+			done <"/proc/${pid}/io"
+		} 2>/dev/null || true
+		((wc > best_stream)) && best_stream=${wc:-0}
+		((wb > best_file)) && best_file=${wb:-0}
+		# Une copie LOCALE (copy_file_range) n'écrit ni ne lit par write()/read() :
+		# seuls les octets lus sur le disque bougent. Sans eux, une restauration
+		# locale affichait un débit nul alors qu'elle copiait.
+		((rb > best_read)) && best_read=${rb:-0}
 	done
-	printf '%s\n' "${total}"
+	# Le plus GRAND des deux, pas « fichier s'il existe » : une RESTAURATION
+	# tire les données par un rsync dont les seules écritures disque sont sa
+	# ligne de journal (quelques octets, via splice), tandis que le débit réel
+	# passe par le ssh (octets écrits). Prendre best_file rendait « 4 o » puis
+	# plus rien pendant un transfert à 60 Mo/s.
+	local best=${best_file}
+	((best_stream > best)) && best=${best_stream}
+	((best_read > best)) && best=${best_read}
+	printf '%s\n' "${best}"
+}
+
+# Commande à annoncer pour suivre le flux d'un run en cours. Le répertoire de
+# run est privé (700) et un run réel tourne sous sudo : annoncer « tail -f »
+# seul envoie l'utilisateur sur un « Permission denied » sur son propre écran.
+# euid et sudo_user sont paramétrables pour être vérifiables (EUID est en
+# lecture seule).
+progress_follow_cmd() {
+	local file=$1 euid=${2:-} sudo_user=${3:-}
+	if [[ -z ${euid} ]]; then
+		euid=${EUID}
+		sudo_user=${SUDO_USER:-}
+	fi
+	# Le groupe se vérifie AVANT sudo : un membre du groupe de journaux lit le
+	# fichier directement (640 dans un répertoire 2710), et `sudo` lui imposerait
+	# une authentification pour rien.
+	local group who=""
+	group=$(_log_group)
+	if [[ -n ${group} ]]; then
+		who=${sudo_user}
+		[[ -n ${who} ]] || who=$(id -un 2>/dev/null) || who=""
+		if [[ -n ${who} ]] && id -nG "${who}" 2>/dev/null | tr ' ' '\n' | grep -qx -- "${group}"; then
+			printf 'tail -f %s\n' "${file}"
+			return 0
+		fi
+	fi
+	if ((euid == 0)) && [[ -n ${sudo_user} ]]; then
+		printf 'sudo tail -f %s\n' "${file}"
+	else
+		printf 'tail -f %s\n' "${file}"
+	fi
+}
+
+# Groupe des journaux déclaré, ou rien. CFG peut ne pas exister (appel avant le
+# chargement de la configuration) : sous `set -u`, `${CFG[...]}` y échouerait.
+_log_group() {
+	declare -p CFG >/dev/null 2>&1 || return 0
+	if [[ -v CFG[LOG_GROUP] ]]; then
+		printf '%s\n' "${CFG[LOG_GROUP]}"
+	fi
+	return 0
+}
+
+# Un fichier volatil du run (journal, progression, compteur) suit la règle des
+# journaux livrés : lisible par le groupe de journaux quand il est déclaré, et
+# par personne d'autre. Sans cela, /tmp/backupsystem/<id>.progress restait en
+# 600 root alors que LOG_GROUP=logbkp était renseigné.
+_run_file_share() {
+	local f=$1 group
+	group=$(_log_group)
+	[[ -n ${group} && -e ${f} ]] || return 0
+	chgrp -- "${group}" "${f}" 2>/dev/null || true
+	chmod 640 -- "${f}" 2>/dev/null || true
+	return 0
 }
 
 _log_file() {
@@ -216,11 +326,42 @@ log_warn() {
 # même grille que les lignes d'information. Un chemin ou un compte en fin de
 # phrase n'a pas à commencer à une colonne différente selon la longueur du
 # libellé. Journalisé comme log_warn.
+# Même grille que log_warn_row, mais pour une information : ce qui était écrit
+# « [INFO] phrase avec un : au milieu » se lit maintenant en deux colonnes.
+log_info_row() {
+	local label=$1 value=$2
+	_log_file INFO "$(printf '%s %s' "${label}" "${value}")"
+	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
+		ui_row "${C_BLUE}" "[INFO]" "${label}" "${value}"
+	fi
+}
+
+# Pendant vert de log_info_row : un bilan d'étape se lit comme une réussite,
+# sur la même grille que tout le reste.
+log_ok_row() {
+	local label=$1 value=$2
+	_log_file OK "$(printf '%s %s' "${label}" "${value}")"
+	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
+		ui_row "${C_GREEN}" "[INFO]" "${label}" "${value}"
+	fi
+}
+
 log_warn_row() {
 	local label=$1 value=$2
 	_log_file WARN "$(printf '%s %s' "${label}" "${value}")"
 	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
 		ui_row "${C_YELLOW}" "[WARN]" "${label}" "${value}"
+	fi
+}
+
+# Tracé en deux colonnes, même grille que le bloc de contexte du run : un
+# libellé et sa valeur ne commencent pas à une colonne différente selon qu'ils
+# sont informatifs ou de simple tracé. Journalisé comme log_debug.
+log_debug_row() {
+	local label=$1 value=$2
+	_log_file DEBUG "$(printf '%s %s' "${label}" "${value}")"
+	if ((${OPT_VERBOSE:-0} != 0 && ${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
+		ui_row "${C_BLUE}" "DEBUG" "${label}" "${value}"
 	fi
 }
 
@@ -272,37 +413,51 @@ core_untrap_err() {
 # Exécute une commande, journalise la ligne exacte, respecte --dry-run.
 # Sortie standard/erreur redirigée vers le log si fourni, sinon héritée.
 # Retourne le code de la commande.
+# Journal devenu incrivable en cours de route : le dire UNE fois par chemin.
+# Deux sondes coexistent dans `run_cmd` (avant le lancement, puis pour l'en-tête
+# de la commande) : sans ce garde-fou, un dépôt qui disparaît produisait deux
+# avertissements pour un seul fait.
+_runlog_unwritable() {
+	local path=$1
+	[[ ${_RUNCMD_LOGFILE_WARNED:-} == "${path}" ]] && return 0
+	_RUNCMD_LOGFILE_WARNED=${path}
+	log_warn_row "unwritable log" "${path} (output sent to stdout)"
+	return 0
+}
+
 run_cmd() {
 	local logfile=$1
 	shift
-	# Un journal posé sur un dépôt qui vient de disparaître (NAS démonté au
-	# milieu d'un transfert) fait échouer la redirection, et le code retour
-	# devient celui de bash : on sonde l'écriture une fois, sinon sortie héritée.
-	# « 2>/dev/null » AVANT la redirection qui peut échouer : placé après, bash
-	# imprime son propre message sur la console (« Aucun fichier ou dossier de
-	# ce nom »), constaté en --dry-run où les dossiers du dépôt n'existent pas
-	# encore de ce côté-ci du transport. Et l'avertissement ne s'affiche qu'UNE
-	# fois par chemin : run_cmd est appelé une fois par partie, pas par run.
-	if [[ -n ${logfile} ]] && ! { : 2>/dev/null >>"${logfile}"; }; then
-		if [[ ${_RUNCMD_LOGFILE_WARNED:-} != "${logfile}" ]]; then
-			_RUNCMD_LOGFILE_WARNED=${logfile}
-			log_warn_row "unwritable log" "${logfile} (output sent to stdout)"
-		fi
-		logfile=""
-	fi
 	local desc=$1
 	shift
 	local quoted
 	printf -v quoted '%q ' "$@"
-	log_debug "${desc} : ${quoted}"
 
 	if ((${OPT_DRY_RUN:-0} != 0)); then
+		# Le plan, UNE fois : « log_debug » puis « ui_dry » imprimaient la même
+		# commande deux fois sous --verbose --dry-run.
 		ui_dry "${desc} : ${quoted}"
 		if [[ -n ${logfile} ]]; then
-			printf '[DEBUG] %s\n' "${quoted}" >>"${logfile}" 2>/dev/null || true
+			# « 2>/dev/null » AVANT la redirection : si le chemin du journal
+			# n'existe pas (ssh, simulation), bash signalerait l'échec avant
+			# d'avoir appliqué la redirection d'erreur.
+			printf '[DEBUG] %s\n' "${quoted}" 2>/dev/null >>"${logfile}" || true
 		fi
 		return 0
 	fi
+
+	# Journal déjà jugé incrivable par l'appelant — une décision prise une fois
+	# par run, parce que les parties s'exécutent dans un sous-shell (spinner) où
+	# un drapeau local ne remonte pas : l'avertissement sortait alors une fois
+	# par partie. Et rien n'est sondé en simulation, qui n'écrit pas.
+	if [[ -n ${logfile} && ${logfile} == "${RUNCMD_UNWRITABLE_LOG:-}" ]]; then
+		logfile=""
+	fi
+	if [[ -n ${logfile} ]] && ! { : 2>/dev/null >>"${logfile}"; }; then
+		_runlog_unwritable "${logfile}"
+		logfile=""
+	fi
+	log_debug "${desc} : ${quoted}"
 
 	local rc=0
 	# Sonde : si le journal n'est plus inscriptible (dépôt NFS tombé, disque
@@ -310,11 +465,19 @@ run_cmd() {
 	# run mourrait en code 1 au lieu du code documenté.
 	if [[ -n ${logfile} ]] &&
 		! { printf '\n# %s\n# %s\n' "${desc}" "${quoted}" >>"${logfile}"; } 2>/dev/null; then
-		log_warn_row "unwritable log" "${logfile} — output not recorded"
+		_runlog_unwritable "${logfile}"
 		logfile=""
 	fi
 	if [[ -n ${logfile} && -t 1 ]] && ((${OPT_PROGRESS:-0} != 0)); then
-		"$@" 2>&1 | tee -a "${logfile}"
+		# La progression de rsync sort sur la SORTIE STANDARD (mesuré : rien sur
+		# stderr). Sa sortie d'erreur, elle, porte aussi la bannière du serveur :
+		# pam_motd écrit sur le canal ssh AVANT que rsync ne démarre, et rsync ne
+		# peut pas la filtrer (ce n'est pas un de ses messages). La faire passer
+		# par « tee » l'affichait donc en plein écran au milieu de la
+		# progression ; elle rejoint le journal, où elle ne gêne personne.
+		# shellcheck disable=SC2094 # « tee » lit le TUYAU, pas le fichier : rien
+		# n'est lu et écrit en même temps, seul le journal reçoit les deux flux.
+		"$@" 2>>"${logfile}" | tee -a "${logfile}"
 		rc=${PIPESTATUS[0]}
 	elif [[ -n ${logfile} ]]; then
 		"$@" >>"${logfile}" 2>&1
@@ -339,8 +502,26 @@ run_cmd() {
 	return "${rc}"
 }
 
+# Nombre de fichiers réguliers transférés, lu dans les statistiques de rsync
+# (« Number of regular files transferred: »). C'est rsync lui-même qui le dit :
+# la valeur existe quel que soit le chemin d'exécution, alors que le journal
+# d'éléments (--log-file) peut rester vide — constaté sur une sauvegarde de /
+# en ssh, où le bilan annonçait « no file written » après 30 Gio écrits.
+#
+# $2 est l'offset de départ dans le journal : le fichier est commun aux parties
+# du run, seule la tranche écrite par CETTE partie compte.
+rsync_stats_files_written() {
+	local log=$1 from=${2:-0} counted
+	[[ -n ${log} && -r ${log} ]] || return 1
+	counted=$(tail -c +"$((from + 1))" -- "${log}" 2>/dev/null |
+		grep -a '^Number of regular files transferred:' | tail -1 |
+		grep -ao '[0-9][0-9,]*$' | tr -d ',') || counted=""
+	[[ ${counted} =~ ^[0-9]+$ ]] || return 1
+	printf '%s\n' "${counted}"
+}
+
 # Fichiers réguliers écrits par rsync, d'après son journal de progression
-# (--log-file-format=%i : « >f+++++++++ »). Les lignes d'en-tête et de
+# (--log-file-format='%i %n' : « >f+++++++++ chemin »). Les lignes d'en-tête et de
 # statistiques sont des lignes complètes, pas des transferts : les compter
 # faisait afficher « 19 entrées » sur un transfert qui n'avait rien écrit.
 rsync_written_files() {

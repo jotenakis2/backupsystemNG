@@ -71,6 +71,10 @@ out=$(PATH="${TS}/fakebin:${PATH}" bash -c '
 	source "$1/util.sh"; source "$1/ui.sh"; source "$1/core.sh"
 	source "$1/cmd_backup.sh"
 	root_dir=$2
+	# Les relevés de métadonnées ne s affichent qu en --verbose (sinon ils ne
+	# vont qu au journal) : ce cas vérifie leur LIBELLÉ, donc il se place dans
+	# les conditions où ils sont écrits à l écran.
+	OPT_VERBOSE=1
 	system_users() { printf "alice\nbob\n"; }
 	_user_home() { printf "%s\n" "${root_dir}/home-$1"; }
 	_backup_packages_tools "${root_dir}/meta"

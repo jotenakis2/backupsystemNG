@@ -53,3 +53,35 @@ idle=$(proc_write_bytes "$$") || idle=0
 ((idle >= 0)) || fail "compteur négatif pour le shell courant : ${idle}"
 
 printf 'compteur de flux : ok (%s octets vus dans un tuyau)\n' "${bytes}"
+
+# --- le même octet ne se compte pas deux fois -------------------------------
+# Seconde constatation sur une vraie sauvegarde : le débit annoncé valait le
+# double de celui mesuré sur la machine. Deux causes, la même erreur :
+# additionner l'arbre de processus compte plusieurs fois la même charge. En ssh,
+# rsync écrit l'octet dans le tuyau et ssh le recopie vers le réseau ; en local,
+# rsync recopie avec copy_file_range, que le noyau compte en lecture ET en
+# écriture — un seul processus annonçait déjà 2×.
+# Vérification sur le cas mesurable : un rsync local bridé. La mesure doit
+# annoncer la taille du fichier, pas le double.
+payload=$((256 * 1024 * 1024))
+mkdir -p "${TS}/rs" "${TS}/rd"
+dd if=/dev/zero of="${TS}/rs/gros.bin" bs=1M count=256 status=none
+rsync -a --bwlimit=100m "${TS}/rs/" "${TS}/rd/" >/dev/null 2>&1 &
+root=$!
+peak=0
+while kill -0 "${root}" 2>/dev/null; do
+	seen=$(proc_write_bytes "${root}") || seen=0
+	((seen > peak)) && peak=${seen}
+	sleep 0.1
+done
+wait "${root}" 2>/dev/null || true
+
+# Tolérance : la mesure peut attraper un état intermédiaire, et un octet de
+# protocole vient s'ajouter. Ce qui est exclu, c'est le doublement.
+if ((peak < payload * 3 / 4)); then
+	fail "compteur trop bas : ${peak} octets pour ${payload} écrits"
+fi
+if ((peak > payload * 5 / 4)); then
+	fail "le même octet est compté deux fois : ${peak} octets pour ${payload} écrits"
+fi
+printf 'comptage unique : ok (%s octets pour %s écrits)\n' "${peak}" "${payload}"

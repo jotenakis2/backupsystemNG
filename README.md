@@ -143,8 +143,7 @@ Global options: `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
 /mnt/backup/
 ├── .backupsystem/
 │   ├── identity.json       # repository identity + filesystem fingerprint
-│   ├── lock                # flock lock
-│   └── logs/               # run logs
+│   └── lock                # flock lock
 └── <host>/
     └── snapshots/
         ├── system/                   # the machine: / minus the data trees
@@ -152,20 +151,20 @@ Global options: `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
         │   └── 2026-11-10T03-00-00+0100/
         │       ├── system/           # complete root
         │       ├── meta/             # crontabs, packages, services…
-        │       ├── logs/
+        │       ├── logs/             # backup.log, rsync.log, progress.txt, changes.txt.gz, exclusions.txt
         │       └── manifest.env|json
         └── data/                     # the data trees only
             ├── latest -> 2026-11-10T03-00-00+0100
             └── 2026-11-10T03-00-00+0100/
                 ├── data/home/        # one directory per data path
                 ├── meta/             # summary.env (counters)
-                ├── logs/
+                ├── logs/             # same four, for THIS part only
                 └── manifest.env|json
 ```
 
 A run without `--only` writes both trees, one snapshot each, with the same
 identifier. `--part system` reads the system tree, `--part data` the data tree;
-with no `--part`, an identifier present in both trees is refused. `meta/` is not
+with no `--part`, restore handles both trees. `meta/` is not
 a part: it is always written, with the family it describes.
 
 A backup is therefore readable and restorable with plain `ls` and

@@ -128,6 +128,19 @@ dest_rsh() {
 	ssh -n -o BatchMode=yes -o ConnectTimeout=10 "${opts[@]}" "${CFG[SSH_HOST]}" -- "$@"
 }
 
+# Comme dest_rsh, mais SANS « -n » : ssh recopie alors son entrée standard vers
+# la commande distante. Indispensable pour tout ce qui alimente le serveur par
+# un tube (`tar -czf - | ssh 'cat > fichier'`). `-n` y envoyait /dev/null, le
+# fichier déposé était vide, et l'extraction échouait sur « gzip: unexpected end
+# of file » — sans que le transfert, lui, ait signalé la moindre erreur.
+dest_rsh_stdin() {
+	local -a opts=()
+	if [[ -n ${CFG[SSH_OPTS]:-} ]]; then
+		read -r -a opts <<<"${CFG[SSH_OPTS]}"
+	fi
+	ssh -o BatchMode=yes -o ConnectTimeout=10 "${opts[@]}" "${CFG[SSH_HOST]}" -- "$@"
+}
+
 # rsync transporte lui-même par ssh : il lui faut la MÊME identité que le
 # canal de contrôle (clé, known_hosts), sinon il redemande une empreinte et
 # attend une réponse que personne ne donnera.
@@ -250,9 +263,12 @@ dest_check_transport() {
 		fi
 		# La ligne dit ce qui a été DÉCLARÉ, pas ce que le noyau constate : un
 		# « mountpoint » dont le volume est absent est refusé plus tôt.
+		# La ligne est « transport (mountpoint) » ou « transport (local) » : le
+		# libellé porte le mode déclaré, la valeur ce qui le caractérise — le
+		# point de montage, ici. Pas de doublon avec le chemin du dépôt.
 		case $(dest_transport) in
-		mountpoint) DEST_TRANSPORT_DESC="mount point (${mp})" ;;
-		*) DEST_TRANSPORT_DESC="local (${mp})" ;;
+		mountpoint | local) DEST_TRANSPORT_DESC="${mp}" ;;
+		*) DEST_TRANSPORT_DESC="" ;;
 		esac
 		return 0
 	fi
@@ -309,8 +325,16 @@ dest_check_transport() {
 		die "${EX_CONFIG}" "ssh transport: \"$(dest_rsync_path)\" not found or not permitted on ${CFG[SSH_HOST]} (sudo NOPASSWD rule?)"
 	fi
 	# La ligne est rendue par l'appelant, dans le bloc libellé/valeur : un
-	# « [INFO] … : … » casserait l'alignement en deux colonnes.
-	DEST_TRANSPORT_DESC="ssh (${CFG[SSH_HOST]}:$(dest_remote_root))"
+	# « [INFO] … : … » casserait l'alignement en deux colonnes. Valeur = la CIBLE
+	# du transport (l'hôte), le chemin restant sur la ligne « destination » :
+	# quand les deux coïncident (aucune vue locale), l'écrire deux fois ne
+	# dirait rien de plus ; quand ils diffèrent, la vue serveur est nommée.
+	DEST_TRANSPORT_DESC=${CFG[SSH_HOST]}
+	local srv
+	srv=$(dest_remote_root)
+	if [[ ${srv} != "${DEST_RAW}" ]]; then
+		DEST_TRANSPORT_DESC+=" · ${srv}"
+	fi
 	return 0
 }
 
@@ -384,11 +408,19 @@ dest_identity_value() {
 DEST_FS_MOUNT=""
 DEST_FS_UUID=""
 DEST_FS_DEVICE=""
+DEST_FS_TYPE=""
+
+# Lit l'empreinte du système de fichiers qui porte `path` : point de montage,
+# uuid, périphérique et TYPE. Le type n'est pas décoratif : sans lui, une ligne
+# qui annonce « filesystem: /dev/sdb1 on /media/diskusb » ne dit pas de quel
+# système de fichiers il s'agit, et le mot promet une information qu'elle ne
+# donne pas.
 dest_fs_read() {
 	local path=$1
 	DEST_FS_MOUNT=""
 	DEST_FS_UUID=""
 	DEST_FS_DEVICE=""
+	DEST_FS_TYPE=""
 	if dest_is_remote; then
 		# Le dépôt vit sur le disque du SERVEUR : l'interroger localement
 		# reviendrait à décrire le montage, donc la dépendance qu'on supprime.
@@ -398,6 +430,7 @@ dest_fs_read() {
 		DEST_FS_MOUNT=$(dest_rsh_quiet findmnt -n -o TARGET -T "${rp}" 2>/dev/null) || DEST_FS_MOUNT=""
 		DEST_FS_UUID=$(dest_rsh_quiet findmnt -n -o UUID -T "${rp}" 2>/dev/null) || DEST_FS_UUID=""
 		DEST_FS_DEVICE=$(dest_rsh_quiet findmnt -n -o SOURCE -T "${rp}" 2>/dev/null) || DEST_FS_DEVICE=""
+		DEST_FS_TYPE=$(dest_rsh_quiet findmnt -n -o FSTYPE -T "${rp}" 2>/dev/null) || DEST_FS_TYPE=""
 		[[ -n ${DEST_FS_MOUNT} ]] || return 1
 		return 0
 	fi
@@ -405,6 +438,7 @@ dest_fs_read() {
 	DEST_FS_MOUNT=$(findmnt -n -o TARGET -T "${path}" 2>/dev/null) || return 1
 	DEST_FS_UUID=$(findmnt -n -o UUID -T "${path}" 2>/dev/null) || DEST_FS_UUID=""
 	DEST_FS_DEVICE=$(findmnt -n -o SOURCE -T "${path}" 2>/dev/null) || DEST_FS_DEVICE=""
+	DEST_FS_TYPE=$(findmnt -n -o FSTYPE -T "${path}" 2>/dev/null) || DEST_FS_TYPE=""
 	[[ -n ${DEST_FS_MOUNT} ]] || return 1
 	return 0
 }
@@ -504,9 +538,11 @@ dest_verify_fs() {
 		# (inode identique, ou jeton de contenu en repli) qui prouve qu'on écrit au
 		# bon endroit. Comparer ici des faits locaux à des faits distants refuserait
 		# les dépôts initialisés avant ce changement, sans rien protéger de plus.
-		if dest_fs_read "${DEST_RAW}"; then
-			log_debug "server filesystem: ${DEST_FS_DEVICE} on ${DEST_FS_MOUNT}"
-		fi
+		# On relève quand même l'empreinte — d'autres contrôles s'en servent — mais
+		# sans message : cette fonction est appelée deux fois par run, et le même
+		# fait sortait deux fois, dont une avant le titre. C'est le préflight qui
+		# le dit, une fois.
+		dest_fs_read "${DEST_RAW}" || true
 		return 0
 	fi
 	local rec_uuid=${ID_FS_UUID} rec_mount=${ID_FS_MOUNT} rec_dev=${ID_FS_DEVICE}
@@ -674,7 +710,7 @@ EOF
 	else
 		log_info "identity created: ${identity} (uuid ${uuid})"
 	fi
-	ui_kv "filesystem" "${DEST_FS_DEVICE:-?} on ${DEST_FS_MOUNT:-?} (uuid ${DEST_FS_UUID:-none})"
+	ui_kv "filesystem" "${DEST_FS_TYPE:-?} on ${DEST_FS_DEVICE:-?} (mounted on ${DEST_FS_MOUNT:-?}, uuid ${DEST_FS_UUID:-none})"
 	return 0
 }
 
@@ -1056,7 +1092,7 @@ dest_check_space() {
 	if ((free < required)); then
 		die "${EX_PREFLIGHT}" "insufficient free space on ${DEST_RAW}: $(fmt_bytes "${free}") < $(fmt_bytes "${required}") required."
 	fi
-	log_debug "free space: $(fmt_bytes "${free}") (minimum $(fmt_bytes "${required}"))"
+	log_debug_row "free space" "$(fmt_bytes "${free}") (minimum $(fmt_bytes "${required}"))"
 	return 0
 }
 
@@ -1109,8 +1145,14 @@ dest_preflight() {
 		die "${EX_PREFLIGHT}" "destination not writable: ${DEST_RAW}"
 	fi
 
+	# Le disque qui reçoit les données, dit UNE fois et après le titre du run.
+	# `dest_verify_fs` le sait aussi mais se tait : il est appelé deux fois.
+	# Le TYPE est nommé : « server filesystem: /dev/sdb1 » promettait le système
+	# de fichiers et ne donnait qu'un périphérique.
+	if dest_is_remote && dest_fs_read "${DEST_RAW}"; then
+		log_debug_row "server filesystem" "${DEST_FS_TYPE:-unknown type} on ${DEST_FS_DEVICE} (mounted on ${DEST_FS_MOUNT})"
+	fi
 	dest_check_space
-
 	for part in "${parts[@]}"; do
 		case ${part} in
 		system)

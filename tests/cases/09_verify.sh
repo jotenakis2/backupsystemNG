@@ -44,6 +44,10 @@ assert_eq "0" "${RC}" "backup avec empreintes"
 id=$(latest_id)
 assert_exists "${SYSSNAPS}/${id}/checksums.sha256"
 assert_contains "CHECKSUMS=full" "$(cat "${SYSSNAPS}/${id}/manifest.env")" "manifeste dit full"
+# Deux arbres = deux relevés : la ligne doit dire DE QUEL arbre elle parle,
+# sinon deux « SHA-256 checksums » identiques se lisent comme un doublon.
+assert_contains "SHA-256 checksums (system)" "${OUTPUT}" "le relevé nomme la partie system"
+assert_contains "SHA-256 checksums (data)" "${OUTPUT}" "le relevé nomme la partie data"
 
 run_capture bsng verify --part system
 assert_eq "0" "${RC}" "verify complet, sans aucun drapeau"

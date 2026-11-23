@@ -69,8 +69,10 @@ snap=$(find "${DEST}" -mindepth 4 -maxdepth 4 -type d -path '*/snapshots/system/
 assert_contains "(+ " "${OUTPUT}" "part des métadonnées annoncée"
 assert_contains " metadata)" "${OUTPUT}" "part des métadonnées nommée"
 
-# la ligne nomme l'emplacement exact du dossier des métadonnées
-assert_contains "${snap}/meta" "${OUTPUT}" "lien exact des métadonnées dans la sortie"
+# L'emplacement exact du dossier des métadonnées est une information de reprise :
+# elle va au journal, pas au milieu du récapitulatif.
+log23=${SNAPS}/system/$(latest_id system)/logs/backup.log
+assert_contains "${snap}/meta" "$(cat -- "${log23}")" "lien exact des métadonnées au journal"
 
 me=$(id -un)
 assert_exists "${snap}/meta/packages/README"

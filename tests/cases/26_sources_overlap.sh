@@ -30,7 +30,7 @@ assert_eq "0" "${RC}" "backup system+data : ${OUTPUT}"
 
 snap="${SYSSNAPS}/$(latest_id)"
 dsnap="${DATASNAPS}/$(latest_id)"
-journal=$(find "${DEST}/.backupsystem/logs" -name '*.rsync.log' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
+journal=${SNAPS}/system/$(latest_id system)/logs/rsync.log
 # Motif ANCRÉ à la racine du transfert, et portant sur le répertoire lui-même :
 # /home n'a rien à faire dans l'arbre système, pas même vide.
 assert_contains "--exclude=/home" "$(cat "${journal}")" "exclusion calculée dans l'argv rsync"
@@ -45,7 +45,7 @@ assert_exists "${dsnap}/data/alice/notes.txt"
 run_capture bsng backup --only system
 assert_eq "0" "${RC}" "backup system seul : ${OUTPUT}"
 snap2="${SYSSNAPS}/$(latest_id)"
-journal2=$(find "${DEST}/.backupsystem/logs" -name '*.rsync.log' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
+journal2=${SNAPS}/system/$(latest_id system)/logs/rsync.log
 assert_contains "--exclude=/home" "$(cat "${journal2}")" "exclusion maintenue même sans partie spécifique"
 assert_contains "will not be backed up at all" "${OUTPUT}" "avertissement explicite"
 assert_contains "WARNINGS=" "$(cat "${snap2}/manifest.env")" "avertissement inscrit au manifeste"

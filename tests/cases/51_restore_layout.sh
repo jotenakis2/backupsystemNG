@@ -38,6 +38,12 @@ run_capture bsng restore --snapshot "${id}" --to "${TS}/plat" --mkdir --part sys
 assert_eq "0" "${RC}" "restauration aplatie : succès"
 assert_contains "FLATTENED" "${OUTPUT}" "l'aplatissement est annoncé en clair"
 assert_contains "/boot/efi" "${OUTPUT}" "le point de montage concerné est nommé"
+# Le tableau de la disposition est un bloc : une ligne vide le ferme, sinon
+# l'avertissement d'aplatissement puis le transfert se collent à sa dernière
+# ligne et le run se lit d'un trait.
+if ! printf '%s\n' "${OUTPUT}" | grep -A1 '(vfat)' | tail -n1 | grep -qx ''; then
+	fail "pas de ligne vide après le tableau de la disposition d'origine"
+fi
 
 # --- mode smart : les périphériques n'existent pas -> refus --------------
 # Hermétique : sans faux lsblk, la machine qui exécute le cas peut posséder une

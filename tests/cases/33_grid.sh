@@ -16,6 +16,7 @@
 # précédente (les références s'affichaient deux fois), et aucune sortie brute
 # d'un outil externe (MTA, rsync) ne doit se mêler aux lignes de l'outil.
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
+ok() { printf 'ok: %s\n' "$*"; }
 
 sandbox_init
 
@@ -29,11 +30,17 @@ case ${OUTPUT} in
 "${title}"$'\n\n'*) : ;;
 *) fail "une ligne vide doit séparer le titre du bloc de contexte : ${OUTPUT}" ;;
 esac
+# Le bac à sable est initialisé en transport local : la première ligne du bloc
+# annonce le mode DÉCLARÉ (local) et son point de montage, puis la destination
+# donne le chemin. Le mode ne se déduit pas de la topologie, la configuration
+# le dit.
 mp=$(findmnt -n -o TARGET -T "${DEST}" 2>/dev/null) || mp="?"
-# Le bac à sable est initialisé en transport local : la ligne annonce le mode
-# DÉCLARÉ (local) et le point de montage qui le porte. Elle ne déduit plus le
-# mode de la topologie — c'est la configuration qui le dit.
-assert_contains "local (${mp})" "${OUTPUT}" "transport déclaré annoncé"
+assert_contains "transport (local)" "${OUTPUT}" "le transport déclaré est annoncé en tête"
+case ${OUTPUT} in
+*"transport (local)"*"${mp}"*) ok "le transport porte son point de montage (${mp})" ;;
+*) fail "le point de montage ${mp} n'est pas annoncé sur la ligne du transport" ;;
+esac
+assert_contains "destination" "${OUTPUT}" "la destination suit le transport"
 
 TAGW=7      # largeur de l'étiquette, espace de séparation compris
 LABEL_COL=9 # 1-based : première colonne du libellé
