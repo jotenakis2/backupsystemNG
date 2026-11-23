@@ -278,8 +278,16 @@ run_cmd() {
 	# Un journal posé sur un dépôt qui vient de disparaître (NAS démonté au
 	# milieu d'un transfert) fait échouer la redirection, et le code retour
 	# devient celui de bash : on sonde l'écriture une fois, sinon sortie héritée.
-	if [[ -n ${logfile} ]] && ! : >>"${logfile}" 2>/dev/null; then
-		log_warn_row "unwritable log" "${logfile} (output sent to stdout)"
+	# « 2>/dev/null » AVANT la redirection qui peut échouer : placé après, bash
+	# imprime son propre message sur la console (« Aucun fichier ou dossier de
+	# ce nom »), constaté en --dry-run où les dossiers du dépôt n'existent pas
+	# encore de ce côté-ci du transport. Et l'avertissement ne s'affiche qu'UNE
+	# fois par chemin : run_cmd est appelé une fois par partie, pas par run.
+	if [[ -n ${logfile} ]] && ! { : 2>/dev/null >>"${logfile}"; }; then
+		if [[ ${_RUNCMD_LOGFILE_WARNED:-} != "${logfile}" ]]; then
+			_RUNCMD_LOGFILE_WARNED=${logfile}
+			log_warn_row "unwritable log" "${logfile} (output sent to stdout)"
+		fi
 		logfile=""
 	fi
 	local desc=$1
@@ -291,7 +299,7 @@ run_cmd() {
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		ui_dry "${desc} : ${quoted}"
 		if [[ -n ${logfile} ]]; then
-			printf '[DRY] %s\n' "${quoted}" >>"${logfile}" 2>/dev/null || true
+			printf '[DEBUG] %s\n' "${quoted}" >>"${logfile}" 2>/dev/null || true
 		fi
 		return 0
 	fi

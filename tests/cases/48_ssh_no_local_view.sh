@@ -220,6 +220,22 @@ else
 	expect_mode "${journal}" 640 "${LGROUP}" "journal du run lisible par le groupe"
 fi
 
+# --- --dry-run : le journal distant ne produit ni erreur bash ni doublon -----
+# En ssh, le chemin du journal n'existe pas de ce côté-ci du transport : la
+# sonde d'écriture échoue, et c'est prévu. Elle doit se taire (« 2>/dev/null »
+# vient AVANT la redirection qui échoue, sinon bash imprime son propre message)
+# et l'avertissement ne doit apparaître qu'UNE fois, pas une par partie.
+run_capture bsng -c "${CONF}" backup --dry-run --only system,data
+assert_eq 0 "${RC}" "backup --dry-run en ssh : ${OUTPUT}"
+n_warn=$(printf '%s\n' "${OUTPUT}" | grep -c "unwritable log") || n_warn=0
+assert_eq 1 "${n_warn}" "l'avertissement de journal s'affiche une seule fois"
+case ${OUTPUT} in
+*"core.sh"* | *"Aucun fichier"* | *"No such file"*)
+	fail "un message bash brut fuit dans la sortie : $(printf '%s' "${OUTPUT}" | grep -E 'core\.sh|Aucun fichier|No such file' | head -2 | tr '\n' '|')"
+	;;
+*) ok "aucun message bash brut dans la sortie du dry-run" ;;
+esac
+
 run_capture bsng -c "${CONF}" list
 assert_eq "0" "${RC}" "liste : ${OUTPUT}"
 assert_contains "STATUS" "${OUTPUT}" "la liste montre les snapshots du serveur"
