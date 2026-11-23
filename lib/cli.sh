@@ -635,53 +635,88 @@ normalize_only() {
 	OPT_PARTS="${uniq[*]}"
 }
 
+# Ligne d'aide à deux colonnes : «  <colonne 1>  <suite> », la première rembourrée
+# à la largeur demandée. Le rembourrage est CALCULÉ : écrit à la main, il dérive
+# d'un cran dès qu'un nom s'allonge (server-setup, 12 caractères, avait une seule
+# espace devant sa description et se lisait « server-setupprepare »).
+# Les couleurs sont posées AUTOUR du nom déjà rembourré : une séquence
+# d'échappement compterait en octets dans « %-*s » et casserait la colonne.
+_help() {
+	local w=$1 name=$2 text=$3 pad
+	pad=$((w - ${#name}))
+	((pad < 0)) && pad=0
+	printf '  %s%s%s%*s  %s%s%s\n' "${C_BOLD}${C_BLUE}" "${name}" "${C_RESET}" \
+		"${pad}" '' "${C_DIM}" "${text}" "${C_RESET}"
+}
+
+# Ligne de continuation d'un bloc d'aide : même retrait, colonne 1 vide.
+_help_cont() {
+	printf '  %*s  %s%s%s\n' "$1" '' "${C_DIM}" "$2" "${C_RESET}"
+}
+
 usage_main() {
 	cat <<EOF
 ${BSNG_APP} ${BSNG_VERSION} — system backups with rsync snapshots
 
-USAGE
+${C_BOLD}USAGE${C_RESET}
   backupsystem <command> [options]
 
-COMMANDS
-  init        initialise the configuration and the destination
-  backup      create a snapshot (system, data, each with its metadata)
-  restore     restore a snapshot into a directory
-  list        list snapshots, parts or files
-  prune       apply the retention policy
-  archive     create a tar.zst archive of a snapshot
-  push        send an archive to an rclone remote
-  delete      delete backups, logs or configuration
-  verify      check a snapshot's integrity (SHA-256 checksums)
-  chroot      enter a restored system (--to DIR) to repair it
-  schedule    generate and install the systemd timers (system-wide, root)
-  server-setup prepare the ssh server (helpers + sudoers, one sudo prompt)
-  doctor      check the installation and the destination
-  config      show / check / change the configuration (help <key>: type and values)
-  tui         interactive interface (Gum, Nerd Font glyphs)
-  version     print the version
-  help        print this help
+${C_BOLD}COMMANDS${C_RESET}
+EOF
+	local w=12
+	_help "${w}" init "initialise the configuration and the destination"
+	_help "${w}" backup "create a snapshot (system, data, each with its metadata)"
+	_help "${w}" restore "restore a snapshot into a directory"
+	_help "${w}" list "list snapshots, parts or files"
+	_help "${w}" prune "apply the retention policy"
+	_help "${w}" archive "create a tar.zst archive of a snapshot"
+	_help "${w}" push "send an archive to an rclone remote"
+	_help "${w}" delete "delete backups, logs or configuration"
+	_help "${w}" verify "check a snapshot's integrity (SHA-256 checksums)"
+	_help "${w}" chroot "enter a restored system (--to DIR) to repair it"
+	_help "${w}" schedule "generate and install the systemd timers (system-wide, root)"
+	_help "${w}" server-setup "prepare the ssh server (helpers + sudoers, one sudo prompt)"
+	_help "${w}" doctor "check the installation and the destination"
+	_help "${w}" config "show / check / change the configuration (help <key>: type and values)"
+	_help "${w}" tui "interactive interface (Gum, Nerd Font glyphs)"
+	_help "${w}" version "print the version"
+	_help "${w}" help "print this help"
 
-GLOBAL OPTIONS
-  -c, --config FILE    configuration file
-      --config-dir DIR configuration directory (default /etc/backupsystemNG)
-  -n, --dry-run        change nothing
-  -y, --yes            answer yes to confirmations
-  -q, --quiet          minimal output
-  -v, --verbose        detailed output
-      --json           JSON output (list, doctor)
-      --no-color       disable colours
-      --ascii          ASCII icons instead of Nerd Font glyphs (TUI)
-      --progress       rsync progress (terminal only)
+	cat <<EOF
 
-BACKUP
-  --only FAMILY        family to write: system or data (omit it for both;
-                       a run without --only writes two snapshots)
-  --tag NAME           readable suffix appended to the snapshot identifier
-  --checksums          force SHA-256 checksums for this run
-                       (same as CHECKSUMS=full; over ssh, computed on the server)
-  --break-lock         clear a lock left behind by an interrupted run (see below)
+${C_BOLD}GLOBAL OPTIONS${C_RESET}
+EOF
+	w=17
+	_help "${w}" "-c, --config FILE" "configuration file"
+	_help "${w}" "--config-dir DIR" "configuration directory (default /etc/backupsystemNG)"
+	_help "${w}" "-n, --dry-run" "change nothing"
+	_help "${w}" "-y, --yes" "answer yes to confirmations"
+	_help "${w}" "-q, --quiet" "minimal output"
+	_help "${w}" "-v, --verbose" "detailed output"
+	_help "${w}" "--json" "JSON output (list, doctor)"
+	_help "${w}" "--no-color" "disable colours"
+	_help "${w}" "--ascii" "ASCII icons instead of Nerd Font glyphs (TUI)"
+	_help "${w}" "--progress" "rsync progress (terminal only)"
+	_help "${w}" "--apply" "really install on the server (server-setup; this is the"
+	_help_cont "${w}" "default without --dry-run)"
 
-DATA FAMILY
+	cat <<EOF
+
+${C_BOLD}BACKUP${C_RESET}
+EOF
+	# 13 : « --only FAMILY » est la plus longue ; une largeur plus courte
+	# déborderait et décalerait sa description d'une colonne (mesuré).
+	w=13
+	_help "${w}" "--only FAMILY" "family to write: system or data (omit it for both;"
+	_help_cont "${w}" "a run without --only writes two snapshots)"
+	_help "${w}" "--tag NAME" "readable suffix appended to the snapshot identifier"
+	_help "${w}" "--checksums" "force SHA-256 checksums for this run"
+	_help_cont "${w}" "(same as CHECKSUMS=full; over ssh, computed on the server)"
+	_help "${w}" "--break-lock" "clear a lock left behind by an interrupted run (see below)"
+
+	cat <<EOF
+
+${C_BOLD}DATA FAMILY${C_RESET}
   The system part excludes /home and every DATA_PATHS entry; the data part
   copies them. Defaults, which back up the whole of /home and nothing else:
     DATA_ROOT="/home"  absolute root of the data trees (must exist, never /)
@@ -691,7 +726,7 @@ DATA FAMILY
   accounts of /home that no entry covers are named (WARN_UNCOVERED_HOME=false
   silences it). See 'config help DATA_ROOT' and 'config help DATA_PATHS'.
 
-LOCK
+${C_BOLD}LOCK${C_RESET}
   One run at a time per repository. With the ssh transport the lock is a
   directory created on the server: it does not clear itself, unlike a flock. It
   is therefore cleared automatically in exactly one case — the holder is on THIS
@@ -699,57 +734,73 @@ LOCK
   and the time. --break-lock clears it without deleting anything else: use it
   only when no backup can be running (run killed, machine rebooted).
 
-VERIFICATION
+${C_BOLD}VERIFICATION${C_RESET}
   verify compares the snapshot to its checksums: this is an INTEGRITY check.
   Without checksums it refuses (exit code 4) and names the remedies. --health is
   the light check: it reads structure and readability only.
 
-  --snapshot REF       latest (default), exact identifier or unique prefix
-  --part PART          which tree to read: system or data (required when the
-                       identifier exists in both trees)
-  --health             structure + readability only (no checksums)
-  --sample N           with --health: number of files read; with checksums:
-                       number of checksums verified (0 = all)
+EOF
+	w=14
+	_help "${w}" "--snapshot REF" "latest (default), exact identifier or unique prefix"
+	_help "${w}" "--part PART" "which tree to read: system or data (required when the"
+	_help_cont "${w}" "identifier exists in both trees)"
+	_help "${w}" "--health" "structure + readability only (no checksums)"
+	_help "${w}" "--sample N" "with --health: number of files read; with checksums:"
+	_help_cont "${w}" "number of checksums verified (0 = all)"
 
-CHROOT
-  chroot --to DIR      open a shell INSIDE the restored system, with /proc, /sys,
-                       /dev and /dev/pts mounted for the session.
-  --shell PATH         interpreter to run (default /bin/bash, otherwise /bin/sh)
-  --force              enter even when filesystems are already mounted under DIR
-                       (they will not be unmounted on exit)
+	cat <<EOF
 
-INITIALISATION
-  --destination DIR    destination to create and/or configure
-  --transport MODE     how the destination is reached:
-                       mountpoint (default) requires a mounted volume, local
-                       accepts a path on this system (mounted or not), ssh writes
-                       from the server without mounting anything
-  --reinit             re-record the filesystem fingerprint
-                       (destination moved to another disk)
+${C_BOLD}CHROOT${C_RESET}
+EOF
+	w=15
+	_help "${w}" "chroot --to DIR" "open a shell INSIDE the restored system, with /proc, /sys,"
+	_help_cont "${w}" "/dev and /dev/pts mounted for the session."
+	_help "${w}" "--shell PATH" "interpreter to run (default /bin/bash, otherwise /bin/sh)"
+	_help "${w}" "--force" "enter even when filesystems are already mounted under DIR"
+	_help_cont "${w}" "(they will not be unmounted on exit)"
 
-RESTORE
-  --snapshot REF       latest (default), exact identifier or unique prefix
-  --part PART          system, data or all. system reads the system tree, data
-                       the data tree; all restores both trees (one snapshot of
-                       each, same identifier). Without --part, an identifier
-                       present in both trees is refused (4).
-  --source DIR         exact source for --part data
-  --chroot             after a successful restore, enter the restored tree
-                       (a shell inside the system, to repair it)
-  --layout-map=LIST   impose the devices: "/boot=/dev/sdb1,/home=/dev/sdc1"
-                       (settles ambiguity and unknown UUIDs)
-  --layout=MODE        filesystem layout:
-                         auto  (default) reports, asks, mounts if confirmed
-                         smart          requires the original layout
-                         flat           accepts a flattened restore
-  --to DIR             restore directory
-  --only PATH          restore a single file or directory (path relative to the
-                       snapshot root; recreates the tree under --to)
-  --mkdir              create the restore directory
-  --in-place           allow --to /
-  --no-capabilities    do not set file capabilities (setcap) after the restore
+	cat <<EOF
 
-RETENTION
+${C_BOLD}INITIALISATION${C_RESET}
+EOF
+	w=17
+	_help "${w}" "--destination DIR" "destination to create and/or configure"
+	_help "${w}" "--transport MODE" "how the destination is reached:"
+	_help_cont "${w}" "mountpoint (default) requires a mounted volume, local"
+	_help_cont "${w}" "accepts a path on this system (mounted or not), ssh writes"
+	_help_cont "${w}" "from the server without mounting anything"
+	_help "${w}" "--reinit" "re-record the filesystem fingerprint"
+	_help_cont "${w}" "(destination moved to another disk)"
+
+	cat <<EOF
+
+${C_BOLD}RESTORE${C_RESET}
+EOF
+	w=17
+	_help "${w}" "--snapshot REF" "latest (default), exact identifier or unique prefix"
+	_help "${w}" "--part PART" "system, data or all. system reads the system tree, data"
+	_help_cont "${w}" "the data tree; all restores both trees (one snapshot of"
+	_help_cont "${w}" "each, same identifier). Without --part, an identifier"
+	_help_cont "${w}" "present in both trees is refused (4)."
+	_help "${w}" "--source DIR" "exact source for --part data"
+	_help "${w}" "--chroot" "after a successful restore, enter the restored tree"
+	_help_cont "${w}" "(a shell inside the system, to repair it)"
+	_help "${w}" "--layout-map=LIST" "impose the devices: \"/boot=/dev/sdb1,/home=/dev/sdc1\""
+	_help_cont "${w}" "(settles ambiguity and unknown UUIDs)"
+	_help "${w}" "--layout=MODE" "filesystem layout:"
+	printf '  %*s    %-6s %s\n' "${w}" '' auto "(default) reports, asks, mounts if confirmed"
+	printf '  %*s    %-6s %s\n' "${w}" '' smart "requires the original layout"
+	printf '  %*s    %-6s %s\n' "${w}" '' flat "accepts a flattened restore"
+	_help "${w}" "--to DIR" "restore directory"
+	_help "${w}" "--only PATH" "restore a single file or directory (path relative to the"
+	_help_cont "${w}" "snapshot root; recreates the tree under --to)"
+	_help "${w}" "--mkdir" "create the restore directory"
+	_help "${w}" "--in-place" "allow --to /"
+	_help "${w}" "--no-capabilities" "do not set file capabilities (setcap) after the restore"
+
+	cat <<EOF
+
+${C_BOLD}RETENTION${C_RESET}
   Each tree has its own policy: KEEP_<FAMILY>_LAST / _DAILY / _WEEKLY /
   _MONTHLY in the configuration, overridable for one run:
   --keep-system-last N --keep-system-daily N --keep-system-weekly N
@@ -758,26 +809,35 @@ RETENTION
   prune --only FAMILY prunes one tree; without --only both are pruned, each
   with its own policy and its own 'latest' link.
 
-SCHEDULING (systemd system units, no cron)
+${C_BOLD}SCHEDULING${C_RESET} (systemd system units, no cron)
   Two pairs of units: backup+prune for the system family, backup+prune for the
   data family. Calendars come from SCHEDULE_SYSTEM_CALENDAR,
   SCHEDULE_DATA_CALENDAR, PRUNE_SYSTEM_CALENDAR, PRUNE_DATA_CALENDAR.
   A family disabled by BACKUP_SYSTEM=false / BACKUP_DATA=false gets no backup
   unit (its prune unit is still installed: existing snapshots keep a policy).
-  --daily HH:MM         time of both daily snapshots (overrides both calendars)
-  --calendar EXPR       complete OnCalendar expression (overrides both calendars)
-  --prune-calendar EXPR pruning for both families (overrides both prune calendars)
-  --random-delay SPAN   timer random delay (default 15m)
-  --no-prune            do not install the pruning units
-  --no-enable           write the units without enabling the timers
-  --no-systemctl        do not call systemctl (tests, packaging)
-  --unit-dir DIR        unit directory (default /etc/systemd/system)
 
-ARCHIVE / CLOUD
-  --part PART          which tree to archive (system or data)
-  --output DIR         archive output directory
-  --archive FILE       archive to send
-  --remote REMOTE      rclone destination (e.g. PCloud:backups)
+EOF
+	w=21
+	_help "${w}" "--daily HH:MM" "time of both daily snapshots (overrides both calendars)"
+	_help "${w}" "--calendar EXPR" "complete OnCalendar expression (overrides both calendars)"
+	_help "${w}" "--prune-calendar EXPR" "pruning for both families (overrides both prune calendars)"
+	_help "${w}" "--random-delay SPAN" "timer random delay (default 15m)"
+	_help "${w}" "--no-prune" "do not install the pruning units"
+	_help "${w}" "--no-enable" "write the units without enabling the timers"
+	_help "${w}" "--no-systemctl" "do not call systemctl (tests, packaging)"
+	_help "${w}" "--unit-dir DIR" "unit directory (default /etc/systemd/system)"
+
+	cat <<EOF
+
+${C_BOLD}ARCHIVE / CLOUD${C_RESET}
+EOF
+	w=15
+	_help "${w}" "--part PART" "which tree to archive (system or data)"
+	_help "${w}" "--output DIR" "archive output directory"
+	_help "${w}" "--archive FILE" "archive to send"
+	_help "${w}" "--remote REMOTE" "rclone destination (e.g. PCloud:backups)"
+
+	cat <<EOF
 
 Exit codes: 0 ok, 1 unexpected failure, 2 usage, 3 config, 4 preflight,
 5 backup, 6 restore, 7 archive/cloud, 8 lock held, 9 cancelled,
