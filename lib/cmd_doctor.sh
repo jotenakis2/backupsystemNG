@@ -88,7 +88,9 @@ _doc_ssh_chain() {
 
 	local remote l r
 	remote=$(dest_path "${DEST_REPO}")
-	if out=$(dest_rsh stat -c %i -- "${remote}" 2>"${err}"); then
+	local rc=0
+	out=$(dest_rsh stat -c %i -- "${remote}" 2>"${err}") || rc=$?
+	if ((rc == 0)); then
 		r=$(printf '%s\n' "${out}" | awk 'NF { v = $1 } END { print v }')
 		l=$(stat -c %i -- "${DEST_REPO}" 2>/dev/null) || l=""
 		if [[ -n ${r} && -n ${l} && ${r} != "${l}" ]]; then
@@ -99,7 +101,15 @@ _doc_ssh_chain() {
 			_doc_row OK "ssh transport · path" "${remote} (inode ${r})"
 		fi
 	else
-		_doc_row FAIL "remote path" "${remote} unreachable: $(ui_one_line "$(<"${err}")" | cut -c1-120)"
+		# 255 : la connexion elle-même a échoué (clé, hôte, réseau).
+		if ((rc == 255)); then
+			_doc_row FAIL "remote path" "${remote} unreachable: $(ui_last_line "$(<"${err}")" | cut -c1-120)"
+		else
+			# Le chemin n'existe pas encore : état NORMAL avant la première
+			# sauvegarde de cet hôte. Un ERROR ici faisait passer un dépôt
+			# neuf pour un dépôt cassé.
+			_doc_row WARN "remote path" "${remote} does not exist yet (created by the first backup)"
+		fi
 	fi
 	rm -f -- "${err}"
 
@@ -266,7 +276,13 @@ cmd_doctor() {
 		if dest_is_initialized; then
 			dest_identity_fs
 			local rec_uuid=${ID_FS_UUID} rec_dev=${ID_FS_DEVICE} rec_mount=${ID_FS_MOUNT} rec_kind=${ID_KIND}
-			if dest_fs_read "${dest}"; then
+			# Le dépôt de CET hôte peut ne pas exister encore (première
+			# sauvegarde) : lire le système de fichiers de la racine de la
+			# destination, sinon findmnt remonte jusqu'à « / » et compare un
+			# disque local à un export NFS — un faux ERROR sur un dépôt neuf.
+			local fs_probe=${dest}
+			[[ -e ${fs_probe} ]] || fs_probe=${DEST_RAW}
+			if dest_fs_read "${fs_probe}"; then
 				local cur_uuid=${DEST_FS_UUID} cur_dev=${DEST_FS_DEVICE} cur_mount=${DEST_FS_MOUNT}
 				if [[ -n ${rec_uuid} ]]; then
 					if [[ ${rec_uuid} == "${cur_uuid}" ]]; then
@@ -280,7 +296,15 @@ cmd_doctor() {
 						# client, l'identité repose sur l'export et son montage
 						_doc_row OK "filesystem" "${cur_dev} on ${cur_mount} (no UUID: checked by device + mount point)"
 					else
-						_doc_row FAIL "filesystem" "recorded ${rec_dev} on ${rec_mount}, found ${cur_dev} on ${cur_mount}"
+						# Deux points de vue du même disque ne se comparent pas :
+						# l'identité a été relevée depuis le montage local (NFS), et
+						# le transport ssh lit le disque DU SERVEUR. Ce n'est pas une
+						# panne, c'est une identité enregistrée sous un autre transport.
+						local hint=""
+						if [[ $(dest_transport) == ssh ]]; then
+							hint=" (identity recorded from the local mount; ssh reads the server disk — re-run 'init --reinit' once)"
+						fi
+						_doc_row FAIL "filesystem" "recorded ${rec_dev} on ${rec_mount}, found ${cur_dev} on ${cur_mount}${hint}"
 					fi
 				fi
 				if [[ ${rec_kind} == "local" ]]; then

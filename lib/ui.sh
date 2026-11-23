@@ -320,6 +320,21 @@ ui_one_line() {
 	printf '%s' "${text}"
 }
 
+# Dernière ligne non vide d'une sortie capturée, nettoyée pour l'affichage.
+#
+# La vraie cause est en DERNIER : un serveur peut précéder ses messages d'une
+# bannière de connexion (`####...`), et un rapport qui prend la première ligne
+# annonce « unreachable: ######## ». On garde la dernière — celle qui dit
+# pourquoi.
+ui_last_line() {
+	local text=$1 line last=""
+	while IFS= read -r line; do
+		line=$(ui_one_line "${line}")
+		[[ -n ${line} ]] && last=${line}
+	done <<<"${text}"
+	printf '%s' "${last}"
+}
+
 # Texte complété à droite jusqu'à `width` caractères visuels (et non octets :
 # voir display_width).
 ui_pad() {
