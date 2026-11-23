@@ -26,6 +26,7 @@ __bsng_verbs() {
 		push        # envoyer une archive (rclone)
 		delete      # supprimer journaux/restaurations/snapshots
 		schedule    # systemd units
+		server-setup # préparer le serveur ssh (assistants + sudoers)
 		doctor      # diagnostic
 		config      # configuration
 		tui         # interface interactive

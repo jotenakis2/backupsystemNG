@@ -820,7 +820,13 @@ _system_overlap_excludes() {
 # harnais une racine factice — c'est le /home du système sauvegardé, pas celui
 # de la machine qui exécute les tests.
 _system_home_dir() {
-	printf '%s/home\n' "$(system_source)"
+	# Un « / » final dans la source système donnerait « //home » : les motifs
+	# d'exclusion et les avertissements de couverture comparent des chemins
+	# normalisés, donc un double slash ne correspond à rien — et un compte
+	# parfaitement couvert était annoncé « in no backup ».
+	local src
+	src=$(system_source)
+	printf '%s/home\n' "${src%/}"
 }
 
 # Avertissements de couverture. Le système exclut /home ET les entrées de

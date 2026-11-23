@@ -103,4 +103,21 @@ assert_exists "${SYSSNAPS}/${id}/system/opt/srv/data/garde.txt"
 assert_eq "homonyme" "$(cat -- "${SYSSNAPS}/${id}/system/opt/srv/data/garde.txt")" \
 	"le motif ancré n'écarte pas /opt/srv/data"
 
+# --- 5. la racine système « / » ne produit pas « //home » --------------------
+# Défaut constaté en conditions réelles : avec la source « / », le chemin du
+# /home devenait « //home » ; la comparaison avec les entrées normalisées ne
+# correspondait plus, et un compte couvert par DATA_PATHS="." était annoncé
+# « in no backup ». Le harnais ne peut pas sauvegarder « / » : on éprouve donc
+# la fonction seule, avec une source imposée. Pas d'assertion sur la sortie d'un
+# run — elle serait vraie pour d'autres raisons, donc sans valeur.
+cat >"${TS}/home_dir.sh" <<'EOS'
+source "${BSNG_ROOT}/lib/cmd_backup.sh"
+system_source() { printf '%s\n' "${SRC_OVERRIDE:-/}"; }
+_system_home_dir
+EOS
+out=$(BSNG_ROOT="${BSNG_ROOT}" SRC_OVERRIDE=/ bash "${TS}/home_dir.sh" 2>/dev/null)
+assert_eq "/home" "${out}" "source « / » : le /home du système reste /home"
+out=$(BSNG_ROOT="${BSNG_ROOT}" SRC_OVERRIDE=/srv/ bash "${TS}/home_dir.sh" 2>/dev/null)
+assert_eq "/srv/home" "${out}" "source « /srv/ » : un seul slash"
+
 printf 'avertissements de couverture : ok\n'

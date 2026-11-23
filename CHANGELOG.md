@@ -2,6 +2,28 @@
 
 ## 2.0.0 — non publiée
 
+### `server-setup` : préparer le serveur sans quitter le client
+
+Les trois assistants du transport ssh (`bsng-verify`, `bsng-rmtree`, `bsng-lock`)
+ne pouvaient s'installer que par un `scp` puis un `sudo` sur le serveur. Une
+commande le fait désormais depuis le poste : `backupsystem server-setup` décrit,
+`--apply` transfère les quatre fichiers par ssh, lance `prepare-nas.sh --apply`
+avec UN seul mot de passe sudo, puis vérifie chaque assistant en interrogeant
+sudoers — sans supposer.
+
+Il ne s'exécute pas de lui-même au premier `doctor` : les assistants exigent
+root, et le sudoers du serveur n'autorise que des binaires déjà installés.
+L'installation initiale demande donc une saisie humaine, une fois.
+
+### `doctor` ne confond plus un assistant installé avec un assistant absent
+
+La sonde exécutait l'assistant sans argument : `bsng-verify` refuse un appel
+vide, donc un binaire correctement installé sortait en erreur et `CHECKSUMS`
+était déclaré impossible en ssh. La sonde demande maintenant à sudoers
+(`sudo -n -l <chemin>`), qui est la vraie question — et non `test -x`, inutile
+sur un fichier `0700 root:root` que l'utilisateur ssh n'a pas le droit
+d'exécuter.
+
 ### Un message capturé ne réécrit plus la ligne qui l'affiche
 
 `doctor` affichait «  ERROR] ssh transport » au lieu de « [ERROR] ssh transport ».

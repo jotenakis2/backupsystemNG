@@ -645,6 +645,7 @@ COMMANDS
   verify      check a snapshot's integrity (SHA-256 checksums)
   chroot      enter a restored system (--to DIR) to repair it
   schedule    generate and install the systemd timers (system-wide, root)
+  server-setup prepare the ssh server (helpers + sudoers, one sudo prompt)
   doctor      check the installation and the destination
   config      show / check / change the configuration (help <key>: type and values)
   tui         interactive interface (Gum, Nerd Font glyphs)
@@ -798,7 +799,7 @@ main() {
 		printf '%s %s\n' "${BSNG_APP}" "${BSNG_VERSION}"
 		return "${EX_OK}"
 		;;
-	init | backup | restore | list | prune | archive | push | delete | doctor | config | schedule | verify | chroot | tui) ;;
+	init | backup | restore | list | prune | archive | push | delete | doctor | config | schedule | verify | chroot | server-setup | tui) ;;
 	*)
 		ui_err "commande inconnue : ${CMD}"
 		usage_main
@@ -820,6 +821,7 @@ main() {
 	schedule) cmd_schedule ;;
 	verify) cmd_verify ;;
 	chroot) cmd_chroot ;;
+	server-setup) cmd_server_setup ;;
 	tui) cmd_tui ;;
 	*) die "${EX_USAGE}" "commande non implémentée : ${CMD}" ;;
 	esac

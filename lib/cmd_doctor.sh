@@ -117,23 +117,15 @@ _doc_ssh_chain() {
 	# par NFS et prend des heures. Il refuse un chemin vide (code 2) : c'est la
 	# réponse attendue, et la preuve que le sudo distant fonctionne.
 	if have_cmd ssh; then
-		# empreintes : sans cet assistant, CHECKSUMS est impossible en ssh
-		if dest_rsh sudo -n /usr/local/sbin/bsng-verify >/dev/null 2>&1; then
-			_doc_row OK "ssh transport · checksums" "bsng-verify available (CHECKSUMS possible)"
-		else
-			_doc_row WARN "ssh transport · checksums" "bsng-verify missing: CHECKSUMS unavailable over ssh (sudo bash prepare-nas.sh --apply)"
-		fi
-		if dest_rsh sudo -n /usr/local/sbin/bsng-rmtree >/dev/null 2>&1; then
-			_doc_row OK "remote deletion" "bsng-rmtree available as root"
-		else
-			local rc=0
-			dest_rsh sudo -n /usr/local/sbin/bsng-rmtree >/dev/null 2>&1 || rc=$?
-			if ((rc == 2)); then
-				_doc_row OK "ssh transport · deletion" "bsng-rmtree available"
-			else
-				_doc_row WARN "ssh transport · deletion" "bsng-rmtree missing or not allowed: deletions will go over NFS"
-			fi
-		fi
+		# Deux conditions, et non une : le binaire doit EXISTER et la règle
+		# sudoers doit l'autoriser SANS mot de passe. L'ancienne sonde
+		# exécutait l'assistant sans argument — or bsng-verify et bsng-rmtree
+		# refusent un appel vide, donc un assistant parfaitement installé
+		# passait pour absent, et CHECKSUMS pour impossible.
+		_doc_helper verify "ssh transport · checksums" "bsng-verify available (CHECKSUMS possible)" \
+			"bsng-verify missing or not allowed: CHECKSUMS unavailable over ssh (run 'backupsystem server-setup')"
+		_doc_helper rmtree "ssh transport · deletion" "bsng-rmtree available" \
+			"bsng-rmtree missing or not allowed: deletions will go over NFS"
 	fi
 	return 0
 }
@@ -199,6 +191,27 @@ _doc_print() {
 	WARN) printf '%s%s%s %s %s\n' "${C_YELLOW}" "$(ui_tag_pad WARN)" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
 	FAIL) printf '%s%s%s %s %s\n' "${C_RED}" "$(ui_tag_pad ERROR)" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
 	esac
+}
+
+# Un assistant du serveur est utilisable si le fichier existe ET si sudoers
+# l'autorise sans mot de passe. `sudo -n -l <chemin>` répond à la seconde
+# question sans exécuter le binaire ; `test -x` répond à la première.
+_doc_helper() {
+	local name=$1 label=$2 ok_msg=$3 ko_msg=$4 path
+	case ${name} in
+	verify) path=/usr/local/sbin/bsng-verify ;;
+	rmtree) path=/usr/local/sbin/bsng-rmtree ;;
+	*) return 1 ;;
+	esac
+	# `test -x` est INUTILE ici : les assistants sont en 0700 root:root, donc
+	# non exécutables par l'utilisateur ssh, et le test échouerait sur une
+	# installation parfaite. La règle sudoers, elle, ne peut exister que si le
+	# script d'installation l'a écrite — c'est la bonne question.
+	if dest_rsh sudo -n -l "${path}" >/dev/null 2>&1; then
+		_doc_row OK "${label}" "${ok_msg}"
+	else
+		_doc_row WARN "${label}" "${ko_msg}"
+	fi
 }
 
 cmd_doctor() {

@@ -87,6 +87,8 @@ source "${BSNG_LIB_DIR}/cmd_list.sh"
 source "${BSNG_LIB_DIR}/cmd_prune.sh"
 # shellcheck source=../lib/cmd_chroot.sh
 source "${BSNG_LIB_DIR}/cmd_chroot.sh"
+# shellcheck source=../lib/cmd_server.sh
+source "${BSNG_LIB_DIR}/cmd_server.sh"
 # shellcheck source=../lib/cmd_archive.sh
 source "${BSNG_LIB_DIR}/cmd_archive.sh"
 # shellcheck source=../lib/cmd_delete.sh
