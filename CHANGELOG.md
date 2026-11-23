@@ -2,6 +2,16 @@
 
 ## 2.0.0 — non publiée
 
+### Le rapport dit de quelle vue il parle
+
+`doctor` affichait `destination /media/diskusb/data/backup/ordi` en transport
+ssh : un chemin du SERVEUR, présenté comme un chemin local. On cherchait un
+montage qui n'a aucune raison d'exister. Les libellés distinguent désormais
+`destination · server (ssh)`, `destination · local`, et le cas où `DESTINATION`
+recopie `SSH_PATH` — avertissement qui dit la règle au lieu de laisser croire à
+une panne. Un serveur injoignable donne « existence not checked », plus
+« missing ».
+
 ### `server-setup` : préparer le serveur sans quitter le client
 
 Les trois assistants du transport ssh (`bsng-verify`, `bsng-rmtree`, `bsng-lock`)

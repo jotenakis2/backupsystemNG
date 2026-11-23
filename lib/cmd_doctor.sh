@@ -263,13 +263,45 @@ cmd_doctor() {
 		_doc_row FAIL "configuration" "missing: run 'backupsystem init'"
 	fi
 
-	if [[ -n ${CFG[DESTINATION]:-} ]]; then
+	if [[ -n ${CFG[DESTINATION]:-} ]] || dest_is_remote; then
 		ctx_load soft
 		local dest=${DEST_RAW}
+		# Le libellé dit DE QUELLE VUE on parle. En ssh, la destination peut
+		# n'exister que sur le serveur : une ligne « destination » nue
+		# laissait croire à un chemin local, et faisait chercher un montage
+		# qui n'a aucune raison d'exister.
+		local dlabel="destination"
+		if dest_is_remote; then
+			if ((${DEST_NO_LOCAL:-0})); then
+				dlabel="destination · server (ssh)"
+			else
+				dlabel="destination · local"
+			fi
+		fi
 		if [[ -d ${dest} ]]; then
-			_doc_row OK "destination" "${dest}"
+			_doc_row OK "${dlabel}" "${dest}"
+		elif dest_is_remote; then
+			# Trois états, pas deux : le chemin existe, il n'existe pas, ou le
+			# serveur ne répond pas. « missing » pour un serveur injoignable
+			# envoie chercher un dossier qui existe peut-être.
+			local rrc=0
+			dest_rsh test -d "${dest}" >/dev/null 2>&1 || rrc=$?
+			if ((rrc == 0)); then
+				if ((${DEST_NO_LOCAL:-0})); then
+					_doc_row OK "${dlabel}" "${dest}"
+				else
+					# DESTINATION recopie SSH_PATH : le chemin n'existe que sur
+					# le serveur. Une seule vérité vaut mieux, et le dire évite
+					# un montage inutile.
+					_doc_row WARN "destination · server" "${dest}: server path only — leave DESTINATION empty with the ssh transport (SSH_PATH is the destination)"
+				fi
+			elif ((rrc == 255)); then
+				_doc_row WARN "${dlabel}" "${dest}: server unreachable, existence not checked"
+			else
+				_doc_row FAIL "${dlabel}" "missing on ${CFG[SSH_HOST]}: ${dest}"
+			fi
 		else
-			_doc_row FAIL "destination" "missing: ${dest}"
+			_doc_row FAIL "${dlabel}" "missing: ${dest}"
 		fi
 		# Coût des empreintes : une information, pas un avertissement. Le nombre
 		# n'est pas une promesse — c'est l'ordre de grandeur du calcul, et surtout
