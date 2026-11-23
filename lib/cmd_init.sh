@@ -15,6 +15,42 @@ _init_do() {
 	"$@"
 }
 
+# Crée le groupe nommé par LOG_GROUP s'il manque. Sans sudo : `init` exige déjà
+# root, et c'est le seul endroit d'où le poser pour un transport local ou
+# mountpoint — `server-setup` ne couvre que le ssh. Sans cette création, la
+# configuration est refusée (3) et l'utilisateur se voit renvoyer à un
+# `groupadd` manuel qu'aucune sortie ne lui donne.
+# Pose _INIT_GROUP_PENDING=1 quand une SIMULATION ne peut pas le créer : la
+# validation doit alors tolérer ce seul refus, sinon le plan meurt avant d'être
+# affiché.
+_init_ensure_log_group() {
+	_INIT_GROUP_PENDING=0
+	local group=${CFG[LOG_GROUP]:-}
+	[[ -n ${group} ]] || return 0
+	getent group "${group}" >/dev/null 2>&1 && return 0
+	# Le nom finit dans une commande root : il est revalidé ici, la validation
+	# de la configuration n'ayant pas encore eu lieu.
+	if ! [[ ${group} =~ ^[a-z_][a-z0-9_-]{0,30}$ ]]; then
+		die "${EX_CONFIG}" "LOG_GROUP is not a valid group name: ${group}"
+	fi
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		ui_dry "creating group ${group}"
+		_INIT_GROUP_PENDING=1
+		return 0
+	fi
+	local hint="run 'sudo groupadd ${group}' and then 'backupsystem init' again"
+	if ! command -v groupadd >/dev/null 2>&1; then
+		die "${EX_CONFIG}" "no 'groupadd' to create the ${group} group: install it (Debian: passwd, Fedora: shadow-utils), or ${hint}"
+	fi
+	if ! groupadd "${group}" 2>/dev/null; then
+		die "${EX_CONFIG}" "cannot create the ${group} group: ${hint}"
+	fi
+	getent group "${group}" >/dev/null 2>&1 ||
+		die "${EX_CONFIG}" "the ${group} group is still unknown after 'groupadd': ${hint}"
+	log_info "group created: ${group} (LOG_GROUP; add its readers with: usermod -aG ${group} <user>)"
+	return 0
+}
+
 cmd_init() {
 	require_root
 	# `init` écrit la configuration : c'est l'endroit pour convertir une fois un
@@ -107,7 +143,22 @@ cmd_init() {
 
 	# --- destination ---------------------------------------------------
 	config_load "${conf_file}"
-	config_validate
+	_init_ensure_log_group
+	if ((${_INIT_GROUP_PENDING:-0} != 0)); then
+		# Simulation : le groupe n'existe pas encore, donc le refus
+		# « LOG_GROUP names an unknown group » est ATTENDU. On l'écarte pour
+		# laisser voir le reste du plan, sans excuser aucune autre erreur.
+		local verr
+		verr=$(config_validate relaxed 2>&1) || true
+		verr=$(printf '%s\n' "${verr}" |
+			grep -vF "LOG_GROUP names an unknown group: ${CFG[LOG_GROUP]}" || true)
+		if [[ -n ${verr} ]]; then
+			printf '%s\n' "${verr}" >&2
+			die "${EX_CONFIG}" "invalid configuration (dry run)."
+		fi
+	else
+		config_validate
+	fi
 
 	# les listes d'exclusion doivent suivre le répertoire de configuration
 	local exfile
@@ -285,9 +336,11 @@ cmd_init() {
 
 	if ((dry == 0)); then
 		if dest_is_remote; then
-			# les dossiers du dépôt se créent SUR le serveur, par le transport
+			# les dossiers du dépôt se créent SUR le serveur, par le transport.
+			# DEST_REPO y figure : sans lui, le groupe ne traverse pas jusqu'aux
+			# journaux des snapshots, et un journal en 640 reste illisible.
 			local d
-			for d in "${DEST_META}" "${LOG_DIR}" "${SNAP_ROOT}"; do
+			for d in "${DEST_META}" "${DEST_REPO}" "${LOG_DIR}" "${SNAP_ROOT}"; do
 				repo_mkdir "${d}" 700 ||
 					die "${EX_BACKUP}" "cannot create repository directory: $(dest_path "${d}")"
 			done

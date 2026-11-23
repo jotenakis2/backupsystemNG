@@ -138,6 +138,34 @@ bsng -c "${CONF}" config set DATA_ROOT "${TS}/source" >/dev/null
 bsng -c "${CONF}" config set DATA_PATHS "dossier" >/dev/null
 bsng -c "${CONF}" config set MIN_FREE 1M >/dev/null
 
+# --- LOG_GROUP : en ssh, c'est le rsync du serveur qui pose le groupe --------
+# Le trou : les dossiers du dépôt étaient créés par « rsync --chmod=D700 » sans
+# --chown ni setgid, donc root:root 700. Un journal livré en 640 root:<groupe>
+# restait donc inatteignable faute de traversée, et le réglage ne servait à
+# rien en transport ssh. Le groupe de test est un groupe SECONDAIRE de
+# l'utilisateur courant : le bac à sable tourne sans root, et viser le groupe
+# principal rendrait le changement invisible.
+LGROUP=$(id -Gn | tr ' ' '\n' | sed -n '2p')
+[[ -n ${LGROUP} ]] || LGROUP=$(id -gn)
+run_capture bsng -c "${CONF}" config set LOG_GROUP "${LGROUP}"
+assert_eq "0" "${RC}" "LOG_GROUP posé : ${OUTPUT}"
+
+# Sonde de droits : ne meurt jamais sur un chemin absent (sinon le cas tombe
+# sans message sous set -e, et un « absent » se lit dans le verdict).
+mode_of() { stat -c '%a' -- "$1" 2>/dev/null || printf 'absent'; }
+group_of() { stat -c '%G' -- "$1" 2>/dev/null || printf 'absent'; }
+
+expect_mode() { # $1 chemin, $2 mode attendu, $3 groupe attendu, $4 libellé
+	local m g
+	m=$(mode_of "$1")
+	g=$(group_of "$1")
+	if [[ ${m} == "$2" && ${g} == "$3" ]]; then
+		ok "$4 : ${m} ${g}"
+	else
+		fail "$4 : ${m} ${g} (attendu $2 $3)"
+	fi
+}
+
 # `init` sur un chemin absent de CE système : c'est le cœur du cas.
 run_capture bsng -c "${CONF}" init --destination "${ABSENT}" --yes
 assert_eq "0" "${RC}" "init sur un chemin local absent : ${OUTPUT}"
@@ -152,6 +180,45 @@ assert_eq "0" "${RC}" "sauvegarde complète sans vue locale : ${OUTPUT}"
 sleep 1
 run_capture bsng -c "${CONF}" backup --only data --yes
 assert_eq "0" "${RC}" "seconde sauvegarde : ${OUTPUT}"
+
+# --- droits réels SUR le serveur ---------------------------------------------
+# Ce que le groupe peut atteindre ne se lit pas dans la sortie : on lit des
+# modes. Un contrôle qui ne regarderait que le message passerait vert sur un
+# dépôt en 700 root:root — c'est exactement le défaut corrigé.
+SRV_REPO=$(find "${SERVER}" -mindepth 1 -maxdepth 1 -type d ! -name '.backupsystem' -printf '%p\n' | head -1)
+if [[ -z ${SRV_REPO} ]]; then
+	fail "aucun dépôt d'hôte sous ${SERVER}"
+fi
+expect_mode "${SERVER}/.backupsystem" 2750 "${LGROUP}" "méta du dépôt traversable par le groupe"
+expect_mode "${SERVER}/.backupsystem/logs" 2750 "${LGROUP}" "journaux du dépôt traversables"
+expect_mode "${SERVER}/.backupsystem/identity.json" 640 "${LGROUP}" "identité du dépôt lisible par le groupe"
+expect_mode "${SRV_REPO}" 2750 "${LGROUP}" "racine du dépôt traversable"
+expect_mode "${SRV_REPO}/snapshots" 2750 "${LGROUP}" "arbre des snapshots traversable"
+
+# L'autre moitié de la règle : les arbres par famille restent FERMÉS. Un
+# correctif qui passerait tout en 2750 laisserait le groupe lire les données.
+sg_mode=$(mode_of "${SRV_REPO}/snapshots/system")
+sg_grp=$(group_of "${SRV_REPO}/snapshots/system")
+if [[ ${sg_mode} == 700 && ${sg_grp} != "${LGROUP}" ]]; then
+	ok "arbre système fermé au groupe : ${sg_mode} ${sg_grp}"
+else
+	fail "arbre système laissé au groupe : ${sg_mode} ${sg_grp} (attendu 700, pas ${LGROUP})"
+fi
+
+snapdir=$(find "${SRV_REPO}/snapshots/system" -mindepth 1 -maxdepth 1 -type d -printf '%p\n' | head -1)
+if [[ -z ${snapdir} ]]; then
+	fail "aucun snapshot système sous ${SRV_REPO}/snapshots/system"
+fi
+expect_mode "${snapdir}" 2750 "${LGROUP}" "dossier du snapshot traversable"
+expect_mode "${snapdir}/logs" 2750 "${LGROUP}" "journaux du snapshot traversables"
+expect_mode "${snapdir}/manifest.env" 640 "${LGROUP}" "manifeste lisible par le groupe"
+journal=$(find "${SERVER}/.backupsystem/logs" -maxdepth 1 -name '*.log' -printf '%p\n' | head -1)
+if [[ -z ${journal} ]]; then
+	# « ls » est proscrit par le gate (SC2012) : le listing se lit avec find.
+	fail "aucun journal livré dans ${SERVER}/.backupsystem/logs : $(find "${SERVER}/.backupsystem/logs" -mindepth 1 -maxdepth 1 -printf '%f ' 2>&1)"
+else
+	expect_mode "${journal}" 640 "${LGROUP}" "journal du run lisible par le groupe"
+fi
 
 run_capture bsng -c "${CONF}" list
 assert_eq "0" "${RC}" "liste : ${OUTPUT}"

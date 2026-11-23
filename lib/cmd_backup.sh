@@ -1093,7 +1093,9 @@ backup_data() {
 		fi
 		if ((${OPT_DRY_RUN:-0} == 0)); then
 			if dest_is_remote; then
-				repo_mkdir "$(snap_rel "${id}")/${rel}" 700 ||
+				# « closed » : l'arbre d'une partie est une donnée, le groupe des
+				# journaux n'a rien à y faire (en local, snap_fix_modes le met en 2700).
+				repo_mkdir "$(snap_rel "${id}")/${rel}" 700 closed ||
 					die "${EX_BACKUP}" "cannot create part on the server: $(dest_path "${dest}")"
 			else
 				mkdir -p -- "${dest}"
@@ -1788,10 +1790,15 @@ cmd_backup() {
 			# En ssh, le dépôt appartient au serveur : ses dossiers se créent par le
 			# transport (rsync --mkpath, root côté serveur), pas par un mkdir sur un
 			# montage qui n'existe plus. Droits et groupe sont posés par le dépôt.
+			# Les deux arbres par famille sont « closed » : le groupe des journaux
+			# n'a rien à faire dans les données.
 			local d
-			for d in "${DEST_META}" "${LOG_DIR}" "${SNAP_ROOT}" \
-				"${SNAP_ROOT}/system" "${SNAP_ROOT}/data"; do
+			for d in "${DEST_META}" "${DEST_REPO}" "${LOG_DIR}" "${SNAP_ROOT}"; do
 				repo_mkdir "${d}" 700 ||
+					die "${EX_BACKUP}" "cannot create repository directory: $(dest_path "${d}")"
+			done
+			for d in "${SNAP_ROOT}/system" "${SNAP_ROOT}/data"; do
+				repo_mkdir "${d}" 700 closed ||
 					die "${EX_BACKUP}" "cannot create repository directory: $(dest_path "${d}")"
 			done
 		else

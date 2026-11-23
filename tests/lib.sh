@@ -88,6 +88,19 @@ sandbox_init() {
 
 	mkdir -p -- "${DEST}"
 
+	# Le gabarit livré nomme un groupe de journaux (LOG_GROUP="logbkp") : le bac
+	# à sable pose la configuration lui-même, avec la clé VIDE. Sans cela, `init`
+	# tenterait de créer logbkp avec les droits de l'utilisateur qui teste, et le
+	# cas dépendrait d'un groupe présent ou non sur la machine (absent en CI).
+	# Les cas qui veulent un groupe le posent explicitement (20, 30, 48, 67, 68).
+	# DESTINATION est posée ici aussi : la validation passe avant que
+	# `--destination` ne soit écrit, donc un fichier copié du gabarit doit déjà
+	# désigner le bac à sable (sinon `/mnt/backup` serait comparé au chemin).
+	mkdir -p -- "${CFG_DIR}"
+	cp -- "${BSNG_ROOT}/share/templates/backupsystemNG.conf" "${CONF}"
+	conf_put LOG_GROUP ""
+	conf_put DESTINATION "${DEST}"
+
 	# --transport local : le bac à sable vit sur UN système de fichiers (tmpfs en
 	# CI, /home ailleurs), qui n'est pas un point de montage. C'est exactement ce
 	# que ce mode déclare — et il n'y a plus de variable d'environnement pour

@@ -241,7 +241,7 @@ config_defaults() {
 	CFG[EXCLUDE_SIZES]="false"
 	CFG[CAP_ROOTS]=""             # vide : seuls les emplacements de binaires connus
 	CFG[SELINUX_RELABEL]="false"  # restauration : relancer restorecon sur l'arbre restauré
-	CFG[LOG_GROUP]=""             # vide : journaux root:root 600
+	CFG[LOG_GROUP]="logbkp"       # défaut : journaux lisibles par ce groupe (vide = root:root 600)
 	CFG[DEST_TRANSPORT]="mountpoint" # local | mountpoint | ssh
 	CFG[SSH_HOST]=""              # user@hôte, requis si DEST_TRANSPORT=ssh
 	CFG[SSH_OPTS]=""              # options ssh supplémentaires
@@ -778,7 +778,7 @@ config_validate() {
 		# un groupe inexistant ferait un chgrp raté en silence : refuser la
 		# configuration plutôt que promettre un accès qui n'arrive pas
 		if ! getent group "${value}" >/dev/null 2>&1; then
-			errs+=("${key} names an unknown group: ${value}")
+			errs+=("${key} names an unknown group: ${value} (as root, 'backupsystem init' creates it; otherwise: sudo groupadd ${value})")
 		fi
 	fi
 

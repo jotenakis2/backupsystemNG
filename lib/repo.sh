@@ -244,14 +244,27 @@ repo_put_tree() {
 # Local : mkdir + mode. SSH : le serveur n'a pas à recevoir une nouvelle règle
 # sudo — rsync crée les parents manquants (--mkpath) et pose le mode demandé,
 # exactement comme pour un fichier.
+# $3 = politique de groupe : « share » (défaut) applique LOG_GROUP au dossier —
+# c'est ce que fait log_share en local ; « closed » n'y touche pas (les arbres
+# par famille : le groupe n'a rien à faire dans les données).
 repo_mkdir() {
-	local rel=$1 mode=${2:-700}
+	local rel=$1 mode=${2:-700} policy=${3:-share}
 	local target
 	target=$(repo_rel "${rel}") || return 1
+	local -a share=()
+	if [[ ${policy} == share && -n ${CFG[LOG_GROUP]:-} ]]; then
+		# 2750 et pas 2700 : sans r-x le groupe ne peut pas TRAVERSER le
+		# dossier, et un journal livré en 640 root:<groupe> reste hors
+		# d'atteinte. Le setgid fait hériter le groupe aux fichiers créés
+		# ensuite. En local c'est log_share qui pose ces trois bits ; en ssh le
+		# chgrp n'existe pas, c'est le rsync du serveur qui les pose.
+		mode=2750
+		share=(--chown=":${CFG[LOG_GROUP]}")
+	fi
 	if ! dest_is_remote; then
 		mkdir -p -- "${target}" || return 1
 		chmod "${mode}" -- "${target}" 2>/dev/null || true
-		if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
+		if ((${#share[@]})); then
 			log_share "${target}"
 		fi
 		return 0
@@ -259,7 +272,7 @@ repo_mkdir() {
 	local tmp rc=0
 	tmp=$(mktemp -d) || return 1
 	chmod "${mode}" -- "${tmp}" 2>/dev/null || true
-	rsync -a --mkpath "--chmod=D${mode}" --rsync-path="$(dest_rsync_path)" \
+	rsync -a --mkpath "--chmod=D${mode}" "${share[@]}" --rsync-path="$(dest_rsync_path)" \
 		-e "$(dest_ssh_cmd)" -- "${tmp}/" "$(dest_target "${target}")/" 2>/dev/null || rc=$?
 	rm -rf -- "${tmp}"
 	return "${rc}"
@@ -268,6 +281,12 @@ repo_mkdir() {
 repo_put() {
 	local src=$1 rel=$2 mode=${3:-600}
 	[[ -f ${src} ]] || return 1
+	# Avec LOG_GROUP, un fichier du dépôt se lit AUSSI par le groupe : 640, la
+	# même règle que la copie locale (log_share) — sans quoi le groupe est posé
+	# sans le droit de lecture, et le réglage ne sert à rien.
+	if [[ -n ${CFG[LOG_GROUP]:-} && ${mode} == 600 ]]; then
+		mode=640
+	fi
 	local -a args=(-a "--chmod=F${mode}")
 	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
 		args+=(--chown=":${CFG[LOG_GROUP]}")
