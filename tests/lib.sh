@@ -17,6 +17,11 @@ TS=$(mktemp -d "${TMPDIR:-/tmp}/bsng-test.XXXXXX")
 # eux ont été retrouvés vivants 41 heures après un test interrompu, dont un en
 # train de consommer du CPU.
 _test_cleanup() {
+	# Sous-shell : ne rien faire. Le piège EXIT est hérité par les ( … ) et les
+	# $( … ) du cas ; sans cette garde, la fin du PREMIER sous-shell tuait les
+	# processus du cas encore en cours — le verify du cas 09 mourait en 143
+	# (SIGTERM) au lieu de rendre son code.
+	[[ ${BASHPID:-$$} == "$$" ]] || return 0
 	pkill -TERM -f -- "${TS}" 2>/dev/null || true
 	sleep 0.2
 	pkill -KILL -f -- "${TS}" 2>/dev/null || true
