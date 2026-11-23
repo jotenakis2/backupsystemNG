@@ -74,10 +74,21 @@ if [[ ${USER_NAME} == root ]]; then
 fi
 id "${USER_NAME}" >/dev/null 2>&1 || die "utilisateur inconnu : ${USER_NAME}"
 
+# Ce script s'exécute SUR le serveur qui reçoit les sauvegardes. Lancé sur le
+# poste client, il installe des assistants au mauvais endroit et autorise un
+# sudoers qui ne sert à rien — le tout sans le dire.
+if [[ ! -d ${RM_ROOT} ]]; then
+	die "${RM_ROOT} introuvable : ce script s'exécute SUR le serveur des sauvegardes, pas sur la machine sauvegardée. Copiez-le là-bas (scp) et lancez-le depuis votre compte, avec sudo."
+fi
+
 say "1. rsync"
 if command -v rsync >/dev/null; then
 	RSYNC=$(command -v rsync)
-	rsync_ver=$(rsync --version | head -1)
+	# PAS de « rsync --version | head -1 » : head ferme le tuyau, rsync meurt du
+	# SIGPIPE, pipefail rend 141 et set -e arrête tout — sans un mot, juste après
+	# le titre de section. Même piège que « … | grep -q », deux lignes plus bas.
+	rsync_ver=$(rsync --version)
+	rsync_ver=${rsync_ver%%$'\n'*}
 	info "déjà installé : ${rsync_ver}"
 else
 	info "absent : installation par le gestionnaire de paquets de la distribution"
