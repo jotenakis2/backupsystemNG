@@ -214,7 +214,21 @@ cmd_init() {
 	# En ssh, le chemin local n'est qu'une étiquette : le dépôt appartient au
 	# serveur. On ne le crée pas et on ne teste pas son écriture — c'est
 	# exactement ce qui permet à DESTINATION de désigner un chemin absent.
-	if [[ -z ${CFG[DESTINATION]:-} ]] || ! dest_is_remote; then
+	# Deux cas seulement :
+	#  - destination qui n'existe QUE sur le serveur (ssh, DESTINATION vide) :
+	#    on n'exige RIEN localement et on ne crée rien ici — le dépôt appartient
+	#    au serveur, et le premier backup crée l'arborescence côté serveur. La
+	#    condition précédente était inversée : elle réclamait le chemin LOCAL
+	#    dans le seul cas où il n'existe pas, et refusait « init --reinit » sur
+	#    un dépôt distant parfaitement valide ;
+	#  - destination locale : montage, disque, répertoire.
+	# En ssh, on ne touche JAMAIS le chemin local — même quand --destination en
+	# désigne un : le dépôt appartient au serveur, et un montage éventuel est
+	# l'affaire de l'utilisateur, pas de l'initialisation. C'est ce qui permet à
+	# DESTINATION de nommer un chemin absent de cette machine.
+	if dest_is_remote; then
+		log_info "no local view of the destination needed in ssh: the repository is $(dest_path "${DEST_RAW}") on the server"
+	else
 		if [[ ! -d ${DEST_RAW} ]]; then
 			if [[ -n ${OPT_DESTINATION:-} || ${OPT_FORCE:-0} -ne 0 ]]; then
 				_init_do "creating ${DEST_RAW}" mkdir -p -- "${DEST_RAW}"
