@@ -138,11 +138,18 @@ proc_descendants() {
 }
 
 # Octets écrits cumulés par un processus et ses descendants. 0 si /proc est
-# illisible (processus terminé, noyau sans CONFIG_TASK_IO_ACCOUNTING).
+# illisible (processus terminé).
+#
+# wchar, PAS write_bytes : ce dernier ne compte que les octets « envoyés à la
+# couche de stockage ». En transport ssh, le client n'écrit rien sur un disque —
+# il écrit dans un socket — donc write_bytes reste à 0 pendant qu'un flux de
+# 40 Mo/s traverse le réseau. C'est exactement ce qui faisait afficher « links »
+# (le repli prévu quand rien ne circule) sur une sauvegarde qui transférait.
+# wchar compte tous les octets passés à write(2), tuyaux et sockets compris.
 proc_write_bytes() {
 	local pid bytes total=0
 	for pid in $(proc_descendants "$1"); do
-		bytes=$(awk '/^write_bytes:/{print $2}' "/proc/${pid}/io" 2>/dev/null) || bytes=0
+		bytes=$(awk '/^wchar:/{print $2}' "/proc/${pid}/io" 2>/dev/null) || bytes=0
 		total=$((total + ${bytes:-0}))
 	done
 	printf '%s\n' "${total}"

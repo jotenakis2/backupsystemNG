@@ -2,6 +2,16 @@
 
 ## 2.0.0 — non publiée
 
+### Le compteur dit ce qui circule vraiment
+
+En transport ssh, la progression affichait « links » — le repli prévu quand rien
+ne circule — pendant qu'un flux de 40 Mo/s sortait de la machine. Le compteur
+lisait `write_bytes` de `/proc/<pid>/io`, qui ne compte que les octets envoyés à
+la **couche de stockage** : le client ssh n'écrit rien sur un disque, il écrit
+dans un socket. Mesuré : `wchar` croissait de 5 Mo/s pendant que `write_bytes`
+restait à 0. Le compteur lit désormais `wchar`, qui compte tous les octets passés
+à `write(2)`, tuyaux et sockets compris.
+
 ### Le rapport dit de quelle vue il parle
 
 `doctor` affichait `destination /media/diskusb/data/backup/ordi` en transport
