@@ -67,6 +67,12 @@ fi
 
 mark "PHASE1_START"
 
+# Contenu de données réel, et SÉPARÉ de la destination : une destination située
+# dans une source de données est refusée pour récursion (elle se copierait
+# elle-même). DEST vit donc à côté de DATA_ROOT, pas dedans.
+mkdir -p /srv/data/compte
+printf 'notes\n' >/srv/data/compte/notes.txt
+
 # 0. binaire, version, aide
 run version "$BS" version
 run help "$BS" help
@@ -85,7 +91,7 @@ run init_again "$BS" init --destination "$DEST" --transport local --yes
 # 4. configuration
 run conf_path "$BS" config path
 run conf_check "$BS" config check
-run conf_set_paths "$BS" config set DATA_ROOT /srv
+run conf_set_paths "$BS" config set DATA_ROOT /srv/data
 run conf_paths "$BS" config set DATA_PATHS "."
 run conf_set_free "$BS" config set MIN_FREE 500M
 run conf_get "$BS" config get DATA_PATHS
@@ -122,13 +128,19 @@ run list_json "$BS" list --json
 run list_files "$BS" list --snapshot latest
 
 # 8. vérification
-run verify_sample "$BS" verify --snapshot latest --sample 50
-run verify_structure "$BS" verify --snapshot latest
+# --health : structure et lecture seule, sans empreinte → doit passer.
+run verify_health "$BS" verify --snapshot latest --health
+# Sans empreintes enregistrées, `verify` REFUSE (4) en nommant les remèdes :
+# c'est le contrat, pas une panne — et le marqueur le prouve à chaque campagne.
+run verify_nochecksums "$BS" verify --snapshot latest --sample 50
 
 # 9. restauration
 rm -rf /tmp/r-system /tmp/r-data
 run restore_system "$BS" restore --snapshot "${SYSTEM_ID:-latest}" --part system --to /tmp/r-system --mkdir
-run restore_etc "$BS" restore --snapshot latest --part data --source /etc --to /tmp/r-data --mkdir
+# La sortie d'arbre data se demande par sa racine : DATA_PATHS="." sur
+# DATA_ROOT=/srv/data, donc l'entrée enregistrée est /srv/data (et /etc n'est
+# pas dans les données — c'est la partie system qui le porte).
+run restore_etc "$BS" restore --snapshot latest --part data --source /srv/data --to /tmp/r-data --mkdir
 if cmp -s /etc/hostname /tmp/r-system/etc/hostname 2>/dev/null; then
     printf 'MARKER:RESTORE_COMPARE=identique\n' > /dev/console
 else
@@ -140,7 +152,9 @@ rm -rf /tmp/r-system /tmp/r-data
 
 # 10. archive + empreinte
 mkdir -p /tmp/arch
-run archive "$BS" archive --snapshot latest --output /tmp/arch
+# `latest` existe dans les deux arbres : l'arbre se demande maintenant
+# explicitement (sans --part, la lecture est refusée en nommant les deux).
+run archive "$BS" archive --snapshot "${SYSTEM_ID:-latest}" --part system --output /tmp/arch
 printf 'MARKER:ARCHIVE_FILES=%s\n' "$(find /tmp/arch -maxdepth 1 -mindepth 1 -printf '%f ' 2>/dev/null)" > /dev/console
 if ( cd /tmp/arch && sha256sum -c ./*.sha256 ) >>"$LOG" 2>&1; then
     printf 'MARKER:ARCHIVE_SHA=ok\n' > /dev/console

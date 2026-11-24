@@ -50,6 +50,7 @@ Codes attendus, à distinguer d'un échec :
 | `guard_root_RC` | 3 | destination `/` refusée |
 | `guard_dev_RC` | 3 | destination sur `devtmpfs` refusée |
 | `backup_locked_RC` | 8 | verrou tenu, seconde exécution refusée |
+| `verify_nochecksums_RC` | 4 | snapshot sans empreintes : `verify` refuse et nomme `--checksums` / `--health` |
 | `push_no_rclone_RC` | 7 | rclone absent (famille archive/cloud) |
 | `TUI` | `non_teste` | interface interactive, non pilotable sans terminal |
 
