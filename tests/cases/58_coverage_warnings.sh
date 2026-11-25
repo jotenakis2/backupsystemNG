@@ -51,7 +51,12 @@ n_acct=$(printf '%s\n' "${OUTPUT}" | grep -c 'account user[0-9]')
 assert_eq "2" "${n_acct}" "deux lignes de compte (user2 partiel, user3 absent)"
 
 # --- 2. l'exclusion est RÉELLE : par le contenu, pas par le message --------
-assert_missing "${SYSSNAPS}/${id}/system/home"
+# /home lui-même est CAPTURÉ, vide : un système restauré sans /home n'est pas
+# conforme au FHS. Ce sont ses contenus qui appartiennent à la famille data —
+# l'assertion suivante le prouve par le contenu, pas par le message.
+assert_exists "${SYSSNAPS}/${id}/system/home"
+assert_eq "0" "$(find "${SYSSNAPS}/${id}/system/home" -mindepth 1 2>/dev/null | wc -l)" \
+	"/home présent mais vide dans l'arbre système"
 assert_eq "0" "$(grep -rl -- 'secret-user' "${SYSSNAPS}/${id}/system" 2>/dev/null | wc -l)" \
 	"aucun fichier de /home dans l'arbre système (recherche par contenu)"
 # et la famille data, elle, les porte

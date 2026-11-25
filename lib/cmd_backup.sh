@@ -952,7 +952,11 @@ _system_overlap_excludes() {
 	# systemd-tmpfiles, un service qui écrit un état) échoue pour une raison qui
 	# n'a rien à voir avec la restauration. Le contenu, lui, appartient à la
 	# famille data.
-	local -a pats=(/home/*)
+	# Guillemets OBLIGATOIRES : sans eux, `/home/*` est développé par le shell
+	# contre le /home de la machine qui exécute l'outil, et le motif devient la
+	# liste des comptes locaux — le répertoire /home n'est alors plus capturé
+	# (mesuré : la sauvegarde lisait --exclude=/home/mbanjieu --exclude=/home/test).
+	local -a pats=("/home/*")
 	while IFS= read -r src; do
 		[[ -n ${src} ]] || continue
 		if [[ -n ${base} && ${src} == "${base}/"* ]]; then
