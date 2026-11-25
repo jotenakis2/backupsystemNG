@@ -29,7 +29,7 @@ assert_is_dir "${depot}/.backupsystem/lock" "le verrou est un répertoire"
 # --- 2. deuxième prise : déjà tenu, code 3 --------------------------------
 run_capture lock "${depot}"
 assert_eq "3" "${RC}" "verrou déjà tenu => code 3"
-assert_contains "déjà tenu" "${OUTPUT}" "message explicite"
+assert_contains "lock already held" "${OUTPUT}" "message explicite"
 rmdir -- "${depot}/.backupsystem/lock"
 
 # --- 3. chemins refusés ----------------------------------------------------
@@ -46,7 +46,7 @@ externe=${TS}/hors-racine
 mkdir -p -- "${externe}"
 run_capture lock "${externe}"
 assert_eq "4" "${RC}" "dossier hors racine refusé"
-assert_contains "hors de la racine" "${OUTPUT}" "la cause est nommée"
+assert_contains "outside the allowed root" "${OUTPUT}" "la cause est nommée"
 assert_missing "${externe}/.backupsystem/lock" "rien n'a été créé hors racine"
 
 # --- 5. un lien intermédiaire ne contourne pas le confinement -------------

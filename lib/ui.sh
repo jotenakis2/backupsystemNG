@@ -392,18 +392,6 @@ ui_fit() {
 # ce qui permet de suivre un run lancé par un timer.
 # La commande hérite de stdout/stderr : c'est à l'appelant de les rediriger.
 # Retourne le code de la commande.
-# Séparateur de milliers, sans fork : 41340 → 41 340. La boucle sed utilisée
-# avant réinsérait une espace à chaque passe (« 4 1 340 »), parce que le motif
-# n'était pas ancré à droite.
-_fmt_thousands() {
-	local n=${1:-0} out=""
-	[[ ${n} =~ ^[0-9]+$ ]] || { printf '%s' "${n}"; return 0; }
-	while ((${#n} > 3)); do
-		out=" ${n: -3}${out}"
-		n=${n:0:${#n}-3}
-	done
-	printf '%s%s' "${n}" "${out}"
-}
 
 # Exécute une commande sous la ligne d'avancement et rend sa sortie standard.
 # Sans cela, une commande dont on veut le texte (un assistant distant, par
@@ -425,6 +413,45 @@ _ui_capture_to() {
 	local f=$1
 	shift
 	"$@" >"${f}"
+}
+
+# Dessinateur d'avancement pour un travail qui ne peut PAS tourner dans un
+# sous-shell : ses résultats atterrissent dans des variables du shell courant
+# (doctor empile ses lignes puis les imprime d'un coup, largeur alignée). Le
+# travail reste donc au premier plan ; seul le chrono tourne à côté. Le
+# dessinateur s'arrête de lui-même quand le parent disparaît, sinon un `die`
+# laisserait un compteur tourner indéfiniment sur le terminal.
+UI_TICKER_PID=""
+ui_ticker_start() { # $1=libellé
+	UI_TICKER_PID=""
+	((UI_TTY != 0)) || return 0
+	((${OPT_QUIET:-0} == 0)) || return 0
+	((${OPT_JSON:-0} == 0)) || return 0
+	((${OPT_PROGRESS:-0} == 0)) || return 0
+	[[ ${TERM:-} != dumb ]] || return 0
+	local label=$1
+	UI_SPINNER_ACTIVE=1
+	printf '%s              ' "${label}"
+	(
+		local -i t=0
+		while kill -0 "${PPID}" 2>/dev/null; do
+			printf '\r\033[K%s %ds' "${label}" "${t}"
+			sleep 1
+			t=$((t + 1))
+		done
+	) &
+	UI_TICKER_PID=$!
+	return 0
+}
+
+ui_ticker_stop() {
+	[[ -n ${UI_TICKER_PID:-} ]] || return 0
+	kill "${UI_TICKER_PID}" 2>/dev/null || true
+	wait "${UI_TICKER_PID}" 2>/dev/null || true
+	UI_TICKER_PID=""
+	printf '\r\033[K'
+	UI_SPINNER_ACTIVE=0
+	return 0
 }
 
 ui_run_with_spinner() {
@@ -750,8 +777,11 @@ ui_run_with_spinner() {
 		if [[ -s ${errf} ]]; then
 			# La sortie d'erreur de l'enfant contient la bannière de pam_motd de
 			# la session ssh : elle est faite de lignes « # » et n'a rien à faire
-			# au milieu du récapitulatif d'un transfert. Le reste passe.
-			grep -v '^#' -- "${errf}" 2>/dev/null || true
+			# au milieu du récapitulatif d'un transfert. Le reste passe — mais pas
+			# les lignes VIDES qui restent après ce filtrage : elles sortaient
+			# comme une ligne blanche au milieu du bloc de vérification.
+			grep -v '^#' -- "${errf}" 2>/dev/null |
+				grep -v '^[[:space:]]*$' || true
 		fi
 		rm -f -- "${errf}"
 	fi

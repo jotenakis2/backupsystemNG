@@ -51,6 +51,20 @@ if [[ ${OUTPUT} == *"files written"* ]]; then
 	fail "un run sans écriture ne doit pas annoncer de fichiers écrits : ${OUTPUT}"
 fi
 
+# --- locale française : « 6.000.000 » ne doit pas se lire « 6 » -----------
+# rsync sépare les milliers selon la LOCALE (virgule en anglais, point en
+# français). Le bilan additionnait les chiffres jusqu'au premier séparateur et
+# annonçait « 6 B » pour six mégaoctets réellement transférés.
+if locale -a 2>/dev/null | grep -qix 'fr_FR.utf8'; then
+	head -c 4000000 /dev/urandom >"${HOME_SRC}/alice/gros.bin"
+	run_capture env LANG=fr_FR.UTF-8 LC_ALL=fr_FR.UTF-8 "${BSNG_BIN}" --no-color --config "${CONF}" backup --only data
+	assert_eq "0" "${RC}" "backup en locale française : ${OUTPUT}"
+	if [[ ${OUTPUT} == *"data written"*" B ("* ]]; then
+		fail "volume écrit lu au premier séparateur de milliers : ${OUTPUT}"
+	fi
+	assert_contains "MiB" "${OUTPUT}" "le volume écrit tient compte de la locale"
+fi
+
 # --- un fichier modifié : un seul fichier écrit ---------------------------
 printf 'modifié\n' >"${HOME_SRC}/alice/b.txt"
 run_capture bsng backup --only data

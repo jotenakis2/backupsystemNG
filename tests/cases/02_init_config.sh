@@ -21,7 +21,8 @@ assert_contains "keeping existing" "${OUTPUT}" "second init ne doit pas écraser
 # --- config show/check/get ------------------------------------------------
 run_capture bsng config check
 assert_eq "0" "${RC}" "config check"
-assert_contains "configuration valid" "${OUTPUT}" "message de succès"
+assert_contains "status" "${OUTPUT}" "config check annonce un statut"
+assert_contains "valid" "${OUTPUT}" "message de succès"
 
 run_capture bsng config get DESTINATION
 assert_eq "${DEST}" "${OUTPUT}" "config get"

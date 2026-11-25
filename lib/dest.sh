@@ -198,6 +198,20 @@ dest_rm_tree() {
 	rm_tree "${target}"
 }
 
+# Phrase de simulation d'une suppression : ce qui sera VRAIMENT lancé selon le
+# transport. Un dépôt ssh ne se supprime pas par un `rm` local — le chemin
+# distant n'existe pas sur le poste, et c'est l'assistant du serveur qui efface,
+# en root. Afficher « rm -rf /media/diskusb/... » laissait croire le contraire.
+dest_rm_preview() {
+	local target=$1
+	if dest_is_remote; then
+		printf 'on %s: sudo /usr/local/sbin/bsng-rmtree %s' \
+			"${CFG[SSH_HOST]}" "$(dest_path "${target}")"
+		return 0
+	fi
+	printf 'rm -rf %s' "${target}"
+}
+
 # Taille apparente, mesurée là où l'arborescence vit vraiment.
 dest_size_bytes() {
 	local path=$1 out
@@ -425,12 +439,18 @@ dest_fs_read() {
 		# Le dépôt vit sur le disque du SERVEUR : l'interroger localement
 		# reviendrait à décrire le montage, donc la dépendance qu'on supprime.
 		# findmnt lit /proc/self/mountinfo : aucun privilège particulier.
-		local rp
+		local rp out
 		rp=$(dest_path "${path}")
-		DEST_FS_MOUNT=$(dest_rsh_quiet findmnt -n -o TARGET -T "${rp}" 2>/dev/null) || DEST_FS_MOUNT=""
-		DEST_FS_UUID=$(dest_rsh_quiet findmnt -n -o UUID -T "${rp}" 2>/dev/null) || DEST_FS_UUID=""
-		DEST_FS_DEVICE=$(dest_rsh_quiet findmnt -n -o SOURCE -T "${rp}" 2>/dev/null) || DEST_FS_DEVICE=""
-		DEST_FS_TYPE=$(dest_rsh_quiet findmnt -n -o FSTYPE -T "${rp}" 2>/dev/null) || DEST_FS_TYPE=""
+		# UNE session pour les quatre champs : ils viennent de la même table de
+		# montage du serveur. Quatre appels séparés coûtaient quatre
+		# allers-retours — la moitié de l'attente d'un `list` sur un NAS.
+		out=$(dest_rsh_quiet "for f in TARGET UUID SOURCE FSTYPE; do findmnt -n -o \"\$f\" -T $(printf '%q' "${rp}") 2>/dev/null || echo; done" 2>/dev/null) || out=""
+		{
+			IFS= read -r DEST_FS_MOUNT
+			IFS= read -r DEST_FS_UUID
+			IFS= read -r DEST_FS_DEVICE
+			IFS= read -r DEST_FS_TYPE
+		} <<<"${out}"
 		[[ -n ${DEST_FS_MOUNT} ]] || return 1
 		return 0
 	fi

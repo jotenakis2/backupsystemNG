@@ -25,8 +25,8 @@ run_capture bsng backup --only system,data
 assert_eq 0 "${RC}" "backup des deux arbres : ${OUTPUT}"
 id=$(latest_id system)
 
-sys_log="${SYSSNAPS}/${id}/logs/rsync.log"
-data_log="${DATASNAPS}/${id}/logs/rsync.log"
+sys_log="${SYSSNAPS}/${id}/logs/rsync.log.gz"
+data_log="${DATASNAPS}/${id}/logs/rsync.log.gz"
 assert_exists "${sys_log}"
 assert_exists "${data_log}"
 # Et plus aucune copie au niveau du dépôt : les journaux ne sont stockés qu'une
@@ -35,8 +35,8 @@ assert_eq 0 "$(find "${DEST}/.backupsystem/logs" -mindepth 1 2>/dev/null | wc -l
 	"aucun journal au niveau du dépôt"
 
 # Un seul bloc de statistiques par tranche : celui de la partie concernée.
-n_sys=$(grep -ac '^Number of regular files transferred:' "${sys_log}" || true)
-n_data=$(grep -ac '^Number of regular files transferred:' "${data_log}" || true)
+n_sys=$(zcat "${sys_log}" | grep -ac '^Number of regular files transferred:' || true)
+n_data=$(zcat "${data_log}" | grep -ac '^Number of regular files transferred:' || true)
 assert_eq 1 "${n_sys}" "la tranche system ne porte que la partie system"
 assert_eq 1 "${n_data}" "la tranche data ne porte que la partie data"
 

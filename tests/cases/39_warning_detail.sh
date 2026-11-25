@@ -56,7 +56,7 @@ assert_contains "files vanished between the list and the transfer" "${logtxt}" \
 # Le journal rsync vit à côté du journal du run, dans le même arbre : sa
 # présence est une propriété du dossier, pas une ligne du récit (le
 # récapitulatif, lui, est au niveau du run).
-assert_exists "${DATASNAPS}/${id}/logs/rsync.log"
+assert_exists "${DATASNAPS}/${id}/logs/rsync.log.gz"
 
 # --- le code reste au manifeste -----------------------------------------
 assert_contains "WARNING_CODES=24" "$(cat -- "${DATASNAPS}/${id}/manifest.env")" "code au manifeste"

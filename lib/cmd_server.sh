@@ -43,7 +43,7 @@ _cs_share_dir() {
 }
 
 # Le nom du binaire que l'on teste à distance, par assistant.
-_cs_check() {
+_cs_check() { # $1=nom ; 0 = à jour, 2 = présent mais dépassé, 1 = absent
 	local name=$1 path
 	case ${name} in
 	verify) path=/usr/local/sbin/bsng-verify ;;
@@ -54,7 +54,31 @@ _cs_check() {
 	# `sudo -n -l <cmd>` : 0 quand la règle existe ET ne demande pas de mot de
 	# passe. Lancer l'assistant lui-même ne dit rien — bsng-rmtree refuse un
 	# chemin vide (code 2), ce qui ressemblerait à une absence.
-	dest_rsh sudo -n -l "${path}" >/dev/null 2>&1
+	dest_rsh sudo -n -l "${path}" >/dev/null 2>&1 || return 1
+	# La règle ne dit rien du CONTENU : un assistant installé il y a deux mois
+	# répond comme le neuf, et « nothing to do » laissait une version dépassée en
+	# place (constaté : l'assistant d'empreintes ne savait pas rendre le volume
+	# couvert). On compare donc les empreintes, et on réinstalle si elles diffèrent.
+	# Le fichier local ne porte pas le même nom que la commande : la commande est
+	# `bsng-verify`, le fichier livré `bsng-verify.sh`.
+	local src="${_CS_SRC_DIR:-}/bsng-${name}.sh" lsum rsum tmp
+	[[ -f ${src} ]] || return 0
+	lsum=$(sha256sum -- "${src}" 2>/dev/null | awk '{print $1}') || lsum=""
+	# La copie installée est en 0700 root : `sha256sum` sous l'identité ssh
+	# répond « permission non accordée », et on conclurait à tort que tout va
+	# bien. On la rapatrie donc par le seul privilège autorisé (`sudo rsync`) et
+	# on compare les empreintes ici.
+	tmp=$(mktemp) || return 0
+	if ! rsync -a --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+		-- "$(dest_target "${path}")" "${tmp}" 2>/dev/null; then
+		rm -f -- "${tmp}"
+		return 0
+	fi
+	rsum=$(sha256sum -- "${tmp}" 2>/dev/null | awk '{print $1}') || rsum=""
+	rm -f -- "${tmp}"
+	[[ -n ${lsum} && -n ${rsum} ]] || return 0
+	[[ ${lsum} == "${rsum}" ]] || return 2
+	return 0
 }
 
 # Nom de groupe acceptable, avant de le faire passer par sudo sur DEUX
@@ -141,18 +165,28 @@ cmd_server_setup() {
 		_cs_group_remote "${log_group}" || group_work+=(server)
 	fi
 
-	local missing=() name
+	# Répertoire des assistants locaux : `_cs_check` compare son contenu à la
+	# copie installée sur le serveur.
+	_CS_SRC_DIR=${dir}
+	local missing=() outdated=() name rc=0
 	for name in verify rmtree lock; do
-		_cs_check "${name}" || missing+=("${name}")
+		rc=0
+		_cs_check "${name}" || rc=$?
+		case ${rc} in
+		0) ;;
+		2) outdated+=("${name}") ;;
+		*) missing+=("${name}") ;;
+		esac
 	done
 	# --force : réinstaller même quand les trois répondent. Une présence ne dit
 	# pas la VERSION — un helper installé il y a deux mois répond exactement
 	# comme le neuf, et rien ne signalait qu'il était dépassé.
 	if ((OPT_FORCE != 0)); then
 		missing=(verify rmtree lock)
+		outdated=()
 	fi
 
-	if ((${#missing[@]} == 0 && ${#group_work[@]} == 0)); then
+	if ((${#missing[@]} == 0 && ${#outdated[@]} == 0 && ${#group_work[@]} == 0)); then
 		if [[ -n ${log_group} ]]; then
 			log_info "nothing to do: the three helpers and the log group ${log_group} are already in place on ${CFG[SSH_HOST]}"
 		else
@@ -166,6 +200,10 @@ cmd_server_setup() {
 		else
 			log_info "missing on ${CFG[SSH_HOST]}: ${missing[*]}"
 		fi
+		log_info "files: ${_CS_FILES[*]} (from ${dir})"
+	fi
+	if ((${#outdated[@]} > 0)); then
+		log_info "outdated on ${CFG[SSH_HOST]}: ${outdated[*]} (the installed copy differs from ${dir})"
 		log_info "files: ${_CS_FILES[*]} (from ${dir})"
 	fi
 	for name in "${group_work[@]}"; do
@@ -210,7 +248,7 @@ cmd_server_setup() {
 
 	log_info "this writes to ${CFG[SSH_HOST]} (root): a sudoers rule for the three helpers, the helpers themselves${log_group:+, and the log group ${log_group}}."
 	log_info "it asks for the sudo password on the server ONCE; nothing else changes."
-	ui_confirm "Install the server helpers on ${CFG[SSH_HOST]}?" || die "${EX_CANCELLED}" "cancelled"
+	ui_confirm "Install the server helpers on ${CFG[SSH_HOST]}?" no || die "${EX_CANCELLED}" "cancelled"
 
 	# 1. déposer l'archive sur le serveur (voir _cs_send_helpers).
 	local rc=0
@@ -228,19 +266,14 @@ cmd_server_setup() {
 	if [[ -n ${CFG[SSH_OPTS]:-} ]]; then
 		read -r -a opts <<<"${CFG[SSH_OPTS]}"
 	fi
-	# La sortie traverse un filtre qui jette les lignes de bannière (« # ») : le
-	# motd du serveur s'affiche à chaque session, et vient se planter au milieu
-	# de la demande de mot de passe. Le tube ne touche pas à l'entrée standard :
-	# ssh -t garde le terminal, donc sudo peut toujours lire le mot de passe.
-	# sed -u : sans lui, la sortie attend le remplissage du tampon et l'invite
-	# « [sudo] password » n'apparaît qu'après coup.
-	# Le code de retour est celui de ssh, pas celui de sed. Le script tourne avec
-	# `pipefail`, donc l'échec du ssh fait échouer le tube : la branche `||` le
-	# récupère via PIPESTATUS, sans suspendre errexit à la main (le faire faisait
-	# voir au linter un script « errexit » et déclenchait SC2310 sur chaque appel
-	# de fonction placé dans une condition).
-	ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "sudo sh -c '${install_cmd}'" 2>&1 |
-		sed -u '/^#/d' || rc=${PIPESTATUS[0]}
+	# AUCUN filtre sur la sortie : la demande de mot de passe de sudo
+	# (« [sudo] password for olivier: ») n'a pas de retour à la ligne, et un
+	# `sed`/`grep` posé derrière ssh la garde dans son tampon — l'invite
+	# n'apparaît jamais, et la commande reste figée à attendre une saisie que
+	# personne ne voit. Constaté en vrai. La bannière du serveur s'affiche donc
+	# aussi : c'est le prix d'une invite visible.
+	log_info "the server may print its banner, then asks for the sudo password: type it here."
+	ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "sudo sh -c '${install_cmd}'" || rc=$?
 	if ((rc != 0)); then
 		die "${EX_PREFLIGHT}" "installation failed on ${CFG[SSH_HOST]} (code ${rc}). The script explains what it refused."
 	fi

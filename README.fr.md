@@ -159,7 +159,7 @@ Options globales : `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
         │   └── 2026-11-10T03-00-00+0100/
         │       ├── system/           # racine complète
         │       ├── meta/             # crontabs, paquets, services…
-        │       ├── logs/             # backup.log, rsync.log, progress.txt, changes.txt.gz, exclusions.txt
+        │       ├── logs/             # backup.log, rsync.log.gz, progress.txt, changes.txt.gz, exclusions.txt
         │       └── manifest.env|json
         └── data/                     # les arbres de données seuls
             ├── latest -> 2026-11-10T03-00-00+0100
@@ -602,12 +602,22 @@ Détails :
 `verify` contrôle un snapshot sans dépendre de l'état actuel des sources :
 
 ```bash
-sudo backupsystem verify                              # structure + lecture d'un échantillon
+sudo backupsystem verify                              # intégrité (empreintes enregistrées)
+sudo backupsystem verify --health                     # structure + lecture d'un échantillon
 sudo backupsystem verify --snapshot 2026-11-09T03-00-00+0100
-sudo backupsystem verify --checksums                  # toutes les empreintes SHA-256
-sudo backupsystem verify --checksums --sample 200     # 200 empreintes au hasard
+sudo backupsystem verify --sample 200                 # 200 empreintes
+sudo backupsystem verify --snapshot all               # tout le dépôt
 sudo backupsystem verify --json
 ```
+
+`--snapshot all` parcourt le dépôt entier — les deux arbres, ou celui que nomme
+`--part` —, du plus récent au plus ancien, et se ferme sur un bilan :
+`verify all 12 snapshots · 11 verified, 1 failed · 3m12s`. Un snapshot sans
+empreintes y est nommé et sauté plutôt que d'arrêter le parcours : un vieux
+snapshot ne doit pas rendre la commande inutilisable sur un dépôt qui a de
+l'histoire. Le code 10 reste réservé aux snapshots réellement en échec ou
+illisibles. Avec `--json`, le parcours rend un seul document : une entrée par
+snapshot, plus `count`, `verified`, `failed`, `skipped` et `errors`.
 
 Deux contrôles, et ils ne disent pas la même chose :
 
@@ -619,6 +629,10 @@ Deux contrôles, et ils ne disent pas la même chose :
   « vérifié » qui ne parle pas de la même chose.
 - **`verify --health`** — structure et lisibilité : manifeste cohérent,
   `STATUS=success`, parties annoncées présentes, et lecture réelle de fichiers.
+  En ssh l'échantillon est tiré sur le serveur (seuls les fichiers retenus
+  traversent le réseau) et rapatrié borné : 8 Mio par fichier, 32 Mio au total.
+  Le rapport rapporte le compte lu au compte demandé quand l'arbre a moins de
+  fichiers que l'échantillon (`files read: 254 of 300 asked`).
   Détecte un disque qui lâche, une NFS qui rend des erreurs, un dossier de
   partie disparu. Ne détecte pas une corruption silencieuse — et le rapport le
   dit : « structure + lisibilité (--health) ».

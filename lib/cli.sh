@@ -739,14 +739,22 @@ ${C_BOLD}VERIFICATION${C_RESET}
   verify compares the snapshot to its checksums: this is an INTEGRITY check.
   Without checksums it refuses (exit code 4) and names the remedies. --health is
   the light check: it reads structure and readability only.
+  --snapshot all walks EVERY snapshot of the repository (both trees, or the one
+  named by --part), newest first, and ends with a summary line: 'verify all
+  12 snapshots · 11 verified, 1 failed · 3m12s'. A snapshot without checksums
+  is named and skipped there — it does not stop the walk — and the run exits 10
+  only if a snapshot really failed or could not be read.
 
 EOF
 	w=14
-	_help "${w}" "--snapshot REF" "latest (default), exact identifier or unique prefix"
+	_help "${w}" "--snapshot REF" "latest (default), exact identifier, unique prefix,"
+	_help_cont "${w}" "or 'all' to walk every snapshot of the repository"
 	_help "${w}" "--part PART" "which tree to read: system or data (required when the"
-	_help_cont "${w}" "identifier exists in both trees)"
+	_help_cont "${w}" "identifier exists in both trees); for 'delete backups',"
+	_help_cont "${w}" "omitting it removes the snapshot from BOTH trees"
 	_help "${w}" "--health" "structure + readability only (no checksums)"
-	_help "${w}" "--sample N" "with --health: number of files read; with checksums:"
+	_help "${w}" "--sample N" "with --health: number of regular files read (the draw is"
+	_help_cont "${w}" "made on the server, at most 32 MiB pulled); with checksums:"
 	_help_cont "${w}" "number of checksums verified (0 = all)"
 
 	cat <<EOF

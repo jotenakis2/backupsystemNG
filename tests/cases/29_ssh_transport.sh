@@ -165,7 +165,11 @@ assert_contains " -aHXS " "${argv}" "les attributs traversent (FS local ext4)"
 assert_contains "stat -f -c %T" "$(cat "${FAKE_SSH_LOG}")" "le type de FS est interrogé sur le serveur"
 # L'empreinte du système de fichiers (identité, verify) est demandée au
 # serveur : c'est son disque qui compte, pas le montage du poste.
-assert_contains "findmnt -n -o TARGET" "$(cat "${FAKE_SSH_LOG}")" "l'empreinte du FS est demandée au serveur"
+# Une SEULE session pour les quatre champs (TARGET, UUID, SOURCE, FSTYPE) : ils
+# viennent de la même table de montage. Quatre appels séparés coûtaient quatre
+# allers-retours, et l'assertion encodait cette forme-là.
+assert_contains "for f in TARGET UUID SOURCE FSTYPE; do findmnt -n -o \"\$f\"" "$(cat "${FAKE_SSH_LOG}")" \
+	"l'empreinte du FS est demandée au serveur en une session"
 
 # --- 2. serveur sur un FS qui n'a pas d'ACL : -A retiré, -X conservé --------
 export FAKE_REMOTE_FS=vfat

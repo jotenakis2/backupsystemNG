@@ -8,63 +8,205 @@
 # champ « family » par snapshot. Sans cela, deux snapshots de même identifiant
 # (un par arbre) seraient indiscernables.
 
+# Repère de départ de la lecture du dépôt, posé par `cmd_list` : la durée
+# annoncée couvre l'identité (ssh) et l'énumération des deux arbres, pas le
+# rendu du tableau.
+BSNG_LIST_T0=0
+
 _list_json_escape() {
 	json_escape "$1"
 }
 
+# Rapatrie EN UNE SESSION ce que le tableau affiche : l'identité du dépôt, le
+# lien `latest` de chaque arbre et un manifeste par snapshot.
+#
+# Chaque manifeste lu séparément coûtait une session — une par snapshot pour le
+# classement par date, trois de plus par ligne pour statut, parties et codes
+# d'avertissement — plus une exploration complète de l'arbre pour la taille
+# (2,7 s mesurées sur 209 000 fichiers, donc plusieurs secondes par ligne). Un
+# seul rsync borné rapatrie tout, et le tableau se construit sur disque.
+#
+# Les filtres sont bornés en profondeur : `--include='*/'` descendrait dans les
+# 600 000 répertoires des snapshots (une minute par appel, mesuré). Rien n'est
+# écrit sur le dépôt, et un dépôt local se lit sur place sans copie.
+_list_meta_fetch() { # $1=répertoire recevant la copie
+	# Le rapatriement vit dans repo.sh : `verify` s'en sert aussi, pour ne pas
+	# relire chaque manifeste en session séparée.
+	repo_prefetch_meta "$1"
+}
+
+# Lignes du tableau, sur la sortie standard : rang de l'arbre, arbre,
+# identifiant, statut, parties, codes d'avertissement, taille, date de départ.
+# Un manifeste lu UNE fois fournit les cinq champs affichés : c'est son contrat,
+# et il remplace trois lectures distantes par ligne.
+_list_rows() { # $1=racine où chercher snapshots/ (copie rapatriée ou dépôt)
+	local root=$1
+	local -i fam_index=0
+	local fam mf id started status parts wcodes size
+	local -a lines=()
+	for fam in "${SNAP_FAMILIES[@]}"; do
+		fam_index=$((fam_index + 1))
+		for mf in "${root}"/snapshots/"${fam}"/*/manifest.env; do
+			[[ -f ${mf} ]] || continue
+			# `latest` est un lien vers un snapshot déjà listé : le suivre
+			# ajoutait une ligne « latest » à chaque arbre.
+			[[ -L ${mf%/manifest.env} ]] && continue
+			id=$(basename -- "$(dirname -- "${mf}")")
+			# STARTED_UTC et non l'identifiant : à l'heure d'hiver, l'ordre des
+			# identifiants n'est plus l'ordre du temps.
+			started=$(sed -n 's/^STARTED_UTC=//p' "${mf}" | head -n1) || started=""
+			[[ -n ${started} ]] || started=${id}
+			status=$(sed -n 's/^STATUS=//p' "${mf}" | head -n1) || status=""
+			parts=$(sed -n 's/^PARTS=//p' "${mf}" | head -n1) || parts=""
+			wcodes=$(sed -n 's/^WARNING_CODES=//p' "${mf}" | head -n1) || wcodes=""
+			size=$(sed -n 's/^SIZE_BYTES=//p' "${mf}" | head -n1) || size=""
+			# Séparateur \x1f et non une tabulation : la tabulation est un blanc
+			# pour `read`, donc un champ vide (codes d'avertissement absents)
+			# fusionnait deux colonnes et décalait la taille dans la date.
+			lines+=("$(printf '%d\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s' \
+				"${fam_index}" "${fam}" "${id}" "${status}" "${parts}" "${wcodes}" "${size}" "${started}")")
+		done
+	done
+	((${#lines[@]})) || return 0
+	printf '%s\n' "${lines[@]}" | sort -t$'\x1f' -k1,1n -k8,8r
+}
+
+# « latest » d'un arbre, SANS aucun appel distant : le lien est dans la copie
+# rapatriée (ou dans le dépôt, en transport local), on le lit sur disque.
+#
+# S'il manque, on retombe sur la ligne la plus récente de l'arbre — déjà triée
+# localement — et jamais sur `snap_latest`, qui relisait un manifeste par
+# snapshot (sept lectures pour sept snapshots, mesuré : cinq secondes).
+_list_latest() { # $1=racine $2=arbre
+	local link=$1/snapshots/$2/latest target
+	if [[ -L ${link} ]]; then
+		target=$(readlink -- "${link}") || target=""
+		if [[ -n ${target} ]]; then
+			printf '%s\n' "$(basename -- "${target}")"
+			return 0
+		fi
+	fi
+	printf '%s\n' "${LIST_NEWEST[$2]:-}"
+}
+
+# Tout ce que `list` doit aller chercher, en UNE étape annoncée : rapatriement,
+# vérification de l'identité, puis lecture des manifestes. Séparer ces trois
+# gestes laissait une attente muette entre deux lignes d'avancement — 2 s
+# annoncées, puis 5 s de silence avant le compte.
+_list_prepare() { # $1=copie rapatriée (vide : dépôt local) $2=fichier des lignes
+	local meta=$1 out=$2
+	local root=${DEST_REPO}
+	if [[ -n ${meta} ]]; then
+		_list_meta_fetch "${meta}" || true
+		# Identité déjà rapatriée : la vérification la lit sur disque.
+		if [[ -s ${meta}/.backupsystem/identity.json ]]; then
+			_DEST_IDENTITY_CACHE=${meta}/.backupsystem/identity.json
+		fi
+		root=${meta}/${HOST_SAFE}
+	fi
+	dest_verify_identity
+	_list_rows "${root}" >"${out}"
+}
+
+# Même cadre que backup, restore et verify : un titre au début, un à la fin.
+_list_end_title() {
+	ui_blank
+	log_title "${BSNG_APP} ${BSNG_VERSION} — end $(now_local)"
+	return 0
+}
+
 cmd_list() {
 	local what=${ARGS[0]:-snapshots}
+	local meta_root=""
+
+	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
+	ui_blank
 
 	ctx_load
-	dest_verify_identity
+	BSNG_LIST_T0=${SECONDS}
+
+	# `list` n'a besoin que de l'identité et des manifestes : un rapatriement
+	# unique, puis tout se lit sur disque. `list parts` et `list files` lisent
+	# l'arbre lui-même : ils gardent leur chemin.
+	local rows_file=""
+	if [[ ${what} == snapshots ]]; then
+		rows_file=$(mktemp) || die "${EX_FAIL}" "cannot create a temporary file"
+		# Dépôt local : rien à rapatrier, on lit sur place.
+		if dest_is_remote; then
+			meta_root=$(mktemp -d) || die "${EX_FAIL}" "cannot create a temporary directory"
+		fi
+	fi
+
+	# Pas de colonne d'octets sur la ligne d'avancement : rien ne circule, elle
+	# n'annonce que l'attente. Une seule étape annoncée couvre le rapatriement,
+	# l'identité et les manifestes.
+	local rc=0
+	if [[ -n ${rows_file} ]]; then
+		UI_SPIN_BYTES=0
+		ui_run_with_spinner "reading the repository" _list_prepare "${meta_root}" "${rows_file}" || rc=$?
+		UI_SPIN_BYTES=1
+		if ((rc != 0)); then
+			rm -f -- "${rows_file}"
+			if [[ -n ${meta_root} ]]; then rm -rf -- "${meta_root}"; fi
+			exit "${rc}"
+		fi
+	fi
 
 	case ${what} in
-	snapshots) list_snapshots ;;
+	snapshots)
+		list_snapshots "${meta_root}" "${rows_file}"
+		rm -f -- "${rows_file}"
+		if [[ -n ${meta_root} ]]; then rm -rf -- "${meta_root}"; fi
+		;;
 	parts | parts-of) list_parts ;;
 	files) list_files ;;
 	*)
 		die "${EX_USAGE}" "unknown object for list: ${what} (snapshots, parts, files)"
 		;;
 	esac
+	_list_end_title
 }
 
-list_snapshots() {
+list_snapshots() { # $1=copie rapatriée (vide : dépôt local) $2=fichier des lignes
+	local root=${DEST_REPO}
+	# La copie reproduit la racine du dépôt : les snapshots y sont sous le
+	# dossier de l'hôte, comme sur le serveur.
+	[[ -n ${1:-} ]] && root=$1/${HOST_SAFE}
 	# Une passe par arbre : les identifiants et le « latest » sont propres à
-	# chacun. Les lignes sont (famille, identifiant), dans l'ordre system puis
-	# data, du plus récent au plus ancien dans chaque arbre.
-	local -a rows=() ids=()
-	local -A latest_of=()
+	# chacun. L'ordre est celui de l'affichage : system puis data, du plus récent
+	# au plus ancien dans chaque arbre.
+	local -a rows=()
+	local -A latest_of=() per_fam=()
+	declare -gA LIST_NEWEST=()
 	local fam id latest row
 	local -i any=0
+	local dump=${2:-}
+	[[ -n ${dump} ]] || die "${EX_FAIL}" "missing snapshot rows"
+	mapfile -t rows <"${dump}"
+	# Les lignes arrivent triées : la première d'un arbre est la plus récente, et
+	# sert de repli si le lien `latest` manque.
+	for row in "${rows[@]}"; do
+		IFS=$'\x1f' read -r _ fam id _ <<<"${row}"
+		per_fam["${fam}"]=$((${per_fam[${fam}]:-0} + 1))
+		[[ -n ${LIST_NEWEST[${fam}]:-} ]] || LIST_NEWEST["${fam}"]=${id}
+		any=1
+	done
 	for fam in "${SNAP_FAMILIES[@]}"; do
-		# Pose explicite : on lit CET arbre (liste, manifestes, lien latest).
-		SNAP_FAMILY=${fam}
-		latest=$(snap_latest) || latest=""
+		latest=$(_list_latest "${root}" "${fam}") || latest=""
 		latest_of["${fam}"]=${latest}
-		mapfile -t ids < <(snap_order_newest_first)
-		for id in "${ids[@]}"; do
-			rows+=("${fam}"$'\t'"${id}")
-			any=1
-		done
 	done
 
 	if ((${OPT_JSON:-0} != 0)); then
 		printf '{"hostname":"%s","snapshots":[' "$(_list_json_escape "${HOST_SAFE}")"
-		local first=1 size status parts wcodes
+		local first=1 status parts wcodes size started idx
 		for row in "${rows[@]}"; do
-			fam=${row%%$'\t'*}
-			id=${row#*$'\t'}
-			# Pose explicite : le manifeste lu est celui de l'arbre annoncé.
-			SNAP_FAMILY=${fam}
+			IFS=$'\x1f' read -r idx fam id status parts wcodes size started <<<"${row}"
 			latest=${latest_of[${fam}]}
-			size=$(snap_size_bytes "${id}") || size=0
-			status=$(snap_manifest_get "${id}" STATUS) || status="unknown"
-			parts=$(snap_manifest_get "${id}" PARTS) || parts=""
-			wcodes=$(snap_manifest_get "${id}" WARNING_CODES) || wcodes=""
 			((first == 1)) || printf ','
 			first=0
 			printf '{"id":"%s","family":"%s","size_bytes":%s,"status":"%s","parts":"%s","latest":%s' \
-				"$(_list_json_escape "${id}")" "$(_list_json_escape "${fam}")" "${size}" \
+				"$(_list_json_escape "${id}")" "$(_list_json_escape "${fam}")" \
+				"$([[ ${size} =~ ^[0-9]+$ ]] && printf '%s' "${size}" || printf 'null')" \
 				"$(_list_json_escape "${status}")" "$(_list_json_escape "${parts}")" \
 				"$([[ ${id} == "${latest}" ]] && printf true || printf false)"
 			if [[ -n ${wcodes} ]]; then
@@ -81,33 +223,57 @@ list_snapshots() {
 		return "${EX_OK}"
 	fi
 
-	local size status parts mark display_status wcodes
-	printf '%-28s %-7s %-22s %-12s %-20s %s\n' "SNAPSHOT" "FAMILY" "STATUS" "SIZE" "PARTS" "MARKER"
+	# Ce que la lecture a trouvé, avant le tableau, et en combien de temps : sur
+	# un dépôt distant la commande passait dix secondes sans rien dire, puis
+	# alignait des lignes sans qu'on sache combien elles étaient. Le compte est
+	# donné par arbre — deux snapshots de même identifiant cohabitent.
+	local -i dur=$((SECONDS - BSNG_LIST_T0))
+	((dur >= 0)) || dur=0
+	local fam_bits="" f
+	for f in "${SNAP_FAMILIES[@]}"; do
+		fam_bits+="${fam_bits:+, }${f} ${per_fam[${f}]:-0}"
+	done
+	log_info_row "snapshots" "${#rows[@]} (${fam_bits}) · $(fmt_duration "${dur}")"
+	ui_blank
+
+	local status parts mark display_status wcodes size started idx
+	# Largeur de la colonne STATUS calculée sur le CONTENU : un statut
+	# « success_warnings (linkdest) » fait 28 caractères et débordait les 22
+	# prévus, décalant toutes les colonnes suivantes. Le plancher reste 22 pour
+	# que l'en-tête garde sa place sur un dépôt sans avertissement.
+	local -i w_status=22
+	local prow pstatus pcodes
+	for prow in "${rows[@]}"; do
+		IFS=$'\x1f' read -r idx fam id pstatus parts pcodes size started <<<"${prow}"
+		[[ ${pstatus} == "success_warnings" && -n ${pcodes} ]] && pstatus="success_warnings (${pcodes})"
+		((${#pstatus} > w_status)) && w_status=${#pstatus}
+	done
+	((w_status > 40)) && w_status=40
+	# Une colonne NUM : elle sert à désigner une ligne sans recopier un
+	# identifiant de 24 caractères, et elle suit l'ordre d'affichage (system puis
+	# data, du plus récent au plus ancien dans chaque arbre).
+	printf '%3s %-28s %-7s %-*s %-12s %-20s %s\n' "NUM" "SNAPSHOT ID" "FAMILY" "${w_status}" "STATUS" "SIZE" "PARTS" "MARKER"
+	local -i num=0
 	for row in "${rows[@]}"; do
-		fam=${row%%$'\t'*}
-		id=${row#*$'\t'}
-		# Pose explicite : chaque ligne lit l'arbre qu'elle annonce.
-		SNAP_FAMILY=${fam}
+		IFS=$'\x1f' read -r idx fam id status parts wcodes size started <<<"${row}"
+		num=$((num + 1))
 		latest=${latest_of[${fam}]}
-		size=$(snap_size_bytes "${id}") || size=0
-		status=$(snap_manifest_get "${id}" STATUS) || status="unknown"
-		parts=$(snap_manifest_get "${id}" PARTS) || parts=""
 		display_status=${status}
-		if [[ ${status} == "success_warnings" ]]; then
-			wcodes=$(snap_manifest_get "${id}" WARNING_CODES) || wcodes=""
-			if [[ -n ${wcodes} ]]; then
-				display_status="success_warnings (${wcodes})"
-			fi
+		if [[ ${status} == "success_warnings" && -n ${wcodes} ]]; then
+			display_status="success_warnings (${wcodes})"
 		fi
 		mark=""
-		if [[ -n ${latest} && ${id} == "${latest}" ]]; then
-			mark="← latest"
-		fi
+		[[ -n ${latest} && ${id} == "${latest}" ]] && mark="← latest"
+		# Taille : celle que la sauvegarde a mesurée et écrite au manifeste, et
+		# non une remesure de l'arbre. Un manifeste ancien sans la clé n'affiche
+		# pas de taille plutôt qu'une fausse.
+		local size_txt="-"
+		[[ ${size} =~ ^[0-9]+$ ]] && size_txt=$(fmt_bytes "${size}")
 		# ui_pad mesure des caractères visibles : `printf '%-22s'` compterait des
 		# octets, et un statut accentué (« réussi ») décalerait la colonne.
-		printf '%s %s %s %s %s %s\n' \
-			"$(ui_pad "${id}" 28)" "$(ui_pad "${fam}" 7)" "$(ui_pad "${display_status}" 22)" \
-			"$(ui_pad "$(fmt_bytes "${size}")" 12)" "$(ui_pad "${parts}" 20)" "${mark}"
+		printf '%3d %s %s %s %s %s %s\n' "${num}" \
+			"$(ui_pad "${id}" 28)" "$(ui_pad "${fam}" 7)" "$(ui_pad "${display_status}" "${w_status}")" \
+			"$(ui_pad "${size_txt}" 12)" "$(ui_pad "${parts}" 20)" "${mark}"
 	done
 	return "${EX_OK}"
 }

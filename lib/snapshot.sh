@@ -225,6 +225,13 @@ snap_order_newest_first() {
 # sinon le premier de l'ordre UTC (voir snap_order_newest_first : l'identifiant
 # seul n'est pas chronologique au changement d'heure).
 snap_latest() {
+	# Cache posé par un appelant qui a déjà rapatrié les manifestes (`verify`) :
+	# sans lui, la résolution relisait un manifeste par snapshot — sept lectures
+	# ssh, cinq secondes, avant le moindre contrôle.
+	if [[ -n ${_SNAP_LATEST_CACHE[${SNAP_FAMILY}]:-} ]]; then
+		printf '%s\n' "${_SNAP_LATEST_CACHE[${SNAP_FAMILY}]}"
+		return 0
+	fi
 	local v
 	if v=$(repo_get_latest); then
 		printf '%s\n' "${v}"
@@ -386,12 +393,53 @@ snap_parts() {
 # différents. Le cache ne garde que les lectures réussies — un manifeste écrit
 # plus tard dans le même processus ne serait de toute façon pas relu.
 declare -gA _SNAP_MANIFEST_TEXT=()
+# Cache PAR FICHIER, en plus du cache texte : rempli par `_snap_manifest_load`,
+# appelée sans substitution de commande. Une affectation faite dans un
+# sous-shell (`text=$(_snap_manifest_text …)`) ne revient jamais au parent,
+# donc un cache rempli depuis une substitution ne sert à rien — c'est le cas de
+# toutes les lectures de manifeste, et le même fichier repartait en ssh quatre
+# fois par snapshot.
+declare -gA _SNAP_MANIFEST_FILE=()
+# « latest » par arbre, quand un appelant a déjà rapatrié les manifestes.
+declare -gA _SNAP_LATEST_CACHE=()
+# Fichiers volatils CRÉÉS par le cache (à supprimer en fin de run). Les entrées
+# du cache peuvent aussi pointer sur le dépôt lui-même (transport local) : les
+# effacer avec le reste supprimait les manifestes du dépôt. Constaté au banc.
+declare -ga _SNAP_MANIFEST_TMP=()
+
+# Charge le manifeste dans un fichier volatil et le met en cache pour l'arbre
+# courant. À appeler SANS substitution de commande (voir la note du cache).
+_snap_manifest_load() { # $1=identifiant
+	local id=$1
+	local key="${SNAP_FAMILY}:${id}"
+	local cached=${_SNAP_MANIFEST_FILE[${key}]:-}
+	[[ -n ${cached} && -s ${cached} ]] && return 0
+	local f
+	f=$(mktemp) || return 1
+	if ! repo_get "$(snap_rel "${id}")/manifest.env" "${f}" 2>/dev/null; then
+		rm -f -- "${f}"
+		return 1
+	fi
+	_SNAP_MANIFEST_FILE[${key}]=${f}
+	_SNAP_MANIFEST_TMP+=("${f}")
+	return 0
+}
+
+# Chemin local du manifeste déjà rapatrié (vide s'il ne l'est pas).
+_snap_manifest_file() { # $1=identifiant
+	local cached=${_SNAP_MANIFEST_FILE["${SNAP_FAMILY}:$1"]:-}
+	[[ -n ${cached} && -s ${cached} ]] && printf '%s\n' "${cached}"
+}
 
 _snap_manifest_text() {
 	local id=$1
 	local key="${SNAP_FAMILY}:${id}"
 	if [[ -n ${_SNAP_MANIFEST_TEXT[${key}]:-} ]]; then
 		printf '%s\n' "${_SNAP_MANIFEST_TEXT[${key}]}"
+		return 0
+	fi
+	if [[ -n ${_SNAP_MANIFEST_FILE[${key}]:-} && -s ${_SNAP_MANIFEST_FILE[${key}]} ]]; then
+		cat -- "${_SNAP_MANIFEST_FILE[${key}]}"
 		return 0
 	fi
 	local text

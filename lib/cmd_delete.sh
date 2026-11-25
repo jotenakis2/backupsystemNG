@@ -35,32 +35,71 @@ _delete_entries() {
 }
 
 delete_backups() {
-	# « delete backups --snapshot REF » ne touche QU'UN snapshot, dans l'arbre
-	# de la référence (règle de lecture : --part choisit l'arbre, refus 4 si elle
-	# existe des deux côtés). Sans --snapshot, on supprime le dépôt entier, les
-	# deux arbres compris.
+	# « delete backups --snapshot REF » : un identifiant appartient à un RUN, et
+	# le même run écrit l'arbre system et l'arbre data sous cet identifiant.
+	# Sans --part, la suppression porte donc sur les DEUX arbres ; refuser en
+	# réclamant --part obligeait à deux commandes pour défaire un seul run.
+	# --part restreint à un arbre. Sans --snapshot, on supprime le dépôt entier.
 	if ((${OPT_SNAPSHOT_SET:-0} != 0)); then
-		snap_resolve_deletable "${OPT_SNAPSHOT}"
-		local id=${SNAP_ID} dir
-		dir=$(snap_dir "${id}")
-		ui_info "deleting snapshot ${id} from the ${SNAP_FAMILY} tree"
-		ui_confirm "Delete $(dest_path "${dir}")?" || die "${EX_CANCELLED}" "deletion cancelled."
+		local -a fams=() ids=() dirs=()
+		local fam id saved_part saved_set dir
+		# Attention : OPT_PART vaut « all » par défaut. Ce qui dit qu'un arbre a été
+		# DEMANDÉ, c'est OPT_PART_SET — pas une valeur non vide.
+		if ((${OPT_PART_SET:-0} != 0)) && [[ ${OPT_PART:-all} != all ]]; then
+			snap_resolve_deletable "${OPT_SNAPSHOT}"
+			fams=("${SNAP_FAMILY}")
+			ids=("${SNAP_ID}")
+		else
+			for fam in "${SNAP_FAMILIES[@]}"; do
+				SNAP_FAMILY=${fam}
+				snap_ref_has "${OPT_SNAPSHOT}" || continue
+				# La résolution ne lit --part que si l'option a été DONNÉE
+				# (OPT_PART_SET) : on pose les deux le temps d'un arbre, sinon elle
+				# refuserait une référence présente des deux côtés.
+				saved_part=${OPT_PART:-}
+				saved_set=${OPT_PART_SET:-0}
+				OPT_PART=${fam}
+				OPT_PART_SET=1
+				snap_resolve_deletable "${OPT_SNAPSHOT}"
+				OPT_PART=${saved_part}
+				OPT_PART_SET=${saved_set}
+				fams+=("${fam}")
+				ids+=("${SNAP_ID}")
+			done
+			if ((${#fams[@]} == 0)); then
+				die "${EX_PREFLIGHT}" "snapshot not found: ${OPT_SNAPSHOT:-latest} (neither system nor data tree)"
+			fi
+		fi
+		local -i i
+		local listing=""
+		for ((i = 0; i < ${#fams[@]}; i++)); do
+			SNAP_FAMILY=${fams[i]}
+			ui_info "deleting snapshot ${ids[i]} from the ${fams[i]} tree"
+			dirs+=("$(snap_dir "${ids[i]}")")
+			listing+="${listing:+, }$(dest_path "${dirs[i]}")"
+		done
+		ui_confirm "Delete $(plural "${#dirs[@]}" snapshot) (${listing})?" no || die "${EX_CANCELLED}" "deletion cancelled."
 		if ((${OPT_DRY_RUN:-0} != 0)); then
-			ui_dry "rm -rf ${dir}"
+			for dir in "${dirs[@]}"; do
+				ui_dry "$(dest_rm_preview "${dir}")"
+			done
 			return 0
 		fi
 		local rrc=0
-		_safe_rm_tree "${dir}" "${SNAP_ROOT}" || rrc=$?
-		((rrc == 0)) || die "${EX_BACKUP}" "deletion failed: ${dir} (code ${rrc})"
-		# le lien latest de CET arbre peut désigner le snapshot supprimé
-		_prune_repair_latest
-		log_ok "snapshot ${id} deleted (${SNAP_FAMILY} tree)"
+		for ((i = 0; i < ${#fams[@]}; i++)); do
+			SNAP_FAMILY=${fams[i]}
+			_safe_rm_tree "${dirs[i]}" "${SNAP_ROOT}" || rrc=$?
+			((rrc == 0)) || die "${EX_BACKUP}" "deletion failed: ${dirs[i]} (code ${rrc})"
+			# le lien latest de CET arbre peut désigner le snapshot supprimé
+			_prune_repair_latest
+			log_ok "snapshot ${ids[i]} deleted (${fams[i]} tree)"
+		done
 		return 0
 	fi
 	ui_info "deleting both snapshot trees in $(dest_path "${DEST_REPO}")"
-	ui_confirm "Delete ${DEST_REPO}?" || die "${EX_CANCELLED}" "deletion cancelled."
+	ui_confirm "Delete ${DEST_REPO}?" no || die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "rm -rf ${DEST_REPO}"
+		ui_dry "$(dest_rm_preview "${DEST_REPO}")"
 		return 0
 	fi
 	local rrc=0
@@ -87,7 +126,7 @@ delete_part() {
 		return 0
 	fi
 	ui_info "deleting part '${part}' from $(plural "${#ids[@]}" "snapshot" "snapshots") in the ${SNAP_FAMILY} tree"
-	ui_confirm "Delete part '${part}' from all ${SNAP_FAMILY} snapshots?" || die "${EX_CANCELLED}" "deletion cancelled."
+	ui_confirm "Delete part '${part}' from all ${SNAP_FAMILY} snapshots?" no || die "${EX_CANCELLED}" "deletion cancelled."
 	local id
 	for id in "${ids[@]}"; do
 		local target
@@ -95,7 +134,7 @@ delete_part() {
 		# existence par le dépôt : en ssh, le chemin local n'existe pas.
 		if repo_dir_exists "$(repo_rel "${target}")"; then
 			if ((${OPT_DRY_RUN:-0} != 0)); then
-				ui_dry "rm -rf ${target}"
+				ui_dry "$(dest_rm_preview "${target}")"
 			else
 				local rrc=0
 				_safe_rm_tree "${target}" "${SNAP_ROOT}" || rrc=$?
@@ -119,7 +158,7 @@ delete_restore() {
 	for dir in "${dirs[@]}"; do
 		[[ -d ${dir} ]] && ui_say "  ${dir}"
 	done
-	ui_confirm "Empty these directories?" || die "${EX_CANCELLED}" "deletion cancelled."
+	ui_confirm "Empty these directories?" no || die "${EX_CANCELLED}" "deletion cancelled."
 	for dir in "${dirs[@]}"; do
 		[[ -d ${dir} ]] || continue
 		if ((${OPT_DRY_RUN:-0} != 0)); then
@@ -137,7 +176,7 @@ delete_logs() {
 		return 0
 	}
 	ui_info "deleting logs in ${LOG_DIR}"
-	ui_confirm "Delete all logs?" || die "${EX_CANCELLED}" "deletion cancelled."
+	ui_confirm "Delete all logs?" no || die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		ui_dry "empty ${LOG_DIR}"
 		return 0
@@ -170,7 +209,7 @@ delete_config() {
 		return 0
 	fi
 	ui_info "deleting $(plural "${#known[@]}" "file" "files") of configuration in ${dir}"
-	ui_confirm "Delete the ${BSNG_APP} configuration?" || die "${EX_CANCELLED}" "deletion cancelled."
+	ui_confirm "Delete the ${BSNG_APP} configuration?" no || die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		ui_dry "delete ${known[*]}"
 		return 0
@@ -185,7 +224,18 @@ delete_config() {
 	log_ok "configuration deleted"
 }
 
+# Même cadre que backup, restore, list, verify, doctor et prune : un titre au
+# début, un à la fin. Le titre passe avant la vérification de privilèges, pour
+# qu'un refus dise AUSSI de quel run il s'agit.
+_delete_end_title() {
+	ui_blank
+	log_title "${BSNG_APP} ${BSNG_VERSION} — end $(now_local)"
+	return 0
+}
+
 cmd_delete() {
+	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
+	ui_blank
 	require_root
 	local what=${ARGS[0]:-}
 	if [[ -z ${what} ]]; then
@@ -217,5 +267,6 @@ cmd_delete() {
 		delete_config
 		;;
 	esac
+	_delete_end_title
 	return "${EX_OK}"
 }

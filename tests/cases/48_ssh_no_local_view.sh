@@ -85,6 +85,13 @@ case $cmd in
 	set -- $rest
 	BSNG_VERIFY_ROOT=__SERVER__ exec bash "__HELPER__" "$@"
 	;;
+# Les quatre champs de montage arrivent maintenant d'UNE session (une boucle
+# findmnt côté serveur) : quatre aller-retours séparés coûtaient la moitié de
+# l'attente d un `list`.
+*"for f in TARGET UUID SOURCE FSTYPE"*)
+	printf '%s\n' '/mnt/serveur' '1111-2222' '/dev/faux' 'ext4'
+	exit 0
+	;;
 # Type du système de fichiers côté serveur : le bac à sable vit sur un système
 # quelconque, et le cas vérifie que le TYPE est nommé — pas lequel c'est.
 *"findmnt -n -o FSTYPE "*)
@@ -139,6 +146,14 @@ bsng -c "${CONF}" config set DEST_TRANSPORT ssh >/dev/null
 export BSNG_SYSTEM_SOURCE="${TS}/source"
 mkdir -p -- "${TS}/source/dossier"
 printf 'contenu\n' >"${TS}/source/dossier/fichier.txt"
+# Des liens symboliques dans l'arbre sauvegardé : `verify --health` en
+# transport ssh rapatrie un échantillon et lisait chaque fichier avec `cat`.
+# Suivre un lien dont la cible n'est pas dans l'échantillon (lien absolu, ou
+# cible hors de l'arbre sauvegardé) le faisait compter comme illisible — dix
+# faux positifs sur cent fichiers échantillonnés sur un arbre système réel.
+ln -s fichier.txt "${TS}/source/dossier/lien-relatif.txt"
+ln -s /usr/share/absent "${TS}/source/dossier/lien-absolu.txt"
+ln -s ../racine.txt "${TS}/source/dossier/lien-sortant.txt"
 printf 'autre\n' >"${TS}/source/racine.txt"
 bsng -c "${CONF}" config set DATA_ROOT "${TS}/source" >/dev/null
 bsng -c "${CONF}" config set DATA_PATHS "dossier" >/dev/null
@@ -317,8 +332,16 @@ assert_contains "STATUS" "${OUTPUT}" "la liste montre les snapshots du serveur"
 run_capture bsng -c "${CONF}" list --json
 assert_eq "0" "${RC}" "liste JSON : ${OUTPUT}"
 
-run_capture bsng -c "${CONF}" verify --snapshot latest --part data --health --sample 5
+# --sample 100 sur un arbre de quatre entrées : TOUT est retenu, donc les trois
+# liens en font forcément partie. Avec un échantillon plus petit que l'arbre,
+# le tirage décidait si un lien tombait dedans — et l'assertion devenait un
+# coup de dés (constaté : un run sur deux).
+run_capture bsng -c "${CONF}" verify --snapshot latest --part data --health --sample 100
 assert_eq "0" "${RC}" "vérification par le transport : ${OUTPUT}"
+# L'échantillon ne contient que des fichiers réguliers : le compte lu est
+# rapporté au compte demandé, sinon « 3 lus » pour « --sample 100 » se lit
+# comme un réglage ignoré.
+assert_contains " of 100 asked" "${OUTPUT}" "le compte lu est rapporté au compte demandé"
 
 rm -rf -- "${TS}/restore"
 run_capture bsng -c "${CONF}" restore --snapshot latest --part data \

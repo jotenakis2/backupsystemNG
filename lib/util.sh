@@ -152,14 +152,30 @@ fmt_duration() {
 # Le pluriel irrégulier — ou un groupe qui s'accorde au-delà du nom — se passe en
 # troisième argument : plural 3 entry entries, plural 2 "file read" "files read".
 # En anglais, seul 1 est au singulier : 0 prend le pluriel.
+# Séparateur de milliers (« 600 701 ») : un compte de six chiffres collés ne se
+# lit pas. Vit ici, dans la couche basse, parce que `plural` en dépend et que ui.sh
+# est chargée après util.sh.
+_fmt_thousands() {
+	local n=${1:-0} grp=""
+	[[ ${n} =~ ^[0-9]+$ ]] || {
+		printf '%s' "${n}"
+		return 0
+	}
+	while ((${#n} > 3)); do
+		grp=" ${n: -3}${grp}"
+		n=${n:0:${#n}-3}
+	done
+	printf '%s%s' "${n}" "${grp}"
+}
+
 plural() {
 	local -i n=${1:-0}
 	local one=$2 many=${3:-}
 	[[ -n ${many} ]] || many=${one}s
 	if ((n != 1)); then
-		printf '%d %s' "${n}" "${many}"
+		printf '%s %s' "$(_fmt_thousands "${n}")" "${many}"
 	else
-		printf '%d %s' "${n}" "${one}"
+		printf '%s %s' "$(_fmt_thousands "${n}")" "${one}"
 	fi
 }
 

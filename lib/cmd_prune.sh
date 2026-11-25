@@ -24,9 +24,14 @@ _safe_rm_tree() {
 		rm -f -- "${rp}"
 		return 0
 	fi
-	# Une suppression de snapshot peut durer : indicateur obligatoire.
+	# Une suppression de snapshot peut durer : indicateur obligatoire. Mais
+	# AUCUNE colonne de débit : `rm` n'écrit rien, et « 0 B written · 0 B/s »
+	# à côté d'un chrono qui tourne se lit comme une progression à zéro. Le
+	# chrono seul dit que ça avance.
 	local rc=0
+	UI_SPIN_BYTES=0
 	ui_run_with_spinner "deleting $(basename -- "${rp}")" dest_rm_tree "${rp}" || rc=$?
+	UI_SPIN_BYTES=1
 	return "${rc}"
 }
 
@@ -161,11 +166,16 @@ _prune_one_tree() {
 		ui_say "  to delete: ${id}"
 	done
 
-	if ! ui_confirm "Delete $(plural "${#doomed[@]}" snapshot) from $(snap_tree_root)?"; then
+	if ! ui_confirm "Delete $(plural "${#doomed[@]}" snapshot) from $(snap_tree_root)?" no; then
 		die "${EX_CANCELLED}" "prune cancelled."
 	fi
 
-	local -i freed=0 size=0
+	# Deux chiffres, parce qu'ils ne disent pas la même chose : la SOMME des
+	# tailles enregistrées (ce que les snapshots occupaient en apparence) et
+	# l'écart d'espace libre du disque, seul chiffre vrai quand des blocs sont
+	# partagés par liens durs (`--link-dest`) avec les snapshots conservés.
+	local -i freed=0 size=0 free_before=-1
+	free_before=$(dest_free_bytes "${DEST_RAW}" 2>/dev/null) || free_before=-1
 	for id in "${doomed[@]}"; do
 		size=$(snap_size_bytes "${id}") || size=0
 		freed=$((freed + size))
@@ -187,10 +197,22 @@ _prune_one_tree() {
 	fi
 
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		log_ok "dry run (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot) would be deleted ($(fmt_bytes "${freed}"))"
+		log_ok "dry run (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot) would be deleted ($(fmt_bytes "${freed}") recorded, less if blocks are shared)"
 		return "${EX_OK}"
 	fi
-	log_ok "prune finished (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") reclaimed"
+	local -i free_after=-1 reclaimed=-1
+	free_after=$(dest_free_bytes "${DEST_RAW}" 2>/dev/null) || free_after=-1
+	if ((free_before >= 0 && free_after >= 0)); then
+		reclaimed=$((free_after - free_before))
+		((reclaimed < 0)) && reclaimed=0
+	fi
+	if ((reclaimed >= 0)); then
+		# L'écart peut être plus petit que la somme : les blocs partagés avec un
+		# snapshot conservé ne disparaissent pas avec celui qu'on supprime.
+		log_ok "prune finished (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk"
+	else
+		log_ok "prune finished (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") recorded"
+	fi
 	return "${EX_OK}"
 }
 
@@ -212,7 +234,19 @@ _prune_policy_raw() {
 	printf '%s\n' "${raw}"
 }
 
+# Même cadre que backup, restore, list, verify et doctor : un titre au début,
+# un à la fin. Un élagage dit quand il a commencé et quand il s'arrête, y compris
+# quand aucune rétention ne retire rien.
+_prune_end_title() {
+	ui_blank
+	log_title "${BSNG_APP} ${BSNG_VERSION} — end $(now_local)"
+	return 0
+}
+
 cmd_prune() {
+	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
+	ui_blank
+
 	ctx_load
 	dest_verify_identity
 	# prune SUPPRIME des snapshots : sans le verrou, il décide sur une liste
@@ -261,6 +295,9 @@ cmd_prune() {
 	# serait pire que s'arrêter.
 	local -i rc=0
 	for ((i = 0; i < ${#families[@]}; i++)); do
+		# Une ligne vide entre les arbres : chaque bloc (politique, liste,
+		# suppressions, bilan) se lit séparément, comme dans `verify`.
+		((i > 0)) && ui_blank
 		# Pose explicite : cette passe travaille dans CET arbre (liste,
 		# manifestes, latest, suppression).
 		SNAP_FAMILY=${families[i]}
@@ -275,5 +312,6 @@ cmd_prune() {
 	if ((rc == 0)); then
 		_prune_orphan_logs
 	fi
+	_prune_end_title
 	return "${rc}"
 }

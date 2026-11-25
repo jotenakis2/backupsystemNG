@@ -224,8 +224,12 @@ _rsync_part() {
 		if ((nlit == 0)); then
 			BACKUP_STATS_MISSING=1
 		fi
+		# Le séparateur de milliers suit la LOCALE de rsync : « 6,000,000 » en
+		# anglais, « 6.000.000 » en français. Le motif ne retenait que chiffres et
+		# virgules et s'arrêtait donc au premier point : 6 000 000 se lisait « 6 »,
+		# et le bilan annonçait « 6 B » pour six mégaoctets transférés.
 		lit=$(tail -c +"$((from + 1))" -- "${RSYNC_LOG}" 2>/dev/null |
-			grep -a '^Literal data:' | grep -ao '[0-9][0-9,]*' | tr -d ',' |
+			grep -a '^Literal data:' | grep -ao '[0-9][0-9.,]*' | tr -d '.,' |
 			awk '{ s += $1 } END { print s + 0 }') || lit=0
 		BACKUP_LITERAL=$((BACKUP_LITERAL + lit))
 		BACKUP_RSYNCED=1
@@ -942,7 +946,13 @@ _system_overlap_excludes() {
 	local base rel src
 	base=$(system_source)
 	base=${base%/}
-	local -a pats=(/home)
+	# `/home/*` et non `/home` : le RÉPERTOIRE lui-même est sauvegardé (vide), avec
+	# ses droits et son propriétaire. Un système restauré sans /home n'est pas
+	# conforme au FHS, et la première commande qui en a besoin (useradd -m,
+	# systemd-tmpfiles, un service qui écrit un état) échoue pour une raison qui
+	# n'a rien à voir avec la restauration. Le contenu, lui, appartient à la
+	# famille data.
+	local -a pats=(/home/*)
 	while IFS= read -r src; do
 		[[ -n ${src} ]] || continue
 		if [[ -n ${base} && ${src} == "${base}/"* ]]; then
@@ -1232,7 +1242,15 @@ backup_data() {
 				"$(plural "${#marked[@]}" directory directories) — ${listed}"
 		fi
 		if [[ -n ${prev} ]]; then
-			args+=("--link-dest=$(dest_path "$(snap_dir "${prev}")/${rel}")")
+			# La référence ne contient pas forcément CETTE entrée : une entrée
+			# ajoutée à DATA_PATHS depuis le dernier snapshot n'y est pas, et rsync
+			# signale alors « link-dest arg does not exist » puis recopie — le run
+			# finissait en success_warnings pour un cas parfaitement normal.
+			if repo_dir_exists "$(snap_rel "${prev}")/${rel}"; then
+				args+=("--link-dest=$(dest_path "$(snap_dir "${prev}")/${rel}")")
+			else
+				log_info "no reference for ${src} in ${prev}: first backup of this entry, nothing to link against"
+			fi
 		fi
 		if dest_is_remote; then
 			args+=("--rsync-path=$(dest_rsync_path)" -e "$(dest_ssh_cmd)" --stderr=errors)
@@ -2585,8 +2603,8 @@ cmd_backup() {
 		done
 		if [[ -f ${RSYNC_LOG} ]]; then
 			for fam_log in "${fams[@]}"; do
-				ui_kv "rsync log (${fam_log})" "${SNAP_ROOT}/${fam_log}/${id}/logs/rsync.log"
-				_log_file INFO "rsync log (${fam_log}): ${SNAP_ROOT}/${fam_log}/${id}/logs/rsync.log"
+				ui_kv "rsync log (${fam_log})" "${SNAP_ROOT}/${fam_log}/${id}/logs/rsync.log.gz"
+				_log_file INFO "rsync log (${fam_log}): ${SNAP_ROOT}/${fam_log}/${id}/logs/rsync.log.gz"
 			done
 		fi
 	fi
@@ -2781,12 +2799,19 @@ _flush_logs_do() {
 			# sortie des deux parties, et le recopier deux fois doublait le
 			# volume stocké pour la même information.
 			local from=${BACKUP_RSYNC_FROM[${fam}]:-} to=${BACKUP_RSYNC_TO[${fam}]:-0}
+			# Journal COMPRESSÉ, et compressé ICI : 4,1 Mio deviennent 190 Kio
+			# (mesuré sur un run réel de 600 000 fichiers), et le réseau ne porte
+			# que le dixième. `-n` laisse le tampon reproductible — sans lui,
+			# l'horodatage et le nom rendent deux archives identiques différentes.
+			local gz
+			gz=$(mktemp) || die "${EX_FAIL}" "cannot create a temporary file"
 			if [[ -n ${from} ]]; then
-				_slice_bytes "${RSYNC_LOG}" "${from}" "${to}" >"${slice}"
-				_deliver_file "${slice}" "${dir}/logs/rsync.log" || rc=1
+				_slice_bytes "${RSYNC_LOG}" "${from}" "${to}" | gzip -nc >"${gz}"
 			else
-				_deliver_file "${RSYNC_LOG}" "${dir}/logs/rsync.log" || rc=1
+				gzip -nc "${RSYNC_LOG}" >"${gz}"
 			fi
+			_deliver_file "${gz}" "${dir}/logs/rsync.log.gz" || rc=1
+			rm -f -- "${gz}"
 		fi
 		if [[ -n ${BSNG_PROGRESS_LOCAL:-} ]]; then
 			local tfrom=${BACKUP_TIME_FROM[${fam}]:-} tto=${BACKUP_TIME_TO[${fam}]:-}

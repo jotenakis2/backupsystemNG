@@ -18,7 +18,7 @@ sandbox_init
 # Le journal rsync de CETTE partie, dans son arbre.
 journal_of() {
 	local id=$1
-	printf '%s/system/%s/logs/rsync.log\n' "${SNAPS}" "${id}"
+	printf '%s/system/%s/logs/rsync.log.gz\n' "${SNAPS}" "${id}"
 }
 
 # --- 1. un snapshot `system` seul -----------------------------------------
@@ -45,7 +45,7 @@ snap_c=$(latest_id)
 if ! grep -F "system reference" <<<"${OUTPUT}" | grep -Fq -- "${snap_a}"; then
 	fail "référence = le dernier snapshot qui contient system"
 fi
-assert_contains "--link-dest=${SYSSNAPS}/${snap_a}/system" "$(cat "$(journal_of "${snap_c}")")" "argv : link-dest vers le bon snapshot"
+assert_contains "--link-dest=${SYSSNAPS}/${snap_a}/system" "$(zcat "$(journal_of "${snap_c}")")" "argv : link-dest vers le bon snapshot"
 
 # et la référence a réellement servi : le fichier inchangé est le même inode
 ino_a=$(stat -c %i "${SYSSNAPS}/${snap_a}/system/etc/motd")

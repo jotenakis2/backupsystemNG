@@ -204,7 +204,7 @@ cmd_init() {
 		fi
 		if ((dry == 0)) && [[ -n ${preexisting_dest} ]] &&
 			[[ ${preexisting_dest%/} != "${OPT_DESTINATION%/}" ]]; then
-			ui_confirm "Replace destination ${preexisting_dest} with ${OPT_DESTINATION}?" ||
+			ui_confirm "Replace destination ${preexisting_dest} with ${OPT_DESTINATION}?" no ||
 				die "${EX_CANCELLED}" "destination unchanged: ${preexisting_dest}"
 		fi
 		if ((dry == 0)); then

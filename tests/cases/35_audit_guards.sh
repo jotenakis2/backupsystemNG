@@ -120,8 +120,10 @@ set +e
 run_capture bsng doctor
 set -e
 [[ ${RC} != 3 ]] || fail "doctor ne doit pas s'arrêter en code 3 sur une configuration invalide"
+# Le verdict vit dans la COLONNE DES VALEURS (« configuration   invalid (…) ») :
+# « configuration invalid » n'existe plus dans l'étiquette.
 case ${OUTPUT} in
-*"configuration invalid"*) : ;;
+*"invalid (run 'backupsystem config check')"*) : ;;
 *) fail "doctor devrait signaler la configuration invalide : ${OUTPUT}" ;;
 esac
 

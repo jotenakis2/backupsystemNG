@@ -354,6 +354,16 @@ log_warn_row() {
 	fi
 }
 
+# Bilan d'un parcours complet (`verify --snapshot all`) : le rouge dit que le
+# run a rendu un code d'échec, sans avoir à le déduire du nombre de lignes.
+log_err_row() {
+	local label=$1 value=$2
+	_log_file ERROR "$(printf '%s %s' "${label}" "${value}")"
+	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
+		ui_row "${C_RED}" "[ERROR]" "${label}" "${value}"
+	fi
+}
+
 # Tracé en deux colonnes, même grille que le bloc de contexte du run : un
 # libellé et sa valeur ne commencent pas à une colonne différente selon qu'ils
 # sont informatifs ou de simple tracé. Journalisé comme log_debug.

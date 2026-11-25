@@ -214,7 +214,22 @@ _doc_helper() {
 	fi
 }
 
+# Titre de fin, comme en sauvegarde, restauration, list et verify : un run qui
+# annonce « start » dit où il s'arrête, y compris quand des contrôles échouent.
+_doctor_end_title() {
+	ui_blank
+	log_title "${BSNG_APP} ${BSNG_VERSION} — end $(now_local)"
+	return 0
+}
+
 cmd_doctor() {
+	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
+	ui_blank
+	# Le relevé prend plusieurs secondes (sessions ssh, espace libre, dernier
+	# snapshot) et ses lignes ne partent qu'à la fin, largeur alignée : sans ce
+	# chrono, la commande restait muette puis tout apparaissait d'un coup.
+	ui_ticker_start "checking"
+
 	local -a required=(rsync tar zstd flock findmnt df awk sed grep find date cut sort cp mv rm mkdir install sha256sum mktemp realpath shuf xargs)
 	local -a missing=()
 	local cmd
@@ -234,7 +249,7 @@ cmd_doctor() {
 	fi
 
 	if [[ -f $(config_file_path) ]]; then
-		_doc_row OK "configuration" "$(config_file_path)"
+		_doc_row OK "configuration file" "$(config_file_path)"
 		local mode
 		mode=$(stat -c '%a' -- "$(config_file_path)")
 		# seuls les bits d'écriture groupe/autres sont dangereux
@@ -252,9 +267,12 @@ cmd_doctor() {
 		if ((rc == 0)); then
 			_doc_row OK "configuration readable" "${#CFG[@]} keys"
 			if config_validate relaxed >/dev/null; then
-				_doc_row OK "configuration valid" ""
+				# Le verdict est une VALEUR : il occupe la colonne de droite, comme
+				# le statut d'un snapshot. « configuration valid » dans l'étiquette
+				# laissait la colonne vide sur une ligne qui dit justement oui.
+				_doc_row OK "configuration" "valid"
 			else
-				_doc_row FAIL "configuration invalid" "run 'backupsystem config check'"
+				_doc_row FAIL "configuration" "invalid (run 'backupsystem config check')"
 			fi
 		else
 			_doc_row FAIL "configuration unreadable" "$(config_file_path)"
@@ -473,6 +491,7 @@ cmd_doctor() {
 	_doc_ssh_chain
 	_doc_btrfs_snapshots
 
+	ui_ticker_stop
 	if ((${OPT_JSON:-0} != 0)); then
 		printf '{"fails":%s,"warns":%s,"checks":[' "${DOC_FAILS}" "${DOC_WARNS}"
 		local first=1 row level label detail
@@ -492,6 +511,7 @@ cmd_doctor() {
 		done
 		printf '\nchecks failed: %d, warnings: %d.\n' "${DOC_FAILS}" "${DOC_WARNS}"
 	fi
+	_doctor_end_title
 
 	if ((DOC_FAILS > 0)); then
 		# sortie directe : un 'return' non nul déclencherait le piège ERR

@@ -30,11 +30,11 @@ assert_eq "0" "${RC}" "backup system+data : ${OUTPUT}"
 
 snap="${SYSSNAPS}/$(latest_id)"
 dsnap="${DATASNAPS}/$(latest_id)"
-journal=${SNAPS}/system/$(latest_id system)/logs/rsync.log
+journal=${SNAPS}/system/$(latest_id system)/logs/rsync.log.gz
 # Motif ANCRÉ à la racine du transfert, et portant sur le répertoire lui-même :
 # /home n'a rien à faire dans l'arbre système, pas même vide.
-assert_contains "--exclude=/home" "$(cat "${journal}")" "exclusion calculée dans l'argv rsync"
-assert_contains "hiding directory home" "$(cat "${journal}")" "le home est réellement écarté"
+assert_contains "--exclude=/home" "$(zcat "${journal}")" "exclusion calculée dans l'argv rsync"
+assert_contains "hiding directory home" "$(zcat "${journal}")" "le home est réellement écarté"
 assert_contains "SYSTEM_EXCLUDES=data" "$(cat "${snap}/manifest.env")" "décision inscrite au manifeste"
 assert_eq "0" "$(find "${snap}/system/home" -type f 2>/dev/null | wc -l)" "aucun fichier du home dupliqué dans system"
 assert_exists "${dsnap}/data/alice/notes.txt"
@@ -45,8 +45,8 @@ assert_exists "${dsnap}/data/alice/notes.txt"
 run_capture bsng backup --only system
 assert_eq "0" "${RC}" "backup system seul : ${OUTPUT}"
 snap2="${SYSSNAPS}/$(latest_id)"
-journal2=${SNAPS}/system/$(latest_id system)/logs/rsync.log
-assert_contains "--exclude=/home" "$(cat "${journal2}")" "exclusion maintenue même sans partie spécifique"
+journal2=${SNAPS}/system/$(latest_id system)/logs/rsync.log.gz
+assert_contains "--exclude=/home" "$(zcat "${journal2}")" "exclusion maintenue même sans partie spécifique"
 assert_contains "will not be backed up at all" "${OUTPUT}" "avertissement explicite"
 assert_contains "WARNINGS=" "$(cat "${snap2}/manifest.env")" "avertissement inscrit au manifeste"
 assert_eq "0" "$(find "${snap2}/system/home" -type f 2>/dev/null | wc -l)" "aucun fichier du home dans system"

@@ -2,6 +2,361 @@
 
 ## 2.0.99 — non publiée
 
+### Les scripts du serveur parlent anglais
+
+`prepare-nas.sh` et les trois assistants (`bsng-verify`, `bsng-rmtree`,
+`bsng-lock`) affichaient leurs messages en français au milieu d'une console
+anglaise — « à jour, inchangé », « mis à jour », « chemin hors de la racine
+autorisée », « verrou déjà tenu ». Leurs erreurs remontent pourtant sur la même
+console que le reste des runs. Tous les messages visibles passent en anglais ;
+les commentaires restent en français, comme dans `lib/`.
+
+Les cas 47 et 49 suivent (deux assertions portaient sur le texte français).
+
+### `server-setup` ne cache plus la demande de mot de passe
+
+L'installation des assistants passe par `ssh -t` : sudo demande son mot de passe
+sur le terminal distant. La sortie traversait un filtre qui jetait les lignes de
+bannière du serveur (`/^#/d`) — et ce filtre gardait l'invite
+« [sudo] password for olivier: » dans son tampon, parce qu'elle n'a **pas de
+retour à la ligne** : rien ne s'affichait, et la commande restait figée à
+attendre une saisie que personne ne voyait. Reproduit hors de l'outil : un
+producteur qui écrit une invite sans fin de ligne puis attend, passé dans
+`sed -u`, ne rend rien tant qu'il est vivant.
+
+Le filtre est retiré : la bannière du serveur s'affiche, et l'invite avec elle.
+Une ligne prévient avant la session (« the server may print its banner, then
+asks for the sudo password: type it here »).
+
+### `server-setup` compare le CONTENU des assistants, pas leur présence
+
+Les assistants du serveur (`bsng-verify`, `bsng-rmtree`, `bsng-lock`) évoluent
+avec l'outil, et `server-setup` ne regardait que la règle sudo : un assistant
+installé des mois plus tôt répondait comme le neuf, et la commande annonçait
+« nothing to do » — version dépassée comprise. Constaté en vrai : l'assistant
+d'empreintes ne savait pas rendre le volume couvert, et rien ne le signalait.
+
+La règle ne dit rien du fichier : `server-setup` compare maintenant les
+empreintes SHA-256 de la copie locale et de la copie installée (rapatriée par
+`sudo rsync`, seul privilège autorisé — les assistants sont en `0700 root`, et
+un `sha256sum` sous l'identité ssh répond « permission non accordée », ce qui
+laisserait croire que tout va bien). Il annonce
+`outdated on <hôte>: verify rmtree lock (the installed copy differs from …)`
+avant de réinstaller. `--force` garde son rôle : réinstaller sans discuter.
+Quand le serveur ne sait pas répondre (pas de `sha256sum`, vieux ssh), on ne
+bloque pas : la présence suffit, comme avant.
+
+### `verify` : un seul rapatriement, et le volume couvert calculé sur le serveur
+
+Même maladie que `list`, mesurée : `verify` ouvrait **17 sessions ssh pour un
+seul snapshot** — le manifeste était relu quatre fois (une par clé : statut,
+parties, fichiers, taille), les empreintes deux fois, et le volume couvert
+demandait un listing complet de l'arbre (600 000 entrées) pour n'en mesurer que
+deux mille.
+
+- un **rapatriement unique** (identité + un manifeste par snapshot) alimente un
+  cache de manifestes ; plus aucune clé n'ouvre sa propre session. Le cache est
+  en FICHIERS, pas en variables : une affectation faite dans une substitution de
+  commande (`text=$(…)`) ne revient jamais au parent, et le cache texte existant
+  ne servait donc à rien pour les lectures de `verify` ;
+- le volume couvert est **rendu par l'assistant du serveur** (`COVERED=`), qui
+  lit déjà les fichiers pour les hacher : deux sessions de moins par snapshot.
+  Un assistant plus ancien n'a pas cette ligne, et `verify` retombe alors sur le
+  calcul local, borné aux chemins empreints (`rsync --list-only --files-from`)
+  au lieu de l'arbre entier ;
+- un fichier d'empreintes **vide** n'est plus confondu avec un fichier
+  d'empreintes : il vaut « aucune empreinte », et `verify` refuse avec les deux
+  remèdes au lieu d'échouer sur `sha256sum -c`.
+
+La résolution de `latest` ne coûte plus rien : en transport ssh,
+`repo_get_latest` rend toujours 1 (pas de lien lisible), et le repli relisait
+**un manifeste par snapshot** — sept sessions, cinq secondes, avant le moindre
+contrôle. Le lien de la copie rapatriée (ou le plus récent `STARTED_UTC`) est
+mis en cache par arbre, et `snap_latest` le consulte d'abord. Mesuré : 17 → 8
+sessions pour un snapshot, 40 → 24 pour un parcours de quatre.
+
+Le mode `--health` ne rapatrie plus l'arbre avant d'en lire un échantillon : le
+tirage se fait **dans l'assistant du serveur** (action `sample`, qui tourne en
+root) et seuls les noms retenus traversent le réseau. Lister 600 000 entrées
+pour en garder cent transférait des mégaoctets et laissait la commande muette
+plusieurs secondes après l'en-tête d'arbre — les cinq à huit secondes
+constatées. Conséquence : l'échantillon ne contient plus de liens symboliques du
+tout, et la mention « symlink(s) not read » disparaît.
+
+Deux fautes corrigées dans la foulée, constatées en vrai : un `find` lancé sous
+l'identité ssh ne lit pas les arbres en `2700 root` (« permission non
+accordée »), d'où `cannot read the repository` et des `unreadable:` vides ; et
+la liste était tirée **même en contrôle d'intégrité**, qui n'en a aucun besoin.
+L'assistant tire l'échantillon dans `checksums.sha256` quand ce fichier existe :
+cent `stat` au lieu d'un parcours des six cent mille entrées de l'arbre sur un
+disque USB (trente secondes d'attente constatées, pour cent fichiers lus). Il ne
+parcourt l'arbre que pour un snapshot sans empreintes. Sa sortie est
+« <taille><TAB><chemin> » ligne par ligne — jamais de NUL : le client la lit par
+substitution de commande, qui supprime les NUL, et toutes les lignes se collaient
+en une seule (rsync cherchait alors un fichier nommé « manifest.env418 titre… »).
+
+Deux constats de terrain valent d'être notés : `rsync 3.5.1-g04355d27` refuse
+`--list-only` accompagné de `--files-from` (erreur d'usage), ce qui interdit de
+demander au serveur la seule liste des fichiers retenus — d'où le tirage confié
+à l'assistant ; et un assistant plus ancien ne connaît pas l'action `sample`, il
+répond son mode d'emploi, et ces lignes partaient telles quelles dans `--files-from` — rsync
+cherchait alors un fichier nommé « manifest.env418 titre… ». La liste est
+désormais VÉRIFIÉE (`<taille><TAB><chemin>`) avant d'être utilisée ; si elle ne
+l'est pas, `verify` retombe sur le listing complet, lent mais correct.
+
+`list`, `verify`, `doctor`, `prune` et `delete` s'encadrent désormais d'un titre de début et de fin,
+comme `backup` et `restore` : la version, l'horodatage de départ, puis celui
+d'arrivée après une ligne vide. Ces commandes n'annonçaient aucun cadre, et un
+run enchaîné dans un terminal ne se distinguait plus du précédent. `--json` et
+`--quiet` restent inchangés : `log_title` les filtre déjà.
+
+Les journaux rsync des snapshots sont écrits **compressés** (`logs/rsync.log.gz`)
+et compressés sur le poste avant l'envoi : mesuré sur un run réel de 600 000
+fichiers, 4,1 Mio deviennent 190 Kio, et le réseau ne porte plus que le dixième.
+`gzip -n` laisse le tampon reproductible — sans lui, l'horodatage et le nom
+donnent deux archives différentes pour un contenu identique. Le chemin annoncé
+dans le récapitulatif suit (`.gz`), et la lecture se fait par `zcat`/`zgrep`.
+
+Les comptes affichés portent leur séparateur de milliers partout : `plural()`
+formate le nombre (« 675 748 files written », « 2 529 entries excluded ») et la
+ligne `check` de `verify` suit (« SHA-256 checksums: 2 529 »). Le formateur vit
+désormais dans `util.sh`, la couche basse, puisque `plural` en dépend.
+
+La colonne STATUS de `list` se dimensionne sur le contenu : un statut
+`success_warnings (linkdest)` faisait 28 caractères et débordait les 22 prévus,
+décalant SIZE, PARTS et MARKER. Le plancher reste 22, pour que l'en-tête garde sa
+place sur un dépôt sans avertissement.
+
+Une entrée de `DATA_PATHS` absente du snapshot de référence n'ajoute plus
+`--link-dest` : rsync n'avait rien à lier, signalait « link-dest arg does not
+exist », recopiait l'arbre et le run finissait en `success_warnings` pour un cas
+parfaitement normal — la première sauvegarde d'une nouvelle entrée. La ligne dit
+maintenant `no reference for <entrée> in <snapshot>: first backup of this entry`.
+
+Les sauvegardes système capturent désormais le RÉPERTOIRE `/home` (vide, avec
+ses droits et son propriétaire) au lieu de l'exclure entièrement : le motif est
+`/home/*`, pas `/home`. Un système restauré sans `/home` n'est pas conforme au
+FHS, et la première commande qui en a besoin — `useradd -m`, `systemd-tmpfiles`,
+un service qui écrit son état — échoue pour une raison étrangère à la
+restauration. Le contenu de `/home` reste dans la famille data.
+
+Sortir de `chroot` ne produit plus « unexpected failure (code 2) » : le code
+était celui de la session qu'on venait de quitter (un `exit 2` tapé dedans), et
+un `return` non nul au niveau du dispatch déclenchait le piège ERR. La session
+est désormais close par un avertissement quand son code n'est pas zéro, et seuls
+125, 126 et 127 — les codes de `chroot(1)` lui-même — sont traités comme une
+panne de l'outil.
+
+Les confirmations destructrices affichent `[yes/NO]` : le défaut était déjà
+« non » sur une simple Entrée, mais le libellé `[yes/no]` laissait croire
+l'inverse — sur une suppression de dépôt, la question mérite d'être lue.
+
+Le volume « data written » du bilan ne se lit plus au premier séparateur de
+milliers : rsync sépare selon la LOCALE (virgule en anglais, point en français),
+et le motif d'extraction ne retenait que les virgules — `6.000.000` se lisait
+« 6 », d'où un bilan à 6 B pour six mégaoctets transférés.
+
+`delete backups --snapshot REF` sans `--part` supprime désormais le snapshot des
+**deux** arbres au lieu de refuser : un identifiant appartient à un RUN, et le
+même run écrit `system` et `data` sous cet identifiant — réclamer `--part`
+obligeait à deux commandes pour défaire un seul run. Une seule confirmation
+nomme les deux chemins, le `--dry-run` affiche les deux suppressions, et `latest`
+désigne le dernier snapshot de chaque arbre (le même identifiant sur un dépôt
+normal). `--part` restreint toujours à un arbre.
+
+La simulation de `delete` dit ce qui sera VRAIMENT lancé : sur un dépôt ssh, le
+chemin distant n'existe pas sur le poste et ce n'est pas un `rm` local qui
+efface, mais l'assistant du serveur en root. Elle affiche donc
+« on olivier@hôte: sudo /usr/local/sbin/bsng-rmtree /media/diskusb/… » au lieu
+d'un « rm -rf » sur un chemin absent ; en transport local, rien ne change.
+
+Le bilan de `prune` distingue deux chiffres : la **somme des tailles
+enregistrées** des snapshots supprimés et l'**écart d'espace libre** du disque de
+destination. Les liens durs de `--link-dest` font que les blocs partagés avec un
+snapshot conservé ne disparaissent pas avec celui qu'on supprime : « 145 GiB
+reclaimed » sur une somme d'apparences annonçait un gain que le disque n'a jamais
+vu. Quand l'espace libre n'est pas lisible, seul le chiffre enregistré reste.
+
+Une ligne vide sépare désormais les deux arbres (politique, liste, suppressions,
+bilan de chacun), comme `verify` sépare ses familles.
+
+La suppression d'un snapshot par `prune` n'affiche plus de colonne de débit :
+`rm` n'écrit rien, et « 0 B written · 0 B/s » à côté d'un chrono qui tourne se
+lit comme une progression bloquée à zéro. Le chrono seul dit que ça avance.
+
+`doctor` gagne un chrono pendant le relevé : ses lignes ne partent qu'à la fin
+(largeur alignée) et le relevé ouvre plusieurs sessions ssh, d'où plusieurs
+secondes muettes puis tout d'un coup. Le travail reste au premier plan — il
+remplit des variables du shell courant — seul un dessinateur d'arrière-plan
+compte les secondes ; il s'arrête de lui-même si le parent disparaît, pour qu'un
+`die` ne laisse pas un compteur tourner sur le terminal.
+
+Une ligne blanche parasite est supprimée au passage : la bannière de `pam_motd`
+(des lignes `#`) était filtrée, mais la ligne VIDE qui la suit était rejouée
+telle quelle après la ligne d'avancement — elle apparaissait entre
+`family: system` et le bloc, en mode `--health` seulement (là où le
+rapatriement de l'échantillon passe par la ligne d'avancement, donc par ce
+filtrage).
+
+En affichage, l'attente est ANNONCÉE : le contrôle des empreintes côté serveur
+(hachage de centaines de mégaoctets sur le disque du NAS) et le rapatriement de
+l'échantillon en mode `--health` passent sous une ligne d'avancement
+(`checksums (system)`, `readability sample (system)`). Sans elle, la commande
+restait muette plusieurs secondes entre l'en-tête d'arbre et son bloc.
+
+Une ligne vide sépare les blocs d'arbres (`family: system` puis
+`family: data`) et précède le bilan — le passage d'un arbre à l'autre ne se
+devine plus à un simple en-tête.
+
+Mesuré au banc, avec 1 s de latence par session : 17 → 11 sessions pour un
+snapshot, 40 → 28 pour un parcours `all` de quatre snapshots (et 2 de moins par
+snapshot dès que l'assistant est réinstallé).
+
+Au passage, une faute que le banc a attrapée avant toi : le cache de manifestes
+prérempli depuis les chemins du DÉPÔT (transport local) était nettoyé en fin de
+run — il supprimait les manifestes du dépôt. Le cache ne préremplit plus que
+depuis la copie rapatriée, et seuls les fichiers qu'il a créés sont effacés.
+
+### `list` : une seule session, et la taille vient du manifeste
+
+Sur un dépôt distant, afficher un seul snapshot demandait plusieurs secondes :
+la taille de chaque ligne était **remesurée** par un `rsync --list-only --stats`
+sur tout l'arbre (2,7 s mesurées sur 209 000 fichiers, donc bien davantage sur un
+arbre système), et les autres colonnes coûtaient trois sessions ssh de plus par
+ligne — une par champ lu au manifeste, plus une par snapshot pour le classement
+par date.
+
+`list` rapatrie maintenant **une fois** ce qu'il affiche : un `rsync` aux filtres
+bornés en profondeur rapporte l'identité du dépôt, le lien `latest` de chaque
+arbre et un `manifest.env` par snapshot, dans un répertoire volatil. Tout le
+reste se lit sur disque, et l'identité se vérifie sur cette copie — sans session
+supplémentaire. Les filtres sont bornés (`/*/`, `/*/snapshots/*/*/manifest.env`) :
+un `--include='*/'` descendrait dans les 600 000 répertoires des snapshots, une
+minute par appel.
+
+La colonne `SIZE` affiche `SIZE_BYTES`, la taille mesurée par la sauvegarde et
+déjà écrite au manifeste : plus aucune exploration d'arbre pour afficher une
+liste, et le chiffre est celui du bilan du run. Il exclut le bordereau du
+snapshot (`manifest.env`, `checksums.sha256`, `meta/`), ce qui est la définition
+utile — et il s'accorde avec le total de `verify`. Un manifeste ancien sans la
+clé affiche `-` au lieu d'une taille fausse.
+
+Une seule étape d'attente, aussi : le rapatriement, la vérification d'identité
+et la lecture des manifestes se font sous le même chrono (`reading the
+repository`). Séparés, ils laissaient un silence de plusieurs secondes entre
+deux lignes d'avancement. Et les quatre champs de montage qui identifient le
+volume (`TARGET`, `UUID`, `SOURCE`, `FSTYPE`) arrivent d'une seule session au
+lieu de quatre : ils viennent de la même table, et quatre `findmnt` séparés
+coûtaient la moitié de l'attente sur un NAS. Un `list` distant ouvre donc deux
+sessions : celle-là, et le `rsync` de rapatriement — plus aucune ligne du
+tableau n'interroge le serveur.
+
+### `--health` dit pourquoi il a lu moins que demandé
+
+`verify --health --sample 300` répondait `files read: 254`. Le compte était
+juste mais muet : deux choses réduisent l'échantillon, et aucune n'était dite.
+Depuis que les liens symboliques ne sont plus lus comme des fichiers (ils
+n'ont pas de contenu propre, et `cat` en suivait la cible), ils sont comptés
+dans la sélection mais pas dans les lectures. Et le rapatriement ssh est borné à
+8 Mio par fichier et 32 Mio au total : un échantillon de gros fichiers est coupé
+avant le compte demandé.
+
+Le rapport le dit désormais sur la même ligne :
+`files read: 254 of 300 asked · 46 symlink(s) not read`, avec
+`32 MiB budget reached` quand c'est le plafond qui a coupé. Aide et README
+portent la même précision.
+
+### La part couverte par les empreintes s'affichait « 0 B »
+
+En mode échantillon, `verify` additionne les tailles des fichiers réellement
+empreints pour annoncer la part contrôlée. La jointure croisait
+`checksums.sha256` — chemins écrits `./x` — avec la liste du dépôt — chemins
+`x` : aucune ligne ne correspondait, et la ligne annonçait
+`0 B of 36.3 GiB (0.0 %)`, ce qui se lit comme un dépôt cassé. Les deux côtés
+sont normalisés ; la ligne dit maintenant `covering 512.0 MiB of 36.3 GiB
+(1.4 %)`. Une couverture réelle mais infime s'écrit `<0.1 %` plutôt que
+`0.0 %`, et un zéro authentique annonce `covered volume not measurable` au lieu
+d'un `0 B` sec.
+
+### `verify --snapshot all` : le dépôt entier, d'un coup
+
+`verify` ne répondait que sur un snapshot nommé (`latest`, un identifiant, un
+préfixe). La question qu'on se pose après une alerte disque, ou avant de faire
+confiance à une restauration, est l'inverse : « l'ensemble tient-il debout ? ».
+
+`--snapshot all` parcourt donc tous les snapshots — les deux arbres, ou celui que
+nomme `--part` —, du plus récent au plus ancien, et se ferme sur un bilan
+chiffré : `verify all 12 snapshots · 11 verified, 1 failed · 3m12s`. Trois
+décisions à l'appui :
+
+- un snapshot sans empreintes est **nommé et sauté** au lieu d'arrêter le
+  parcours (code 4 réservé au cas d'un snapshot unique) : sinon le premier
+  snapshot antérieur à `--checksums` rendrait la commande inutilisable sur un
+  dépôt qui a de l'histoire ;
+- un snapshot réellement en échec **n'arrête pas** les suivants — le parcours va
+  au bout, le bilan les sépare, et le code reste 10 ;
+- `--json` rend **un seul document** (une entrée par snapshot, plus `count`,
+  `verified`, `failed`, `skipped`, `errors`), au lieu d'une suite d'objets que
+  rien ne peut relire.
+
+Une seule étape d'attente, aussi : le rapatriement, la vérification d'identité
+et la lecture des manifestes se font sous le MÊME chrono (`reading the
+repository`). Séparés, ils laissaient un silence de plusieurs secondes entre
+deux lignes d'avancement. Et les quatre champs de montage qui identifient le
+volume (`TARGET`, `UUID`, `SOURCE`, `FSTYPE`) arrivent d'une seule session au
+lieu de quatre : ils viennent de la même table, et quatre `findmnt` séparés
+coûtaient la moitié de l'attente sur un NAS. Un `list` distant ouvre donc deux
+sessions : celle-là, et le `rsync` de rapatriement.
+
+Le code de sortie du parcours passe par `exit`, pas par `return` : un retour
+non nul depuis une fonction déclenche le trap ERR du point d'entrée, qui
+annonçait « unexpected failure (code 10) » et sortait en 1 — le code 10 était
+masqué par son propre rapport.
+
+### `verify --health` ne prenait pas les liens pour des fichiers illisibles
+
+Sur un arbre système réel, `verify --health` annonçait dix fichiers illisibles
+sur cent échantillonnés : `usr/lib/libmm-glib.so`,
+`etc/ssl/certs/vTrus_ECC_Root_CA.pem`, des icônes, `git-fetch-pack`… Tous étaient
+des **liens symboliques**. En transport ssh l'échantillon est rapatrié puis lu
+avec `cat`, qui suit le lien : dès que la cible n'est pas dans l'échantillon
+(ou vit hors du snapshot, comme un lien absolu), le lien sain passait pour
+illisible. La branche locale ne les voyait pas (`find -type f`) — les deux
+chemins échantillonnent maintenant la même chose : des fichiers à lire.
+Vérifié sur cinq liens du système vivant, puis au banc (cas 48) : un lien
+absolu, un lien sortant et un lien relatif dans l'arbre sauvegardé, zéro échec.
+
+### L'intégrité ne dépend plus de la locale du serveur
+
+`checksums.sha256` était contrôlé sans `LC_ALL=C`, dans l'assistant du serveur
+comme dans la branche locale. Sous une locale française, `sha256sum` écrit
+`motd : ÉCHEC` au lieu de `motd: FAILED` : le filtre ne retenait plus la ligne,
+et le diagnostic se réduisait à un code de sortie — le fichier fautif n'était
+plus nommé. Les deux chemins forcent maintenant `LC_ALL=C`, et la branche locale
+capture aussi la sortie d'erreur de `sha256sum` (un `2>&1` posé **après** la
+substitution de commande ne capturait rien : les lignes partaient à la console).
+Le cas 49 éprouve l'assistant sous `fr_FR.UTF-8` quand la machine en a une.
+
+### `list` dit ce qu'il attend
+
+Sur un dépôt distant, `list` vérifie l'identité du dépôt puis lit un manifeste
+par snapshot pour les classer : un aller-retour par identifiant (0,17 s mesuré
+vers le NAS), donc plusieurs secondes sans la moindre ligne avant l'en-tête du
+tableau. L'attente passe désormais sous une seule ligne d'avancement
+(`reading the repository`), avec le seul chrono — rien ne
+circule, une colonne de débit n'aurait rien à dire. La ligne n'existe que sur un
+terminal : une sortie redirigée ou `--json` reste le tableau seul, sans un octet
+d'échappement.
+
+Ce que la lecture a trouvé s'affiche ensuite, avant le tableau : nombre de
+snapshots, répartition par arbre et durée de la lecture —
+`2 (system 1, data 1) · 3s`. Le total n'était nulle part : il fallait compter
+les lignes du tableau pour savoir combien de snapshots le dépôt contenait.
+
+Le tableau gagne une première colonne `NUM` (1 à N, dans l'ordre affiché) :
+désigner une ligne ne demande plus de recopier un identifiant de 24 caractères.
+La colonne des identifiants s'annonce `SNAPSHOT ID`, ce qu'elle contient.
+
 ### L'échantillon d'empreintes ne hachait rien du tout
 
 En mode `random` (le défaut de la configuration), le bilan annonçait

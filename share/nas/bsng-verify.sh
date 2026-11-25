@@ -61,19 +61,19 @@ while (($#)); do
 done
 
 case ${action} in
-record | check) ;;
+record | check | sample) ;;
 *) usage ;;
 esac
 
-[[ -d ${target} ]] || refuse "répertoire absent : ${target}"
-real_root=$(realpath -e -- "${ROOT}" 2>/dev/null) || refuse "racine autorisée illisible : ${ROOT}"
-real_target=$(realpath -e -- "${target}" 2>/dev/null) || refuse "chemin illisible : ${target}"
+[[ -d ${target} ]] || refuse "directory missing: ${target}"
+real_root=$(realpath -e -- "${ROOT}" 2>/dev/null) || refuse "unreadable allowed root: ${ROOT}"
+real_target=$(realpath -e -- "${target}" 2>/dev/null) || refuse "unreadable path: ${target}"
 case ${real_target} in
 "${real_root}" | "${real_root}"/*) ;;
-*) refuse "chemin hors de la racine autorisée (${real_root}) : ${real_target}" ;;
+*) refuse "path outside the allowed root (${real_root}): ${real_target}" ;;
 esac
 
-cd -- "${real_target}" || refuse "entrée impossible : ${real_target}"
+cd -- "${real_target}" || refuse "cannot enter ${real_target}"
 
 # Le fichier d'empreintes lui-même ne s'empreint pas, et les temporaires d'un
 # calcul interrompu non plus.
@@ -124,9 +124,14 @@ inventory_sized() {
 			size = $2
 			$1 = $2 = $3 = $4 = ""
 			sub(/^ +/, "")
-			printf "%s\t%s\0", size, $0
+			printf "%s\t%s\n", size, $0
 		}' >"${out}" && [[ -s ${out} ]]; then
-		cat -- "${out}"
+		# Nouvelle ligne, puis conversion en NUL : mawk (l'awk de Debian)
+		# IGNORE "\0" dans printf — les enregistrements sortaient collés les uns
+		# aux autres, shuf -z n'en voyait qu'un, et xargs recevait un unique
+		# argument de plusieurs dizaines de mégaoctets : « argument list too
+		# long », donc aucune empreinte enregistrée. `tr` ne dépend pas d'awk.
+		tr '\n' '\0' <"${out}"
 		rm -f -- "${out}"
 		return 0
 	fi
@@ -203,18 +208,57 @@ record)
 	printf 'CHECKED=%s\n' "${n}"
 	;;
 
+sample)
+	# Tirage de N fichiers, « <taille><TAB><chemin> » séparés par des retours à
+	# la ligne — jamais de NUL : le client lit cette sortie par substitution de
+	# commande, qui les supprime, et toutes les lignes se collaient en une seule.
+	#
+	# Source la moins chère d'abord : `checksums.sha256` (quelques kilo-octets)
+	# quand il existe, sinon un parcours de l'arbre. Parcourir six cent mille
+	# entrées d'un disque USB pour en garder cent coûtait trente secondes.
+	((${sample:-0} > 0)) || sample=100
+	{
+		if [[ -s checksums.sha256 ]]; then
+			sed -n 's/^[0-9a-f]\{8,\}  //p' checksums.sha256 | shuf -n "${sample}"
+		else
+			find_files | shuf -z -n "${sample}" | tr '\0' '\n'
+		fi
+	} | while IFS= read -r p; do
+		[[ -n ${p} ]] || continue
+		[[ -f ${p} ]] || continue
+		size=$(stat -c %s -- "${p}" 2>/dev/null) || size=0
+		printf '%s\t%s\n' "${size}" "${p#./}"
+	done
+	;;
 check)
-	[[ -f checksums.sha256 ]] || refuse "aucune empreinte dans ${real_target}"
+	# -s et non -f : un échantillon d'empreintes peut être VIDE (tous les
+	# fichiers au-dessus du budget), et sha256sum -c échoue alors sur un fichier
+	# vide — « aucune empreinte » est la vraie réponse.
+	[[ -s checksums.sha256 ]] || refuse "no checksums in ${real_target}"
 	total=$(wc -l <checksums.sha256 | tr -d ' ')
-	out=$(sha256sum -c --quiet -- checksums.sha256 2>&1)
+	out=$(LC_ALL=C sha256sum -c --quiet -- checksums.sha256 2>&1)
 	rc=$?
 	printf 'CHECKED=%s\n' "${total}"
+	# Volume réellement couvert : somme des tailles des fichiers empreints.
+	# L'assistant lit déjà ces fichiers pour les hacher ; le faire calculer ici
+	# évite au client de rapatrier les empreintes ET de redemander un listing
+	# borné — deux sessions de moins par snapshot.
+	covered=0
+	while IFS= read -r line; do
+		p=${line#*  }
+		[[ -n ${p} && -f ${p} ]] || continue
+		covered=$((covered + $(stat -c %s -- "${p}" 2>/dev/null || printf 0)))
+	done <checksums.sha256
+	printf 'COVERED=%s\n' "${covered}"
 	# seules les lignes d'échec sont retenues ; le résumé de sha256sum est du bruit
+	# LC_ALL=C ci-dessus : sans lui, une locale française écrit « motd : ÉCHEC »
+	# et la ligne est ignorée — l'assistant ne sait plus nommer le fichier fautif,
+	# il ne reste que son code de sortie.
 	printf '%s\n' "${out}" | sed -n 's/.*FAILED.*/&/p' | sed 's/^/FAILED /'
 	# sha256sum peut échouer sans écrire FAILED (fichier de sommes illisible,
 	# disque en erreur) : le code seul fait alors foi, et il est remonté.
 	if ((rc != 0)) && ! printf '%s\n' "${out}" | grep -q 'FAILED'; then
-		printf 'FAILED (sha256sum a échoué, code %s)\n' "${rc}"
+		printf 'FAILED (sha256sum failed, code %s)\n' "${rc}"
 	fi
 	((rc == 0)) && exit 0
 	exit 1

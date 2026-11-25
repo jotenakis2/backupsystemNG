@@ -48,6 +48,18 @@ assert_eq "1" "${RC}" "fichier altéré => 1 : ${OUTPUT}"
 assert_contains "FAILED" "${OUTPUT}" "l'échec est nommé"
 assert_contains "motd" "${OUTPUT}" "le fichier fautif est cité"
 
+# --- la locale de l'appelant ne décide pas du diagnostic -----------------
+# sha256sum traduit ses lignes d'échec (« motd : ÉCHEC » en français) : sans
+# LC_ALL=C, l'assistant perd le nom du fichier et ne rend que son code. Le
+# serveur peut tourner dans n'importe quelle locale, donc on l'éprouve sous une
+# locale française quand la machine en a une — sinon le banc resterait aveugle.
+if locale -a 2>/dev/null | grep -qix 'fr_FR.utf8'; then
+	run_capture env LANG=fr_FR.UTF-8 LC_ALL=fr_FR.UTF-8 BSNG_VERIFY_ROOT="${ROOT}" \
+		bash "${HELPER}" check "${CIBLE}"
+	assert_contains "FAILED" "${OUTPUT}" "échec nommé sous locale française"
+	assert_contains "motd" "${OUTPUT}" "fichier fautif cité sous locale française"
+fi
+
 # --- check : fichier disparu --------------------------------------------
 rm -f -- "${CIBLE}/meta/run-info.txt"
 run_capture helper check "${CIBLE}"
@@ -84,6 +96,6 @@ SANS="${ROOT}/hote/snapshots/2026-01-03T00-00-00+0000"
 mkdir -p -- "${SANS}/system"
 run_capture helper check "${SANS}"
 assert_eq "4" "${RC}" "sans empreintes => 4 : ${OUTPUT}"
-assert_contains "aucune empreinte" "${OUTPUT}" "la cause est nommée"
+assert_contains "no checksums" "${OUTPUT}" "la cause est nommée"
 
 printf 'bsng-verify : ok\n'

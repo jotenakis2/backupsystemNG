@@ -12,31 +12,28 @@
 # fichiers listés dans checksums.sha256, croisée avec la liste du dépôt (un seul
 # appel, quel que soit le transport). Sert à annoncer la part réellement
 # contrôlée quand l'échantillon est partiel.
-_verify_covered_bytes() {
+_verify_covered_bytes() { # $1=identifiant
 	local id=$1
-	local sumf listing
+	local sumf paths listing
 	sumf=$(mktemp) || return 1
+	paths=$(mktemp) || {
+		rm -f -- "${sumf}"
+		return 1
+	}
 	if ! repo_get "$(snap_rel "${id}")/checksums.sha256" "${sumf}" 2>/dev/null; then
-		rm -f -- "${sumf}"
+		rm -f -- "${sumf}" "${paths}"
 		return 1
 	fi
-	listing=$(repo_list_files "$(snap_rel "${id}")" 2>/dev/null) || listing=""
-	if [[ -z ${listing} ]]; then
-		rm -f -- "${sumf}"
-		return 1
-	fi
-	printf '%s\n' "${listing}" | awk -F'\t' -v sumf="${sumf}" '
-		BEGIN {
-			while ((getline l < sumf) > 0) {
-				# « <hash>  <chemin> » : le chemin commence à la 67e colonne
-				sub(/^[0-9a-f]+  /, "", l)
-				want[l] = 1
-			}
-			close(sumf)
-		}
-		{ if ($2 in want) s += $1 }
-		END { printf "%d\n", s + 0 }'
-	rm -f -- "${sumf}"
+	# « <empreinte>  <chemin> » : on ne garde que les chemins. Le listing borné ne
+	# rend QUE ceux-là, donc la somme de leurs tailles EST la couverture — plus
+	# de jointure avec la liste complète de l'arbre, qui coûtait plusieurs
+	# secondes pour deux mille fichiers empreints sur six cent mille.
+	sed -n 's/^[0-9a-f]\{8,\}  //p' "${sumf}" >"${paths}"
+	listing=$(repo_list_files_sel "$(snap_rel "${id}")" "${paths}" 2>/dev/null) || listing=""
+	rm -f -- "${sumf}" "${paths}"
+	[[ -n ${listing} ]] || return 1
+	printf '%s\n' "${listing}" |
+		awk -F'\t' '$1 ~ /^[0-9]+$/ { s += $1 } END { printf "%d\n", s + 0 }'
 }
 
 # verify — les DEUX arbres par défaut.
@@ -45,12 +42,116 @@ _verify_covered_bytes() {
 # lecture serait une gêne sans contrepartie. --part restreint à un arbre ; sans
 # --part, on vérifie tout ce que ce snapshot contient, et un identifiant absent
 # d'un arbre n'est pas une erreur — un run '--only data' n'a pas d'arbre system.
+# Posé pendant `--snapshot all` : un snapshot sans empreintes y est signalé en
+# une ligne et sauté, au lieu du refus net qui arrête le run.
+BSNG_VERIFY_ALL=0
+
+# Rapatriement + identité, exécutés sous la ligne d'avancement. Le cache
+# d'identité et le préremplissage des manifestes, eux, se posent dans le shell
+# appelant : une affectation faite ici mourrait avec le sous-shell.
+_verify_prepare() { # $1=répertoire de la copie (vide : transport local)
+	local meta=$1
+	if [[ -n ${meta} ]]; then
+		repo_prefetch_meta "${meta}" || true
+		if [[ -s ${meta}/.backupsystem/identity.json ]]; then
+			_DEST_IDENTITY_CACHE=${meta}/.backupsystem/identity.json
+		fi
+	fi
+	dest_verify_identity
+}
+
+# Ne garde que les lignes « <taille><TAB><chemin> » d'un listing : un assistant
+# qui ne connaît pas l'action demandée répond son mode d'emploi, et ces lignes
+# partaient telles quelles dans `--files-from` — rsync cherchait alors un
+# fichier nommé « manifest.env418 titre… ».
+_verify_valid_listing() {
+	awk -F'\t' 'NF == 2 && $1 ~ /^[0-9]+$/ { print }'
+}
+
+# Appel de l'assistant d'empreintes, ses deux flux dans un même fichier : le
+# rapport en a besoin (CHECKED/COVERED/FAILED) et les erreurs expliquent un
+# refus. Passé par la ligne d'avancement — le hachage côté serveur prend des
+# secondes, et rien ne l'annonçait.
+_verify_helper_capture() { # $1=fichier $2=chemin distant
+	local f=$1 path=$2
+	dest_verify_helper check "${path}" >"${f}" 2>&1
+}
+
+# Pré-remplit le cache de manifestes depuis une copie (ou le dépôt local).
+# Ce que `_snap_manifest_load` aurait cherché session par session est déjà là.
+_verify_prefill_manifests() { # $1=copie rapatriée (vide : rien à préremplir)
+	# Uniquement depuis la COPIE : en transport local, les chemins préremplis
+	# seraient ceux du dépôt, et le nettoyage de fin de run les supprimerait.
+	[[ -n ${1:-} ]] || return 0
+	local root=$1/${HOST_SAFE}
+	local fam mf id pairs
+	for fam in "${SNAP_FAMILIES[@]}"; do
+		pairs=""
+		for mf in "${root}"/snapshots/"${fam}"/*/manifest.env; do
+			[[ -f ${mf} ]] || continue
+			[[ -L ${mf%/manifest.env} ]] && continue
+			id=$(basename -- "$(dirname -- "${mf}")")
+			_SNAP_MANIFEST_FILE["${fam}:${id}"]=${mf}
+			pairs+="$(sed -n 's/^STARTED_UTC=//p' "${mf}" | head -n1)"$'\t'"${id}"$'\n'
+		done
+		# `latest` : le lien de la copie, sinon le plus récent par STARTED_UTC —
+		# exactement ce que rendrait le repli de `snap_latest`, mais sans ssh.
+		local latest="" target=""
+		if [[ -L ${root}/snapshots/${fam}/latest ]]; then
+			target=$(readlink -- "${root}/snapshots/${fam}/latest") || target=""
+			[[ -n ${target} ]] && latest=$(basename -- "${target}")
+		fi
+		if [[ -z ${latest} && -n ${pairs} ]]; then
+			latest=$(printf '%s' "${pairs}" | sort -r | head -1 | cut -f2)
+		fi
+		[[ -n ${latest} ]] && _SNAP_LATEST_CACHE["${fam}"]=${latest}
+	done
+}
+
+# Titre de fin : le pendant du titre de début, comme en sauvegarde et en
+# restauration. Un run qui annonce « start » dit où il s'arrête, même s'il
+# n'a rien eu à vérifier.
+_verify_end_title() {
+	ui_blank
+	log_title "${BSNG_APP} ${BSNG_VERSION} — end $(now_local)"
+	return 0
+}
+
 cmd_verify() {
+	# Même cadre que backup et restore : deux horodatages, et la durée du run se
+	# lit sans calcul. Le titre passe avant toute attente, y compris le premier
+	# rapatriement.
+	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
+	ui_blank
+
 	# Le contexte doit être posé AVANT la boucle : sans lui, SNAP_ROOT est vide
 	# et chaque arbre paraît absent — la vérification répondrait « rien à faire »
 	# sur un dépôt plein.
 	ctx_load
-	dest_verify_identity
+	# Un seul rapatriement pour tout ce que la vérification va lire : l'identité
+	# et un manifeste par snapshot. Sans lui, chaque lecture de clé ouvrait sa
+	# propre session ssh (statut, parties, fichiers) et le même manifeste
+	# repartait quatre fois pour un seul snapshot.
+	local meta_root=""
+	if dest_is_remote; then
+		meta_root=$(mktemp -d) || die "${EX_FAIL}" "cannot create a temporary directory"
+	fi
+	# Rapatriement et vérification d'identité sous une MÊME ligne d'avancement :
+	# les deux ouvrent une session ssh, et les laisser muettes faisait attendre
+	# sans savoir quoi avant le premier en-tête d'arbre.
+	local rc0=0
+	UI_SPIN_BYTES=0
+	ui_run_with_spinner "reading the repository" _verify_prepare "${meta_root}" || rc0=$?
+	UI_SPIN_BYTES=1
+	if ((rc0 != 0)); then
+		if [[ -n ${meta_root} ]]; then rm -rf -- "${meta_root}"; fi
+		_verify_end_title
+		exit "${rc0}"
+	fi
+	# Le préremplissage lit les fichiers de la copie : il doit tourner dans CE
+	# shell, pas dans le sous-shell de la ligne d'avancement.
+	_verify_prefill_manifests "${meta_root}"
+	VERIFY_META_ROOT=${meta_root}
 	need_cmd sha256sum
 	local -a fams=()
 	case ${OPT_PART:-} in
@@ -60,6 +161,13 @@ cmd_verify() {
 	esac
 	local -i rc=0 seen=0
 	local fam
+	# `--snapshot all` : la question n'est plus « ce snapshot » mais « l'ensemble
+	# du dépôt tient-il debout » — après une alerte, un doute sur le disque, ou
+	# une restauration. Le parcours est restreint par --part comme le reste.
+	if [[ ${OPT_SNAPSHOT:-} == "all" ]]; then
+		_verify_all "${fams[@]}"
+		return $?
+	fi
 	for fam in "${fams[@]}"; do
 		SNAP_FAMILY=${fam}
 		if ! snap_ref_has "${OPT_SNAPSHOT}"; then
@@ -69,6 +177,9 @@ cmd_verify() {
 			continue
 		fi
 		seen=$((seen + 1))
+		# Une ligne vide entre les arbres : chaque bloc se lit séparément, et le
+		# passage de system à data ne se devine plus à un simple en-tête.
+		if ((seen > 1)); then ui_blank; fi
 		log_info "family: ${fam}"
 		_verify_tree || rc=$?
 	done
@@ -77,6 +188,9 @@ cmd_verify() {
 	if ((seen == 0)); then
 		die "${EX_PREFLIGHT}" "snapshot not found: ${OPT_SNAPSHOT:-latest} (neither system nor data tree)"
 	fi
+	if ((${#_SNAP_MANIFEST_TMP[@]})); then rm -f -- "${_SNAP_MANIFEST_TMP[@]}"; fi
+	if [[ -n ${meta_root} ]]; then rm -rf -- "${meta_root}"; fi
+	_verify_end_title
 	return "${rc}"
 }
 
@@ -103,20 +217,167 @@ _verify_tree() {
 	OPT_PART=${SNAP_FAMILY}
 	OPT_PART_SET=1
 	snap_resolve "${OPT_SNAPSHOT}" || true
-	local id=${SNAP_ID}
+	_verify_snapshot "${SNAP_ID}"
+}
+
+# Parcours complet : tous les snapshots des arbres demandés, du plus récent au
+# plus ancien.
+#
+# Un snapshot sans empreintes est REFUSÉ par le contrôle d'intégrité (code 4).
+# Dans un parcours complet, ce refus ne doit pas interrompre les suivants :
+# sinon le premier snapshot antérieur à `--checksums` rendrait la commande
+# inutilisable sur un dépôt qui a de l'histoire. Il est donc compté à part,
+# nommé, et ne fait pas échouer le run — un vrai échec, lui, le fait (code 10).
+_verify_all() { # $@=arbres
+	local -a fams=("$@")
+	local -i n_ok=0 n_ko=0 n_skip=0 n_err=0 seen=0 rc=0
+	local -i t0=${SECONDS}
+	local fam id
+	local -a json_parts=()
+	BSNG_VERIFY_ALL=1
+	for fam in "${fams[@]}"; do
+		SNAP_FAMILY=${fam}
+		OPT_PART=${fam}
+		OPT_PART_SET=1
+		local -a ids=()
+		mapfile -t ids < <(snap_order_newest_first)
+		if ((${#ids[@]} > 0)); then
+			if ((seen > 0)); then ui_blank; fi
+			log_info "family: ${fam}"
+		fi
+		for id in "${ids[@]}"; do
+			[[ -n ${id} ]] || continue
+			seen=$((seen + 1))
+			rc=0
+			if ((${OPT_JSON:-0} != 0)); then
+				# Un rapport par snapshot, rassemblé ensuite : les imprimer
+				# directement ferait plusieurs documents JSON à la suite, donc
+				# aucun document lisible par un outil.
+				local part_file
+				part_file=$(mktemp) || die "${EX_FAIL}" "cannot create a temporary file"
+				( _verify_snapshot "${id}" ) >"${part_file}" || rc=$?
+				if [[ -s ${part_file} ]]; then
+					json_parts+=("$(cat -- "${part_file}")")
+				else
+					# Le contrôle s'est arrêté avant son rapport (refus préflight) :
+					# on rend l'entrée quand même, avec son code.
+					json_parts+=("$(printf '{"snapshot":"%s","family":"%s","ok":false,"exit_code":%d}' \
+						"$(json_escape "${id}")" "$(json_escape "${fam}")" "${rc}")")
+				fi
+				rm -f -- "${part_file}"
+			else
+				( _verify_snapshot "${id}" ) || rc=$?
+			fi
+			case ${rc} in
+			"${EX_OK}") n_ok=$((n_ok + 1)) ;;
+			"${EX_VERIFY}") n_ko=$((n_ko + 1)) ;;
+			"${EX_PREFLIGHT}") n_skip=$((n_skip + 1)) ;;
+			*) n_err=$((n_err + 1)) ;;
+			esac
+		done
+	done
+
+	if ((seen == 0)); then
+		ui_info "no snapshot in ${SNAP_ROOT} (system, data)"
+		_verify_end_title
+		return "${EX_OK}"
+	fi
+
+	local -i dur=$((SECONDS - t0))
+	((dur >= 0)) || dur=0
+
+	if ((${OPT_JSON:-0} != 0)); then
+		printf '{"snapshots":['
+		local first=1 blob
+		for blob in "${json_parts[@]}"; do
+			((first == 1)) || printf ','
+			first=0
+			printf '%s' "${blob}"
+		done
+		printf '],"count":%d,"verified":%d,"failed":%d,"skipped":%d,"errors":%d}\n' \
+			"${seen}" "${n_ok}" "${n_ko}" "${n_skip}" "${n_err}"
+	else
+		# Le bilan se détache des blocs : c'est le résumé du run, pas la fin du
+		# dernier snapshot.
+		ui_blank
+		local bits=""
+		((n_ok > 0)) && bits+="${n_ok} verified"
+		((n_ko > 0)) && bits+="${bits:+, }${n_ko} failed"
+		((n_err > 0)) && bits+="${bits:+, }${n_err} error(s)"
+		((n_skip > 0)) && bits+="${bits:+, }${n_skip} skipped"
+		if ((n_skip > 0)); then
+			log_warn_row "not checked" "$(plural "${n_skip}" snapshot) without checksums — 'backup --checksums', or 'verify --health' to read them"
+		fi
+		if ((n_ko > 0 || n_err > 0)); then
+			log_err_row "verify all" "$(plural "${seen}" snapshot) · ${bits} · $(fmt_duration "${dur}")"
+		else
+			log_ok_row "verify all" "$(plural "${seen}" snapshot) · ${bits} · $(fmt_duration "${dur}")"
+		fi
+	fi
+
+	# Code de sortie par `exit`, pas par `return` : le trap ERR du point d'entrée
+	# prend un retour non nul pour une panne imprévue (« unexpected failure ») et
+	# masque le code 10 attendu. `die` sort, lui aussi — c'est le chemin normal.
+	if ((${#_SNAP_MANIFEST_TMP[@]})); then rm -f -- "${_SNAP_MANIFEST_TMP[@]}"; fi
+	# Titre de fin POSÉ ICI : `_verify_all` sort par `return` (succès) ou `exit`
+	# (échec), donc celui de `cmd_verify` ne serait jamais atteint — le parcours
+	# `--snapshot all` finissait sur le bilan, sans cadre.
+	_verify_end_title
+	((n_ko == 0 && n_err == 0)) && return "${EX_OK}"
+	exit "${EX_VERIFY}"
+}
+
+# Vérification d'UN snapshot (identifiant donné), arbre dans SNAP_FAMILY.
+# Séparée de la résolution pour que `--snapshot all` boucle sur des identifiants
+# déjà connus sans repasser par une recherche qui, elle, refuserait « all ».
+_verify_snapshot() { # $1=identifiant
+	local id=$1
 	local dir
 	dir=$(snap_dir "${id}")
 
 	local -a problems=()
 	local -i failed=0 checked=0
+	# Compteurs du contrôle de lisibilité : l'échantillon demandé n'est pas
+	# toujours l'échantillon lu, et il faut pouvoir dire pourquoi.
+	local -i asked=0 capped=0
+	# Volume couvert, rendu par l'assistant du serveur (0 = pas de valeur) :
+	# il lit déjà les fichiers, le calculer là-bas évite deux sessions.
+	local -i verified_bytes=0
 
 	# --- 1. structure ------------------------------------------------------
-	local status parts files
-	status=$(snap_manifest_get "${id}" STATUS) || status="absent"
-	parts=$(snap_manifest_get "${id}" PARTS) || parts=""
-	files=$(snap_manifest_get "${id}" FILES) || files="0"
+	# Le manifeste est rapatrié UNE fois et lu sur disque. Chaque clé lue par
+	# `snap_manifest_get` ouvrait sa propre session ssh : cinq par snapshot pour
+	# le seul bloc de structure (statut, parties, fichiers, taille, codes
+	# d'avertissement) — mesuré, huit sessions par snapshot en tout.
+	local status parts files size_bytes
+	local man_have=0
+	local man_text
+	# `_snap_manifest_text` et non un `repo_get` à part : le texte est déjà en
+	# cache quand la résolution a lu le manifeste, et il y reste pour les
+	# lectures suivantes (le mode d'empreintes du rapport). Sans cela, le même
+	# fichier était rapatrié trois ou quatre fois par snapshot.
+	_snap_manifest_load "${id}" || true
+	man_text=$(_snap_manifest_text "${id}") || man_text=""
+	if [[ -n ${man_text} ]]; then
+		man_have=1
+		local man
+		man=$(mktemp) || die "${EX_FAIL}" "cannot create a temporary file"
+		printf '%s\n' "${man_text}" >"${man}"
+		status=$(sed -n 's/^STATUS=//p' "${man}" | head -n1) || status=""
+		parts=$(sed -n 's/^PARTS=//p' "${man}" | head -n1) || parts=""
+		files=$(sed -n 's/^FILES=//p' "${man}" | head -n1) || files=""
+		size_bytes=$(sed -n 's/^SIZE_BYTES=//p' "${man}" | head -n1) || size_bytes=""
+		rm -f -- "${man}"
+	else
+		status="absent"
+		parts=""
+		files="0"
+		size_bytes=""
+	fi
+	[[ -n ${status} ]] || status="absent"
+	[[ -n ${files} ]] || files="0"
 
-	if ! repo_file_exists "$(snap_rel "${id}")/manifest.env"; then
+	if ((man_have == 0)); then
 		problems+=("manifest missing ($(dest_path "${dir}/manifest.env"))")
 	fi
 	if [[ ${status} != "success" && ${status} != "success_warnings" ]]; then
@@ -153,10 +414,18 @@ _verify_tree() {
 			if repo_file_exists "$(snap_rel "${id}")/checksums.sha256"; then
 				use_checksums=1
 			fi
-		elif [[ -f ${sumfile} ]]; then
+		elif [[ -s ${sumfile} ]]; then
+			# -s : un fichier d'empreintes vide ne permet rien de comparer.
 			use_checksums=1
 		fi
 		if ((use_checksums == 0)); then
+			if ((BSNG_VERIFY_ALL != 0)); then
+				# Parcours complet : le refus est justifié, mais il ne doit pas
+				# arrêter le dépôt entier au premier snapshot antérieur aux
+				# empreintes. Une ligne, et on passe au suivant.
+				log_warn "snapshot ${id} (${SNAP_FAMILY}): no checksums, skipped"
+				return "${EX_PREFLIGHT}"
+			fi
 			die "${EX_PREFLIGHT}" "snapshot ${id} has no checksums: its integrity cannot be verified. 'backup --checksums' to produce them, or 'verify --health' for a readability check (structure and read only)."
 		fi
 	fi
@@ -168,14 +437,15 @@ _verify_tree() {
 		# • --health : lisibilité seulement, et l'échantillon est rapatrié borné
 		#   (≤ 8 Mio par fichier, ≤ 32 Mio au total, plafond annoncé) : lire tout
 		#   pour constater qu'un fichier s'ouvre n'aurait aucun sens.
+		# La liste n'est tirée QUE pour le contrôle de lisibilité : le contrôle
+		# d'intégrité passe par l'assistant et n'a aucun besoin d'énumérer
+		# l'arbre (le faire auparavant échouait d'ailleurs sous l'identité ssh,
+		# qui ne lit pas les arbres en 2700 root).
 		local listing=""
-		listing=$(repo_list_files "$(snap_rel "${id}")") || listing=""
-		if [[ -z ${listing} ]]; then
-			problems+=("cannot read the repository: $(dest_path "${dir}")")
-		fi
 		local -i sample=${OPT_SAMPLE_ARG:-100}
 		((sample > 0)) || sample=100
 		local -i cap_file=8388608 cap_total=33554432 pulled=0 total=0
+		asked=${sample}
 		local picked
 		picked=$(mktemp)
 		if ((use_checksums != 0)); then
@@ -184,10 +454,18 @@ _verify_tree() {
 			if ! repo_file_exists "$(snap_rel "${id}")/checksums.sha256"; then
 				die "${EX_PREFLIGHT}" "snapshot ${id} has no checksums: its integrity cannot be verified (backup --checksums)."
 			fi
-			local hout hrc=0
-			hout=$(dest_verify_helper check "$(dest_path "${dir}")" 2>&1) || hrc=$?
+			local hout hrc=0 hfile
+			hfile=$(mktemp) || die "${EX_FAIL}" "cannot create a temporary file"
+			UI_SPIN_BYTES=0
+			ui_run_with_spinner "checksums (${SNAP_FAMILY})" \
+				_verify_helper_capture "${hfile}" "$(dest_path "${dir}")" || hrc=$?
+			UI_SPIN_BYTES=1
+			hout=$(cat -- "${hfile}" 2>/dev/null) || hout=""
+			rm -f -- "${hfile}"
 			checked=$(printf '%s\n' "${hout}" | sed -n 's/^CHECKED=//p' | head -1)
 			[[ ${checked} =~ ^[0-9]+$ ]] || checked=0
+			verified_bytes=$(printf '%s\n' "${hout}" | sed -n 's/^COVERED=//p' | head -1)
+			[[ ${verified_bytes} =~ ^[0-9]+$ ]] || verified_bytes=0
 			local fl
 			while IFS= read -r fl; do
 				[[ -n ${fl} ]] || continue
@@ -203,26 +481,69 @@ _verify_tree() {
 			fi
 			used_checksums=1
 		else
-			# sans empreintes : on rapatrie un échantillon et on le lit
+			# sans empreintes : on rapatrie un échantillon et on le lit.
+			# Le tirage se fait DANS l'assistant (root) : l'utilisateur ssh ne
+			# peut pas parcourir les arbres, et un listing complet rapatrié
+			# coûtait 600 000 lignes pour cent fichiers lus.
+			#
+			# Ce qui revient est VÉRIFIÉ avant d'être donné à rsync : un
+			# assistant plus ancien ne connaît pas l'action `sample` et répond
+			# son mode d'emploi, qui partait tel quel dans `--files-from` — on
+			# voyait rsync chercher un fichier nommé « manifest.env418 titre… ».
+			# Tirage côté serveur par l'assistant (root) : l'utilisateur ssh ne
+			# peut pas parcourir les arbres (2700 root), et lister les 600 000
+			# entrées de l'arbre pour en garder cent transférait des mégaoctets.
+			# L'assistant préfère `checksums.sha256` quand il existe : cent `stat`
+			# au lieu d'un parcours de tout l'arbre.
+			local listing=""
+			listing=$(dest_verify_helper sample "$(dest_path "${dir}")" --sample 400 2>/dev/null) || listing=""
+			listing=$(printf '%s\n' "${listing}" | _verify_valid_listing) || listing=""
+			if [[ -z ${listing} ]]; then
+				# Assistant plus ancien (pas d'action `sample`) : repli sur le
+				# listing complet, lent mais correct.
+				listing=$(repo_list_files "$(snap_rel "${id}")" 2>/dev/null) || listing=""
+				listing=$(printf '%s\n' "${listing}" | _verify_valid_listing) || listing=""
+			fi
+			if [[ -z ${listing} ]]; then
+				problems+=("cannot read the repository: $(dest_path "${dir}")")
+			fi
 			local size path
 			while IFS=$'\t' read -r size path; do
 				[[ ${size} == "-" ]] && continue
 				((size > cap_file)) && continue
-				((total + size > cap_total)) && break
+				if ((total + size > cap_total)); then
+					# Le plafond de 32 Mio vaut pour la lecture, pas pour le
+					# nombre : il coupe un échantillon de gros fichiers, et il
+					# faut le dire au lieu de laisser croire à un --sample ignoré.
+					capped=1
+					break
+				fi
 				((pulled >= sample)) && break
 				printf '%s\n' "${path}" >>"${picked}"
 				total=$((total + size))
 				pulled=$((pulled + 1))
-			done < <(printf '%s\n' "${listing}" | shuf -n 400)
+			done < <(printf '%s\n' "${listing}")
 			if ((pulled > 0)); then
 				local stage errf err=""
 				stage=$(mktemp -d)
 				errf=$(mktemp)
-				if rsync -a --files-from="${picked}" --rsync-path="$(dest_rsync_path)" \
+				# Le rapatriement de l'échantillon est le seul moment lent du
+				# mode --health : il passe sous la ligne d'avancement, sinon la
+				# commande reste muette entre l'en-tête d'arbre et son bloc.
+				local pull_rc=0
+				UI_SPIN_BYTES=0
+				ui_run_with_spinner "readability sample (${SNAP_FAMILY})" \
+					rsync -a --files-from="${picked}" --rsync-path="$(dest_rsync_path)" \
 					-e "$(dest_ssh_cmd)" -- "$(dest_target "$(repo_rel "$(snap_rel "${id}")")")/" "${stage}/" \
-					2>"${errf}"; then
+					2>"${errf}" || pull_rc=$?
+				UI_SPIN_BYTES=1
+				if ((pull_rc == 0)); then
 					rm -f -- "${errf}"
 					while IFS= read -r path; do
+						# L'échantillon ne contient que des fichiers RÉGULIERS
+						# (`find -type f` côté serveur comme en local) : un lien
+						# n'a pas de contenu propre, et suivre sa cible le faisait
+						# passer pour illisible.
 						checked=$((checked + 1))
 						if ! cat -- "${stage}/${path}" >/dev/null 2>&1; then
 							failed=$((failed + 1))
@@ -230,10 +551,9 @@ _verify_tree() {
 						fi
 					done <"${picked}"
 				else
-					local prc=$?
 					failed=$((failed + 1))
 					err=$(grep -v '^#' "${errf}" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -1)
-					problems+=("sample fetch failed (code ${prc}): ${err:-no message}")
+					problems+=("sample fetch failed (code ${pull_rc}): ${err:-no message}")
 					rm -f -- "${errf}"
 				fi
 				rm -rf -- "${stage}"
@@ -259,8 +579,12 @@ _verify_tree() {
 		local -i rc=0
 		out=$(
 			cd "${dir}" || exit 1
-			LC_ALL=C sha256sum -c --quiet -- "${list}"
-		) 2>&1 || rc=$?
+			# 2>&1 DANS la substitution : sha256sum écrit ses lignes d'échec sur
+			# la sortie d'erreur, et un `) 2>&1` après la substitution les
+			# envoyait à la console au lieu de les capturer — le nom du fichier
+			# fautif était perdu et il ne restait que le code.
+			LC_ALL=C sha256sum -c --quiet -- "${list}" 2>&1
+		) || rc=$?
 		if [[ -n ${tmp} ]]; then
 			rm -f -- "${tmp}"
 		fi
@@ -290,6 +614,7 @@ _verify_tree() {
 		fi
 		local -a files_sample=()
 		mapfile -d '' files_sample < <(find "${dir}" -type f -print0 | shuf -z -n "${sample}")
+		asked=${#files_sample[@]}
 		local file
 		for file in "${files_sample[@]}"; do
 			checked=$((checked + 1))
@@ -338,25 +663,57 @@ _verify_tree() {
 	else
 		ui_kv "snapshot" "${id}"
 		ui_kv "status" "${status}"
-		ui_kv "files (manifest)" "${files}"
+		# « manifest files » et non « manifest » : le nombre est un COMPTE de
+		# fichiers inscrits au manifeste (FILES=), pas un identifiant — « manifest
+		# 600708 » se lisait comme un id.
+		# Séparateur de milliers, comme les octets et les compteurs du reste de
+		# l'outil : « 600701 » se lit mal, « 600 701 » est un compte.
+		ui_kv "files (as per manifest)" "$(_fmt_thousands "${files}")"
 		case ${mode_name} in
-		checksums-full) ui_kv "check" "SHA-256 checksums: ${checked} (all recorded files)" ;;
+		checksums-full) ui_kv "check" "SHA-256 checksums: $(_fmt_thousands "${checked}") (all recorded files)" ;;
 		checksums-random)
 			# Un échantillon n'est pas « presque complet » : on dit le volume
 			# couvert et sa part du snapshot, plutôt que de laisser croire.
 			local cov=0 tot=0 pct=""
-			tot=$(snap_manifest_get "${id}" SIZE_BYTES 2>/dev/null) || tot=0
+			tot=${size_bytes:-0}
 			[[ ${tot} =~ ^[0-9]+$ ]] || tot=0
-			cov=$(_verify_covered_bytes "${id}")
+			# L'assistant rend le volume couvert ; un assistant plus ancien ne le
+			# fait pas, et on retombe alors sur le calcul local (deux sessions).
+			cov=${verified_bytes}
+			if ((cov <= 0)); then
+				cov=$(_verify_covered_bytes "${id}") || cov=0
+			fi
 			[[ ${cov} =~ ^[0-9]+$ ]] || cov=0
-			if ((tot > 0)); then
+			if ((tot > 0 && cov > 0)); then
 				pct=$(awk -v c="${cov}" -v t="${tot}" 'BEGIN { printf "%.1f", (100 * c / t) }')
-				ui_kv "check" "SHA-256 checksums: ${checked} — $(fmt_bytes "${cov}") of $(fmt_bytes "${tot}") (${pct} %)"
+				# Une couverture réelle mais infime ne doit pas s'écrire « 0.0 % » :
+				# ce zéro se lit comme « rien de vérifié » alors que des empreintes
+				# ont bien été comparées.
+				[[ ${pct} == "0.0" ]] && pct="<0.1"
+				# « covering » plutôt qu'un tiret : le premier nombre est la part
+				# que les empreintes couvrent, pas un débit ni un reste. Sans le
+				# mot, un « 0 B of 36.3 GiB » se lisait comme un dépôt cassé.
+				ui_kv "check" "SHA-256 checksums: $(_fmt_thousands "${checked}") — covering $(fmt_bytes "${cov}") of $(fmt_bytes "${tot}") (${pct} %)"
+			elif ((tot > 0)); then
+				# Couverture nulle : les fichiers empreints sont vides, ou la
+				# liste ne joint pas. Le dire vaut mieux qu'un « 0 B » sec.
+				ui_kv "check" "SHA-256 checksums: $(_fmt_thousands "${checked}") fingerprints (covered volume not measurable)"
 			else
 				ui_kv "check" "SHA-256 checksums from a sample ($(fmt_bytes "${cov}"))"
 			fi
 			;;
-		*) ui_kv "check" "structure + readability, files read: ${checked} (--health)" ;;
+		*) # Le nombre lu n'est pas toujours le nombre demandé, et le taire fait
+			# croire à un --sample ignoré : soit des liens symboliques ont été
+			# écartés (ils ne s'ouvrent pas comme des fichiers), soit le plafond
+			# de 32 Mio a coupé la sélection de gros fichiers.
+			local health_detail=""
+			((asked > 0 && checked != asked)) && health_detail=" of ${asked} asked"
+			((capped != 0)) && health_detail+=" · 32 MiB budget reached"
+			# Pas de « (--health) » en fin de ligne : le libellé dit déjà ce qui a
+			# été contrôlé, et le rappel du drapeau alourdissait une ligne qui
+			# porte les chiffres.
+			ui_kv "health check" "structure + readability, files read: ${checked}${health_detail}"
+			;;
 		esac
 		ui_kv "failures" "${failed}"
 		if ((${#problems[@]} > 0)); then

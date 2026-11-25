@@ -53,6 +53,27 @@ run_capture bsng verify --part system
 assert_eq "0" "${RC}" "verify complet, sans aucun drapeau"
 assert_contains "SHA-256" "${OUTPUT}" "le rapport parle d'empreintes"
 
+# --- échantillon d'empreintes : la couverture est chiffrée, jamais nulle ----
+# Le calcul croisait les chemins de checksums.sha256 (« ./x ») avec ceux du
+# dépôt (« x ») : la jointure ne trouvait rien et la ligne annonçait
+# « 0 B of … (0.0 %) », qui se lit comme un dépôt cassé. Une couverture réelle
+# mais infime s'écrit « <0.1 % », pas « 0.0 % ».
+sleep 1
+run_capture bsng config set CHECKSUMS random
+run_capture bsng config set CHECKSUM_SAMPLE 2M
+run_capture bsng backup --only system
+assert_eq "0" "${RC}" "backup avec échantillon d'empreintes : ${OUTPUT}"
+run_capture bsng verify --part system
+assert_eq "0" "${RC}" "verify d'un échantillon : ${OUTPUT}"
+assert_contains "covering" "${OUTPUT}" "la part couverte est nommée"
+if printf '%s' "${OUTPUT}" | grep -q 'covering 0 B'; then
+	fail "couverture nulle alors que des empreintes existent : ${OUTPUT}"
+fi
+if printf '%s' "${OUTPUT}" | grep -q '(0.0 %)'; then
+	fail "une couverture infime s'écrit « <0.1 % », pas « 0.0 % » : ${OUTPUT}"
+fi
+printf 'ok: couverture d échantillon chiffrée\n'
+
 # --- --health reste possible sur un snapshot qui a des empreintes ---------
 run_capture bsng verify --part system --health
 assert_eq "0" "${RC}" "verify --health sur snapshot avec empreintes"

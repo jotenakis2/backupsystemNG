@@ -167,6 +167,28 @@ repo_file_exists() {
 # « <taille>\t<chemin relatif au sous-arbre>» pour les fichiers, « - » pour les
 # répertoires. Un seul aller-retour en ssh (rsync --list-only), un seul find en
 # local — et JAMAIS un parcours du montage.
+# Analyse d'une sortie « rsync --list-only -r » : « <taille ou ->\t<chemin> ».
+# Partagée par le listing complet et le listing borné, pour qu'ils ne divergent
+# pas d'un jour à l'autre.
+_repo_parse_listing() {
+	awk '
+		NF >= 5 {
+			name = $5
+			if (NF > 5) {
+				if (match($0, /[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +/)) {
+					name = substr($0, RLENGTH + 1)
+				}
+			}
+			if (name == "." || name == "./") next
+			if (substr($1, 1, 1) == "d") printf "-\t%s\n", name
+			else {
+				s = $2
+				gsub(/,/, "", s)
+				printf "%s\t%s\n", s, name
+			}
+		}'
+}
+
 repo_list_files() {
 	local rel=$1
 	local target
@@ -198,22 +220,39 @@ repo_list_files() {
 	# La taille est rendue SANS séparateur de milliers : rsync groupe les nombres
 	# (« 2,081 ») même sous LC_ALL=C, et tout appelant qui additionne ce champ
 	# mourrait sur la virgule (verify le faisait).
-	printf '%s\n' "${out}" | awk '
-		NF >= 5 {
-			name = $5
-			if (NF > 5) {
-				if (match($0, /[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +/)) {
-					name = substr($0, RLENGTH + 1)
-				}
-			}
-			if (name == "." || name == "./") next
-			if (substr($1, 1, 1) == "d") printf "-\t%s\n", name
-			else {
-				s = $2
-				gsub(/,/, "", s)
-				printf "%s\t%s\n", s, name
-			}
-		}'
+	_repo_parse_listing <<<"${out}"
+}
+
+# Même contrat que repo_list_files, mais borné à une LISTE de chemins : rsync ne
+# parcourt que ceux-là. Un arbre système compte 600 000 entrées ; les empreintes
+# en couvrent deux mille, et lister tout l'arbre pour en mesurer deux mille
+# coûtait plusieurs secondes par snapshot.
+repo_list_files_sel() { # $1=rel $2=fichier de chemins (un par ligne)
+	local rel=$1 from=$2
+	local target
+	target=$(repo_rel "${rel}") || return 1
+	if ! dest_is_remote; then
+		[[ -d ${target} ]] || return 1
+		(
+			cd -- "${target}" || exit 1
+			while IFS= read -r p; do
+				[[ -f ${p} ]] || continue
+				printf '%s\t%s\n' "$(stat -c %s -- "${p}")" "${p#./}"
+			done <"${from}"
+		)
+		return
+	fi
+	local out rc=0
+	out=$(LC_ALL=C rsync --list-only -r --files-from="${from}" \
+		--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+		-- "$(dest_target "${target}")/" 2>/dev/null) || rc=$?
+	if ((rc != 0)); then
+		case ${rc} in
+		23 | 24) return 1 ;;
+		*) die "${EX_BACKUP}" "cannot read the repository (code ${rc}): $(dest_path "${target}")" ;;
+		esac
+	fi
+	_repo_parse_listing <<<"${out}"
 }
 
 # rsync sur le canal ssh, bannière du serveur RETENUE.
@@ -356,6 +395,28 @@ repo_put() {
 }
 
 # Récupère un élément du dépôt dans un fichier local.
+# Rapatrie en UNE session tout ce que les commandes en LECTURE regardent : le
+# bordereau du dépôt (identité), un manifeste par snapshot et le lien `latest`
+# de chaque arbre. Rien n'est écrit sur le dépôt ; en transport local, la
+# fonction ne copie rien et l'appelant lit sur place.
+#
+# Les filtres sont bornés en profondeur : `--include='*/'` descendrait dans les
+# 600 000 répertoires des snapshots (une minute par appel, mesuré).
+repo_prefetch_meta() { # $1=répertoire recevant la copie
+	local dest=$1
+	mkdir -p -- "${dest}" || return 1
+	dest_is_remote || return 0
+	rsync -a --prune-empty-dirs \
+		--include='/.backupsystem/' --include='/.backupsystem/identity.json' \
+		--include='/*/' \
+		--include='/*/snapshots/' --include='/*/snapshots/*/' \
+		--include='/*/snapshots/*/*/' --include='/*/snapshots/*/*/manifest.env' \
+		--include='/*/snapshots/*/latest' \
+		--exclude='*' \
+		--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+		-- "$(dest_target "${DEST_RAW}/")" "${dest}/" 2>/dev/null
+}
+
 repo_get() {
 	local rel=$1 dst=$2
 	if ! dest_is_remote; then

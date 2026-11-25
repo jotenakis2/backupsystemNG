@@ -20,13 +20,13 @@ root=${root%/}
 
 target=${1:-}
 if [ -z "${target}" ]; then
-	printf 'bsng-rmtree : aucun chemin\n' >&2
+	printf 'bsng-rmtree: no path given\n' >&2
 	exit 2
 fi
 
 case /${target}/ in
 */../*)
-	printf 'bsng-rmtree : chemin suspect : %s\n' "${target}" >&2
+	printf 'bsng-rmtree: suspicious path: %s\n' "${target}" >&2
 	exit 2
 	;;
 *) : ;;
@@ -34,7 +34,7 @@ esac
 case ${target} in
 "${root}"/*) ;;
 *)
-	printf 'bsng-rmtree : refus de supprimer %s (hors de %s)\n' "${target}" "${root}" >&2
+	printf 'bsng-rmtree: refusing to delete %s (outside %s)\n' "${target}" "${root}" >&2
 	exit 2
 	;;
 esac

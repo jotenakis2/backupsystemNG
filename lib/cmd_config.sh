@@ -59,11 +59,17 @@ cmd_config() {
 		;;
 	check)
 		config_load
+		# Deux colonnes plutôt qu'une phrase : le verdict occupe la colonne des
+		# valeurs, comme le statut d'un snapshot, et le chemin suit sur sa ligne.
 		if config_validate relaxed >/dev/null; then
-			ui_ok "configuration valid: $(config_file_path)"
+			log_info "configuration"
+			ui_kv "status" "valid"
+			ui_kv "file" "$(config_file_path)"
 			return "${EX_OK}"
 		fi
-		ui_err "configuration invalid: $(config_file_path)"
+		log_error "configuration"
+		ui_kv "status" "invalid"
+		ui_kv "file" "$(config_file_path)"
 		config_validate relaxed || true
 		# sortie directe : un 'return' non nul déclencherait le piège ERR
 		exit "${EX_CONFIG}"

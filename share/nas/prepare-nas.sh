@@ -25,24 +25,24 @@ RM_ROOT=${BSNG_RM_ROOT:-/media/diskusb/data/backup}
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 info() { printf '  %s\n' "$*"; }
 die() {
-	printf '\nARRÊT : %s\n' "$*" >&2
+	printf '\nSTOP: %s\n' "$*" >&2
 	exit 1
 }
 run() {
 	if ((APPLY)); then
 		"$@"
 	else
-		printf '  [simulation] %s\n' "$*"
+		printf '  [dry run] %s\n' "$*"
 	fi
 }
 
 uid=$(id -u)
-[[ ${uid} -eq 0 ]] || die "à lancer en root : sudo bash $0"
+[[ ${uid} -eq 0 ]] || die "run this as root: sudo bash $0"
 
-say "0. contrôles"
+say "0. checks"
 host=$(hostname)
-info "hôte           : ${host}"
-info "utilisateur    : ${USER_NAME} (celui qui se connecte en ssh)"
+info "host           : ${host}"
+info "user           : ${USER_NAME} (the one who connects over ssh)"
 # Le script vise n'importe quel serveur Linux raisonnable : Debian/Ubuntu (apt),
 # Fedora/RHEL (dnf/yum), Arch (pacman). Il ne connaissait qu'apt-get, donc il
 # refusait un NAS Fedora avant même de regarder s'il avait rsync.
@@ -60,7 +60,7 @@ pkg_install() {
 	elif command -v pacman >/dev/null; then
 		run pacman -S --noconfirm "$@"
 	else
-		die "aucun gestionnaire de paquets connu (apt-get, dnf, zypper, yum, pacman) : installer rsync à la main"
+		die "no known package manager (apt-get, dnf, zypper, yum, pacman): install rsync by hand"
 	fi
 }
 # « . /etc/os-release » dans une substitution masquait son code de retour
@@ -78,7 +78,7 @@ id "${USER_NAME}" >/dev/null 2>&1 || die "utilisateur inconnu : ${USER_NAME}"
 # poste client, il installe des assistants au mauvais endroit et autorise un
 # sudoers qui ne sert à rien — le tout sans le dire.
 if [[ ! -d ${RM_ROOT} ]]; then
-	die "${RM_ROOT} introuvable : ce script s'exécute SUR le serveur des sauvegardes, pas sur la machine sauvegardée. Copiez-le là-bas (scp) et lancez-le depuis votre compte, avec sudo."
+	die "${RM_ROOT} not found: this script runs ON the backup server, not on the backed-up machine. Copy it there (scp) and run it from your own account, with sudo."
 fi
 
 say "1. rsync"
@@ -89,21 +89,21 @@ if command -v rsync >/dev/null; then
 	# le titre de section. Même piège que « … | grep -q », deux lignes plus bas.
 	rsync_ver=$(rsync --version)
 	rsync_ver=${rsync_ver%%$'\n'*}
-	info "déjà installé : ${rsync_ver}"
+	info "already installed: ${rsync_ver}"
 else
-	info "absent : installation par le gestionnaire de paquets de la distribution"
+	info "missing: installing it through the distribution package manager"
 	pkg_install rsync
-	((APPLY)) || info "après installation, rsync sera dans ${RSYNC}"
+	((APPLY)) || info "after installation, rsync will be at ${RSYNC}"
 fi
 if ((APPLY)) && [[ -x ${RSYNC} ]]; then
 	# Pas de « … | grep -q » : grep ferme le tuyau dès la première correspondance,
 	# rsync meurt du SIGPIPE et pipefail rend le test faux à tort.
 	caps=$(rsync --version)
 	case ${caps} in
-	*xattrs*) info "capacités      : xattrs et ACL compilés" ;;
-	*) info "attention : ce rsync ne gère pas les xattrs (-X sans effet)" ;;
+	*xattrs*) info "capabilities   : xattrs and ACL compiled in" ;;
+	*) info "warning: this rsync does not handle xattrs (-X has no effect)" ;;
 	esac
-	info "chemin         : ${RSYNC}"
+	info "path           : ${RSYNC}"
 fi
 
 # Installe ou met à jour un assistant. La PRÉSENCE ne dit rien de la version :
@@ -120,20 +120,20 @@ install_helper() { # $1=cible $2=nom du fichier livré, puis les emplacements à
 			break
 		fi
 	done
-	[[ -n ${src} ]] || die "${name} introuvable (cherché dans : $*)"
+	[[ -n ${src} ]] || die "${name} not found (looked in: $*)"
 	if [[ -x ${target} ]]; then
 		if cmp -s -- "${src}" "${target}"; then
-			info "à jour, inchangé : ${target}"
+			info "up to date, unchanged: ${target}"
 			return 0
 		fi
-		info "mis à jour : ${target} (le contenu livré diffère de l'installé)"
+		info "updated: ${target} (the delivered file differs from the installed one)"
 	else
-		info "installation de ${target} depuis ${src}"
+		info "installing ${target} from ${src}"
 	fi
 	run install -m 0700 -o root -g root "${src}" "${target}"
 }
 
-say "2. assistant de suppression (bsng-rmtree)"
+say "2. removal helper (bsng-rmtree)"
 install_helper "${HELPER}" bsng-rmtree.sh \
 	"${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas/bsng-rmtree.sh" \
 	"$(dirname -- "$0")/bsng-rmtree.sh" \
@@ -143,17 +143,17 @@ install_helper "${HELPER}" bsng-rmtree.sh \
 run sh -c "printf '%s\\n' '${RM_ROOT}' > /etc/bsng-rmtree.root"
 run chmod 0644 /etc/bsng-rmtree.root
 
-say "2 bis. assistant de verrou (bsng-lock)"
+say "2a. lock helper (bsng-lock)"
 install_helper "${LOCK_HELPER}" bsng-lock.sh \
 	"${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas/bsng-lock.sh" \
 	"$(dirname -- "$0")/bsng-lock.sh"
 
-say "2 ter. assistant d'empreintes (bsng-verify)"
+say "2b. checksum helper (bsng-verify)"
 install_helper "${VERIFY_HELPER}" bsng-verify.sh \
 	"${SHARE_DIR:-/usr/local/share/backupsystemNG}/nas/bsng-verify.sh" \
 	"$(dirname -- "$0")/bsng-verify.sh"
 
-say "2 quater. groupe des journaux (LOG_GROUP)"
+say "2c. log group (LOG_GROUP)"
 # Le groupe rend les journaux lisibles sans root, et c'est le rsync du SERVEUR
 # qui le pose sur les fichiers du dépôt. Il doit donc exister ICI : un nom
 # inconnu échoue en silence côté réception (« Unknown --groupmap name on
@@ -163,16 +163,16 @@ say "2 quater. groupe des journaux (LOG_GROUP)"
 LOG_GROUP=${BSNG_LOG_GROUP:-}
 if [[ -n ${LOG_GROUP} ]]; then
 	if ! [[ ${LOG_GROUP} =~ ^[a-z_][a-z0-9_-]{0,30}$ ]]; then
-		die "nom de groupe refusé : ${LOG_GROUP}"
+		die "group name rejected: ${LOG_GROUP}"
 	fi
 	if getent group "${LOG_GROUP}" >/dev/null 2>&1; then
 		# gid lu à part : dans un argument, la substitution masquerait le code
 		# de retour du tuyau (SC2312, et le gate est sans tolérance ici).
 		gid=$(getent group "${LOG_GROUP}" | cut -d: -f3)
-		info "déjà présent : ${LOG_GROUP} (gid ${gid})"
+		info "already present: ${LOG_GROUP} (gid ${gid})"
 	else
 		run groupadd "${LOG_GROUP}"
-		((APPLY)) || info "après création : gid attribué par le serveur"
+		((APPLY)) || info "after creation: the gid is assigned by the server"
 	fi
 	# Pas de « id -nG … | grep -q » : grep ferme le tuyau, tr meurt du SIGPIPE,
 	# pipefail rend le test faux et l'avertissement apparaîtrait à tort.
@@ -180,16 +180,16 @@ if [[ -n ${LOG_GROUP} ]]; then
 		case " $(id -nG "${USER_NAME}") " in
 		*" ${LOG_GROUP} "*) ;;
 		*)
-			info "attention : ${USER_NAME} n'est pas membre de ${LOG_GROUP}"
-			info "  pour lire les journaux sans root : sudo usermod -aG ${LOG_GROUP} ${USER_NAME} (puis se reconnecter)"
+			info "warning: ${USER_NAME} is not a member of ${LOG_GROUP}"
+			info "  to read the logs without root: sudo usermod -aG ${LOG_GROUP} ${USER_NAME} (then log in again)"
 			;;
 		esac
 	fi
 else
-	info "LOG_GROUP vide : les journaux restent root:root 600"
+	info "LOG_GROUP empty: logs stay root:root 600"
 fi
 
-say "3. règle sudo (quatre binaires, sans mot de passe)"
+say "3. sudo rule (four binaries, no password)"
 # Idempotent ET cumulatif : si le fichier existe déjà avec la seule règle rsync
 # (première version du script), la seconde doit être AJOUTÉE, pas ignorée.
 want_rsync="${USER_NAME} ALL=(root) NOPASSWD: ${RSYNC}"
@@ -207,12 +207,12 @@ if [[ -f ${SUDO_FILE} ]]; then
 	grep -qxF "${want_verify}" "${SUDO_FILE}" && have_verify=1
 fi
 if ((have_rsync && have_helper && have_lock && have_verify)); then
-	info "déjà en place : ${SUDO_FILE}"
+	info "already in place: ${SUDO_FILE}"
 else
-	((have_rsync)) || info "à ajouter : ${want_rsync}"
-	((have_helper)) || info "à ajouter : ${want_helper}"
-	((have_lock)) || info "à ajouter : ${want_lock}"
-	((have_verify)) || info "à ajouter : ${want_verify}"
+	((have_rsync)) || info "to add: ${want_rsync}"
+	((have_helper)) || info "to add: ${want_helper}"
+	((have_lock)) || info "to add: ${want_lock}"
+	((have_verify)) || info "to add: ${want_verify}"
 	if ((APPLY)); then
 		# On ne touche pas au fichier en place avant de l'avoir validé : un
 		# sudoers.d invalide peut rendre sudo inutilisable sur le serveur.
@@ -228,46 +228,46 @@ else
 		} >>"${draft}"
 		if ! visudo -c -f "${draft}" >/dev/null; then
 			rm -f -- "${draft}"
-			die "règle sudo invalide : rien n'a été écrit dans ${SUDO_FILE}"
+			die "invalid sudo rule: nothing was written to ${SUDO_FILE}"
 		fi
 		install -m 0440 -o root -g root -- "${draft}" "${SUDO_FILE}"
 		rm -f -- "${draft}"
-		info "règle installée et validée : ${SUDO_FILE}"
+		info "rule installed and validated: ${SUDO_FILE}"
 	fi
 fi
 
-say "4. vérification"
+say "4. verification"
 if ((APPLY)); then
 	if su - "${USER_NAME}" -c "sudo -n ${RSYNC} --version" >/dev/null 2>&1; then
 		info "ok : ${USER_NAME} lance ${RSYNC} en root sans mot de passe"
 	else
-		die "la règle ne prend pas effet — vérifier ${SUDO_FILE} et /etc/sudoers"
+		die "the rule does not take effect — check ${SUDO_FILE} and /etc/sudoers"
 	fi
 	# Constater la création, pas la supposer : c'est la seule chose que le poste
 	# ne peut pas vérifier seul, et un groupe manquant n'émet aucun message.
 	if [[ -n ${LOG_GROUP} ]]; then
 		getent group "${LOG_GROUP}" >/dev/null 2>&1 ||
-			die "groupe ${LOG_GROUP} absent après création — le rsync du serveur garderait le groupe d'origine"
-		info "ok : groupe ${LOG_GROUP} présent sur le serveur"
+			die "group ${LOG_GROUP} missing after creation — the server rsync would keep the original group"
+		info "ok: group ${LOG_GROUP} present on the server"
 	fi
 else
-	info "[simulation] sudo -n rsync --version, testé depuis ${USER_NAME}"
+	info "[dry run] sudo -n rsync --version, tested from ${USER_NAME}"
 fi
 
-say "5. côté portable, dans /etc/backupsystemNG/backupsystemNG.conf"
+say "5. on the laptop, in /etc/backupsystemNG/backupsystemNG.conf"
 info "DEST_TRANSPORT=\"ssh\""
 nas_ip=$(hostname -I 2>/dev/null | awk '{print $1}')
 info "SSH_HOST=\"${USER_NAME}@${nas_ip}\""
 info "SSH_RSYNC_PATH=\"sudo ${RSYNC}\""
 
-say "6. pour la sauvegarde elle-même"
-info "la racine de destination doit être accessible en écriture à root par ssh :"
-info "  ${RSYNC} doit pouvoir créer des dossiers et poser chown — c'est le cas en root"
-info "pensez à --numeric-ids (déjà posé par l'outil) pour que les uid/gid traversent"
+say "6. for the backup itself"
+info "the destination root must be writable by root over ssh:"
+info "  ${RSYNC} must be able to create directories and apply chown — the case as root"
+info "remember --numeric-ids (already set by the tool) so that uid/gid survive"
 
 if [[ ${APPLY} == 1 ]]; then
-	ended="appliqué"
+	ended="applied"
 else
-	ended="simulation seule, relancer avec --apply"
+	ended="dry run only, re-run with --apply"
 fi
-printf '\nterminé : %s\n' "${ended}"
+printf '\ndone: %s\n' "${ended}"

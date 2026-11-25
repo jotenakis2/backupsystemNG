@@ -151,7 +151,7 @@ Global options: `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
         │   └── 2026-11-10T03-00-00+0100/
         │       ├── system/           # complete root
         │       ├── meta/             # crontabs, packages, services…
-        │       ├── logs/             # backup.log, rsync.log, progress.txt, changes.txt.gz, exclusions.txt
+        │       ├── logs/             # backup.log, rsync.log.gz, progress.txt, changes.txt.gz, exclusions.txt
         │       └── manifest.env|json
         └── data/                     # the data trees only
             ├── latest -> 2026-11-10T03-00-00+0100
@@ -572,7 +572,11 @@ Two checks, and they do not say the same thing:
   the light check. Falling back silently to readability would return
   "verified" for something else entirely.
 - **`verify --health`** — structure and readability: consistent manifest,
-  `STATUS=success`, announced parts present, and real reads of a sample.
+  `STATUS=success`, announced parts present, and real reads of a sample. Over
+  ssh the sample is drawn on the server (only the selected regular files cross
+  the network) and pulled bounded: at most 8 MiB per file and 32 MiB in total.
+  The report relates read to asked when the tree holds fewer files than the
+  sample size (`files read: 254 of 300 asked`).
   Catches a failing disk, an NFS returning errors, a part directory that
   vanished. Does not catch silent corruption — and the report says so.
 
@@ -580,8 +584,18 @@ Two checks, and they do not say the same thing:
 sudo backupsystem verify                          # integrity (needs checksums)
 sudo backupsystem verify --health                 # structure + sample read
 sudo backupsystem verify --sample 200             # 200 fingerprints
+sudo backupsystem verify --snapshot all           # every snapshot of the repository
 sudo backupsystem verify --snapshot 2026-11-09T03-00-00+0100 --json
 ```
+
+`--snapshot all` walks the whole repository — both trees, or the single tree
+named by `--part` — newest first, and closes on a summary line:
+`verify all 12 snapshots · 11 verified, 1 failed · 3m12s`. A snapshot without
+checksums is named and skipped there instead of stopping the walk: one old
+snapshot must not make the command useless on a repository that has history.
+The exit code stays 10 for snapshots that really failed or could not be read.
+With `--json` the walk returns a single document: one entry per snapshot, plus
+`count`, `verified`, `failed`, `skipped` and `errors`.
 
 Fingerprints are controlled by `CHECKSUMS`: `false` (default), `random`
 (a byte-budgeted sample), `full` (every file). `backup --checksums` forces `full`

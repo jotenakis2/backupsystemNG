@@ -128,5 +128,22 @@ cmd_chroot() {
 
 	local rc=0
 	chroot -- "${dir}" "${shell_path}" || rc=$?
-	return "${rc}"
+	case ${rc} in
+	0) ;;
+	# 125, 126 et 127 viennent de chroot(1) lui-même : chroot refusé,
+	# interpréteur non exécutable ou introuvable. C'est une panne de l'outil.
+	125 | 126 | 127)
+		die "${EX_FAIL}" "chroot failed (code ${rc}): ${dir}"
+		;;
+	*)
+		# Sinon le code est celui du shell qu'on vient de quitter — un « exit 2 »
+		# tapé dans la session, par exemple. Ce n'est pas une panne, et un retour
+		# non nul ici déclencherait le piège ERR du dispatch, qui annonçait
+		# « unexpected failure (code 2) » en sortant du chroot.
+		log_warn "chroot session ended with code ${rc}"
+		;;
+	esac
+	# `exit` et non `return` : le code rendu doit être celui de l'outil, pas
+	# celui de la session qu'on vient de quitter.
+	exit "${EX_OK}"
 }

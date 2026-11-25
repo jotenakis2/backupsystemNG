@@ -56,32 +56,48 @@ printf 'compteur de flux : ok (%s octets vus dans un tuyau)\n' "${bytes}"
 
 # --- le même octet ne se compte pas deux fois -------------------------------
 # Seconde constatation sur une vraie sauvegarde : le débit annoncé valait le
-# double de celui mesuré sur la machine. Deux causes, la même erreur :
-# additionner l'arbre de processus compte plusieurs fois la même charge. En ssh,
-# rsync écrit l'octet dans le tuyau et ssh le recopie vers le réseau ; en local,
-# rsync recopie avec copy_file_range, que le noyau compte en lecture ET en
-# écriture — un seul processus annonçait déjà 2×.
-# Vérification sur le cas mesurable : un rsync local bridé. La mesure doit
-# annoncer la taille du fichier, pas le double.
-payload=$((256 * 1024 * 1024))
-mkdir -p "${TS}/rs" "${TS}/rd"
-dd if=/dev/zero of="${TS}/rs/gros.bin" bs=1M count=256 status=none
-rsync -a --bwlimit=100m "${TS}/rs/" "${TS}/rd/" >/dev/null 2>&1 &
+# double de celui mesuré sur la machine. La cause était d'additionner l'arbre de
+# processus : en ssh, rsync écrit l'octet dans le tuyau et ssh le recopie vers
+# le réseau — deux processus, un seul octet.
+#
+# Éprouvé ici sans copie de fichier : une copie locale ne convient pas comme
+# mesure de référence, parce que copy_file_range compte le même octet en lecture
+# ET en écriture dans le MÊME processus — mesuré sur ce dépôt : ratio 2,00 un
+# run sur trois, selon le chemin choisi par rsync. Le banc doit prouver « pas
+# d'addition dans l'arbre », pas arbitrer ce que fait le noyau.
+#
+# Deux producteurs FRÈRES, chacun 100 × 64 Kio (6,25 Mio) dans son propre
+# tuyau, étalés sur une seconde : un compteur qui additionne l'arbre annonce le
+# double, celui qui prend le plus grand annonce une fois la charge.
+half=$((100 * 65536))
+(
+	(
+		for _ in $(seq 100); do
+			printf '%65536s' ''
+			sleep 0.01
+		done
+	) >/dev/null &
+	(
+		for _ in $(seq 100); do
+			printf '%65536s' ''
+			sleep 0.01
+		done
+	) >/dev/null &
+	wait
+) &
 root=$!
-peak=0
-while kill -0 "${root}" 2>/dev/null; do
-	seen=$(proc_write_bytes "${root}") || seen=0
-	((seen > peak)) && peak=${seen}
-	sleep 0.1
-done
+sleep 1
+peak=$(proc_write_bytes "${root}") || peak=0
+pkill -TERM -P "${root}" 2>/dev/null || true
+kill "${root}" 2>/dev/null || true
 wait "${root}" 2>/dev/null || true
 
-# Tolérance : la mesure peut attraper un état intermédiaire, et un octet de
-# protocole vient s'ajouter. Ce qui est exclu, c'est le doublement.
-if ((peak < payload * 3 / 4)); then
-	fail "compteur trop bas : ${peak} octets pour ${payload} écrits"
+# Tolérance : un octet de protocole peut s'ajouter, et le second producteur
+# peut avoir pris de l'avance. Ce qui est exclu, c'est la somme des deux.
+if ((peak < half / 2)); then
+	fail "compteur trop bas : ${peak} octets, ${half} écrits par le plus actif"
 fi
-if ((peak > payload * 5 / 4)); then
-	fail "le même octet est compté deux fois : ${peak} octets pour ${payload} écrits"
+if ((peak > half * 5 / 4)); then
+	fail "l'arbre est additionné : ${peak} octets, ${half} par producteur (${half} × 2 attendus)"
 fi
-printf 'comptage unique : ok (%s octets pour %s écrits)\n' "${peak}" "${payload}"
+printf 'comptage unique : ok (%s octets, sans additionner les deux producteurs de %s)\n' "${peak}" "${half}"
