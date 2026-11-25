@@ -36,6 +36,12 @@ assert_exists "${SYSSNAPS}/2026-03-23T02-00-00Z"
 assert_exists "${SYSSNAPS}/2026-03-16T02-00-00Z"
 assert_missing "${SYSSNAPS}/2026-01-15T02-00-00Z"
 assert_missing "${SYSSNAPS}/2026-02-03T02-00-00Z"
+# Le chrono d'avancement s'efface quand la phase finit ; la DURÉE reste dans le
+# bilan — seule trace après coup de ce que la passe a coûté.
+case ${OUTPUT} in
+*"prune finished"*"· "[0-9]*"s"* | *"prune finished"*"· "[0-9]*"m"*) ;;
+*) fail "le bilan de prune ne porte pas sa durée : ${OUTPUT}" ;;
+esac
 
 # --- latest toujours valide ----------------------------------------------
 assert_eq "2026-03-23T02-00-00Z" "$(latest_id)" "latest conservé"

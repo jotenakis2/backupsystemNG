@@ -112,12 +112,19 @@ _prune_repair_latest() {
 # $1..$4 = keep_last keep_daily keep_weekly keep_monthly.
 _prune_one_tree() {
 	local -i keep_last=$1 keep_daily=$2 keep_weekly=$3 keep_monthly=$4
+	# Durée de la passe dans CET arbre : le bilan porte ce qu'elle a coûté, comme
+	# les autres verbes. Le chrono d'avancement, lui, ne dure que la phase.
+	local -i tree_started=${SECONDS}
 
 	# Une seule liste, et elle est ordonnée sur l'instant UTC : les deux calculs
 	# partent du même état, donc aucun snapshot ne peut changer de camp entre eux.
 	local listfile
 	listfile=$(mktemp "${BSNG_RUN_DIR:-/tmp}/prune.XXXXXX") || \
 		die "${EX_PREFLIGHT}" "cannot create a temporary file for the snapshot list"
+	# Chrono : cette phase ne dit rien pendant qu'elle travaille — une liste à
+	# demander au dépôt, puis un manifeste par snapshot — et l'élagage d'un gros
+	# dépôt laisse donc la console muette après le titre de début.
+	ui_ticker_start "reading (${SNAP_FAMILY} tree)"
 	snap_order_newest_first >"${listfile}"
 
 	local -a keep=() doomed=() all=()
@@ -125,6 +132,7 @@ _prune_one_tree() {
 	mapfile -t doomed < <(snap_prune_plan "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}" "${listfile}")
 	mapfile -t all <"${listfile}"
 	rm -f -- "${listfile}"
+	ui_ticker_stop
 
 	if ((${#all[@]} == 0)); then
 		ui_ok "nothing to prune in the ${SNAP_FAMILY} tree (no snapshot)"
@@ -187,7 +195,11 @@ _prune_one_tree() {
 		# une suppression qui échoue ne doit pas tuer l'élagage en cours :
 		# le code d'erreur est rendu par la commande, pas par le piège ERR
 		local rrc=0
+		# La suppression d'un snapshot prend des minutes sur le disque du NAS et
+		# n'écrit rien : le chrono dit qu'elle avance.
+		ui_ticker_start "deleting ${id}"
 		_safe_rm_tree "$(snap_dir "${id}")" "${SNAP_ROOT}" || rrc=$?
+		ui_ticker_stop
 		((rrc == 0)) || log_warn "incomplete deletion: ${id} (code ${rrc})"
 	done
 
@@ -209,9 +221,9 @@ _prune_one_tree() {
 	if ((reclaimed >= 0)); then
 		# L'écart peut être plus petit que la somme : les blocs partagés avec un
 		# snapshot conservé ne disparaissent pas avec celui qu'on supprime.
-		log_ok "prune finished (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk"
+		log_ok "prune finished (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk · $(fmt_duration "$((SECONDS - tree_started))")"
 	else
-		log_ok "prune finished (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") recorded"
+		log_ok "prune finished (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") recorded · $(fmt_duration "$((SECONDS - tree_started))")"
 	fi
 	return "${EX_OK}"
 }
