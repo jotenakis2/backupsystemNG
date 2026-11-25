@@ -15,6 +15,12 @@ espaces, et un `&&` livré nu était interprété par le shell du serveur hors d
 l'élévation. La forme retenue garde en plus le répertoire courant, ce que la
 variante « login » ne fait pas.
 
+La session prend le **terminal de contrôle** (`/dev/tty`), pas nos descripteurs :
+sans lui, l'élévation n'a pas de quoi demander son mot de passe et la console
+reste sur la bannière du serveur, sans main. Le verrou, lui, est relâché avant
+l'ouverture : une exploration peut durer, le minuteur suivant ne doit pas la
+trouver tenue.
+
 ### Deux erreurs bash sur un run réel
 
 Un run de sauvegarde des deux familles écrivait sur la sortie d'erreur, sans

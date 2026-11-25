@@ -2661,7 +2661,7 @@ cmd_backup() {
 		[[ -n ${gfam} ]] || gfam=${SNAP_FAMILY:-system}
 		SNAP_FAMILY=${gfam}
 		gdir=$(snap_dir "${id}")
-		if [[ ! -t 0 || ! -t 1 ]]; then
+		if ! { : </dev/tty; } 2>/dev/null; then
 			# Un minuteur n'a pas de terminal : ouvrir une session n'aurait
 			# aucun sens, et ce n'est pas une erreur du run.
 			log_info_row "snapshot not opened" "no terminal (--go-snapshot ignored)"
@@ -2669,7 +2669,19 @@ cmd_backup() {
 			ui_blank
 			log_info_row "snapshot opened" "${gdir}"
 			ui_kv "leave with" "exit (the run already finished)"
-			dest_shell_in "${gdir}" || log_warn_row "shell exited" "code $?"
+			# Les arbres sont root sur le serveur : l'élévation est nécessaire,
+			# et le mot de passe se demande une fois. Le dire AVANT la session
+			# évite de prendre l'invite de sudo pour une panne.
+			if dest_is_remote; then
+				log_info_row "note" "root-only on the server: it will ask for your password"
+			fi
+			# Le verrou ne couvre que l'écriture du snapshot : une exploration
+			# peut durer, et le minuteur suivant ne doit pas la trouver tenue.
+			dest_unlock
+			# Le shell prend le terminal de contrôle : sudo y demande son mot de
+			# passe. Son code de sortie n'est pas celui du run — explorer ne
+			# réussit ni n'échoue une sauvegarde déjà écrite.
+			dest_shell_in "${gdir}"
 		fi
 	fi
 

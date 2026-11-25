@@ -147,13 +147,20 @@ dest_rsh_stdin() {
 # Deux transports, deux gestes : un `cd` local, ou une session sur le serveur
 # avec l'identité et les options qui ont servi au run (mêmes clé, known_hosts).
 dest_shell_in() {
-	local path=$1 sh_l
+	local path=$1 sh_l tty=/dev/tty
+	# Le terminal de contrôle, pas nos descripteurs : le run peut avoir son
+	# entrée redirigée, et un `sudo` sans terminal refuse de demander le mot de
+	# passe (« un terminal est requis ») ou attend une réponse que personne ne
+	# peut taper. Mesuré : session ouverte, bannière du serveur, puis rien.
+	if ! { : <"${tty}"; } 2>/dev/null; then
+		return 3
+	fi
 	dest_is_remote || {
 		[[ -d ${path} ]] || return 1
 		(
 			cd -- "${path}" || exit 1
 			exec "${SHELL:-/bin/bash}" -l
-		)
+		) <"${tty}"
 		return $?
 	}
 	# Le shell demandé vient de l'utilisateur, pas d'une configuration : on ne
@@ -172,7 +179,7 @@ dest_shell_in() {
 	# `sudo -i` repart dans le $HOME du compte cible.
 	sh_l="cd $(printf '%q' "${path}") && exec sudo -s"
 	ssh -t -o BatchMode=yes -o ConnectTimeout=10 "${opts[@]}" \
-		"${CFG[SSH_HOST]}" -- "${sh_l}"
+		"${CFG[SSH_HOST]}" -- "${sh_l}" <"${tty}"
 }
 
 # rsync transporte lui-même par ssh : il lui faut la MÊME identité que le

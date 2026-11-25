@@ -54,23 +54,29 @@ for a in "$@"; do printf 'ARG[%s]\n' "$a"; done
 EOS
 chmod +x "${stub}/ssh"
 lib_dir="${BSNG_ROOT:-$(cd "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)}/lib"
-mapfile -t args < <(PATH="${stub}:${PATH}" bash -c '
-	source "$1/util.sh"; source "$1/ui.sh"; source "$1/core.sh"
-	source "$1/config.sh"; source "$1/dest.sh"
-	declare -gA CFG=([DEST_TRANSPORT]=ssh [SSH_HOST]=olivier@nas [SSH_OPTS]="-i /cle")
-	DEST_RAW=/media/diskusb/data/backup/ordi
-	dest_shell_in "$2/snapshots/system/2026-01-01T00-00-00+0100"
-' _ "${lib_dir}" "${DEST}/omarchy-mac-v2" 2>/dev/null)
-last=${args[${#args[@]} - 1]:-}
+# La sonde tourne sous un pseudo-terminal : dest_shell_in refuse d'ouvrir une
+# session sans terminal de contrôle (c'est ce qui laissait l'utilisateur devant
+# la bannière du serveur, sans main). `script` en fournit un.
+probe="${TS}/probe.sh"
+cat >"${probe}" <<'EOS'
+#!/usr/bin/env bash
+source "$1/util.sh"; source "$1/ui.sh"; source "$1/core.sh"
+source "$1/config.sh"; source "$1/dest.sh"
+declare -gA CFG=([DEST_TRANSPORT]=ssh [SSH_HOST]=olivier@nas [SSH_OPTS]="-i /cle")
+DEST_RAW=/media/diskusb/data/backup/ordi
+dest_shell_in "$2/snapshots/system/2026-01-01T00-00-00+0100"
+EOS
+chmod +x "${probe}"
+out=$(PATH="${stub}:${PATH}" script -qec "${probe} '${lib_dir}' '${DEST}/omarchy-mac-v2'" /dev/null 2>&1 | tr -d '\r')
+assert_contains "ARG[--]" "${out}" "un faux ssh reçoit les arguments"
+last=$(printf '%s\n' "${out}" | grep -a '^ARG\[' | tail -1)
 last=${last#ARG[}
 last=${last%]}
 assert_contains "cd " "${last}" "la commande distante commence par le cd"
 assert_contains "&& exec sudo -s" "${last}" "la commande distante garde le répertoire courant"
 # Un « && » nu arriverait en argument séparé : c'est ce qui cassait la session.
-for a in "${args[@]}"; do
-	if [[ ${a} == "&&" ]]; then
-		fail "le « && » est un argument séparé : ssh le ferait interpréter hors de l'élévation"
-	fi
-done
+if printf '%s\n' "${out}" | grep -qa '^ARG\[&&\]$'; then
+	fail "le « && » est un argument séparé : ssh le ferait interpréter hors de l'élévation"
+fi
 
 printf 'go-snapshot : session dans le snapshot, ssh en un argument : ok\n'
