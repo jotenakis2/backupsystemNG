@@ -25,7 +25,7 @@ fi
 root=${root%/}
 
 usage() {
-	printf 'usage: %s acquire <repository-root>\n' "$0" >&2
+	printf '[ERROR] usage\t%s acquire <repository-root>\n' "$0" >&2
 	exit 2
 }
 
@@ -37,7 +37,7 @@ repo=${2}
 case ${repo} in
 /*) ;;
 *)
-	printf 'path rejected (absolute path expected): %s\n' "${repo}" >&2
+	printf '[ERROR] path rejected\tabsolute path expected: %s\n' "${repo}" >&2
 	exit 4
 	;;
 esac
@@ -50,7 +50,7 @@ for comp in ${repo}; do
 	# et le refuser rejetait TOUS les chemins absolus.
 	'') continue ;;
 	'.' | '..')
-		printf 'path rejected (component "%s"): %s\n' "${comp}" "${repo}" >&2
+		printf '[ERROR] path rejected\tcomponent "%s": %s\n' "${comp}" "${repo}" >&2
 		exit 4
 		;;
 	*) ;;
@@ -63,17 +63,17 @@ set +f
 # donc un composant symlink vers l'extérieur passerait un simple test de
 # préfixe. On compare les chemins résolus.
 repo_real=$(realpath -m -- "${repo}" 2>/dev/null) || {
-	printf 'unreadable path: %s\n' "${repo}" >&2
+	printf '[ERROR] unreadable path\t%s\n' "${repo}" >&2
 	exit 4
 }
 root_real=$(realpath -m -- "${root}" 2>/dev/null) || {
-	printf 'unreadable root: %s\n' "${root}" >&2
+	printf '[ERROR] unreadable root\t%s\n' "${root}" >&2
 	exit 4
 }
 case ${repo_real} in
 "${root_real}" | "${root_real}"/*) ;;
 *)
-	printf 'path outside the allowed root (%s): %s\n' "${root_real}" "${repo_real}" >&2
+	printf '[ERROR] path outside the allowed root\t%s (root: %s)\n' "${root_real}" "${repo_real}" >&2
 	exit 4
 	;;
 esac
@@ -87,10 +87,10 @@ acquire)
 		exit 0
 	fi
 	if [ -d "${lock}" ]; then
-		printf 'lock already held: %s\n' "${lock}" >&2
+		printf '[ERROR] lock already held\t%s\n' "${lock}" >&2
 		exit 3
 	fi
-	printf 'cannot create the lock: %s\n' "${lock}" >&2
+	printf '[ERROR] cannot create the lock\t%s\n' "${lock}" >&2
 	exit 1
 	;;
 *)

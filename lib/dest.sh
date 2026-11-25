@@ -172,12 +172,17 @@ dest_shell_in() {
 	# `-t` force un pseudo-terminal : sans lui, ssh ne transmet pas les touches
 	# et le shell distant n'a ni invite ni édition de ligne.
 	#
+	# L'ordre compte : on s'élève D'ABORD, on change de répertoire ensuite. Les
+	# arbres sont en 2700 root, donc le compte ssh n'a même pas le droit de
+	# traverser le snapshot — un `cd` placé avant `sudo` échouait, `&&`
+	# court-circuitait, et aucune session n'était ouverte.
+	#
 	# La commande part en UN argument : ssh recolle les siens avec des espaces,
 	# et un « && » livré nu serait interprété par le shell distant, hors de
-	# l'élévation (mesuré : « sudo sh -c cd /… && exec sh » ouvrait le shell une
-	# fois la commande tuée). `sudo -s` garde le répertoire courant, là où
-	# `sudo -i` repart dans le $HOME du compte cible.
-	sh_l="cd $(printf '%q' "${path}") && exec sudo -s"
+	# l'élévation. Le guillemet simple est protégé : un chemin ne peut pas en
+	# contenir, et s'il en contenait un, il serait échappé.
+	local q=${path//\'/\'\\\'\'}
+	sh_l="exec sudo sh -c 'cd ${q} && exec \"\${SHELL:-/bin/bash}\" -i'"
 	ssh -t -o BatchMode=yes -o ConnectTimeout=10 "${opts[@]}" \
 		"${CFG[SSH_HOST]}" -- "${sh_l}" <"${tty}"
 }
@@ -198,11 +203,24 @@ dest_ssh_cmd() {
 # avertissements de connexion — est retenue. Elle n'apparaît que si la commande
 # échoue ; c'est l'erreur qui intéresse, pas la bannière.
 dest_rsh_quiet() {
-	local errf rc=0
+	local errf rc=0 line
 	errf=$(mktemp)
 	dest_rsh "$@" 2>"${errf}" || rc=$?
 	if ((rc != 0)) && [[ -s ${errf} ]]; then
-		grep -v '^#' "${errf}" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -3 >&2 || true
+		# Les assistants du serveur écrivent « [ERROR] libellé<TAB>valeur » : le
+		# poste le rend dans la MÊME grille que ses propres lignes, au lieu de
+		# recopier une phrase brute au milieu de colonnes alignées. Une ligne
+		# sans tabulation (message libre, texte de sudo) passe telle quelle.
+		while IFS= read -r line; do
+			case ${line} in
+			'#'* | '') continue ;;
+			esac
+			if [[ ${line} =~ ^\[ERROR\]\ ([^[:cntrl:]]*)$'	'(.*)$ ]]; then
+				log_err_row "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+			else
+				printf '%s\n' "${line}" >&2
+			fi
+		done < <(tail -3 "${errf}")
 	fi
 	rm -f -- "${errf}"
 	return "${rc}"
@@ -971,7 +989,9 @@ _dest_lock_local() {
 	fi
 
 	if ((${OPT_BREAK_LOCK:-0} == 0)) && _dest_lock_proven_stale; then
-		log_warn "stale lock (pid ${LIC_PID} gone): taking over the lock"
+		# Deux colonnes : la reprise est une décision du run, pas une phrase au
+		# fil de la sortie — elle se lit à côté des autres lignes de contexte.
+		log_warn_row "stale lock" "pid ${LIC_PID} gone — taking over"
 		_DEST_LOCK_RECLAIMED=1
 	elif ((${OPT_BREAK_LOCK:-0} == 0)); then
 		_dest_lock_refuse "${lockfile}, ${holder:-unknown holder}"
@@ -1016,7 +1036,9 @@ _dest_lock_remote() {
 	_dest_lock_holder_fields "${holder}"
 
 	if ((${OPT_BREAK_LOCK:-0} == 0)) && _dest_lock_proven_stale; then
-		log_warn "stale lock (pid ${LIC_PID} gone on this machine): taking over"
+		# « on this machine » : le pid est prouvé mort ICI, pas sur le serveur —
+		# sur un partage, le détenteur peut être une autre machine.
+		log_warn_row "stale lock" "pid ${LIC_PID} gone on this machine — taking over"
 		_DEST_LOCK_RECLAIMED=1
 	elif ((${OPT_BREAK_LOCK:-0} == 0)); then
 		local details='unknown holder'

@@ -27,12 +27,12 @@ ROOT=${ROOT:-/media/diskusb/data/backup}
 ROOT=${BSNG_VERIFY_ROOT:-${ROOT}}
 
 usage() {
-	printf 'usage: bsng-verify record <dossier> [--sample N] | check <dossier>\n' >&2
+	printf '[ERROR] usage\tbsng-verify record <dossier> [--sample N] | check <dossier>\n' >&2
 	exit 2
 }
 
 refuse() {
-	printf 'bsng-verify: %s\n' "$*" >&2
+	printf '[ERROR] %s\n' "$*" >&2
 	exit 4
 }
 
@@ -188,13 +188,13 @@ record)
 	# serait publié amputé, et « check » certifierait un snapshot dont une partie
 	# n'a jamais été hachée. On refuse plutôt que de mentir sur l'intégrité.
 	if ((rc != 0)); then
-		printf 'bsng-verify: checksum computation failed (code %s), refusing to publish a partial list\n' "${rc}" >&2
+		printf '[ERROR] checksum computation failed (code %s), refusing to publish a partial list\n' "${rc}" >&2
 		rm -f -- "${tmp}"
 		exit 1
 	fi
 	# Une liste vide n'est pas une preuve non plus.
 	if [[ ! -s ${tmp} ]]; then
-		printf 'bsng-verify: no file could be hashed, refusing to publish an empty list\n' >&2
+		printf '[ERROR] no file could be hashed, refusing to publish an empty list\n' >&2
 		rm -f -- "${tmp}"
 		exit 1
 	fi

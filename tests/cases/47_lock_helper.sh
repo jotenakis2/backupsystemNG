@@ -29,7 +29,7 @@ assert_is_dir "${depot}/.backupsystem/lock" "le verrou est un répertoire"
 # --- 2. deuxième prise : déjà tenu, code 3 --------------------------------
 run_capture lock "${depot}"
 assert_eq "3" "${RC}" "verrou déjà tenu => code 3"
-assert_contains "lock already held" "${OUTPUT}" "message explicite"
+assert_contains "[ERROR] lock already held" "${OUTPUT}" "message explicite, étiqueté"
 rmdir -- "${depot}/.backupsystem/lock"
 
 # --- 3. chemins refusés ----------------------------------------------------

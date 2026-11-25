@@ -2,6 +2,21 @@
 
 ## 2.0.99 — non publiée
 
+### Les assistants du serveur étiquettent leurs erreurs
+
+`lock already held: …`, `suspicious path: …`, `no file could be hashed …`
+arrivaient nus au milieu d'une console où chaque autre ligne porte son étiquette :
+rien ne disait si c'était une erreur du run, un avertissement, ou une remarque.
+Les trois assistants (`bsng-lock`, `bsng-rmtree`, `bsng-verify`) préfixent
+désormais leurs messages d'échec par `[ERROR]`, et perdent leur préfixe de
+programme — l'étiquette dit la gravité, le texte dit ce qui s'est passé.
+
+Les messages qui portent une valeur séparent libellé et valeur par une
+TABULATION : le poste les rend dans la même grille à deux colonnes que ses
+propres lignes, au lieu de recopier une phrase brute au milieu de colonnes
+alignées. Une ligne sans tabulation (texte de sudo, message libre) passe
+telle quelle.
+
 ### `backup --go-snapshot`
 
 La sauvegarde peut s'ouvrir sur elle-même : le shell démarre dans le snapshot

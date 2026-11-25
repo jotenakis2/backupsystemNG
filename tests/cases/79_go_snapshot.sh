@@ -72,8 +72,11 @@ assert_contains "ARG[--]" "${out}" "un faux ssh reçoit les arguments"
 last=$(printf '%s\n' "${out}" | grep -a '^ARG\[' | tail -1)
 last=${last#ARG[}
 last=${last%]}
-assert_contains "cd " "${last}" "la commande distante commence par le cd"
-assert_contains "&& exec sudo -s" "${last}" "la commande distante garde le répertoire courant"
+# L'ordre est le point : on s'élève d'abord, on change de répertoire ensuite.
+# Les arbres sont en 2700 root — le compte ssh ne peut pas y entrer, donc un cd
+# placé avant l'élévation échoue et aucune session ne s'ouvre.
+assert_contains "exec sudo sh -c 'cd " "${last}" "l'élévation précède le cd"
+assert_contains "&& exec " "${last}" "le shell remplace la commande une fois entré"
 # Un « && » nu arriverait en argument séparé : c'est ce qui cassait la session.
 if printf '%s\n' "${out}" | grep -qa '^ARG\[&&\]$'; then
 	fail "le « && » est un argument séparé : ssh le ferait interpréter hors de l'élévation"

@@ -2678,10 +2678,14 @@ cmd_backup() {
 			# Le verrou ne couvre que l'écriture du snapshot : une exploration
 			# peut durer, et le minuteur suivant ne doit pas la trouver tenue.
 			dest_unlock
-			# Le shell prend le terminal de contrôle : sudo y demande son mot de
-			# passe. Son code de sortie n'est pas celui du run — explorer ne
-			# réussit ni n'échoue une sauvegarde déjà écrite.
-			dest_shell_in "${gdir}"
+			# Une session qui se ferme aussitôt en échec n'a pas été ouverte :
+			# le dire, au lieu de laisser la console muette après la bannière du
+			# serveur (constaté : chemin root refusé au compte ssh).
+			local gstart=${SECONDS} gsrc=0
+			dest_shell_in "${gdir}" || gsrc=$?
+			if ((gsrc != 0 && SECONDS - gstart < 2)); then
+				log_warn_row "session not opened" "code ${gsrc} — the snapshot stays root-only on the server"
+			fi
 		fi
 	fi
 
