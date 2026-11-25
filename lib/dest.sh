@@ -147,12 +147,10 @@ dest_rsh_stdin() {
 # Deux transports, deux gestes : un `cd` local, ou une session sur le serveur
 # avec l'identité et les options qui ont servi au run (mêmes clé, known_hosts).
 dest_shell_in() {
-	local path=$1 sh_l tty=/dev/tty
-	# Le terminal de contrôle, pas nos descripteurs : le run peut avoir son
-	# entrée redirigée, et un `sudo` sans terminal refuse de demander le mot de
-	# passe (« un terminal est requis ») ou attend une réponse que personne ne
-	# peut taper. Mesuré : session ouverte, bannière du serveur, puis rien.
-	if ! { : <"${tty}"; } 2>/dev/null; then
+	local path=$1 q sh_l
+	# Comme `server-setup` : le mot de passe sudo exige un terminal sur l'entrée
+	# standard, et c'est CELUI QUI SERT que l'on teste — pas nos descripteurs.
+	if [[ ! -t 0 ]]; then
 		return 3
 	fi
 	dest_is_remote || {
@@ -160,31 +158,27 @@ dest_shell_in() {
 		(
 			cd -- "${path}" || exit 1
 			exec "${SHELL:-/bin/bash}" -l
-		) <"${tty}"
+		)
 		return $?
 	}
 	# Le shell demandé vient de l'utilisateur, pas d'une configuration : on ne
-	# l'interpole pas. `sudo -i` sans argument choisit celui du compte cible.
+	# l'interpole pas.
 	local -a opts=()
 	if [[ -n ${CFG[SSH_OPTS]:-} ]]; then
 		read -r -a opts <<<"${CFG[SSH_OPTS]}"
 	fi
-	# `-t` force un pseudo-terminal : sans lui, ssh ne transmet pas les touches
-	# et le shell distant n'a ni invite ni édition de ligne.
+	# On s'élève D'ABORD, on change de répertoire ensuite : les arbres sont en
+	# 2700 root, donc le compte ssh n'a pas le droit de les traverser — un `cd`
+	# placé avant l'élévation échoue, `&&` court-circuite, aucune session.
 	#
-	# L'ordre compte : on s'élève D'ABORD, on change de répertoire ensuite. Les
-	# arbres sont en 2700 root, donc le compte ssh n'a même pas le droit de
-	# traverser le snapshot — un `cd` placé avant `sudo` échouait, `&&`
-	# court-circuitait, et aucune session n'était ouverte.
-	#
-	# La commande part en UN argument : ssh recolle les siens avec des espaces,
-	# et un « && » livré nu serait interprété par le shell distant, hors de
-	# l'élévation. Le guillemet simple est protégé : un chemin ne peut pas en
-	# contenir, et s'il en contenait un, il serait échappé.
+	# `-t` force un pseudo-terminal : sans lui, l'élévation n'a pas de quoi
+	# demander le mot de passe et ssh ne transmet pas les touches. `BatchMode=no`
+	# et l'entrée standard NON redirigée sont ceux de `server-setup`, la seule
+	# invocation interactive de ce projet qui fonctionne en vrai — mes variantes
+	# « propres » (`BatchMode=yes`, entrée prise sur /dev/tty) n'ouvraient rien.
 	local q=${path//\'/\'\\\'\'}
-	sh_l="exec sudo sh -c 'cd ${q} && exec \"\${SHELL:-/bin/bash}\" -i'"
-	ssh -t -o BatchMode=yes -o ConnectTimeout=10 "${opts[@]}" \
-		"${CFG[SSH_HOST]}" -- "${sh_l}" <"${tty}"
+	sh_l="sudo sh -c 'cd ${q} && exec \"\${SHELL:-/bin/bash}\" -i'"
+	ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "${sh_l}"
 }
 
 # rsync transporte lui-même par ssh : il lui faut la MÊME identité que le

@@ -2661,9 +2661,10 @@ cmd_backup() {
 		[[ -n ${gfam} ]] || gfam=${SNAP_FAMILY:-system}
 		SNAP_FAMILY=${gfam}
 		gdir=$(snap_dir "${id}")
-		if ! { : </dev/tty; } 2>/dev/null; then
+		if [[ ! -t 0 ]]; then
 			# Un minuteur n'a pas de terminal : ouvrir une session n'aurait
-			# aucun sens, et ce n'est pas une erreur du run.
+			# aucun sens (le mot de passe sudo n'aurait où se poser), et ce
+			# n'est pas une erreur du run.
 			log_info_row "snapshot not opened" "no terminal (--go-snapshot ignored)"
 		else
 			ui_blank

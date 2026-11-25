@@ -75,8 +75,15 @@ last=${last%]}
 # L'ordre est le point : on s'élève d'abord, on change de répertoire ensuite.
 # Les arbres sont en 2700 root — le compte ssh ne peut pas y entrer, donc un cd
 # placé avant l'élévation échoue et aucune session ne s'ouvre.
-assert_contains "exec sudo sh -c 'cd " "${last}" "l'élévation précède le cd"
+assert_contains "sudo sh -c 'cd " "${last}" "l'élévation précède le cd"
 assert_contains "&& exec " "${last}" "le shell remplace la commande une fois entré"
+# `-o BatchMode=yes` interdit à ssh toute question — y compris celle du mot de
+# passe sudo. La seule invocation interactive qui marche dans ce projet
+# (`server-setup`) ne le met pas : on ne le remet pas ici.
+if printf '%s\n' "${out}" | grep -qa 'BatchMode=yes'; then
+	fail "BatchMode=yes sur la session interactive : ssh ne pourrait pas demander le mot de passe"
+fi
+assert_contains "-t" "${out}" "le pseudo-terminal est demandé"
 # Un « && » nu arriverait en argument séparé : c'est ce qui cassait la session.
 if printf '%s\n' "${out}" | grep -qa '^ARG\[&&\]$'; then
 	fail "le « && » est un argument séparé : ssh le ferait interpréter hors de l'élévation"
