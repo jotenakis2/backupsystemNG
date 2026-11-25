@@ -88,6 +88,11 @@ __bsng_booleans() {
 
 _backupsystem() {
 	local curcontext="${curcontext:-}" state line
+	# Le verbe se lit AVANT `_arguments` : celui-ci retire le mot qu'il a
+	# consommé de `words`. Le lire après donnait « --go » pour verbe, et le
+	# sous-parseur ne trouvait aucun bloc — aucune option n'était proposée après
+	# le verbe (mesuré en tapant TAB : words=(backupsystem --go), CURRENT=2).
+	local verb=${words[2]:-}
 	typeset -A opt_args
 
 	_arguments -s -S \
@@ -148,11 +153,22 @@ _backupsystem() {
 		__bsng_verbs
 		;;
 	args)
-		# words[1] est le nom de la commande : le verbe est words[2]
-		[[ -n ${words[2]:-} ]] || return 1
-		case ${words[2]} in
+		[[ -n ${verb} ]] || return 1
+		case ${verb} in
 		init)
 			_arguments -s -S '--destination:directory:_directories'
+			;;
+		backup)
+			# Le verbe `backup` n'avait AUCUN bloc : zsh proposait des fichiers
+			# après `backupsystem backup --go<TAB>`, alors que la même option se
+			# complétait avant le verbe (liste globale). Un verbe se complète
+			# après lui, pas seulement avant.
+			_arguments -s -S \
+				'--only[families to write]:family:(system data)' \
+				'--tag[snapshot tag]:tag: ' \
+				'--checksums[force a full SHA-256 read of this run]' \
+				'--break-lock[clear a lock left by an interrupted run]' \
+				'--go-snapshot[open a shell in the snapshot after a successful run]'
 			;;
 		restore)
 			_arguments -s -S \

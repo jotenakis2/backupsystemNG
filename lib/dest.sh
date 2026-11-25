@@ -147,18 +147,42 @@ dest_rsh_stdin() {
 # Deux transports, deux gestes : un `cd` local, ou une session sur le serveur
 # avec l'identité et les options qui ont servi au run (mêmes clé, known_hosts).
 dest_shell_in() {
-	local path=$1 q sh_l
-	# Comme `server-setup` : le mot de passe sudo exige un terminal sur l'entrée
-	# standard, et c'est CELUI QUI SERT que l'on teste — pas nos descripteurs.
-	if [[ ! -t 0 ]]; then
+	local path=$1 q sh_l tty=/dev/tty
+	# Le TERMINAL, pas nos descripteurs. Sous `sudo`, la commande tourne derrière
+	# un pseudo-terminal créé par sudo (`use_pty`, le défaut des sudo récents) :
+	# notre fd 0 est ce pty, pas le terminal, et lire dessus arrête le processus
+	# (SIGTTIN, état « T ») — console figée, aucune invite, aucune erreur.
+	# Constaté sur un run réel : `ssh` en état T pendant cinq minutes.
+	# Ouvrir /dev/tty directement donne le terminal réel, dont le groupe au
+	# premier plan est bien le nôtre.
+	if ! { : <"${tty}"; } 2>/dev/null; then
 		return 3
+	fi
+	# Notre groupe est-il au PREMIER PLAN du terminal ? Sinon toute lecture
+	# s'arrête (SIGTTIN, état « T ») : la console reste figée sans une ligne,
+	# et rien ne distingue ce blocage d'un réseau lent. Constaté après qu'une
+	# session interactive tuée a laissé le terminal avec un groupe mort comme
+	# premier plan (`tpgid` = pid disparu).
+	local pgid tpgid
+	pgid=$(ps -o pgid= -p "$$" 2>/dev/null | tr -d ' ')
+	tpgid=$(ps -o tpgid= -p "$$" 2>/dev/null | tr -d ' ')
+	# Avertir, pas refuser : un terminal où le premier plan est un groupe MORT
+	# ne donnera aucune touche à la session (SIGTTIN), mais d'autres montages
+	# légitimes ont un pgid différent du tpgid (pty d'un `script`, par exemple)
+	# et fonctionnent très bien. On ne parle que du cas mortel, et on continue.
+	if [[ -n ${pgid} && -n ${tpgid} && ${pgid} != "${tpgid}" ]] &&
+		! kill -0 "${tpgid}" 2>/dev/null; then
+		log_warn_row "terminal in a dead process group" \
+			"${tpgid} is gone: the session will not receive keystrokes — open a new terminal"
 	fi
 	dest_is_remote || {
 		[[ -d ${path} ]] || return 1
+		# shellcheck disable=SC2094 # même fichier en lecture et écriture : c'est
+		# un TERMINAL, et c'est exactement ce qu'on veut d'une session.
 		(
 			cd -- "${path}" || exit 1
 			exec "${SHELL:-/bin/bash}" -l
-		)
+		) <"${tty}" >"${tty}" 2>&1
 		return $?
 	}
 	# Le shell demandé vient de l'utilisateur, pas d'une configuration : on ne
@@ -176,9 +200,20 @@ dest_shell_in() {
 	# et l'entrée standard NON redirigée sont ceux de `server-setup`, la seule
 	# invocation interactive de ce projet qui fonctionne en vrai — mes variantes
 	# « propres » (`BatchMode=yes`, entrée prise sur /dev/tty) n'ouvraient rien.
+	# Deux temps, dans UNE session (donc un seul pseudo-terminal, et un cache de
+	# mot de passe valable pour les deux) : `sudo -v` valide le mot de passe —
+	# c'est là que l'invite apparaît, comme dans `server-setup` — puis le shell
+	# démarre en `sudo -n`, sans rien redemander. Une invite perdue au milieu du
+	# `sh -c` laissait la console figée, sans message.
 	local q=${path//\'/\'\\\'\'}
-	sh_l="sudo sh -c 'cd ${q} && exec \"\${SHELL:-/bin/bash}\" -i'"
-	ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "${sh_l}"
+	sh_l="sudo -v && exec sudo -n sh -c 'cd ${q} && exec \"\${SHELL:-/bin/bash}\" -i'"
+	log_debug "session ssh: ssh -t -o BatchMode=no ${opts[*]} ${CFG[SSH_HOST]} -- ${sh_l}"
+	# Entrée ET sortie sur le terminal : la session ne dépend plus de nos
+	# descripteurs, et ses messages (invite de sudo, bannière) ne peuvent pas
+	# être avalés par une redirection du run.
+	# shellcheck disable=SC2094 # idem : le terminal est lu et écrit volontairement
+	ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "${sh_l}" \
+		<"${tty}" >"${tty}" 2>&1
 }
 
 # rsync transporte lui-même par ssh : il lui faut la MÊME identité que le

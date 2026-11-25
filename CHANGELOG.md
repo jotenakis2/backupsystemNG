@@ -17,6 +17,16 @@ propres lignes, au lieu de recopier une phrase brute au milieu de colonnes
 alignées. Une ligne sans tabulation (texte de sudo, message libre) passe
 telle quelle.
 
+### Complétion zsh : les options d'un verbe se complètent APRÈS le verbe
+
+`backupsystem backup --go<TAB>` ne proposait rien, alors que
+`backupsystem --go<TAB>` complétait : le fichier lisait le verbe dans `words[2]`
+**après** `_arguments`, qui retire de `words` le mot qu'il a consommé. Le
+sous-parseur recevait donc `--go` comme nom de verbe, ne trouvait aucun bloc, et
+zsh retombait sur les fichiers. Aucun verbe n'était concerné — `verify --he` et
+`restore --lay` non plus. Le verbe est désormais lu avant l'appel, et le cas 80
+vérifie la complétion en tapant vraiment les touches.
+
 ### `backup --go-snapshot`
 
 La sauvegarde peut s'ouvrir sur elle-même : le shell démarre dans le snapshot

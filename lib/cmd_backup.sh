@@ -2661,7 +2661,7 @@ cmd_backup() {
 		[[ -n ${gfam} ]] || gfam=${SNAP_FAMILY:-system}
 		SNAP_FAMILY=${gfam}
 		gdir=$(snap_dir "${id}")
-		if [[ ! -t 0 ]]; then
+		if ! { : </dev/tty; } 2>/dev/null; then
 			# Un minuteur n'a pas de terminal : ouvrir une session n'aurait
 			# aucun sens (le mot de passe sudo n'aurait où se poser), et ce
 			# n'est pas une erreur du run.
@@ -2676,14 +2676,20 @@ cmd_backup() {
 			if dest_is_remote; then
 				log_info_row "note" "root-only on the server: it will ask for your password"
 			fi
+			# Tracé dans le journal du run (invisible sur la console sans
+			# --debug) : quand une session ne s'ouvre pas, c'est la seule trace
+			# de l'état du terminal et de l'étape atteinte.
+			log_debug "go-snapshot: tty0=$([[ -t 0 ]] && echo yes || echo no) tty1=$([[ -t 1 ]] && echo yes || echo no) tty=$(tty 2>/dev/null || echo none)"
 			# Le verrou ne couvre que l'écriture du snapshot : une exploration
 			# peut durer, et le minuteur suivant ne doit pas la trouver tenue.
 			dest_unlock
+			log_debug "go-snapshot: unlock done, opening session"
 			# Une session qui se ferme aussitôt en échec n'a pas été ouverte :
 			# le dire, au lieu de laisser la console muette après la bannière du
 			# serveur (constaté : chemin root refusé au compte ssh).
 			local gstart=${SECONDS} gsrc=0
 			dest_shell_in "${gdir}" || gsrc=$?
+			log_debug "go-snapshot: session returned rc=${gsrc} after $((SECONDS - gstart))s"
 			if ((gsrc != 0 && SECONDS - gstart < 2)); then
 				log_warn_row "session not opened" "code ${gsrc} — the snapshot stays root-only on the server"
 			fi
