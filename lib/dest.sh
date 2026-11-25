@@ -147,73 +147,114 @@ dest_rsh_stdin() {
 # Deux transports, deux gestes : un `cd` local, ou une session sur le serveur
 # avec l'identité et les options qui ont servi au run (mêmes clé, known_hosts).
 dest_shell_in() {
-	local path=$1 q sh_l tty=/dev/tty
-	# Le TERMINAL, pas nos descripteurs. Sous `sudo`, la commande tourne derrière
-	# un pseudo-terminal créé par sudo (`use_pty`, le défaut des sudo récents) :
-	# notre fd 0 est ce pty, pas le terminal, et lire dessus arrête le processus
-	# (SIGTTIN, état « T ») — console figée, aucune invite, aucune erreur.
-	# Constaté sur un run réel : `ssh` en état T pendant cinq minutes.
-	# Ouvrir /dev/tty directement donne le terminal réel, dont le groupe au
-	# premier plan est bien le nôtre.
-	if ! { : <"${tty}"; } 2>/dev/null; then
-		return 3
-	fi
-	# Notre groupe est-il au PREMIER PLAN du terminal ? Sinon toute lecture
-	# s'arrête (SIGTTIN, état « T ») : la console reste figée sans une ligne,
-	# et rien ne distingue ce blocage d'un réseau lent. Constaté après qu'une
-	# session interactive tuée a laissé le terminal avec un groupe mort comme
-	# premier plan (`tpgid` = pid disparu).
-	local pgid tpgid
-	pgid=$(ps -o pgid= -p "$$" 2>/dev/null | tr -d ' ')
-	tpgid=$(ps -o tpgid= -p "$$" 2>/dev/null | tr -d ' ')
-	# Avertir, pas refuser : un terminal où le premier plan est un groupe MORT
-	# ne donnera aucune touche à la session (SIGTTIN), mais d'autres montages
-	# légitimes ont un pgid différent du tpgid (pty d'un `script`, par exemple)
-	# et fonctionnent très bien. On ne parle que du cas mortel, et on continue.
-	if [[ -n ${pgid} && -n ${tpgid} && ${pgid} != "${tpgid}" ]] &&
-		! kill -0 "${tpgid}" 2>/dev/null; then
-		log_warn_row "terminal in a dead process group" \
-			"${tpgid} is gone: the session will not receive keystrokes — open a new terminal"
-	fi
-	dest_is_remote || {
+	local path=$1 q sh_l
+	local -a opts=()
+	[[ -n ${CFG[SSH_OPTS]:-} ]] && read -r -a opts <<<"${CFG[SSH_OPTS]}"
+	# Le shell demandé vient de l'utilisateur, pas d'une configuration : on ne
+	# l'interpole pas. Seul le guillemet simple est protégé.
+	q=${path//\'/\'\\\'\'}
+
+	if ! dest_is_remote; then
 		[[ -d ${path} ]] || return 1
-		# shellcheck disable=SC2094 # même fichier en lecture et écriture : c'est
-		# un TERMINAL, et c'est exactement ce qu'on veut d'une session.
+		# Même mécanique qu'en ssh : le terminal peut être dans le même état,
+		# et un `cd` sans shell interactif ne sert à rien.
+		if command -v python3 >/dev/null 2>&1; then
+			_dest_tty_exec bash -c 'cd -- "$1" && exec "${SHELL:-/bin/bash}" -l' _ "${path}"
+			return $?
+		fi
 		(
 			cd -- "${path}" || exit 1
 			exec "${SHELL:-/bin/bash}" -l
-		) <"${tty}" >"${tty}" 2>&1
+		)
 		return $?
-	}
-	# Le shell demandé vient de l'utilisateur, pas d'une configuration : on ne
-	# l'interpole pas.
-	local -a opts=()
-	if [[ -n ${CFG[SSH_OPTS]:-} ]]; then
-		read -r -a opts <<<"${CFG[SSH_OPTS]}"
 	fi
+
 	# On s'élève D'ABORD, on change de répertoire ensuite : les arbres sont en
 	# 2700 root, donc le compte ssh n'a pas le droit de les traverser — un `cd`
 	# placé avant l'élévation échoue, `&&` court-circuite, aucune session.
 	#
-	# `-t` force un pseudo-terminal : sans lui, l'élévation n'a pas de quoi
-	# demander le mot de passe et ssh ne transmet pas les touches. `BatchMode=no`
-	# et l'entrée standard NON redirigée sont ceux de `server-setup`, la seule
-	# invocation interactive de ce projet qui fonctionne en vrai — mes variantes
-	# « propres » (`BatchMode=yes`, entrée prise sur /dev/tty) n'ouvraient rien.
-	# Deux temps, dans UNE session (donc un seul pseudo-terminal, et un cache de
+	# Deux temps dans UNE session (donc un seul pseudo-terminal, et un cache de
 	# mot de passe valable pour les deux) : `sudo -v` valide le mot de passe —
 	# c'est là que l'invite apparaît, comme dans `server-setup` — puis le shell
 	# démarre en `sudo -n`, sans rien redemander. Une invite perdue au milieu du
-	# `sh -c` laissait la console figée, sans message.
-	local q=${path//\'/\'\\\'\'}
+	# `sh -c` laissait la console muette, sans message.
+	#
+	# `-t` force un pseudo-terminal : sans lui, l'élévation n'a pas de quoi
+	# demander le mot de passe et ssh ne transmet pas les touches.
 	sh_l="sudo -v && exec sudo -n sh -c 'cd ${q} && exec \"\${SHELL:-/bin/bash}\" -i'"
 	log_debug "session ssh: ssh -t -o BatchMode=no ${opts[*]} ${CFG[SSH_HOST]} -- ${sh_l}"
-	# Entrée ET sortie sur le terminal : la session ne dépend plus de nos
-	# descripteurs, et ses messages (invite de sudo, bannière) ne peuvent pas
-	# être avalés par une redirection du run.
-	# shellcheck disable=SC2094 # idem : le terminal est lu et écrit volontairement
-	ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "${sh_l}" \
-		<"${tty}" >"${tty}" 2>&1
+
+	if command -v python3 >/dev/null 2>&1; then
+		# `_dest_tty_exec` reprend le premier plan du terminal s'il appartient à
+		# un groupe disparu, force 0/1/2 sur le terminal et EXEC ssh : c'est la
+		# seule forme qui ne se fige pas (mesuré ; `setsid --ctty` refuse).
+		_dest_tty_exec ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "${sh_l}"
+		return $?
+	fi
+	# Sans python3, on ne sait pas reprendre le premier plan : on n'ouvre que si
+	# nos descripteurs sont un terminal, et l'appelant proposera la commande.
+	[[ -t 0 && -t 1 ]] || return 3
+	ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "${sh_l}"
+}
+
+# Reprend le PREMIER PLAN du terminal quand celui-ci appartient à un groupe
+# mort, puis exécute la commande donnée. Sans ça, la première lecture du
+# terminal arrête le processus (SIGTTIN) et personne ne le relancera : console
+# figée, aucune invite, aucune erreur. Mesuré : état « T » permanent, SIGCONT
+# inopérant, et `setsid --ctty` refuse (EPERM) — `tcsetpgrp` est le seul recours,
+# avec SIGTTOU ignoré le temps de l'appel.
+# Le programme tourne sous le même groupe de processus (exec) : aucun
+# intermédiaire dont bash aurait à nettoyer l'état du terminal.
+# Code de retour 3 : pas de terminal utilisable.
+_dest_tty_exec() {
+	python3 - "$@" <<'PY'
+import os
+import signal
+import sys
+
+try:
+    fd = os.open("/dev/tty", os.O_RDWR)
+except OSError:
+    sys.exit(3)
+
+pgrp = os.getpgrp()
+try:
+    fg = os.tcgetpgrp(fd)
+except OSError:
+    sys.exit(3)
+
+# Le premier plan n'est repris que s'il appartient à un groupe DISPARU : voler
+# le terminal au shell de l'utilisateur casserait sa session.
+if fg != pgrp and not os.path.exists("/proc/%d" % fg):
+    signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    try:
+        os.tcsetpgrp(fd, pgrp)
+    except OSError:
+        pass
+
+for target in (0, 1, 2):
+    os.dup2(fd, target)
+if fd > 2:
+    os.close(fd)
+
+try:
+    os.execvp(sys.argv[1], sys.argv[1:])
+except OSError:
+    sys.exit(4)
+PY
+}
+
+# La commande exacte à copier-coller : le seul chemin qui marche quand le
+# terminal lui-même est perdu (cron, tube, premier plan mort non récupérable).
+dest_shell_hint() {
+	local path=$1 q
+	local -a opts=()
+	[[ -n ${CFG[SSH_OPTS]:-} ]] && read -r -a opts <<<"${CFG[SSH_OPTS]}"
+	q=${path//\'/\'\\\'\'}
+	printf 'ssh -t -o BatchMode=no'
+	((${#opts[@]})) && printf ' %q' "${opts[@]}"
+	printf ' %q -- %q\n' "${CFG[SSH_HOST]}" \
+		"sudo sh -c 'cd ${q} && exec \"\${SHELL:-/bin/bash}\" -i'"
 }
 
 # rsync transporte lui-même par ssh : il lui faut la MÊME identité que le
