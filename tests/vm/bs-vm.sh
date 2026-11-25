@@ -150,3 +150,11 @@ done
 printf '\n--- marqueurs\n'
 grep -aho 'MARKER:[A-Z0-9_]*=\?[^ ]*' "$DIR"/serial-*.log 2>/dev/null | sed 's/^/  /'
 printf '\njournaux : %s/serial-*.log\n' "$DIR"
+
+# Verdict : sans marqueur final, la campagne invitée n'a rien prouvé. Le script
+# sortait 0 dans ce cas — une image dont cloud-init ne se déclenche pas passait
+# pour un succès, avec « --- marqueurs » vide et personne pour le remarquer.
+if ! grep -qa 'MARKER:DONE2' "$DIR"/serial-*.log 2>/dev/null; then
+    printf '%s\n' 'ÉCHEC : aucun MARKER:DONE2 — la campagne invitée ne s'"'"'est pas exécutée' >&2
+    exit 1
+fi

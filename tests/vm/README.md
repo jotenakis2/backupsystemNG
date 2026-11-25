@@ -40,6 +40,14 @@ l'invité exécuter `bs-guest.sh` (unité systemd oneshot), puis lit les lignes
 quand le code n'est pas zéro, les six dernières lignes de sortie suivent en
 `MARKER:OUT`, ce qui évite d'aller fouiller un journal interne à l'invité.
 
+## Une campagne qui ne démarre pas n'est pas un succès
+
+Sans aucun `MARKER:DONE2`, le script sort en **erreur** : une image dont
+cloud-init ne se déclenche pas produisait « --- marqueurs » vide et un code 0.
+Constaté sur `opensuse-leap-15.6-arm64.qcow2` : l'invité va jusqu'au prompt de
+connexion, sans une ligne de cloud-init, avec le seed disque comme avec le seed
+réseau — cette image ne consomme ni l'un ni l'autre.
+
 ## Lecture des résultats
 
 Codes attendus, à distinguer d'un échec :
