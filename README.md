@@ -91,6 +91,19 @@ sudo backupsystem restore --snapshot latest --part system \
   --only etc/ssh/sshd_config --to /mnt/restore
 ```
 
+### Looking inside a snapshot
+
+```bash
+sudo backupsystem backup --go-snapshot
+```
+
+The shell opens **in the snapshot that was just written** — after the closing
+title, and only when the run succeeded (an unfinished snapshot is removed, not
+explored). With the ssh transport the session is opened on the server, with the
+same key and options as the run; with a local or mountpoint destination it is a
+plain `cd` on this machine. It is not a chroot: to repair a restored system, use
+`chroot --to DIR`, which mounts `/proc`, `/sys` and `/dev`.
+
 Local backup assumed (same disk, no mount):
 
 ```bash

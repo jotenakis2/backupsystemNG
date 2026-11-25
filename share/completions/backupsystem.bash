@@ -85,7 +85,7 @@ _backupsystem() {
 		COMPREPLY=($(compgen -W "--destination --transport --reinit ${global[*]}" -- "${cur}"))
 		;;
 	backup)
-		COMPREPLY=($(compgen -W "--only --tag --checksums --break-lock ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--only --tag --checksums --break-lock --go-snapshot ${global[*]}" -- "${cur}"))
 		;;
 	restore)
 		COMPREPLY=($(compgen -W "--snapshot --part --source --to --only --mkdir

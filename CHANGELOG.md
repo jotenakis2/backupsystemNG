@@ -2,6 +2,47 @@
 
 ## 2.0.99 — non publiée
 
+### `backup --go-snapshot`
+
+La sauvegarde peut s'ouvrir sur elle-même : le shell démarre dans le snapshot
+qui vient d'être écrit, après le titre de fin et seulement si le run a réussi.
+En transport ssh la session est ouverte sur le serveur (même clé, mêmes options
+que le run), en local c'est un `cd`. Sans terminal — un minuteur — la ligne dit
+que rien ne s'ouvre, sans changer le code de sortie.
+
+La commande distante part en UN argument : ssh recolle les siens avec des
+espaces, et un `&&` livré nu était interprété par le shell du serveur hors de
+l'élévation. La forme retenue garde en plus le répertoire courant, ce que la
+variante « login » ne fait pas.
+
+### Deux erreurs bash sur un run réel
+
+Un run de sauvegarde des deux familles écrivait sur la sortie d'erreur, sans
+échouer pour autant :
+
+    cmd_backup.sh: ligne 205: 082 : valeur trop grande pour la base
+    cmd_backup.sh: ligne 2840: system : variable sans liaison
+    [WARN]  logs not copied to the repository
+
+Le compte de fichiers écrits se lisait au premier séparateur de milliers
+(« 1.082 » en français, « 1 082 » avec une espace) : le motif ne retenait que
+chiffres et virgules et rendait « 082 », que bash relisait ensuite en octal. Le
+compte ne garde plus que les chiffres, et le zéro de tête est retiré à la
+source : tous les appelants manipulent un entier décimal.
+
+La seconde venait d'une table `local -A` (les snapshots de référence) lue
+depuis une AUTRE fonction : un tableau absent redevient indexé, et le crochet
+devient une expression arithmétique où la famille — `system` — est un nom de
+variable. La ligne était morte (le classement des écritures lit les indicateurs
+de rsync) ; elle est supprimée et la table est globale, comme `DEL_FILE`.
+
+Le journal d'un run écrit désormais `[INFO]` partout où il disait `[OK]` : à
+l'écran la couleur suffit à distinguer une réussite, mais un journal qui mélange
+deux vocabulaires oblige à les connaître tous les deux pour le relire.
+
+Le cas 78 tient les deux : lecture du compte dans trois notations, et stderr
+vide sur une sauvegarde des deux familles.
+
 ### Les scripts du serveur parlent anglais
 
 `prepare-nas.sh` et les trois assistants (`bsng-verify`, `bsng-rmtree`,

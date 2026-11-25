@@ -135,6 +135,7 @@ _backupsystem() {
 		'--transport[how the destination is reached]:mode:(mountpoint local ssh):mode:(mountpoint local ssh)' \
 		'--reinit[re-record the volume identity]' \
 		'--break-lock[clear a lock left by an interrupted run]' \
+		'--go-snapshot[open a shell in the snapshot after a successful run]' \
 		'--no-prune[do not prune after the backup]' \
 		'--no-enable[install without enabling the units]' \
 		'--no-systemctl[ne pas appeler systemctl]' \

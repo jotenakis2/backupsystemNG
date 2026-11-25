@@ -105,7 +105,7 @@ _ui_fold() {
 }
 
 # Largeur fixe des étiquettes : [ERROR] compte un caractère de plus que
-# [INFO], [ OK ] et [WARN]. Sans largeur commune, chaque ligne d'erreur
+# [INFO] et [WARN]. Sans largeur commune, chaque ligne d'erreur
 # décalerait la colonne du message d'un cran.
 UI_TAG_WIDTH=7
 # Colonne des libellés partagée par le contexte du run, les bilans et

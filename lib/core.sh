@@ -309,7 +309,10 @@ log_title() {
 }
 
 log_ok() {
-	_log_file OK "$@"
+	# Journal : même étiquette que l'information. À l'écran, la couleur dit la
+	# réussite ; un journal qui mélange [OK] et [INFO] oblige à connaître deux
+	# vocabulaires pour le relire après coup.
+	_log_file INFO "$@"
 	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
 		ui_ok "$@"
 	fi
@@ -523,11 +526,19 @@ run_cmd() {
 rsync_stats_files_written() {
 	local log=$1 from=${2:-0} counted
 	[[ -n ${log} && -r ${log} ]] || return 1
+	# Le séparateur de milliers suit la LOCALE de rsync : « 1,082 » en anglais,
+	# « 1.082 » en français, « 1 082 » quand c'est une espace. Un motif qui
+	# n'acceptait que chiffres et virgules s'arrêtait au séparateur et ne
+	# retenait que le dernier groupe — « 082 », que bash lisait ensuite en octal
+	# (« valeur trop grande pour la base »). On ne garde donc que les chiffres :
+	# la ligne ne porte rien d'autre après les deux-points.
 	counted=$(tail -c +"$((from + 1))" -- "${log}" 2>/dev/null |
 		grep -a '^Number of regular files transferred:' | tail -1 |
-		grep -ao '[0-9][0-9,]*$' | tr -d ',') || counted=""
+		sed 's/^[^:]*:[[:space:]]*//' | tr -cd '0-9') || counted=""
 	[[ ${counted} =~ ^[0-9]+$ ]] || return 1
-	printf '%s\n' "${counted}"
+	# Zéro de tête retiré à la source : tous les appelants manipulent ensuite un
+	# entier décimal, sans risquer une lecture octale.
+	printf '%d\n' "$((10#${counted}))"
 }
 
 # Fichiers réguliers écrits par rsync, d'après son journal de progression

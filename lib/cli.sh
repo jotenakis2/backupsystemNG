@@ -49,6 +49,7 @@ parse_args() {
 	OPT_TO=""
 	OPT_SHELL=""
 	OPT_CHROOT=0
+	OPT_GO_SNAPSHOT=0
 	OPT_LAYOUT="auto"
 	OPT_LAYOUT_MAP=""
 	OPT_ONLY=""
@@ -156,6 +157,12 @@ parse_args() {
 			# Compteur, pas drapeau : deux occurrences valent confirmation
 			# explicite quand le détenteur est encore vivant (voir lib/dest.sh).
 			OPT_BREAK_LOCK=$((OPT_BREAK_LOCK + 1))
+			shift
+			;;
+		--go-snapshot)
+			# backup : ouvrir le snapshot à la fin d'un run RÉUSSI. Un shell
+			# reste un geste demandé, jamais un effet de bord d'une sauvegarde.
+			OPT_GO_SNAPSHOT=1
 			shift
 			;;
 		--in-place)
@@ -714,6 +721,7 @@ EOF
 	_help_cont "${w}" "(overrides CHECKSUMS, even when it says random)"
 	_help_cont "${w}" "(same as CHECKSUMS=full; over ssh, computed on the server)"
 	_help "${w}" "--break-lock" "clear a lock left behind by an interrupted run (see below)"
+	_help "${w}" "--go-snapshot" "after a successful run, open a shell in the snapshot"
 
 	cat <<EOF
 

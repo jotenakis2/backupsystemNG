@@ -26,8 +26,13 @@ BSNG_FLUSH_KEEP_REPO=1
 declare -A BACKUP_WIN_FROM=()
 declare -A BACKUP_WIN_TO=()
 # Compteur d'entrées de chaque partie : c'est lui qui porte la liste des
-# fichiers écrits, livrée en `logs/written.txt.gz`.
+# fichiers écrits, livrée en `logs/changes.txt.gz`.
 declare -A BACKUP_COUNT_FILE=()
+# Snapshot de référence de chaque partie, globale comme DEL_FILE : la livraison
+# des journaux se fait hors de `cmd_backup`. Une table `local -A` y est absente,
+# et un tableau absent redevient INDEXÉ : le crochet « [famille] » est alors une
+# expression arithmétique, d'où « set -u : system : variable sans liaison ».
+declare -A BACKUP_PREV_OF=()
 declare -A BACKUP_TIME_FROM=()
 declare -A BACKUP_TIME_TO=()
 BACKUP_LITERAL=0
@@ -202,7 +207,7 @@ _rsync_part() {
 	local counted
 	if counted=$(rsync_stats_files_written "${RSYNC_LOG}" "${from}"); then
 		have_count=1
-		done_entries=${counted}
+		done_entries=$((10#${counted}))
 	fi
 	# Repli : le journal d'éléments, quand il a bien été écrit (le spinner s'en
 	# sert aussi pour le débit en fichiers/s).
@@ -2229,7 +2234,6 @@ cmd_backup() {
 	_run_ctx destination "${DEST_RAW}"
 	_run_ctx host "${HOST_SAFE}"
 	_run_ctx snapshot "${id}"
-	local -A prev_of=()
 
 	# --- préparation : tout ce qu'il faut avant le premier octet --------------
 	# Une seule ligne, avec son chrono : ce sont six ou sept allers-retours vers
@@ -2296,7 +2300,7 @@ cmd_backup() {
 	local k v fam_prep
 	while IFS='=' read -r k v; do
 		case ${k} in
-		prev:*) prev_of["${k#prev:}"]=${v} ;;
+		prev:*) BACKUP_PREV_OF["${k#prev:}"]=${v} ;;
 		fs_type) DEST_FS_TYPE=${v} ;;
 		fs_device) DEST_FS_DEVICE=${v} ;;
 		fs_mount) DEST_FS_MOUNT=${v} ;;
@@ -2310,7 +2314,7 @@ cmd_backup() {
 	_run_ok "preparation" \
 		"destination, lock and references ready · $(fmt_duration "$((SECONDS - prep_started))")"
 	for fam_prep in "${fams[@]}"; do
-		_run_ctx "${fam_prep} reference" "${prev_of[${fam_prep}]:-none}"
+		_run_ctx "${fam_prep} reference" "${BACKUP_PREV_OF[${fam_prep}]:-none}"
 	done
 
 	local rc=0
@@ -2395,7 +2399,7 @@ cmd_backup() {
 			BACKUP_TIME_TO[${last_fam}]=$(now_local)
 		fi
 		last_fam=${fam}
-		_backup_run_parts "${id}" "${prev_of[${fam}]:-}" "${fam}" || rc=$?
+		_backup_run_parts "${id}" "${BACKUP_PREV_OF[${fam}]:-}" "${fam}" || rc=$?
 		((rc == 0)) || break
 	done
 	if [[ -n ${last_fam} ]]; then
@@ -2641,6 +2645,34 @@ cmd_backup() {
 
 	_run_end_title "${finished_local}"
 
+	# --go-snapshot : ouvrir ce qu'on vient d'écrire. Après le titre de fin, pour
+	# que le bilan ne se mêle pas à la session, et seulement sur un run réussi :
+	# un snapshot inachevé se supprime, il ne s'explore pas.
+	if ((${OPT_GO_SNAPSHOT:-0} != 0)); then
+		local gfam="" gf
+		# La famille à ouvrir est celle que ce run a écrite : la première des
+		# deux, dans l'ordre système puis données.
+		for gf in system data; do
+			if [[ -n ${BACKUP_COUNT_FILE[${gf}]:-} ]]; then
+				gfam=${gf}
+				break
+			fi
+		done
+		[[ -n ${gfam} ]] || gfam=${SNAP_FAMILY:-system}
+		SNAP_FAMILY=${gfam}
+		gdir=$(snap_dir "${id}")
+		if [[ ! -t 0 || ! -t 1 ]]; then
+			# Un minuteur n'a pas de terminal : ouvrir une session n'aurait
+			# aucun sens, et ce n'est pas une erreur du run.
+			log_info_row "snapshot not opened" "no terminal (--go-snapshot ignored)"
+		else
+			ui_blank
+			log_info_row "snapshot opened" "${gdir}"
+			ui_kv "leave with" "exit (the run already finished)"
+			dest_shell_in "${gdir}" || log_warn_row "shell exited" "code $?"
+		fi
+	fi
+
 	return "${EX_OK}"
 }
 
@@ -2837,7 +2869,6 @@ _flush_logs_do() {
 		# (%i, 11 caractères) portent tout : type en 2e position, attributs
 		# ensuite — neuf « + » signifient « entrée entièrement nouvelle ».
 		local cnt=${BACKUP_COUNT_FILE[${fam}]:-} wl="" wrote=0
-		local prev_id=${prev_of[${fam}]:-}
 		if [[ -n ${cnt} && -s ${cnt} ]] || [[ -n ${DEL_FILE[${fam}]:-} ]]; then
 			wl=$(mktemp)
 		fi

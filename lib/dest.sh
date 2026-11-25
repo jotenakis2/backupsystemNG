@@ -141,6 +141,40 @@ dest_rsh_stdin() {
 	ssh -o BatchMode=yes -o ConnectTimeout=10 "${opts[@]}" "${CFG[SSH_HOST]}" -- "$@"
 }
 
+# Ouvre un shell interactif DANS le snapshot qui vient d'être écrit
+# (`backup --go-snapshot`). Ce n'est pas un chroot : on regarde le résultat, on
+# ne répare pas un système — `chroot --to` fait cela, avec ses montages.
+# Deux transports, deux gestes : un `cd` local, ou une session sur le serveur
+# avec l'identité et les options qui ont servi au run (mêmes clé, known_hosts).
+dest_shell_in() {
+	local path=$1 sh_l
+	dest_is_remote || {
+		[[ -d ${path} ]] || return 1
+		(
+			cd -- "${path}" || exit 1
+			exec "${SHELL:-/bin/bash}" -l
+		)
+		return $?
+	}
+	# Le shell demandé vient de l'utilisateur, pas d'une configuration : on ne
+	# l'interpole pas. `sudo -i` sans argument choisit celui du compte cible.
+	local -a opts=()
+	if [[ -n ${CFG[SSH_OPTS]:-} ]]; then
+		read -r -a opts <<<"${CFG[SSH_OPTS]}"
+	fi
+	# `-t` force un pseudo-terminal : sans lui, ssh ne transmet pas les touches
+	# et le shell distant n'a ni invite ni édition de ligne.
+	#
+	# La commande part en UN argument : ssh recolle les siens avec des espaces,
+	# et un « && » livré nu serait interprété par le shell distant, hors de
+	# l'élévation (mesuré : « sudo sh -c cd /… && exec sh » ouvrait le shell une
+	# fois la commande tuée). `sudo -s` garde le répertoire courant, là où
+	# `sudo -i` repart dans le $HOME du compte cible.
+	sh_l="cd $(printf '%q' "${path}") && exec sudo -s"
+	ssh -t -o BatchMode=yes -o ConnectTimeout=10 "${opts[@]}" \
+		"${CFG[SSH_HOST]}" -- "${sh_l}"
+}
+
 # rsync transporte lui-même par ssh : il lui faut la MÊME identité que le
 # canal de contrôle (clé, known_hosts), sinon il redemande une empreinte et
 # attend une réponse que personne ne donnera.

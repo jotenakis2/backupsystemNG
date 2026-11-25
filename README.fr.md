@@ -104,6 +104,19 @@ Sauvegarde locale assumée (même disque, sans montage) :
 sudo backupsystem init --destination /var/backups --transport local
 ```
 
+### Regarder dans un snapshot
+
+```bash
+sudo backupsystem backup --go-snapshot
+```
+
+Le shell s'ouvre **dans le snapshot qui vient d'être écrit** — après le titre de
+fin, et seulement si le run a réussi (un snapshot inachevé se supprime, il ne
+s'explore pas). En transport ssh, la session s'ouvre sur le serveur avec la même
+clé et les mêmes options que le run ; en destination locale ou point de montage,
+c'est un simple `cd` sur cette machine. Ce n'est pas un chroot : pour réparer un
+système restauré, `chroot --to DIR` monte `/proc`, `/sys` et `/dev`.
+
 ### Initialisation avec le transport SSH
 
 `init` ne se lance pas « via SSH » : `DESTINATION` doit rester un chemin

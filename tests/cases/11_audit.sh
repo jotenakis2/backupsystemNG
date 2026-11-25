@@ -121,7 +121,7 @@ _aligned() {
 run_capture bsng doctor
 while IFS= read -r line; do
 	case ${line} in
-	"[ OK ] "* | "[WARN] "* | "[FAIL] "*) ;;
+	"[WARN] "* | "[FAIL] "*) ;;
 	*) continue ;;
 	esac
 	_aligned "${line}" || fail "ligne du tableau doctor mal alignée : ${line}"
