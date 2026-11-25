@@ -169,9 +169,13 @@ _prune_one_tree() {
 	if ((kept_ok == 0 && kept_warnings > 0)); then
 		log_warn "the retention plan only keeps success_warnings snapshots."
 	fi
+	# Un seul libellé, puis la liste dans la colonne des valeurs : répéter
+	# « to delete » sur chaque ligne noyait les identifiants sous un texte
+	# identique, et le bloc se lisait mal au milieu de lignes alignées.
+	log_info_row "to delete" "$(plural "${#doomed[@]}" snapshot)"
 	for id in "${doomed[@]}"; do
 		is_snap_id "${id}" || die "${EX_FAIL}" "invalid snapshot id: ${id}"
-		ui_say "  to delete: ${id}"
+		ui_row "" "      " "" "${id}"
 	done
 
 	if ! ui_confirm "Delete $(plural "${#doomed[@]}" snapshot) from $(snap_tree_root)?" no; then
@@ -185,7 +189,18 @@ _prune_one_tree() {
 	local -i freed=0 size=0 free_before=-1
 	free_before=$(dest_free_bytes "${DEST_RAW}" 2>/dev/null) || free_before=-1
 	for id in "${doomed[@]}"; do
-		size=$(snap_size_bytes "${id}") || size=0
+		# La taille vient du MANIFESTE : elle y a été écrite au moment de la
+		# sauvegarde. La mesurer ici coûtait un parcours complet de l'arbre en
+		# ssh AVANT CHAQUE suppression — le silence de plusieurs secondes (voire
+		# minutes) entre deux lignes « deleting snapshot ».
+		size=$(snap_manifest_get "${id}" SIZE_BYTES 2>/dev/null) || size=""
+		if [[ ! ${size} =~ ^[0-9]+$ ]]; then
+			# Repli pour un snapshot d'avant cette clé : on mesure, et on le dit
+			# — cette mesure-là est lente, elle ne doit pas être muette.
+			ui_ticker_start "measuring ${id}"
+			size=$(snap_size_bytes "${id}") || size=0
+			ui_ticker_stop
+		fi
 		freed=$((freed + size))
 		log_info "deleting snapshot ${id} (${SNAP_FAMILY} tree)"
 		if ((${OPT_DRY_RUN:-0} != 0)); then
