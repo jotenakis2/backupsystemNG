@@ -481,8 +481,20 @@ cmd_doctor() {
 		if dest_is_initialized; then
 			# Deux arbres, deux « latest » : le diagnostic les montre tous les
 			# deux — dire « none » parce que l'un est vide serait faux.
-			local fam id status display_status wcodes
+			local fam id status display_status wcodes disabled_key
 			for fam in "${SNAP_FAMILIES[@]}"; do
+				# Un arbre DÉSACTIVÉ par la configuration n'a pas à peser dans le
+				# diagnostic : « aucun snapshot système » n'est pas un manque
+				# quand BACKUP_SYSTEM=false, c'est la configuration demandée.
+				disabled_key=""
+				case ${fam} in
+				system) is_true "${CFG[BACKUP_SYSTEM]:-true}" || disabled_key=BACKUP_SYSTEM ;;
+				data) is_true "${CFG[BACKUP_DATA]:-true}" || disabled_key=BACKUP_DATA ;;
+				esac
+				if [[ -n ${disabled_key} ]]; then
+					_doc_row OK "${fam} snapshots" "disabled (${disabled_key}=false)"
+					continue
+				fi
 				# Pose explicite : le dernier snapshot de CET arbre.
 				SNAP_FAMILY=${fam}
 				id=$(snap_latest) || id=""
