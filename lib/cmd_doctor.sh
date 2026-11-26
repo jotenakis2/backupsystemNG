@@ -98,14 +98,9 @@ _doc_ssh_chain() {
 		# destination est un système de fichiers monté, souvent réseau. Dire
 		# « local » alors que la ligne suivante annonce une lecture « OVER THE
 		# NETWORK » se contredisait d'une ligne à l'autre.
-		case $(dest_transport) in
-		mountpoint)
-			_doc_row OK "transport" "mountpoint (no ssh channel: through the mounted filesystem)"
-			;;
-		*)
-			_doc_row OK "transport" "local (no ssh channel)"
-			;;
-		esac
+		# Le mode, et rien d'autre : la valeur EST le nom du mode. Les lignes
+		# ssh qui suivent (ou leur absence) disent déjà s'il y a un canal.
+		_doc_row OK "transport" "$(dest_transport)"
 		return 0
 	fi
 	if ! have_cmd ssh; then
