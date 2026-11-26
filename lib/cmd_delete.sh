@@ -29,7 +29,9 @@ _delete_entries() {
 		[[ -n ${entry} ]] || continue
 		# un échec est rendu à l'appelant, il ne tue pas la boucle (piège ERR)
 		local rrc=0
+		ui_ticker_start "deleting $(basename -- "${entry}")"
 		_safe_rm_tree "${entry}" "${dir}" || rrc=$?
+		ui_ticker_stop
 		((rrc == 0)) || log_warn_row "incomplete deletion" "${entry} (code ${rrc})"
 	done < <(find "${dir}" -mindepth 1 -maxdepth 1)
 }
@@ -92,7 +94,12 @@ delete_backups() {
 		local rrc=0
 		for ((i = 0; i < ${#fams[@]}; i++)); do
 			SNAP_FAMILY=${fams[i]}
+			# Une suppression prend des minutes sur un arbre de plusieurs
+			# giga-octets (et, en ssh, passe par le serveur) : sans compteur, la
+			# console restait muette entre l'annonce et le résultat.
+			ui_ticker_start "deleting ${ids[i]} (${fams[i]})"
 			_safe_rm_tree "${dirs[i]}" "${SNAP_ROOT}" || rrc=$?
+			ui_ticker_stop
 			((rrc == 0)) || die "${EX_BACKUP}" "deletion failed: ${dirs[i]} (code ${rrc})"
 			# le lien latest de CET arbre peut désigner le snapshot supprimé
 			_prune_repair_latest
@@ -116,7 +123,9 @@ delete_backups() {
 		return 0
 	fi
 	local rrc=0
+	ui_ticker_start "deleting every snapshot in ${DEST_REPO_NAME}"
 	_safe_rm_tree "${DEST_REPO}" "${DEST_RAW}" || rrc=$?
+	ui_ticker_stop
 	((rrc == 0)) || die "${EX_BACKUP}" "deletion failed: ${DEST_REPO} (code ${rrc})"
 	log_ok "snapshots deleted: ${DEST_REPO}"
 }
@@ -150,7 +159,9 @@ delete_part() {
 				ui_dry "$(dest_rm_preview "${target}")"
 			else
 				local rrc=0
+				ui_ticker_start "deleting $(basename -- "${target}")"
 				_safe_rm_tree "${target}" "${SNAP_ROOT}" || rrc=$?
+				ui_ticker_stop
 				((rrc == 0)) || die "${EX_BACKUP}" "deletion failed: ${target} (code ${rrc})"
 			fi
 		fi

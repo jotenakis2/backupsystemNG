@@ -2215,15 +2215,20 @@ cmd_backup() {
 			# montage qui n'existe plus. Droits et groupe sont posés par le dépôt.
 			# Les deux arbres par famille sont « closed » : le groupe des journaux
 			# n'a rien à faire dans les données.
-			local d
-			for d in "${DEST_META}" "${DEST_REPO}" "${LOG_DIR}" "${SNAP_ROOT}"; do
-				repo_mkdir "${d}" 700 ||
-					die "${EX_BACKUP}" "cannot create repository directory: $(dest_path "${d}")"
-			done
-			for d in "${SNAP_ROOT}/system" "${SNAP_ROOT}/data"; do
-				repo_mkdir "${d}" 700 closed ||
-					die "${EX_BACKUP}" "cannot create repository directory: $(dest_path "${d}")"
-			done
+			# DEUX allers-retours, pas six : la charpente partagée d'un côté
+			# (2750, groupe des journaux), l'arbre fermé de l'autre. Chaque
+			# `repo_mkdir` séparé ouvrait sa propre session ssh — six connexions
+			# avant la première ligne du run.
+			# L'arbre FERMÉ d'abord : son miroir contient les parents
+			# (`<dépôt>/snapshots`), et `--chmod` s'applique à tous les dossiers
+			# du transfert. Fait en second, il remettait ces parents à 700 et
+			# effaçait le 2750 du lot partagé — mesuré : racine du dépôt en
+			# 700 au lieu de 2750 sur le NAS.
+			repo_mkdir_many 700 closed "${SNAP_ROOT}/system" "${SNAP_ROOT}/data" ||
+				die "${EX_BACKUP}" "cannot create repository directories: $(dest_path "${SNAP_ROOT}")"
+			repo_mkdir_many 700 share "${DEST_META}" "${DEST_REPO}" "${LOG_DIR}" \
+				"${SNAP_ROOT}" ||
+				die "${EX_BACKUP}" "cannot create the repository skeleton: $(dest_path "${DEST_REPO}")"
 		else
 			mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}" "${SNAP_ROOT}/system" "${SNAP_ROOT}/data"
 			chmod 700 -- "${DEST_META}" "${LOG_DIR}" "${DEST_REPO}" "${SNAP_ROOT}" \

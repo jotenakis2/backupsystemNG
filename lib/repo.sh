@@ -353,6 +353,57 @@ repo_mkdir() {
 	return "${rc}"
 }
 
+# repo_mkdir_many MODE POLITIQUE CHEMIN... — plusieurs dossiers du dépôt en
+# UNE connexion (ssh). Chaque argument est un chemin côté POSTE (DEST_*, dont
+# la racine commune DEST_RAW) ; ils sont reproduits dans une arborescence
+# miroir locale, poussée par un seul rsync.
+#
+# Pourquoi : six `repo_mkdir` faisaient six connexions avant la première ligne
+# du run — mesuré sur le NAS, plusieurs secondes de console vide. Même capacité
+# sudo, même binaire, un aller-retour.
+#
+# Deux appels restent nécessaires : `--chmod` s'applique à TOUS les dossiers
+# d'un transfert, or la charpente partagée (2750, groupe des journaux) et le
+# contenu (700) n'ont pas les mêmes droits. En local, la boucle simple suffit.
+repo_mkdir_many() {
+	local mode=$1 policy=${2:-share}
+	shift 2
+	local -a paths=("$@")
+	local p
+	if ! dest_is_remote; then
+		for p in "${paths[@]}"; do
+			repo_mkdir "${p}" "${mode}" "${policy}" || return 1
+		done
+		return 0
+	fi
+	local -a extra=(--chmod="D${mode}")
+	if [[ ${policy} == share && -n ${CFG[LOG_GROUP]:-} ]]; then
+		extra=(--chmod=D2750 --chown=":${CFG[LOG_GROUP]}")
+	fi
+	local base=${DEST_RAW%/} tmp rel
+	# Le miroir est construit depuis la racine de la destination : les dossiers
+	# ont un ancêtre commun (DEST_META est un frère de DEST_REPO).
+	tmp=$(mktemp -d) || return 1
+	for p in "${paths[@]}"; do
+		rel=${p#"${base}"/}
+		if [[ ${rel} == "${p}" ]]; then
+			rm -rf -- "${tmp}"
+			return 1
+		fi
+		mkdir -p -- "${tmp}/${rel}"
+	done
+	# Le miroir porte lui-même les droits voulus : `-a` recopie les modes de la
+	# source, et `--chmod` ne fait que les corriger ensuite. Sans ce chmod,
+	# c'est l'umask du poste qui s'appliquait (mesuré : 700 mbanjieu au lieu de
+	# 2750 sur la racine du dépôt, dans un cas de test à umask 077).
+	find "${tmp}" -type d -exec chmod "${mode}" {} + 2>/dev/null || true
+	local rc=0
+	rsync -a "${extra[@]}" --rsync-path="$(dest_rsync_path)" \
+		-e "$(dest_ssh_cmd)" -- "${tmp}/" "$(dest_target "${base}")/" 2>/dev/null || rc=$?
+	rm -rf -- "${tmp}"
+	return "${rc}"
+}
+
 repo_put() {
 	local src=$1 rel=$2 mode=${3:-600}
 	[[ -f ${src} ]] || return 1

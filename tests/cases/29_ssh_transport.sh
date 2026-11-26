@@ -171,6 +171,30 @@ assert_contains "stat -f -c %T" "$(cat "${FAKE_SSH_LOG}")" "le type de FS est in
 assert_contains "for f in TARGET UUID SOURCE FSTYPE; do findmnt -n -o \"\$f\"" "$(cat "${FAKE_SSH_LOG}")" \
 	"l'empreinte du FS est demandée au serveur en une session"
 
+# --- la préparation ne fait plus une connexion par dossier -----------------
+# Mesure d'une sauvegarde système en transport ssh (faux serveur) :
+#   15 sessions avant — dont 6 pour créer les dossiers, 4 pour demander le type
+#   de FS, 3 pour la table de montage ;
+#   10 après — un rsync par lot de dossiers, une question par fait.
+# Le plafond vaut la mesure, avec deux sessions de marge : il attrape un retour
+# en arrière (un `repo_mkdir` par dossier, une sonde non mémoïsée) sans casser
+# au premier appel légitime ajouté.
+n_ssh=$(grep -c . "${FAKE_SSH_LOG}")
+if ((n_ssh > 12)); then
+	fail "préparation trop bavarde : ${n_ssh} sessions ssh pour une partie système"
+fi
+# et aucune session ne parle de mkdir : les dossiers viennent du rsync
+if grep -q 'mkdir' "${FAKE_SSH_LOG}"; then
+	fail "une session ssh sert encore à créer des dossiers"
+fi
+# une seule question sur le type de FS, une seule sur la table de montage
+if (($(grep -c 'stat -f -c %T' "${FAKE_SSH_LOG}") > 1)); then
+	fail "le type de FS est demandé plus d'une fois au serveur"
+fi
+if (($(grep -c 'findmnt' "${FAKE_SSH_LOG}") > 1)); then
+	fail "la table de montage est demandée plus d'une fois au serveur"
+fi
+
 # --- 2. serveur sur un FS qui n'a pas d'ACL : -A retiré, -X conservé --------
 export FAKE_REMOTE_FS=vfat
 run_capture bsng backup --only system

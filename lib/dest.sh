@@ -365,11 +365,27 @@ dest_size_bytes() {
 
 # Type de FS tel que le voit le SERVEUR. Le montage local décrit NFS ; ce n'est
 # pas lui qui reçoit les attributs quand le transport est ssh.
+# Mémoïse de `dest_remote_fs_type`.
+#
+# Une variable ne suffirait pas : les deux appelants l'utilisent en substitution
+# de commande (`x=$(dest_remote_fs_type)`), donc dans un SOUS-SHELL, où une
+# affectation ne remonte pas. Mesuré sur une sauvegarde ssh : quatre sessions
+# pour la même réponse. Le cache vit donc dans un fichier, nommé d'après $$ —
+# le PID du shell principal, que les sous-shells héritent.
+DEST_FS_TYPE_CACHE_FILE=""
 dest_remote_fs_type() {
+	if [[ -z ${DEST_FS_TYPE_CACHE_FILE} ]]; then
+		DEST_FS_TYPE_CACHE_FILE="${TMPDIR:-/tmp}/backupsystem-fstype.$$"
+	fi
+	if [[ -s ${DEST_FS_TYPE_CACHE_FILE} ]]; then
+		cat -- "${DEST_FS_TYPE_CACHE_FILE}"
+		return 0
+	fi
 	local out
 	out=$(dest_rsh stat -f -c %T -- "$(dest_path "${DEST_REPO}")" 2>/dev/null) || return 1
 	out=$(printf '%s\n' "${out}" | awk 'NF { v = $1 } END { print v }')
 	[[ -n ${out} ]] || return 1
+	printf '%s\n' "${out}" >"${DEST_FS_TYPE_CACHE_FILE}" 2>/dev/null || true
 	printf '%s\n' "${out}"
 }
 
@@ -560,6 +576,12 @@ DEST_FS_TYPE=""
 # donne pas.
 dest_fs_read() {
 	local path=$1
+	# Mémoïse : la table de montage ne bouge pas pendant un run, et chaque
+	# lecture distante est une session ssh. Mesuré sur une sauvegarde système :
+	# trois sessions identiques pour la même question.
+	if [[ ${DEST_FS_CACHE_PATH:-} == "${path}" && -n ${DEST_FS_MOUNT:-} ]]; then
+		return 0
+	fi
 	DEST_FS_MOUNT=""
 	DEST_FS_UUID=""
 	DEST_FS_DEVICE=""
@@ -581,6 +603,7 @@ dest_fs_read() {
 			IFS= read -r DEST_FS_TYPE
 		} <<<"${out}"
 		[[ -n ${DEST_FS_MOUNT} ]] || return 1
+		DEST_FS_CACHE_PATH=${path}
 		return 0
 	fi
 	[[ -e ${path} ]] || return 1
@@ -589,6 +612,7 @@ dest_fs_read() {
 	DEST_FS_DEVICE=$(findmnt -n -o SOURCE -T "${path}" 2>/dev/null) || DEST_FS_DEVICE=""
 	DEST_FS_TYPE=$(findmnt -n -o FSTYPE -T "${path}" 2>/dev/null) || DEST_FS_TYPE=""
 	[[ -n ${DEST_FS_MOUNT} ]] || return 1
+	DEST_FS_CACHE_PATH=${path}
 	return 0
 }
 
