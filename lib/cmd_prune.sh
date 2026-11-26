@@ -209,7 +209,10 @@ _prune_one_tree() {
 			ui_ticker_stop
 		fi
 		freed=$((freed + size))
-		log_info "deleting snapshot ${id} (${SNAP_FAMILY} tree)"
+		# Deux colonnes : l'arbre est le libellé, l'identifiant la valeur. En
+		# phrase, vingt identifiants alignés à gauche se lisaient comme un
+		# paragraphe.
+		log_info_row "deleting snapshot (${SNAP_FAMILY} tree)" "${id}"
 		if ((${OPT_DRY_RUN:-0} != 0)); then
 			ui_dry "delete ${id}"
 			continue
@@ -244,10 +247,12 @@ _prune_one_tree() {
 	if ((reclaimed >= 0)); then
 		# L'écart peut être plus petit que la somme : les blocs partagés avec un
 		# snapshot conservé ne disparaissent pas avec celui qu'on supprime.
-		log_ok "prune finished (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk · $(fmt_duration "$((SECONDS - tree_started))")"
+		log_ok_row "prune finished (${SNAP_FAMILY} tree)" \
+			"$(plural "${#doomed[@]}" snapshot) · $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk · $(fmt_duration "$((SECONDS - tree_started))")"
 		log_conclusion "prune (${SNAP_FAMILY}): $(plural "${#doomed[@]}" snapshot) deleted · $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk · $(fmt_duration "$((SECONDS - tree_started))")"
 	else
-		log_ok "prune finished (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") recorded · $(fmt_duration "$((SECONDS - tree_started))")"
+		log_ok_row "prune finished (${SNAP_FAMILY} tree)" \
+			"$(plural "${#doomed[@]}" snapshot) · $(fmt_bytes "${freed}") recorded · $(fmt_duration "$((SECONDS - tree_started))")"
 		log_conclusion "prune (${SNAP_FAMILY}): $(plural "${#doomed[@]}" snapshot) deleted · $(fmt_bytes "${freed}") recorded · $(fmt_duration "$((SECONDS - tree_started))")"
 	fi
 	return "${EX_OK}"
