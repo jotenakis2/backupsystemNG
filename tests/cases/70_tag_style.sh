@@ -39,9 +39,12 @@ if ((nn >= 3)); then
 else
 	fail "trop peu d'étiquettes brackettées (${nn}) : ${OUTPUT}"
 fi
+# La bannière « >>> initializing » a été remplacée par le titre horodaté
+# (« backupsystemNG … — start … ») : deux annonces du même fait, dont une sans
+# l'heure. Ce qui reste à vérifier, c'est qu'elle ne revienne pas.
 case ${OUTPUT} in
-*"[>>>]"*) ok "l'étape d'initialisation suit le même style" ;;
-*) fail "l'étape reste nue alors que le reste est bracketté : ${OUTPUT}" ;;
+*">>>"*) fail "la bannière d'étape est revenue en plus du titre : ${OUTPUT}" ;;
+*) ok "aucune bannière d'étape : le titre la remplace" ;;
 esac
 
 # --- 2. plain : l'autre sens, et aucune crochet qui traîne ------------------

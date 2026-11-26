@@ -980,11 +980,16 @@ EOF
 	# un chmod local échouerait sur un chemin qui n'existe pas ici.
 	dest_is_remote || chmod 600 -- "${identity}"
 	if ((force != 0)); then
-		log_info "identity updated: ${identity}"
+		log_info_row "identity updated" "${identity}"
 	else
-		log_info "identity created: ${identity} (uuid ${uuid})"
+		log_info_row "identity created" "${identity}"
+		log_info_row "identity uuid" "${uuid}"
 	fi
-	ui_kv "filesystem" "${DEST_FS_TYPE:-?} on ${DEST_FS_DEVICE:-?} (mounted on ${DEST_FS_MOUNT:-?}, uuid ${DEST_FS_UUID:-none})"
+	# Trois lignes plutôt qu'une phrase à parenthèses : le type+le périphérique,
+	# le point de montage, l'UUID — chacun dans la colonne des valeurs.
+	ui_kv "filesystem" "${DEST_FS_TYPE:-?} on ${DEST_FS_DEVICE:-?}"
+	ui_kv "mounted on" "${DEST_FS_MOUNT:-?}"
+	ui_kv "filesystem uuid" "${DEST_FS_UUID:-none}"
 	return 0
 }
 

@@ -84,7 +84,10 @@ cmd_init() {
 		CONFIG_SOFT=1 config_load "${conf_file}" >/dev/null 2>&1 || true
 	fi
 
-	ui_step "initializing ${BSNG_APP}"
+	# Même encadrement que les autres commandes : deux horodatages, et la durée
+	# se lit sans calcul. L'ancienne bannière « >>> initializing » disait la
+	# même chose une ligne plus tôt, sans l'heure.
+	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
 
 	if [[ ! -d ${conf_dir} ]]; then
 		if ((dry == 0)); then
@@ -131,7 +134,8 @@ cmd_init() {
 			die "${EX_CONFIG}" "template missing: ${src}"
 		fi
 		if [[ -f ${dst} ]] && ((${OPT_FORCE:-0} == 0)); then
-			log_info "keeping existing: ${dst}"
+			# Deux colonnes : le chemin est une valeur, pas la fin d'une phrase.
+			log_info_row "keeping existing" "${dst}"
 			continue
 		fi
 		if ((dry != 0)); then
@@ -387,5 +391,6 @@ cmd_init() {
 	ui_say "  2. backupsystem${cfgopt} doctor"
 	ui_say "  3. backupsystem${cfgopt} backup --dry-run"
 	ui_say "  4. backupsystem${cfgopt} backup"
+	log_title "${BSNG_APP} ${BSNG_VERSION} — end $(now_local)"
 	return "${EX_OK}"
 }
