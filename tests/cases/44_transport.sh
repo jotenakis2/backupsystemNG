@@ -37,6 +37,20 @@ run_capture bsng list
 assert_eq "4" "${RC}" "transport mountpoint : list refusé aussi"
 bsng config set DEST_TRANSPORT local >/dev/null
 
+# --- 2a. --transport à la ligne de commande ne se migre pas -----------------
+# « local » hérité d'un fichier est converti en mountpoint quand la destination
+# est (ou sera) un volume. Un choix EXPLICITE, lui, doit gagner : la migration
+# s'appliquait aussi à lui, et `init --transport local` finissait converti puis
+# refusé par la vérification du montage — l'option semblait ignorée.
+explicit="${TS}/explicit.conf"
+run_capture bsng init --config "${explicit}" --destination "${TS}/choisi" --transport local
+assert_eq "0" "${RC}" "init --transport local : ${OUTPUT}"
+assert_contains 'DEST_TRANSPORT="local"' "$(cat "${explicit}")" "le transport demandé est écrit tel quel"
+if [[ ${OUTPUT} == *"converted to mountpoint"* ]]; then
+	fail "le transport explicite a été migré : ${OUTPUT}"
+fi
+ok "le transport explicite n'est pas migré"
+
 # --- 2b. le dépôt peut vivre DANS le volume, pas seulement AU point de montage -
 # /media/NAS est le volume, /media/NAS/backup est le dépôt. Exiger que la
 # destination SOIT le point de montage obligeait à passer en « local », donc à

@@ -52,7 +52,8 @@ assert_contains "— start " "$(printf '%s\n' "${OUTPUT}" | head -1)" "titre de 
 assert_contains "— end " "$(printf '%s\n' "${OUTPUT}" | tail -1)" "titre de fin"
 # La durée n'est plus à l'écran : elle est au JOURNAL, écrite comme en
 # sauvegarde (6m40s), pas en secondes nues.
-rlog=$(ls -t "${DEST}/.backupsystem/logs"/restore-*.log 2>/dev/null | head -1)
+rlog=$(find "${DEST}/.backupsystem/logs" -maxdepth 1 -name 'restore-*.log' -printf '%T@ %p\n' 2>/dev/null |
+	sort -n | tail -1 | cut -d' ' -f2-)
 dur_row=$(sed -n 's/.*\[INFO\] duration: //p' "${rlog}" 2>/dev/null | head -1)
 [[ ${dur_row} =~ ^([0-9]+s|([0-9]+m)?[0-9]+s|[0-9]+h[0-9]+m)$ ]] ||
 	fail "durée absente ou mal formée dans le journal : '${dur_row}'"

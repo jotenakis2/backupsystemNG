@@ -382,6 +382,11 @@ config_migrate_transport() {
 	# Réservée aux commandes qui écrivent déjà (backup, init) : une migration est
 	# une écriture, elle n'a rien à faire dans un « list » ou un « config show ».
 	[[ ${BSNG_CONFIG_MIGRATE:-0} == 1 ]] || return 0
+	# Un choix EXPLICITE sur la ligne de commande ne se migre pas : la règle
+	# ci-dessous rattrape une valeur HÉRITÉE d'un fichier, pas une intention.
+	# Sans cette garde, `init --transport local` était converti en mountpoint,
+	# puis refusé par la vérification du montage — l'option semblait ignorée.
+	[[ -z ${OPT_TRANSPORT:-} ]] || return 0
 	[[ ${CFG[DEST_TRANSPORT]:-} == "local" ]] || return 0
 	local dest=${CFG[DESTINATION]:-}
 	[[ -n ${dest} ]] || return 0
