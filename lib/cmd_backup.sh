@@ -2373,9 +2373,10 @@ cmd_backup() {
 	# contenu d'un snapshot imprévisible.
 	SYSTEM_OVERLAP=()
 	mapfile -t SYSTEM_OVERLAP < <(_system_overlap_excludes)
-	local -i data_requested=0
+	local -i data_requested=0 system_requested=0
 	for part in "${fams[@]}"; do
 		[[ ${part} == data ]] && data_requested=1
+		[[ ${part} == system ]] && system_requested=1
 	done
 	# Chaque famille a sa liste : la partie system reçoit les exclusions
 	# calculées (/home + entrées de DATA_PATHS) plus le fichier EXCLUDE_SYSTEM ;
@@ -2387,8 +2388,12 @@ cmd_backup() {
 		excluded_list="${SYSTEM_OVERLAP[*]}"
 		excluded_list="${excluded_list//--exclude=/} + "
 	fi
-	_run_ctx "exclusion lists (system)" "${excluded_list}${CFG[EXCLUDE_SYSTEM]}"
-	_run_ctx "exclusion lists (data)" "${CFG[EXCLUDE_DATA]}"
+	# On n'annonce que les listes des arbres du run : en `--only system`, la
+	# liste data ne sert à rien et laissait croire qu'elle s'appliquait.
+	((system_requested != 0)) &&
+		_run_ctx "exclusion lists (system)" "${excluded_list}${CFG[EXCLUDE_SYSTEM]}"
+	((data_requested != 0)) &&
+		_run_ctx "exclusion lists (data)" "${CFG[EXCLUDE_DATA]}"
 	if [[ -n ${PROGRESS_FILE} ]]; then
 		# La commande que l'UTILISATEUR peut réellement lancer : le répertoire de
 		# run est privé (700) et le run tourne sous sudo.
