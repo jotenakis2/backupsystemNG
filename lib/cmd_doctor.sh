@@ -64,7 +64,18 @@ _is_source_tree() {
 # se découvrir au moment de la sauvegarde.
 _doc_ssh_chain() {
 	if [[ $(dest_transport) != ssh ]]; then
-	_doc_row OK "transport" "local (no ssh required)"
+		# Nommer le MODE configuré, pas « local » : en `mountpoint` la
+		# destination est un système de fichiers monté, souvent réseau. Dire
+		# « local » alors que la ligne suivante annonce une lecture « OVER THE
+		# NETWORK » se contredisait d'une ligne à l'autre.
+		case $(dest_transport) in
+		mountpoint)
+			_doc_row OK "transport" "mountpoint (no ssh channel: through the mounted filesystem)"
+			;;
+		*)
+			_doc_row OK "transport" "local (no ssh channel)"
+			;;
+		esac
 		return 0
 	fi
 	if ! have_cmd ssh; then
