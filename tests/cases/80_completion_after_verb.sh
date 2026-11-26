@@ -51,6 +51,9 @@ CASES = [
     # …et la VALEUR suit, une fois l'option écrite.
     ("backupsystem backup --part sys", "tem"),
     ("backupsystem verify --part dat", "a"),
+    # Valeurs d'une option GLOBALE, après le verbe : la spécification portait
+    # deux fois « :mode:(…) », reste d'une édition.
+    ("backupsystem init --transport mount", "point"),
 ]
 
 
