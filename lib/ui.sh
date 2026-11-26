@@ -268,8 +268,13 @@ ui_confirm() {
 	*) : ;;
 	esac
 	local answer
+	# Une ligne vide avant, et la question en GRAS : dans un bloc de lignes
+	# alignées, une question qui attend une réponse doit sauter aux yeux — et
+	# pas se confondre avec la ligne de résultat qui la précède.
+	ui_blank
 	while :; do
-		printf '%s[ ? ]%s %s %s ' "${C_YELLOW}" "${C_RESET}" "${question}" "${hint}"
+		printf '%s%s[ ? ] %s %s%s ' \
+			"${C_BOLD}" "${C_YELLOW}" "${question}" "${hint}" "${C_RESET}"
 		IFS= read -r answer || return 1
 		answer=${answer,,}
 		case ${answer} in
@@ -295,8 +300,10 @@ ui_type_confirm() {
 		ui_warn "${question} → refused: non-interactive run"
 		return 1
 	fi
-	printf '%s[ ? ]%s %s (type %s%s%s) ' \
-		"${C_YELLOW}" "${C_RESET}" "${question}" "${C_BOLD}" "${word}" "${C_RESET}"
+	# Même règle que ui_confirm : ligne vide avant, question en gras.
+	ui_blank
+	printf '%s%s[ ? ] %s (type %s)%s ' \
+		"${C_BOLD}" "${C_YELLOW}" "${question}" "${word}" "${C_RESET}"
 	IFS= read -r answer || return 1
 	[[ ${answer} == "${word}" ]] && return 0
 	ui_warn "answer does not match: nothing was deleted."
