@@ -1217,12 +1217,10 @@ backup_data() {
 	mapfile -t srcs < <(config_sources)
 
 	local src rel dest
-	local -i src_seen=0
+	# Les sources d'une même famille s'enchaînent SANS ligne vide : leur bloc
+	# (transfert puis relevé d'exclusions) se lit comme une suite, et le bilan
+	# de la famille vient ensuite, séparé, lui.
 	for src in "${srcs[@]}"; do
-		if ((src_seen > 0)); then
-			ui_blank
-		fi
-		src_seen=$((src_seen + 1))
 		if [[ ${src} == "/" ]]; then
 			die "${EX_USAGE}" "source / belongs to the 'system' family, not to 'data'."
 		fi
@@ -2223,23 +2221,23 @@ cmd_backup() {
 			# (2750, groupe des journaux), l'arbre fermé de l'autre. Chaque
 			# `repo_mkdir` séparé ouvrait sa propre session ssh — six connexions
 			# avant la première ligne du run.
-			# L'arbre FERMÉ d'abord : son miroir contient les parents
-			# (`<dépôt>/snapshots`), et `--chmod` s'applique à tous les dossiers
-			# du transfert. Fait en second, il remettait ces parents à 700 et
-			# effaçait le 2750 du lot partagé — mesuré : racine du dépôt en
-			# 700 au lieu de 2750 sur le NAS.
-			repo_mkdir_many 700 closed "${SNAP_ROOT}/system" "${SNAP_ROOT}/data" ||
-				die "${EX_BACKUP}" "cannot create repository directories: $(dest_path "${SNAP_ROOT}")"
+			# Les arbres aussi sont PARTAGÉS (2750 root:<groupe des journaux>) :
+			# ce sont eux qu'il faut traverser pour atteindre
+			# `snapshots/<arbre>/<id>/logs/backup.log`. En 700, `sudo cat` était
+			# la seule façon de lire un journal — mesuré sur le NAS comme en
+			# local, quel que soit le groupe de l'utilisateur. Le CONTENU d'un
+			# snapshot reste fermé : `<id>/<arbre>` est créé en 700 plus bas.
 			repo_mkdir_many 700 share "${DEST_META}" "${DEST_REPO}" "${LOG_DIR}" \
-				"${SNAP_ROOT}" ||
+				"${SNAP_ROOT}" "${SNAP_ROOT}/system" "${SNAP_ROOT}/data" ||
 				die "${EX_BACKUP}" "cannot create the repository skeleton: $(dest_path "${DEST_REPO}")"
 		else
 			mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}" "${SNAP_ROOT}/system" "${SNAP_ROOT}/data"
-			chmod 700 -- "${DEST_META}" "${LOG_DIR}" "${DEST_REPO}" "${SNAP_ROOT}" \
-				"${SNAP_ROOT}/system" "${SNAP_ROOT}/data" 2>/dev/null || true
+			# Rien en 700 ici : même raison qu'en ssh, les arbres doivent être
+			# traversables jusqu'aux journaux.
 			# le groupe doit pouvoir TRAVERSER jusqu'aux journaux : .backupsystem en
 			# 700 root bloquait l'accès même quand logs/ était en 2750
-			log_share "${DEST_META}" "${DEST_REPO}" "${SNAP_ROOT}" "${LOG_DIR}" "${LOG_DIR}"/*.log
+			log_share "${DEST_META}" "${DEST_REPO}" "${SNAP_ROOT}" "${LOG_DIR}" \
+				"${SNAP_ROOT}/system" "${SNAP_ROOT}/data" "${LOG_DIR}"/*.log
 		fi
 		: >>"${RSYNC_LOG}" 2>/dev/null || true
 		_run_file_share "${RSYNC_LOG}"

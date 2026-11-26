@@ -230,15 +230,12 @@ expect_mode "${SERVER}/.backupsystem/identity.json" 640 "${LGROUP}" "identité d
 expect_mode "${SRV_REPO}" 2750 "${LGROUP}" "racine du dépôt traversable"
 expect_mode "${SRV_REPO}/snapshots" 2750 "${LGROUP}" "arbre des snapshots traversable"
 
-# L'autre moitié de la règle : les arbres par famille restent FERMÉS. Un
-# correctif qui passerait tout en 2750 laisserait le groupe lire les données.
-sg_mode=$(mode_of "${SRV_REPO}/snapshots/system")
-sg_grp=$(group_of "${SRV_REPO}/snapshots/system")
-if [[ ${sg_mode} == 700 && ${sg_grp} != "${LGROUP}" ]]; then
-	ok "arbre système fermé au groupe : ${sg_mode} ${sg_grp}"
-else
-	fail "arbre système laissé au groupe : ${sg_mode} ${sg_grp} (attendu 700, pas ${LGROUP})"
-fi
+# L'autre moitié de la règle : les ARBRES sont traversables (le chemin obligé
+# vers `<id>/logs/backup.log`), mais le CONTENU des données reste fermé — c'est
+# `<id>/<arbre>` qui est créé en 700, pas l'enveloppe. Une version antérieure
+# fermait l'enveloppe : le groupe ne pouvait plus lire le journal du run.
+expect_mode "${SRV_REPO}/snapshots/system" 2750 "${LGROUP}" "arbre système traversable jusqu'aux journaux"
+expect_mode "${SRV_REPO}/snapshots/data" 2750 "${LGROUP}" "arbre data traversable jusqu'aux journaux"
 
 snapdir=$(find "${SRV_REPO}/snapshots/system" -mindepth 1 -maxdepth 1 -type d -printf '%p\n' | head -1)
 if [[ -z ${snapdir} ]]; then
@@ -247,6 +244,25 @@ fi
 expect_mode "${snapdir}" 2750 "${LGROUP}" "dossier du snapshot traversable"
 expect_mode "${snapdir}/logs" 2750 "${LGROUP}" "journaux du snapshot traversables"
 expect_mode "${snapdir}/manifest.env" 640 "${LGROUP}" "manifeste lisible par le groupe"
+
+# Le contenu d'un snapshot DATA, lui, reste fermé : traverser l'enveloppe ne
+# doit pas donner accès aux fichiers sauvegardés.
+data_snap=$(find "${SRV_REPO}/snapshots/data" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -1)
+payload=$(find "${data_snap}" -mindepth 1 -maxdepth 1 -type d ! -name logs 2>/dev/null | head -1)
+if [[ -n ${payload} ]]; then
+	# 2700 convient : le setgid est là, mais le groupe n'a NI r NI x. C'est le
+	# chiffre du milieu qui compte, pas le mode exact.
+	pl_num=$(stat -c '%a' "${payload}")
+	# 10# : « 02700 » serait lu en OCTAL par bash, et le chiffre du milieu
+	# tomberait à côté (1472/10 % 10 = 7).
+	if (( 10#${pl_num} / 10 % 10 == 0 )); then
+		ok "contenu du snapshot data fermé au groupe (${pl_num})"
+	else
+		fail "contenu du snapshot data ouvert au groupe (${pl_num}, chiffre du groupe non nul)"
+	fi
+else
+	fail "aucun contenu de snapshot data à contrôler"
+fi
 # Les journaux vivent dans chaque arbre (un par partie), plus au niveau du
 # dépôt : on vérifie celui de l'arbre qui vient d'être écrit.
 journal="${snapdir}/logs/backup.log"
