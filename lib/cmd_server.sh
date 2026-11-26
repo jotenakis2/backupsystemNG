@@ -262,10 +262,8 @@ cmd_server_setup() {
 	if [[ ! -t 0 ]]; then
 		die "${EX_USAGE}" "installing on the server needs a terminal for the sudo password: run 'backupsystem server-setup --apply' from a shell."
 	fi
-	local -a opts=()
-	if [[ -n ${CFG[SSH_OPTS]:-} ]]; then
-		read -r -a opts <<<"${CFG[SSH_OPTS]}"
-	fi
+	dest_ssh_opts
+	local -a opts=("${DEST_SSH_OPTS[@]}")
 	# AUCUN filtre sur la sortie : la demande de mot de passe de sudo
 	# (« [sudo] password for olivier: ») n'a pas de retour à la ligne, et un
 	# `sed`/`grep` posé derrière ssh la garde dans son tampon — l'invite

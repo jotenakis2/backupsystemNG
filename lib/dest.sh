@@ -121,13 +121,48 @@ dest_path() {
 	fi
 }
 
+# Options ssh effectives : celles de la configuration, PLUS les garde-fous
+# qu'elle n'exprime pas. But : `SSH_OPTS="-i /chemin/clé"` doit suffire, sans
+# recopier trois « -o » que personne ne sait écrire de tête.
+DEST_SSH_OPTS=()
+dest_ssh_opts() {
+	DEST_SSH_OPTS=()
+	local raw=${CFG[SSH_OPTS]:-}
+	local -a user=()
+	[[ -n ${raw} ]] && read -r -a user <<<"${raw}"
+	DEST_SSH_OPTS+=("${user[@]}")
+	# L'identité nommée par « -i » (soudée ou séparée) désigne aussi le dossier
+	# de son known_hosts.
+	local -i i
+	local idfile=""
+	for ((i = 0; i < ${#user[@]}; i++)); do
+		case ${user[i]} in
+		-i) idfile=${user[i + 1]:-} ;;
+		-i?*) idfile=${user[i]#-i} ;;
+		esac
+	done
+	local key=" ${raw} "
+	# Sans IdentitiesOnly, ssh propose TOUTES les clés de l'agent et le serveur
+	# coupe après « too many authentication failures » — un message qui ne dit
+	# pas qu'il fallait cette option.
+	[[ ${key} == *IdentitiesOnly* ]] || DEST_SSH_OPTS+=(-o IdentitiesOnly=yes)
+	# Hôte inconnu = refus, jamais une question : un run de minuteur n'a
+	# personne pour répondre, et une empreinte acceptée à la main ne se
+	# reproduit pas.
+	[[ ${key} == *StrictHostKeyChecking* ]] || DEST_SSH_OPTS+=(-o StrictHostKeyChecking=yes)
+	# Le known_hosts de celui qui possède la clé : sous sudo, le défaut est
+	# celui de root, et l'empreinte déjà acceptée serait redemandée.
+	if [[ ${key} != *UserKnownHostsFile* && -n ${idfile} && ${idfile} == /* ]]; then
+		DEST_SSH_OPTS+=(-o "UserKnownHostsFile=$(dirname -- "${idfile}")/known_hosts")
+	fi
+	return 0
+}
+
 # Exécute une commande sur le serveur. BatchMode : aucun mot de passe possible,
 # donc un échec clair au lieu d'une attente.
 dest_rsh() {
-	local -a opts=()
-	if [[ -n ${CFG[SSH_OPTS]:-} ]]; then
-		read -r -a opts <<<"${CFG[SSH_OPTS]}"
-	fi
+	dest_ssh_opts
+	local -a opts=("${DEST_SSH_OPTS[@]}")
 	# -n : l'entrée standard de ssh est /dev/null. Sans lui, ssh recopie notre
 	# stdin vers la commande distante — et lancé en tâche de fond, il lit le
 	# terminal, reçoit SIGTTIN et se suspend, entraînant tout le pipeline.
@@ -140,10 +175,8 @@ dest_rsh() {
 # fichier déposé était vide, et l'extraction échouait sur « gzip: unexpected end
 # of file » — sans que le transfert, lui, ait signalé la moindre erreur.
 dest_rsh_stdin() {
-	local -a opts=()
-	if [[ -n ${CFG[SSH_OPTS]:-} ]]; then
-		read -r -a opts <<<"${CFG[SSH_OPTS]}"
-	fi
+	dest_ssh_opts
+	local -a opts=("${DEST_SSH_OPTS[@]}")
 	ssh -o BatchMode=yes -o ConnectTimeout=10 "${opts[@]}" "${CFG[SSH_HOST]}" -- "$@"
 }
 
@@ -154,8 +187,8 @@ dest_rsh_stdin() {
 # avec l'identité et les options qui ont servi au run (mêmes clé, known_hosts).
 dest_shell_in() {
 	local path=$1 q sh_l
-	local -a opts=()
-	[[ -n ${CFG[SSH_OPTS]:-} ]] && read -r -a opts <<<"${CFG[SSH_OPTS]}"
+	dest_ssh_opts
+	local -a opts=("${DEST_SSH_OPTS[@]}")
 	# Le shell demandé vient de l'utilisateur, pas d'une configuration : on ne
 	# l'interpole pas. Seul le guillemet simple est protégé.
 	q=${path//\'/\'\\\'\'}
@@ -254,8 +287,8 @@ PY
 # terminal lui-même est perdu (cron, tube, premier plan mort non récupérable).
 dest_shell_hint() {
 	local path=$1 q
-	local -a opts=()
-	[[ -n ${CFG[SSH_OPTS]:-} ]] && read -r -a opts <<<"${CFG[SSH_OPTS]}"
+	dest_ssh_opts
+	local -a opts=("${DEST_SSH_OPTS[@]}")
 	q=${path//\'/\'\\\'\'}
 	printf 'ssh -t -o BatchMode=no'
 	((${#opts[@]})) && printf ' %q' "${opts[@]}"
@@ -267,12 +300,10 @@ dest_shell_hint() {
 # canal de contrôle (clé, known_hosts), sinon il redemande une empreinte et
 # attend une réponse que personne ne donnera.
 dest_ssh_cmd() {
-	local optstr=${CFG[SSH_OPTS]:-}
-	if [[ -n ${optstr} ]]; then
-		printf 'ssh -o BatchMode=yes %s\n' "${optstr}"
-	else
-		printf 'ssh -o BatchMode=yes\n'
-	fi
+	dest_ssh_opts
+	printf 'ssh -o BatchMode=yes'
+	((${#DEST_SSH_OPTS[@]})) && printf ' %s' "${DEST_SSH_OPTS[@]}"
+	printf '\n'
 }
 
 # Comme dest_rsh, mais la sortie d'erreur du serveur — le motd de pam_motd, les
