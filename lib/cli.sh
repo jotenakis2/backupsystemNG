@@ -583,6 +583,12 @@ parse_args() {
 	OPT_ONLY=""
 	case ${CMD} in
 	backup)
+		# --part ne se lit pas ici : la sauvegarde ÉCRIT des arbres, elle n'en
+		# lit pas un. L'accepter en silence laissait croire que le filtre
+		# s'appliquait — mesuré : `backup --part system` a écrit les DEUX arbres.
+		if ((${OPT_PART_SET:-0} != 0)); then
+			die "${EX_USAGE}" "--part selects the tree to READ (verify, list, restore, archive, delete); to write a single tree, use --only system|data."
+		fi
 		if [[ -n ${OPT_ONLY_RAW} ]]; then
 			# Jamais dans une substitution de commande : un `die` n'y tuerait
 			# que le sous-shell, et l'appelant continuerait avec une liste vide
@@ -591,6 +597,10 @@ parse_args() {
 		fi
 		;;
 	prune)
+		# Même piège que pour `backup` : --part se lit, --only s'écrit.
+		if ((${OPT_PART_SET:-0} != 0)); then
+			die "${EX_USAGE}" "--part selects the tree to READ (verify, list, restore, archive, delete); to prune a single tree, use --only system|data."
+		fi
 		# `prune --only data` n'élague qu'un arbre. La validation est la même
 		# que pour backup : une famille inconnue est une erreur d'usage, pas un
 		# silence qui laisserait croire qu'un arbre a été élagué.
@@ -600,6 +610,13 @@ parse_args() {
 		;;
 	restore)
 		OPT_ONLY=${OPT_ONLY_RAW}
+		;;
+	*)
+		# Réciproque : --only ne concerne que les commandes qui ÉCRIVENT des
+		# arbres. Ailleurs il était accepté puis ignoré, même piège.
+		if [[ -n ${OPT_ONLY_RAW:-} ]]; then
+			die "${EX_USAGE}" "--only applies to backup and prune (which write trees); to read one tree, use --part system|data."
+		fi
 		;;
 	esac
 }

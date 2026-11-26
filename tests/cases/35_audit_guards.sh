@@ -42,6 +42,18 @@ run_capture bash -c "
 "
 assert_exists "${TS}/etc-like/backupsystemNG.conf.d"
 
+# --- 2b. --part et --only ne s'échangent pas d'une commande à l'autre ------
+# Une option acceptée puis ignorée fait croire à un filtre appliqué : mesuré,
+# `backup --part system` a écrit les DEUX arbres.
+run_capture bsng backup --part system --dry-run
+assert_eq "2" "${RC}" "backup --part => erreur d'usage"
+assert_contains "--only system|data" "${OUTPUT}" "le remède est nommé"
+run_capture bsng prune --part data
+assert_eq "2" "${RC}" "prune --part => erreur d'usage"
+run_capture bsng verify --only system
+assert_eq "2" "${RC}" "verify --only => erreur d'usage"
+assert_contains "--part system|data" "${OUTPUT}" "le remède est nommé (lecture)"
+
 # --- 3. --quiet tient sa promesse ---------------------------------------
 sandbox_init
 # --quiet ne dit plus RIEN : il ne dit que la conclusion, une ligne par arbre

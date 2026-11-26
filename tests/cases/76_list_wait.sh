@@ -67,7 +67,12 @@ if command -v script >/dev/null 2>&1; then
 		# portent le MÊME libellé, à l'horloge près. On compare donc les
 		# libellés nus, pas les trames — compter les trames faisait échouer le
 		# cas une fois sur trois dès qu'un run dépassait la seconde.
+		# Les trames du compteur se terminent par une séquence d'effacement
+		# (« \033[K ») : sans la retirer, le « $ » de la normalisation ne
+		# s'applique pas et deux trames du MÊME libellé comptent pour deux
+		# étapes — l'échec une fois sur dix venait de là.
 		n_wait=$(printf '%s\n' "${tty_out}" | tr '\r' '\n' |
+			sed 's/\x1b\[[0-9;]*[A-Za-z]//g' |
 			grep 'INFO  .*reading' | sed 's/ *[0-9][0-9]*s *$//' | sort -u | wc -l)
 		assert_eq "1" "${n_wait}" "une seule étape d'attente annoncée"
 		# Le tableau reste intact : la ligne d'avancement s'efface sans manger
