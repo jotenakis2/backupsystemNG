@@ -328,6 +328,11 @@ log_ok() {
 log_conclusion() {
 	_log_file INFO "conclusion : $*"
 	((${OPT_JSON:-0} == 0)) || return 0
+	# À l'écran : SEULEMENT en mode silencieux. Un run interactif affiche déjà
+	# le bloc de synthèse, et la conclusion en répétait chaque chiffre. En
+	# revanche un run de minuteur (`--quiet`) n'imprime que ça — c'est la ligne
+	# que journalctl garde, et sans elle « a tourné » ressemblait à « rien fait ».
+	((${OPT_QUIET:-0} != 0)) || return 0
 	printf '%s: %s\n' "${BSNG_APP:-backupsystemNG}" "$*"
 }
 

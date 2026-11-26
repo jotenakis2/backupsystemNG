@@ -6,8 +6,9 @@
 
 `backup --quiet` et `prune --quiet` étaient silencieux **à l'écran comme au
 journal** : sous `journalctl -u …`, un run réussi et un run qui n'a rien fait se
-ressemblaient, et seul le code de sortie distinguait une panne. Chaque run finit
-maintenant par une ligne, la seule que `--quiet` ne coupe pas :
+ressemblaient, et seul le code de sortie distinguait une panne. Chaque run
+silencieux finit donc par une ligne — la seule que `--quiet` ne coupe pas ; un
+run interactif, lui, affiche déjà le bloc de synthèse et ne la répète pas :
 
     backupsystemNG: backup 2026-11-26T18-08-37+0100 success: 676 478 files · 52.1 GiB · 03m04s
     backupsystemNG: prune (system): 2 snapshot deleted · 18.2 GiB recorded · 00m41s
