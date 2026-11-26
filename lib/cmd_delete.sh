@@ -241,6 +241,14 @@ cmd_delete() {
 	if [[ -z ${what} ]]; then
 		die "${EX_USAGE}" "missing target: backups, system, data, restore, logs, config, all"
 	fi
+	# `delete backups <référence>` vaut `--snapshot <référence>`.
+	#
+	# Un argument positionnel SILENCIEUSEMENT ignoré, sur une commande
+	# destructive, ne laisse aucun recours : `delete backups latest --part data`
+	# a supprimé le dépôt ENTIER, faute de --snapshot — le chemin « sans
+	# référence » étant « tout le dépôt ». Un argument en trop est donc une
+	# erreur d'usage, ici comme plus bas, et la référence est lue.
+	local ref=${ARGS[1]:-}
 
 	# 'config' ne charge pas la configuration : elle peut être justement
 	# cassée, et c'est le cas où l'on veut pouvoir la supprimer.
@@ -254,8 +262,18 @@ cmd_delete() {
 	*) die "${EX_USAGE}" "unknown target: ${what}" ;;
 	esac
 
+	((${#ARGS[@]} <= 2)) ||
+		die "${EX_USAGE}" "unexpected argument: ${ARGS[2]}"
 	case ${what} in
-	backups) delete_backups ;;
+	backups)
+		if [[ -n ${ref} ]]; then
+			((${OPT_SNAPSHOT_SET:-0} == 0)) ||
+				die "${EX_USAGE}" "snapshot given twice: '${ref}' and --snapshot '${OPT_SNAPSHOT}'."
+			OPT_SNAPSHOT=${ref}
+			OPT_SNAPSHOT_SET=1
+		fi
+		delete_backups
+		;;
 	system) delete_part system ;;
 	data) delete_part data ;;
 	restore) delete_restore ;;

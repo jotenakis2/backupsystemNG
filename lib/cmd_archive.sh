@@ -12,39 +12,20 @@ archive_output_dir() {
 	printf '%s\n' "${out%/}"
 }
 
-cmd_archive() {
-	ctx_load
-	dest_verify_identity
-	need_cmd tar
-	need_cmd sha256sum
-
-	local id snap out file
-	# snap_resolve pose SNAP_FAMILY (--part choisit l'arbre) : l'archive est
-	# celle d'UN arbre, et son nom porte la famille.
-	snap_resolve "${OPT_SNAPSHOT}"
-	id=${SNAP_ID}
+# _archive_one OUT -- archive l'arbre SNAP_FAMILY du snapshot SNAP_ID.
+# L'appelant a résolu l'identifiant ; cette fonction ne fait que le travail.
+_archive_one() {
+	local out=$1
+	local id=${SNAP_ID} snap
 	snap=$(snap_dir "${id}")
-	out=$(archive_output_dir)
-
-	if [[ ! -d ${out} ]]; then
-		die "${EX_PREFLIGHT}" "output directory missing: ${out}"
-	fi
-	# l'archive ne doit pas entrer dans l'arborescence qu'elle archive
-	local out_real snap_real
-	out_real=$(realpath -m -- "${out}")
-	snap_real=$(realpath -m -- "${SNAP_ROOT}")
-	if [[ ${out_real} == "${snap_real}" || ${out_real} == "${snap_real}/"* ]]; then
-		die "${EX_USAGE}" "the output directory cannot be inside ${SNAP_ROOT}."
-	fi
 
 	# Le nom porte l'ARBRE : un même identifiant peut exister dans system et dans
 	# data, et deux archives ne doivent pas s'écraser l'une l'autre.
-	file=${out}/${HOST_SAFE}-${SNAP_FAMILY}-${id}.tar.zst
+	local file=${out}/${HOST_SAFE}-${SNAP_FAMILY}-${id}.tar.zst
 	if [[ -e ${file} ]] && ((${OPT_FORCE:-0} == 0)); then
 		die "${EX_PREFLIGHT}" "archive already present: ${file} (use --force)."
 	fi
 
-	need_cmd zstd
 	log_info "creating archive ${file}"
 	local rc=0
 	# --acls/--xattrs : sans eux, capacités de fichier (security.capability) et
@@ -63,8 +44,12 @@ cmd_archive() {
 		}
 		tar_root=${stage}
 	fi
-	ui_run_with_spinner "archive ${id}" \
-		run_cmd "" "tar ${id}" tar -C "${tar_root}" --acls --xattrs --xattrs-include='*' -I 'zstd -T0 -10' -cf "${file}" "${id}" || rc=$?
+	# Le journal est passé à `run_cmd` : ses avertissements (« socket ignorée »
+	# pour chaque socket d'un /etc ou d'un ~/.config) partent dans le journal et
+	# non à l'écran, où ils ressemblaient à des erreurs alors que l'archive est
+	# complète. Sans journal, la sortie reste visible.
+	ui_run_with_spinner "archive ${id} (${SNAP_FAMILY})" \
+		run_cmd "${BSNG_LOG_FILE:-}" "tar ${id}" tar -C "${tar_root}" --acls --xattrs --xattrs-include='*' -I 'zstd -T0 -10' -cf "${file}" "${id}" || rc=$?
 	[[ -n ${stage} ]] && rm -rf -- "${stage}"
 	if ((rc != 0)); then
 		die "${EX_CLOUD}" "archive creation failed."
@@ -79,6 +64,78 @@ cmd_archive() {
 		ui_kv "size" "$(fmt_bytes "${size}")"
 		ui_kv "checksum" "${file}.sha256"
 	fi
+	return "${EX_OK}"
+}
+
+cmd_archive() {
+	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
+	ui_blank
+
+	ctx_load
+	dest_verify_identity
+	need_cmd tar
+	need_cmd sha256sum
+	need_cmd zstd
+
+	# Journal du run. Sans lui, `run_cmd` sans journal laisse passer la sortie
+	# d'erreur de tar, qui prévient pour chaque socket rencontré (« socket
+	# ignorée ») : sur un /etc ou un ~/.config vivants, cela faisait une dizaine
+	# de lignes au milieu d'une archive réussie.
+	local run_log
+	run_log="$(bsng_run_dir)/archive-$(now_local | tr ': ' '--').log"
+	log_open "${run_log}" noshare
+
+	local out
+	out=$(archive_output_dir)
+	if [[ ! -d ${out} ]]; then
+		die "${EX_PREFLIGHT}" "output directory missing: ${out}"
+	fi
+	# l'archive ne doit pas entrer dans l'arborescence qu'elle archive
+	local out_real snap_real
+	out_real=$(realpath -m -- "${out}")
+	snap_real=$(realpath -m -- "${SNAP_ROOT}")
+	if [[ ${out_real} == "${snap_real}" || ${out_real} == "${snap_real}/"* ]]; then
+		die "${EX_USAGE}" "the output directory cannot be inside ${SNAP_ROOT}."
+	fi
+
+	local ref=${OPT_SNAPSHOT:-latest}
+	local -a fams=()
+	local fam
+	# `OPT_PART` vaut « all » par défaut : seul OPT_PART_SET dit que
+	# l'utilisateur a choisi un arbre.
+	if ((${OPT_PART_SET:-0} != 0)) && [[ ${OPT_PART:-all} != all ]]; then
+		# --part nomme UN arbre, et le refus de `snap_resolve` garde son sens si
+		# la référence n'y est pas.
+		snap_resolve "${ref}"
+		fams=("${SNAP_FAMILY}")
+	else
+		# Sans --part : les DEUX arbres, comme `verify` et « delete backups ».
+		# Refuser la lecture parce que l'identifiant existe des deux côtés
+		# obligeait à lancer la commande deux fois pour un même travail.
+		for fam in system data; do
+			SNAP_FAMILY=${fam}
+			snap_ref_has "${ref}" && fams+=("${fam}")
+		done
+	fi
+	if ((${#fams[@]} == 0)); then
+		# Aucun arbre ne porte la référence : laisser parler la résolution
+		# habituelle, qui sait dire « not found » et l'arbre où elle a cherché.
+		snap_resolve "${ref}"
+	fi
+
+	for fam in "${fams[@]}"; do
+		# OPT_PART est posé par arbre : `snap_resolve` refuse d'arbitrer entre
+		# deux arbres, et c'est cette information qu'on lui donne ici.
+		OPT_PART=${fam}
+		OPT_PART_SET=1
+		snap_resolve "${ref}"
+		_archive_one "${out}" || return $?
+	done
+
+	ui_kv "log" "${run_log}"
+	# Même cadre que backup, restore, list, verify, doctor et prune.
+	ui_blank
+	log_title "${BSNG_APP} ${BSNG_VERSION} — end $(now_local)"
 	return "${EX_OK}"
 }
 
