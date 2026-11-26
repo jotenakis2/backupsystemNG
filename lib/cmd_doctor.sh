@@ -165,7 +165,7 @@ _doc_ssh_chain() {
 		# exécutait l'assistant sans argument — or bsng-verify et bsng-rmtree
 		# refusent un appel vide, donc un assistant parfaitement installé
 		# passait pour absent, et CHECKSUMS pour impossible.
-		_doc_helper verify "ssh transport · checksums" "bsng-verify available (CHECKSUMS possible)" \
+		_doc_helper verify "ssh transport · checksums" "bsng-verify available" \
 			"bsng-verify missing or not allowed: CHECKSUMS unavailable over ssh (run 'backupsystem server-setup')"
 		_doc_helper rmtree "ssh transport · deletion" "bsng-rmtree available" \
 			"bsng-rmtree missing or not allowed: deletions will go over NFS"
