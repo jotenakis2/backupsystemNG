@@ -59,6 +59,36 @@ _is_source_tree() {
 # Sous-volumes btrfs sous la racine système : les instantanés (snapper,
 # timeshift, création manuelle) sont des sous-volumes. Sauvegardés, ils coûtent
 # des heures et de l'espace ; il faut les exclure explicitement, et le dire.
+# La promesse du mode « mountpoint », telle que le préflight l'appliquera : un
+# volume monté à la destination ou au-dessus, et pas le disque du système. La
+# même fonction tranche (`dest_on_mounted_volume`), sinon doctor pourrait se
+# déclarer d'accord et le run refuser — ce qui est arrivé.
+_doctor_mount_row() {
+	local path=$1
+	# « || rc=$? » : sous set -e, un prédicat qui renvoie 1 tuerait doctor au
+	# lieu de laisser décider la ligne. Le verdict est une donnée, pas une
+	# erreur.
+	local rc=0
+	dest_on_mounted_volume "${path}" || rc=$?
+	case ${rc} in
+	0)
+		_doc_row OK "destination · volume" \
+			"${DEST_MOUNT_TARGET} (${DEST_MOUNT_FSTYPE:-?}) — not the system disk"
+		;;
+	2)
+		_doc_row WARN "destination · volume" "mount table unreadable (findmnt): not checked"
+		;;
+	*)
+		if ((DEST_MOUNT_SAME_ROOT != 0)); then
+			_doc_row FAIL "destination · volume" \
+				"no volume mounted at ${path} or above it: the destination would land on the system filesystem (DEST_TRANSPORT=mountpoint)"
+		else
+			_doc_row FAIL "destination · volume" "not on a mounted volume (DEST_TRANSPORT=mountpoint)"
+		fi
+		;;
+	esac
+}
+
 # Chaîne ssh complète, testée étape par étape. Un run qui échoue à
 # l'authentification, au sudo distant ou à la traduction de chemin ne doit pas
 # se découvrir au moment de la sauvegarde.
@@ -309,6 +339,7 @@ cmd_doctor() {
 		fi
 		if [[ -d ${dest} ]]; then
 			_doc_row OK "${dlabel}" "${dest}"
+			[[ $(dest_transport) == mountpoint ]] && _doctor_mount_row "${dest}"
 		elif dest_is_remote; then
 			# Trois états, pas deux : le chemin existe, il n'existe pas, ou le
 			# serveur ne répond pas. « missing » pour un serveur injoignable
