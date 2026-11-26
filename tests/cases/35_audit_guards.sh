@@ -44,10 +44,15 @@ assert_exists "${TS}/etc-like/backupsystemNG.conf.d"
 
 # --- 3. --quiet tient sa promesse ---------------------------------------
 sandbox_init
+# --quiet ne dit plus RIEN : il ne dit que la conclusion, une ligne par arbre
+# ou par run. Une sortie vide rendait « a tourné » indistinguable de « mort »
+# dans journalctl, qui est justement le lecteur des runs minutés.
 out=$(bsng --quiet prune --dry-run 2>/dev/null || true)
-assert_eq "" "${out}" "prune --dry-run --quiet n'écrit rien"
+assert_contains "backupsystemNG: prune (" "${out}" "prune --dry-run --quiet conclut"
 out=$(bsng --quiet backup --dry-run --only system 2>/dev/null || true)
-assert_eq "" "${out}" "backup --dry-run --quiet n'écrit rien"
+assert_contains "backupsystemNG: backup " "${out}" "backup --dry-run --quiet conclut"
+stray=$(printf '%s\n' "$(bsng --quiet backup --dry-run --only system 2>/dev/null || true)" | grep -vc '^backupsystemNG: ' || true)
+assert_eq "0" "${stray}" "aucune autre ligne que la conclusion sous --quiet"
 
 # --- 4. config set refuse une valeur que la validation rejettera --------
 run_capture bsng config set NICENESS 99

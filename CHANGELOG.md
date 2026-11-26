@@ -2,6 +2,19 @@
 
 ## 2.0.99 — non publiée
 
+### Un run minuté laisse une ligne dans journalctl
+
+`backup --quiet` et `prune --quiet` étaient silencieux **à l'écran comme au
+journal** : sous `journalctl -u …`, un run réussi et un run qui n'a rien fait se
+ressemblaient, et seul le code de sortie distinguait une panne. Chaque run finit
+maintenant par une ligne, la seule que `--quiet` ne coupe pas :
+
+    backupsystemNG: backup 2026-11-26T18-08-37+0100 success: 676 478 files · 52.1 GiB · 03m04s
+    backupsystemNG: prune (system): 2 snapshot deleted · 18.2 GiB recorded · 00m41s
+
+L'échec et la simulation en ont une aussi (`FAILED (code 4)`, `dry run, nothing
+written`), et `prune` conclut même quand la rétention ne supprime rien.
+
 ### `delete` ne se trompe plus de cible
 
 `delete backups latest --part data` effaçait le dépôt **entier** : la référence

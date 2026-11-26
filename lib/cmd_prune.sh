@@ -136,6 +136,7 @@ _prune_one_tree() {
 
 	if ((${#all[@]} == 0)); then
 		ui_ok "nothing to prune in the ${SNAP_FAMILY} tree (no snapshot)"
+		log_conclusion "prune (${SNAP_FAMILY}): no snapshot in the tree, nothing done"
 		return "${EX_OK}"
 	fi
 	if ((${#keep[@]} == 0)); then
@@ -162,6 +163,7 @@ _prune_one_tree() {
 			_prune_repair_latest
 		fi
 		ui_ok "nothing to prune in the ${SNAP_FAMILY} tree (policy ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
+		log_conclusion "prune (${SNAP_FAMILY}): 0 snapshot deleted, retention satisfied (policy ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
 		return "${EX_OK}"
 	fi
 
@@ -225,6 +227,7 @@ _prune_one_tree() {
 
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		log_ok "dry run (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot) would be deleted ($(fmt_bytes "${freed}") recorded, less if blocks are shared)"
+		log_conclusion "prune (${SNAP_FAMILY}): dry run, $(plural "${#doomed[@]}" snapshot) would be deleted · $(fmt_bytes "${freed}") recorded"
 		return "${EX_OK}"
 	fi
 	local -i free_after=-1 reclaimed=-1
@@ -237,8 +240,10 @@ _prune_one_tree() {
 		# L'écart peut être plus petit que la somme : les blocs partagés avec un
 		# snapshot conservé ne disparaissent pas avec celui qu'on supprime.
 		log_ok "prune finished (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk · $(fmt_duration "$((SECONDS - tree_started))")"
+		log_conclusion "prune (${SNAP_FAMILY}): $(plural "${#doomed[@]}" snapshot) deleted · $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk · $(fmt_duration "$((SECONDS - tree_started))")"
 	else
 		log_ok "prune finished (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot), $(fmt_bytes "${freed}") recorded · $(fmt_duration "$((SECONDS - tree_started))")"
+		log_conclusion "prune (${SNAP_FAMILY}): $(plural "${#doomed[@]}" snapshot) deleted · $(fmt_bytes "${freed}") recorded · $(fmt_duration "$((SECONDS - tree_started))")"
 	fi
 	return "${EX_OK}"
 }

@@ -2446,6 +2446,9 @@ cmd_backup() {
 		# comme un résultat, pas comme la dernière ligne d'un des deux relevés.
 		ui_blank
 		_run_ok "dry run finished" "no file written (snapshot ${id})"
+		# Même règle que pour un run réel : une ligne, même sous --quiet. Un
+		# mode simulation silencieux ne dit pas s'il a tourné.
+		log_conclusion "backup ${id}: dry run, nothing written"
 		_run_end_title
 		return "${EX_OK}"
 	fi
@@ -2602,6 +2605,9 @@ cmd_backup() {
 		trees_desc+="${trees_desc:+, }${fam}"
 	done
 	ui_kv "trees" "${trees_desc}"
+	# Compte rendu d'une ligne : c'est ce que journalctl montrera d'un run lancé
+	# par minuteur (`--quiet`), et ce qui reste lisible six mois plus tard.
+	log_conclusion "backup ${id} ${status}: $(plural "${files}" file) · $(fmt_bytes "${size}") · $(fmt_duration "${duration}")"
 	# Même écriture que partout ailleurs (« 21m52s »), pas des secondes nues :
 	# 1312s se convertit de tête, 21m52s se lit.
 	ui_kv "duration" "$(fmt_duration "${duration}")"
@@ -3183,6 +3189,11 @@ _backup_exit() {
 	elif ((rc != 0 && rc != EX_LOCKED)) &&
 		((${BSNG_MAIL_ARMED:-0} != 0)) && ((${BSNG_RUN_OK:-0} == 0)); then
 		_backup_mail_failure "${rc}"
+	fi
+	# L'échec aussi, en une ligne : sous --quiet, le message d'erreur détaillé
+	# peut avoir été coupé, et journalctl ne garderait que le code de sortie.
+	if ((rc != 0 && ${BSNG_RUN_OK:-0} == 0)); then
+		log_conclusion "backup ${BSNG_RUN_ID:-?} FAILED (code ${rc})"
 	fi
 	# Filet de sécurité : tout chemin de sortie non prévu (die au préflight,
 	# sortie inattendue) livre les journaux s'ils ne l'ont pas été.

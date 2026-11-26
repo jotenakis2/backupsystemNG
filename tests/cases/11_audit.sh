@@ -65,10 +65,15 @@ if command -v jq >/dev/null 2>&1; then
 	printf '%s' "${OUTPUT}" | jq -e . >/dev/null || fail "doctor --json n'est pas du JSON valide"
 fi
 
-# --- --quiet : aucune sortie sur stdout ----------------------------------
+# --- --quiet : la conclusion, et RIEN d'autre ----------------------------
+# Un run lancé par minuteur est silencieux à dessein, mais une sortie
+# entièrement vide rendait « a bien tourné » indistinguable de « n'a rien fait »
+# dans journalctl. La conclusion est la seule ligne que --quiet laisse passer.
 run_capture bsng backup --only system --quiet
 assert_eq "0" "${RC}" "backup --quiet"
-assert_eq "" "${OUTPUT}" "sortie vide en mode quiet"
+assert_contains "backupsystemNG: backup " "${OUTPUT}" "la conclusion est écrite sous --quiet"
+stray=$(printf '%s\n' "${OUTPUT}" | grep -vc '^backupsystemNG: ' || true)
+assert_eq "0" "${stray}" "aucune autre ligne que la conclusion sous --quiet"
 
 # --- clé obsolète : un seul avertissement, hors de la sortie machine ------
 printf 'ARCHIVE_COMPRESS="zstd -T0"\n' >>"${CONF}"

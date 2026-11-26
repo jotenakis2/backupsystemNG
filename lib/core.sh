@@ -318,6 +318,19 @@ log_ok() {
 	fi
 }
 
+# Conclusion d'un run : UNE ligne, que `--quiet` ne coupe pas.
+#
+# Les minuteurs systemd lancent `backup --quiet --only <fam>` et
+# `prune --yes --quiet` : journalctl n'y voyait alors que les erreurs, et un run
+# réussi ne laissait aucune trace — impossible de distinguer « a bien tourné »
+# de « n'a rien fait ». Cette ligne est le seul compte rendu que le silence
+# automatique laisse passer : identifiant, volumes, durée, verdict.
+log_conclusion() {
+	_log_file INFO "conclusion : $*"
+	((${OPT_JSON:-0} == 0)) || return 0
+	printf '%s: %s\n' "${BSNG_APP:-backupsystemNG}" "$*"
+}
+
 log_warn() {
 	_log_file WARN "$@"
 	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
