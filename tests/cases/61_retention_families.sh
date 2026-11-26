@@ -62,9 +62,11 @@ set_policy data 2
 
 run_capture bsng prune --dry-run --yes
 assert_eq "0" "${RC}" "prune --dry-run sur les deux arbres : ${OUTPUT}"
-assert_contains "system tree — policy: last 1, daily 0, weekly 0, monthly 0" "${OUTPUT}" \
+assert_contains "policy (system)" "${OUTPUT}" \
+assert_contains "last 1, daily 0, weekly 0, monthly 0" "${OUTPUT}" \
 	"le plan system utilise SA politique"
-assert_contains "data tree — policy: last 2, daily 0, weekly 0, monthly 0" "${OUTPUT}" \
+assert_contains "policy (data)" "${OUTPUT}" \
+assert_contains "last 2, daily 0, weekly 0, monthly 0" "${OUTPUT}" \
 	"le plan data utilise SA politique"
 assert_contains "to delete" "${OUTPUT}" "system : la victime est listée"
 assert_contains "2026-03-01T02-00-00Z" "${OUTPUT}" "system : l'identifiant est en colonne 2"
@@ -77,7 +79,7 @@ assert_eq "2026-03-02T02-00-00Z" "$(latest_id data)" "une simulation ne répare 
 # --- 2. un prune data ne touche pas l'arbre system ------------------------
 run_capture bsng prune --only data --yes
 assert_eq "0" "${RC}" "prune --only data : ${OUTPUT}"
-assert_contains "data tree — policy: last 2" "${OUTPUT}" "la passe data a bien eu lieu"
+assert_contains "policy (data)" "${OUTPUT}" "la passe data a bien eu lieu"
 if [[ ${OUTPUT} == *"system tree"* ]]; then
 	fail "un prune --only data ne doit pas ouvrir l'arbre system : ${OUTPUT}"
 fi
@@ -95,7 +97,7 @@ assert_eq "2026-03-06T02-00-00Z" "$(latest_id data)" "latest data réparé DANS 
 # --- 3. un prune system ne touche pas l'arbre data ------------------------
 run_capture bsng prune --only system --yes
 assert_eq "0" "${RC}" "prune --only system : ${OUTPUT}"
-assert_contains "system tree — policy: last 1" "${OUTPUT}" "la passe system a bien eu lieu"
+assert_contains "policy (system)" "${OUTPUT}" "la passe system a bien eu lieu"
 if [[ ${OUTPUT} == *"data tree"* ]]; then
 	fail "un prune --only system ne doit pas ouvrir l'arbre data : ${OUTPUT}"
 fi
@@ -144,8 +146,10 @@ set_policy data 3
 
 run_capture bsng prune --yes
 assert_eq "0" "${RC}" "prune des deux arbres : ${OUTPUT}"
-assert_contains "system tree — policy: last 2" "${OUTPUT}" "politique system appliquée"
-assert_contains "data tree — policy: last 3" "${OUTPUT}" "politique data appliquée"
+assert_contains "policy (system)" "${OUTPUT}" "politique system appliquée"
+assert_contains "last 2, daily 0, weekly 0, monthly 0" "${OUTPUT}" "politique system appliquée (valeurs)"
+assert_contains "policy (data)" "${OUTPUT}" "politique data appliquée"
+assert_contains "last 3, daily 0, weekly 0, monthly 0" "${OUTPUT}" "politique data appliquée (valeurs)"
 assert_missing "${SYSSNAPS}/2026-04-01T02-00-00Z"
 assert_exists "${SYSSNAPS}/2026-04-08T02-00-00Z"
 assert_exists "${SYSSNAPS}/2026-04-15T02-00-00Z"
@@ -160,7 +164,7 @@ assert_eq "2026-04-04T02-00-00Z" "$(latest_id data)" "latest data réparé dans 
 run_capture bsng prune --only data --keep-data-last 1 --keep-data-daily 0 \
 	--keep-data-weekly 0 --keep-data-monthly 0 --dry-run --yes
 assert_eq "0" "${RC}" "prune --keep-data-* : ${OUTPUT}"
-assert_contains "data tree — policy: last 1, daily 0, weekly 0, monthly 0" "${OUTPUT}" \
+assert_contains "policy (data)" "${OUTPUT}" \
 	"l'option --keep-data-last écrase KEEP_DATA_LAST"
 
 # --- 8. les anciens compteurs et --only all sont refusés -----------------

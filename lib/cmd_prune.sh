@@ -162,12 +162,17 @@ _prune_one_tree() {
 		if ((${OPT_DRY_RUN:-0} == 0)); then
 			_prune_repair_latest
 		fi
-		ui_ok "nothing to prune in the ${SNAP_FAMILY} tree (policy ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
+		# La politique est déjà dans le bloc, en deux colonnes : la répéter ici
+		# en « 3/7/4/6 » donnait deux écritures du même fait dans la même sortie.
+		ui_ok "nothing to prune in the ${SNAP_FAMILY} tree"
 		log_conclusion "prune (${SNAP_FAMILY}): 0 snapshot deleted, retention satisfied (policy ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
 		return "${EX_OK}"
 	fi
 
-	ui_info "${SNAP_FAMILY} tree — policy: last ${keep_last}, daily ${keep_daily}, weekly ${keep_weekly}, monthly ${keep_monthly}"
+	# Deux colonnes, comme le reste du bloc : la politique est une valeur, pas
+	# une phrase à plat entre deux lignes alignées.
+	log_info_row "policy (${SNAP_FAMILY})" \
+		"last ${keep_last}, daily ${keep_daily}, weekly ${keep_weekly}, monthly ${keep_monthly}"
 	if ((kept_ok == 0 && kept_warnings > 0)); then
 		log_warn "the retention plan only keeps success_warnings snapshots."
 	fi
