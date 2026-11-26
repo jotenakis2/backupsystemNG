@@ -44,6 +44,13 @@ if [[ ${appels} == *fantome* ]]; then
 	fail "un binaire absent de la restauration ne doit pas recevoir de capacités"
 fi
 assert_contains "1 binary reapplied" "${OUTPUT}" "le compte est dans le bloc de fin"
+# …et dans le JOURNAL : il ne le portait pas, si bien que la seule trace d'une
+# restauration de capacités était son absence. Un `ui_kv` n'écrit pas au log.
+if grep -qs "capabilities: 1 binary reapplied" "${DEST}/.backupsystem/logs"/restore-*.log; then
+	ok "le compte des capacités est au journal"
+else
+	fail "le journal ne dit rien des capacités réappliquées"
+fi
 # et il n'est plus dit une seconde fois au milieu du run
 if [[ ${OUTPUT} == *"file capabilities reapplied"* ]]; then
 	fail "le compte des capacités est annoncé deux fois (bloc de fin + ligne INFO)"

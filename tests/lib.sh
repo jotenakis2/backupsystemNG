@@ -34,6 +34,13 @@ fail() {
 	exit 1
 }
 
+# Le pendant de fail pour une vérification qui n'a pas de valeur attendue à
+# comparer (présence d'une ligne, absence d'un avertissement…). Plusieurs cas
+# le définissaient à la main ; il vit ici une fois.
+ok() {
+	printf 'ok: %s\n' "$*"
+}
+
 assert_eq() {
 	local expected=$1 actual=$2 message=${3:-equality}
 	if [[ ${expected} != "${actual}" ]]; then

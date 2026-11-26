@@ -992,7 +992,13 @@ cmd_restore() {
 	((run_dur >= 0)) || run_dur=0
 	ui_kv "duration" "$(fmt_duration "${run_dur}")"
 	ui_kv "target" "${RESTORE_TARGET_ROW:-${OPT_TO:-${CFG[RESTORE_DIR_SYSTEM]}}}"
-	[[ ${RESTORE_CAPS_APPLIED:-0} -gt 0 ]] && ui_kv "capabilities" "$(plural "${RESTORE_CAPS_APPLIED}" "binary" "binaries") reapplied"
+	if [[ ${RESTORE_CAPS_APPLIED:-0} -gt 0 ]]; then
+		ui_kv "capabilities" "$(plural "${RESTORE_CAPS_APPLIED}" "binary" "binaries") reapplied"
+		# Le bloc est à l'ÉCRAN ; le journal ne gardait rien de cette étape, si
+		# bien que la seule trace d'une restauration de capacités était son
+		# absence du log. Même compte, même formulation.
+		_log_file INFO "capabilities: $(plural "${RESTORE_CAPS_APPLIED}" "binary" "binaries") reapplied"
+	fi
 	[[ -n ${RESTORE_PKGS_IDX:-} ]] && ui_kv "packages outside pacman" "${RESTORE_PKGS_N} recorded — rebuild commands in ${RESTORE_PKGS_IDX}"
 	# Le journal est livré au dépôt par le piège EXIT, juste après : le chemin
 	# annoncé est celui du dépôt, qui existe à la sortie du processus.

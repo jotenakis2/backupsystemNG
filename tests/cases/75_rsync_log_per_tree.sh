@@ -13,7 +13,6 @@
 # coût du run. Chaque arbre reçoit désormais la tranche écrite par SON
 # transfert ; le journal complet reste au dépôt (.backupsystem/logs/).
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
-ok() { printf 'ok: %s\n' "$*"; }
 
 sandbox_init
 # Une grosse source système : sans elle, les deux tranches tiendraient en une

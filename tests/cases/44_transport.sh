@@ -76,7 +76,6 @@ source "${BSNG_ROOT}/lib/dest.sh"
 declare -A CFG=([DEST_TRANSPORT]=mountpoint [LOG_GROUP]="")
 dest_expect_mounted "$1"
 H
-ok() { printf 'ok: %s\n' "$*"; }
 accepte() { # $1=chemin $2=point de montage $3=source $4=uuid
 	FAKE_TARGET=$2 FAKE_SOURCE=$3 FAKE_UUID=$4 PATH="${stub}:${PATH}" BSNG_ROOT="${BSNG_ROOT}" \
 		bash "${rule}" "$1" >/dev/null 2>&1
