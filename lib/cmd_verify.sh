@@ -181,7 +181,12 @@ cmd_verify() {
 		# passage de system à data ne se devine plus à un simple en-tête.
 		if ((seen > 1)); then ui_blank; fi
 		log_info "family: ${fam}"
+		# Chrono : la résolution et la lecture de l'arbre ne disent rien pendant
+		# qu'elles travaillent (plusieurs sessions vers le dépôt), et la console
+		# restait muette après l'en-tête de famille.
+		ui_ticker_start "reading (${fam} tree)"
 		_verify_tree || rc=$?
+		ui_ticker_stop
 	done
 	# Aucune famille ne porte cette référence : c'est un snapshot inconnu, pas
 	# « rien à vérifier ».
@@ -217,7 +222,9 @@ _verify_tree() {
 	OPT_PART=${SNAP_FAMILY}
 	OPT_PART_SET=1
 	snap_resolve "${OPT_SNAPSHOT}" || true
+	ui_ticker_start "verifying ${SNAP_ID}"
 	_verify_snapshot "${SNAP_ID}"
+	ui_ticker_stop
 }
 
 # Parcours complet : tous les snapshots des arbres demandés, du plus récent au
@@ -255,7 +262,9 @@ _verify_all() { # $@=arbres
 				# aucun document lisible par un outil.
 				local part_file
 				part_file=$(mktemp) || die "${EX_FAIL}" "cannot create a temporary file"
+				ui_ticker_start "verifying ${id}"
 				( _verify_snapshot "${id}" ) >"${part_file}" || rc=$?
+				ui_ticker_stop
 				if [[ -s ${part_file} ]]; then
 					json_parts+=("$(cat -- "${part_file}")")
 				else
@@ -266,7 +275,9 @@ _verify_all() { # $@=arbres
 				fi
 				rm -f -- "${part_file}"
 			else
+				ui_ticker_start "verifying ${id}"
 				( _verify_snapshot "${id}" ) || rc=$?
+				ui_ticker_stop
 			fi
 			case ${rc} in
 			"${EX_OK}") n_ok=$((n_ok + 1)) ;;
@@ -623,9 +634,10 @@ _verify_snapshot() { # $1=identifiant
 				problems+=("unreadable: ${file#"${dir}"/}")
 			fi
 		done
-		if [[ -f ${sumfile} ]]; then
-			log_info "checksums ignored (--no-checksums): readability check only."
-		fi
+		# Rien à afficher ici : cette branche n'est atteinte que par `--health`
+		# (sinon, sans empreintes, `verify` refuse plus haut). Annoncer
+		# « empreintes ignorées » ne faisait que répéter le drapeau demandé — et
+		# citait un `--no-checksums` qui n'existe pas.
 	fi
 
 	# --- rapport -----------------------------------------------------------
