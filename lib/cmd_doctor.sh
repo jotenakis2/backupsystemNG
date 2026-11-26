@@ -509,7 +509,23 @@ cmd_doctor() {
 			IFS=$'\x1f' read -r level label detail <<<"${row}"
 			_doc_print "${level}" "${label}" "${detail}"
 		done
-		printf '\nchecks failed: %d, warnings: %d.\n' "${DOC_FAILS}" "${DOC_WARNS}"
+		# Le verdict dans la MÊME grille que le tableau : une phrase sans
+		# étiquette, collée sous des lignes alignées, se lisait comme une note
+		# ajoutée après coup. L'étiquette porte la gravité du pire résultat.
+		local level=OK
+		if ((DOC_FAILS > 0)); then
+			level=FAIL
+		elif ((DOC_WARNS > 0)); then
+			level=WARN
+		fi
+		printf '\n'
+		local verdict
+		if ((DOC_FAILS == 0 && DOC_WARNS == 0)); then
+			verdict="all passed"
+		else
+			verdict="$(plural "${DOC_FAILS}" failure failures) · $(plural "${DOC_WARNS}" warning warnings)"
+		fi
+		_doc_print "${level}" checks "${verdict}"
 	fi
 	_doctor_end_title
 

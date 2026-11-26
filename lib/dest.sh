@@ -1255,7 +1255,11 @@ dest_warn_same_device() {
 	dest_dev=$(stat -c '%d' -- "${DEST_RAW}" 2>/dev/null) || return 0
 	src_dev=$(stat -c '%d' -- "${src}" 2>/dev/null) || return 0
 	if [[ ${dest_dev} == "${src_dev}" ]]; then
-		log_warn "destination and source '${src}' are on the same disk: that is a copy, not a backup."
+		# Deux colonnes, comme le reste du run : le fait dans la première, ce
+		# qui est en jeu dans la seconde. Une phrase longue au milieu d'un bloc
+		# aligné se lisait comme une remarque tombée là.
+		log_warn_row "same disk as source" \
+			"${src} and ${DEST_RAW} — that is a copy, not a backup"
 	fi
 	return 0
 }

@@ -372,10 +372,19 @@ cmd_init() {
 	ui_kv "host" "${HOST_SAFE}"
 	ui_kv "snapshots" "${SNAP_ROOT}"
 	ui_say ""
+	# Les commandes proposées doivent lire la configuration qu'on vient de
+	# créer : sans `--config`, elles prendraient celle par défaut et écriraient
+	# ailleurs — le piège s'est refermé sur l'auteur de ces lignes.
+	local cfgopt=""
+	# `--config` donné ⇒ on le répète, même s'il désigne le chemin par défaut :
+	# au pire une redondance, jamais une commande qui lit un autre fichier.
+	if [[ -n ${OPT_CONFIG:-} ]]; then
+		cfgopt=" --config $(printf '%q' "${OPT_CONFIG}")"
+	fi
 	ui_say "Next steps:"
 	ui_say "  1. adjust ${conf_file} (sources, exclusions, retention)"
-	ui_say "  2. backupsystem doctor"
-	ui_say "  3. backupsystem backup --dry-run"
-	ui_say "  4. backupsystem backup"
+	ui_say "  2. backupsystem${cfgopt} doctor"
+	ui_say "  3. backupsystem${cfgopt} backup --dry-run"
+	ui_say "  4. backupsystem${cfgopt} backup"
 	return "${EX_OK}"
 }

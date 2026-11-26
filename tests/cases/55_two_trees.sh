@@ -145,4 +145,15 @@ assert_contains "always collected" "${OUTPUT}" "le refus dit que meta est toujou
 run_capture bsng restore --snapshot "${id_sys}" --part meta --to "${TS}/r-meta" --mkdir
 assert_eq "2" "${RC}" "--part meta => code usage"
 
+# --- un manifeste par arbre, et le compte de CET arbre ---------------------
+# Constaté : les deux manifestes annonçaient le MÊME compte de fichiers — le
+# total du run — et `verify` affichait donc deux fois le même chiffre, comme si
+# les deux arbres portaient les mêmes données.
+files_sys=$(sed -n 's/^FILES=//p' "${SYSSNAPS}/${id_sys}/manifest.env")
+files_dat=$(sed -n 's/^FILES=//p' "${DATASNAPS}/${id_sys}/manifest.env")
+want_sys=$(find -L "${SYSSNAPS}/${id_sys}/system" -type f 2>/dev/null | wc -l)
+want_dat=$(find -L "${DATASNAPS}/${id_sys}/data" -type f 2>/dev/null | wc -l)
+assert_eq "${want_sys}" "${files_sys}" "le compte system est celui de son arbre"
+assert_eq "${want_dat}" "${files_dat}" "le compte data est celui de son arbre"
+
 printf 'deux arbres : ok\n'

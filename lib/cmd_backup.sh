@@ -973,6 +973,12 @@ _system_overlap_excludes() {
 			# racine système, l'exclure viderait la sauvegarde.
 			continue
 		fi
+		# `/home` LUI-MÊME n'est jamais exclu : `/home/*` couvre déjà tout son
+		# contenu, et l'exclure en plus retirait le répertoire de l'arbre
+		# système — mesuré sur une configuration dont la source de données est
+		# /home entier (`DATA_PATHS=.`) : la restauration du seul arbre système
+		# donnait un système sans /home.
+		[[ ${rel%/} == home ]] && continue
 		[[ -n ${rel} ]] && pats+=("/${rel%/}")
 	done < <(config_sources)
 	local p
@@ -1863,10 +1869,11 @@ backup_checksums() {
 	fi
 	dir=$(snap_dir "${id}")
 	tmp="${dir}/.checksums.$$.tmp"
-	case ${mode} in
-	random) log_info "computing SHA-256 checksums of the ${SNAP_FAMILY} snapshot on a sample capped at $(fmt_bytes "${budget}") (CHECKSUMS=random)" ;;
-	*) log_info "computing SHA-256 checksums of the ${SNAP_FAMILY} snapshot (full read)" ;;
-	esac
+	# Pas d'annonce en phrase : le compteur d'avancement porte déjà le libellé,
+	# et une ligne « computing … (full read) » suivie de la ligne de résultat
+	# « … 34 files » disait deux fois la même chose, sur deux mises en forme
+	# différentes. Le journal garde la trace du mode.
+	log_debug "SHA-256 checksums (${SNAP_FAMILY}): mode ${mode}, budget $(fmt_bytes "${budget}")"
 	UI_SPIN_BYTES=0
 	if ! ui_run_with_spinner "SHA-256 checksums (${SNAP_FAMILY})" \
 		_ui_capture_to "${tmp}" _checksums_compute "${dir}" "${mode}" "${budget}"; then
@@ -2021,7 +2028,11 @@ _backup_conclude() { # $1=id $2=fichier d'état
 	for fam in "${fams[@]}"; do
 		SNAP_FAMILY=${fam}
 		cf=$(mktemp) || continue
-		dest_count_files "$(snap_dir "${id}")" "${cf}" || true
+		# Le CONTENU de l'arbre, pas le répertoire du snapshot entier : les
+		# métadonnées sont comptées à part (`meta:<arbre>`) et annoncées
+		# séparément dans le bilan. Compter tout le répertoire mélangeait les
+		# deux, et le manifeste annonçait un total qui ne décrivait aucun arbre.
+		dest_count_files "$(snap_dir "${id}")/${fam}" "${cf}" || true
 		n=$(cat -- "${cf}" 2>/dev/null) || n=0
 		rm -f -- "${cf}"
 		[[ ${n} =~ ^[0-9]+$ ]] || n=0
@@ -2457,7 +2468,10 @@ cmd_backup() {
 	local -i duration=$((SECONDS))
 
 	local -i files=0 meta_file_count=0
-	local -A size_of=()
+	# Un compte PAR ARBRE : le manifeste d'un arbre ne décrit que lui. Un
+	# compteur unique y écrivait le total, donc le même chiffre dans les deux
+	# manifestes (constaté : « files 676 514 » identique pour system et data).
+	local -A files_of=() meta_of=() size_of=()
 	if ((rc == 0)); then
 		# Compter les fichiers et mesurer chaque arbre demande de le PARCOURIR :
 		# deux familles, deux parcours, plus la mesure de chaque arbre pour le
@@ -2475,8 +2489,16 @@ cmd_backup() {
 			local ck cv
 			while IFS='=' read -r ck cv; do
 				case ${ck} in
-				files:*) files=$((files + cv)) ;;
-				meta:*) meta_file_count=$((meta_file_count + cv)) ;;
+				files:*)
+					# La ligne est « files:<arbre>=<n> » : `read` coupe au premier
+					# « = », donc l'arbre est dans la clé et le compte dans `cv`.
+					files_of["${ck#files:}"]=${cv}
+					files=$((files + cv))
+					;;
+				meta:*)
+					meta_of["${ck#meta:}"]=${cv}
+					meta_file_count=$((meta_file_count + cv))
+					;;
 				size:*) size_of["${ck#size:}"]=${cv} ;;
 				del:*) DEL_FILE["${ck#del:}"]=${cv} ;;
 				*) : ;;
@@ -2497,7 +2519,8 @@ cmd_backup() {
 			repo_dir_exists "$(snap_rel "${id}")" || continue
 			size=0
 			size=$(snap_size_bytes "${id}") || size=0
-			snap_write_manifest "${id}" "failed" "${fam}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" "" "" || true
+			snap_write_manifest "${id}" "failed" "${fam}" "${started}" "${duration}" "${size}" \
+				"${files_of[${fam}]:-0}" "${checksums}" "" "" || true
 		done
 		_flush_logs
 		backup_cleanup_failed "${id}"
@@ -2544,7 +2567,8 @@ cmd_backup() {
 		if [[ ${fam} == system ]]; then
 			excludes_flag=${SYSTEM_EXCLUDES_FLAG:-}
 		fi
-		snap_write_manifest "${id}" "${status}" "${parts_str}" "${started}" "${duration}" "${size}" "${files}" "${checksums}" "${warnings_flag}" "${warning_codes}" "${excludes_flag}"
+		snap_write_manifest "${id}" "${status}" "${parts_str}" "${started}" "${duration}" "${size}" \
+			"${files_of[${fam}]:-0}" "${checksums}" "${warnings_flag}" "${warning_codes}" "${excludes_flag}"
 		snap_set_latest "${id}"
 	done
 	size=${total_size}
