@@ -976,9 +976,12 @@ EOF
 	}
 	rm -f -- "${stage}"
 	_DEST_IDENTITY_CACHE=""
-	# le mode est déjà posé par repo_put ; en ssh le fichier vit sur le serveur et
-	# un chmod local échouerait sur un chemin qui n'existe pas ici.
-	dest_is_remote || chmod 600 -- "${identity}"
+	# Le mode est posé par repo_put, et par lui seul : 640 root:<groupe des
+	# journaux> quand ce groupe est configuré, 600 sinon. Ce `chmod 600` local le
+	# DÉGRADAIT en 600 root — un membre du groupe pouvait traverser
+	# `.backupsystem/` sans pouvoir lire l'identité, alors que le fichier voisin
+	# `manifest.env` était lisible. Il ne s'exécutait pas en ssh (le chemin
+	# n'existe pas ici), d'où deux modes pour le même fichier selon le transport.
 	if ((force != 0)); then
 		log_info_row "identity updated" "${identity}"
 	else
