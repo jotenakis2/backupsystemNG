@@ -43,7 +43,10 @@ assert_contains "cap_dac_read_search,cap_perfmon=ep" "${appels}" "capacités rel
 if [[ ${appels} == *fantome* ]]; then
 	fail "un binaire absent de la restauration ne doit pas recevoir de capacités"
 fi
-assert_contains "1 binary reapplied" "${OUTPUT}" "le compte est dans le bloc de fin"
+# Le compte n'est PAS à l'écran : il n'est que dans le journal (voir plus bas).
+if [[ ${OUTPUT} == *"1 binary reapplied"* ]]; then
+	fail "le compte des capacités s'affiche encore à l'écran"
+fi
 # …et dans le JOURNAL : il ne le portait pas, si bien que la seule trace d'une
 # restauration de capacités était son absence. Un `ui_kv` n'écrit pas au log.
 if grep -qs "capabilities: 1 binary reapplied" "${DEST}/.backupsystem/logs"/restore-*.log; then

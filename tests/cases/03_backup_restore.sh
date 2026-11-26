@@ -50,11 +50,15 @@ assert_eq "0" "${RC}" "restauration system"
 # horodaté, la durée se lit sans calcul.
 assert_contains "— start " "$(printf '%s\n' "${OUTPUT}" | head -1)" "titre de début"
 assert_contains "— end " "$(printf '%s\n' "${OUTPUT}" | tail -1)" "titre de fin"
-# La durée est au bloc de fin, écrite comme en sauvegarde (6m40s), pas en
-# secondes nues.
-dur_row=$(printf '%s\n' "${OUTPUT}" | sed -n 's/^ *duration  *//p' | head -1)
+# La durée n'est plus à l'écran : elle est au JOURNAL, écrite comme en
+# sauvegarde (6m40s), pas en secondes nues.
+rlog=$(ls -t "${DEST}/.backupsystem/logs"/restore-*.log 2>/dev/null | head -1)
+dur_row=$(sed -n 's/.*\[INFO\] duration: //p' "${rlog}" 2>/dev/null | head -1)
 [[ ${dur_row} =~ ^([0-9]+s|([0-9]+m)?[0-9]+s|[0-9]+h[0-9]+m)$ ]] ||
-	fail "durée absente ou mal formée dans le bloc de fin : '${dur_row}'"
+	fail "durée absente ou mal formée dans le journal : '${dur_row}'"
+if printf '%s\n' "${OUTPUT}" | grep -qE '^ *duration '; then
+	fail "la durée s'affiche encore à l'écran"
+fi
 assert_eq "bienvenue" "$(cat "${TS}/restore-system/etc/motd")" "contenu restauré"
 assert_exists "${TS}/restore-system/var/log/syslog"
 

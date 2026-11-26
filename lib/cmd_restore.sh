@@ -990,16 +990,17 @@ cmd_restore() {
 	# en négatif.
 	local -i run_dur=$((SECONDS - run_start))
 	((run_dur >= 0)) || run_dur=0
-	ui_kv "duration" "$(fmt_duration "${run_dur}")"
+	# Durée, capacités et paquets hors dépôt : au JOURNAL seulement. À l'écran,
+	# ils doublonnaient le récit du run (qui les porte déjà) et trois chiffres de
+	# plus dans un bloc de fin n'apprennent rien à qui vient de lancer la
+	# commande. Le journal, lui, est relu des mois après.
+	_log_file INFO "duration: $(fmt_duration "${run_dur}")"
 	ui_kv "target" "${RESTORE_TARGET_ROW:-${OPT_TO:-${CFG[RESTORE_DIR_SYSTEM]}}}"
 	if [[ ${RESTORE_CAPS_APPLIED:-0} -gt 0 ]]; then
-		ui_kv "capabilities" "$(plural "${RESTORE_CAPS_APPLIED}" "binary" "binaries") reapplied"
-		# Le bloc est à l'ÉCRAN ; le journal ne gardait rien de cette étape, si
-		# bien que la seule trace d'une restauration de capacités était son
-		# absence du log. Même compte, même formulation.
 		_log_file INFO "capabilities: $(plural "${RESTORE_CAPS_APPLIED}" "binary" "binaries") reapplied"
 	fi
-	[[ -n ${RESTORE_PKGS_IDX:-} ]] && ui_kv "packages outside pacman" "${RESTORE_PKGS_N} recorded — rebuild commands in ${RESTORE_PKGS_IDX}"
+	[[ -n ${RESTORE_PKGS_IDX:-} ]] &&
+		_log_file INFO "packages outside pacman: ${RESTORE_PKGS_N} recorded — rebuild commands in ${RESTORE_PKGS_IDX}"
 	# Le journal est livré au dépôt par le piège EXIT, juste après : le chemin
 	# annoncé est celui du dépôt, qui existe à la sortie du processus.
 	local shown_log=${RESTORE_LOG}
