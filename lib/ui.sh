@@ -283,6 +283,26 @@ ui_confirm() {
 	done
 }
 
+# ui_type_confirm QUESTION MOT — confirmation par MOT À RECOPIER.
+#
+# `--yes` ne l'ignore pas, et c'est le but : une ceinture pour la commande
+# destructive qui ne se rattrape pas (vider le dépôt). Un « oui » réflexe, ou
+# un `--yes` oublié dans un script, ne suffit donc pas ; il faut recopier le mot
+# affiché. Sur une entrée non interactive, la réponse manque : refus.
+ui_type_confirm() {
+	local question=$1 word=$2 answer
+	if ((UI_TTY == 0)) || ! [[ -t 0 ]]; then
+		ui_warn "${question} → refused: non-interactive run"
+		return 1
+	fi
+	printf '%s[ ? ]%s %s (type %s%s%s) ' \
+		"${C_YELLOW}" "${C_RESET}" "${question}" "${C_BOLD}" "${word}" "${C_RESET}"
+	IFS= read -r answer || return 1
+	[[ ${answer} == "${word}" ]] && return 0
+	ui_warn "answer does not match: nothing was deleted."
+	return 1
+}
+
 # Aligne deux colonnes grossièrement, sans dépendance externe.
 # Une ligne « étiquette + libellé + valeur » sur une grille unique : la valeur
 # commence toujours à la même colonne, et se replie à cette colonne si elle

@@ -79,10 +79,24 @@ declare -a names=() dirs=()
 # un enfant, un point c'est tout.
 declare -i running=0
 
+# BSNG_CASES : sous-ensemble de cas, par préfixe de nom (« 26 », « 26,55,82 »,
+# ou « 4 » pour toute la série des 4x). Vide = tous. Sert au « filet rapide »
+# de check.sh --fast : on ne rejoue pas 82 cas après une virgule déplacée, mais
+# la validation complète reste le gate avant publication.
+want=${BSNG_CASES:-}
+want=${want//,/ }
+
 idx=0
 for case_file in "${here}"/cases/*.sh; do
-	idx=$((idx + 1))
 	name=$(basename -- "${case_file}")
+	if [[ -n ${want} ]]; then
+		selected=0
+		for sel in ${want}; do
+			[[ ${name} == "${sel}"* ]] && selected=1
+		done
+		((selected == 0)) && continue
+	fi
+	idx=$((idx + 1))
 	dir=${work}/$(printf '%03d' "${idx}")
 	mkdir -p -- "${dir}"
 	names+=("${name}")

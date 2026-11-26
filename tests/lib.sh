@@ -69,6 +69,23 @@ run_capture() {
 	set -e
 }
 
+# run_tty_capture ENTRÉE commande… — la commande tourne sous un pty, avec
+# ENTRÉE sur son entrée standard. Nécessaire aux confirmations qui lisent le
+# terminal (mot à recopier) : `run_capture` ne fournit pas de tty, et la
+# commande refuserait alors de s'exécuter — ce qui est le comportement voulu,
+# mais ne teste pas la confirmation elle-même.
+run_tty_capture() {
+	local input=$1
+	shift
+	local quoted
+	printf -v quoted '%q ' "$@"
+	set +e
+	OUTPUT=$(printf '%s\n' "${input}" |
+		env -u NO_COLOR TERM=xterm-256color script -qec "${quoted}" /dev/null 2>&1)
+	RC=$?
+	set -e
+}
+
 sandbox_init() {
 	CFG_DIR=${TS}/etc
 	DEST=${TS}/dest

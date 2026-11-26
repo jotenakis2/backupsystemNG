@@ -680,7 +680,9 @@ EOF
 	_help_cont "${w}" "without --part: one archive per tree"
 	_help "${w}" push "send an archive to an rclone remote"
 	_help "${w}" delete "delete backups, logs or configuration"
-	_help_cont "${w}" "'delete backups REF' takes the reference positionally"
+	_help_cont "${w}" "'delete backups REF' one snapshot, 'all' every snapshot"
+	_help_cont "${w}" "(the repository name is typed back; --yes is not enough)"
+
 	_help "${w}" verify "check a snapshot's integrity (SHA-256 checksums)"
 	_help "${w}" chroot "enter a restored system (--to DIR) to repair it"
 	_help "${w}" schedule "generate and install the systemd timers (system-wide, root)"

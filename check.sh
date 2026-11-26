@@ -6,9 +6,19 @@
 # sortir sans aucune remontée, y compris les règles de style.
 #
 # Usage :
-#   ./check.sh            lint + tests
+#   ./check.sh            lint + tous les tests (le gate)
 #   ./check.sh --lint     lint seul (quelques secondes)
 #   ./check.sh --tests    tests seuls (variables de BSNG_JOBS)
+#   ./check.sh --fast     lint + un filet de 8 cas (une vingtaine de secondes)
+#   ./check.sh --only 26,55,82
+#                         lint + les cas nommés (préfixe de nom)
+#
+# --fast est un FILET, pas une validation (≈ 20 s). Il couvre la suppression,
+# les exclusions, la réparation de « latest », la mesure des fichiers écrits et
+# le schéma du manifeste. Selon ce qu'on touche, viser avec --only :
+# sauvegarde/restauration → 03,55,58 · vérification → 09,77 · archivage → 06,82 ·
+# transport ssh → 29,46 · mise en page → 11,18. Le gate complet reste dû avant
+# une publication, un changement de manifeste ou du transport.
 #
 # Jusqu'au 2026-11-19, la commande `shellcheck` de la machine était shuck en
 # mode compatibilité, qui n'émet pas les optionnels de style
@@ -59,17 +69,37 @@ set -Eeuo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 cd -- "${here}"
 
+# Filet rapide : cinq cas courts qui attrapent le plus vite une régression de
+# comportement ou de mise en page. Mesuré sur la machine de l'auteur (cas seul) :
+# 38 → 5 s · 07 → 9 s · 54 → 9 s · 43 → 11 s · 26 → 14 s. Les cas lourds
+# (03 backup+restore → 31 s, 09 verify → 36 s, 58 couverture → 24 s) se
+# demandent nommément : --only 03,55,58.
+FAST_CASES="07 26 38 43 54"
+
 mode=all
+fast_cases=""
 case ${1:-} in
 "") ;;
 --lint) mode=lint ;;
 --tests) mode=tests ;;
+--fast)
+	mode=all
+	fast_cases=${FAST_CASES}
+	;;
+--only)
+	mode=all
+	fast_cases=${2:-}
+	if [[ -z ${fast_cases} ]]; then
+		printf '--only demande une liste de cas (ex. 26,55,82)\n' >&2
+		exit 2
+	fi
+	;;
 -h | --help)
-	printf 'usage : %s [--lint|--tests]\n' "${0##*/}" >&2
+	printf 'usage : %s [--lint|--tests|--fast|--only LIST]\n' "${0##*/}" >&2
 	exit 0
 	;;
 *)
-	printf 'argument inconnu : %s (attendu --lint ou --tests)\n' "$1" >&2
+	printf 'argument inconnu : %s (attendu --lint, --tests, --fast, --only)\n' "$1" >&2
 	exit 2
 	;;
 esac
@@ -136,7 +166,7 @@ fi
 # --- tests --------------------------------------------------------------
 if [[ ${mode} != "lint" ]]; then
 	printf '\n== tests ==\n'
-	if ! bash tests/run.sh; then
+	if ! BSNG_CASES="${fast_cases}" bash tests/run.sh; then
 		status=1
 	fi
 fi

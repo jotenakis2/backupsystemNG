@@ -2,6 +2,20 @@
 
 ## 2.0.99 — non publiée
 
+### `delete` ne se trompe plus de cible
+
+`delete backups latest --part data` effaçait le dépôt **entier** : la référence
+positionnelle était ignorée, et « sans `--snapshot` » signifie « tout le
+dépôt ». Trois garde-fous, maintenant :
+
+- `delete backups REF` lit la référence écrite à la suite de la commande ;
+- un argument en trop est une erreur d'usage ;
+- la suppression de **tous** les snapshots se demande par son nom —
+  `delete backups all`, ou `delete all` qui emporte aussi les journaux et la
+  configuration — et exige que le nom du dépôt soit recopié. `--yes` ne
+  franchit pas cette barrière : c'est le seul geste du programme qui ne se
+  rattrape pas.
+
 ### Les assistants du serveur étiquettent leurs erreurs
 
 `lock already held: …`, `suspicious path: …`, `no file could be hashed …`

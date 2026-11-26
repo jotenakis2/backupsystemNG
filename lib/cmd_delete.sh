@@ -35,12 +35,16 @@ _delete_entries() {
 }
 
 delete_backups() {
+	# Le mot à recopier pour emporter tout le dépôt : son nom, pas « yes ».
+	local DEST_REPO_NAME=${DEST_REPO##*/}
 	# « delete backups --snapshot REF » : un identifiant appartient à un RUN, et
 	# le même run écrit l'arbre system et l'arbre data sous cet identifiant.
 	# Sans --part, la suppression porte donc sur les DEUX arbres ; refuser en
 	# réclamant --part obligeait à deux commandes pour défaire un seul run.
 	# --part restreint à un arbre. Sans --snapshot, on supprime le dépôt entier.
-	if ((${OPT_SNAPSHOT_SET:-0} != 0)); then
+	# Un snapshot nommé, ou TOUS avec le mot « all » : l'élagage complet ne se
+	# déduit plus de l'absence de référence (voir le refus dans cmd_delete).
+	if ((${OPT_SNAPSHOT_SET:-0} != 0)) && [[ ${OPT_SNAPSHOT:-} != all ]]; then
 		local -a fams=() ids=() dirs=()
 		local fam id saved_part saved_set dir
 		# Attention : OPT_PART vaut « all » par défaut. Ce qui dit qu'un arbre a été
@@ -96,8 +100,17 @@ delete_backups() {
 		done
 		return 0
 	fi
-	ui_info "deleting both snapshot trees in $(dest_path "${DEST_REPO}")"
-	ui_confirm "Delete ${DEST_REPO}?" no || die "${EX_CANCELLED}" "deletion cancelled."
+	ui_info "deleting every snapshot in $(dest_path "${DEST_REPO}")"
+	ui_confirm "Delete every snapshot in ${DEST_REPO}?" no ||
+		die "${EX_CANCELLED}" "deletion cancelled."
+	# Seconde barrière : le mot du dépôt recopié. `--yes` ne la franchit pas —
+	# c'est précisément ce qui la rend utile sur la seule commande qui emporte
+	# tous les snapshots d'un coup. Déjà franchie par « delete all », qui la pose
+	# avant d'enchaîner les trois suppressions.
+	if ((${DELETE_EVERY_CONFIRMED:-0} == 0)); then
+		ui_type_confirm "This erases every snapshot of ${DEST_REPO}" "${DEST_REPO_NAME}" ||
+			die "${EX_CANCELLED}" "deletion cancelled."
+	fi
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		ui_dry "$(dest_rm_preview "${DEST_REPO}")"
 		return 0
@@ -266,6 +279,12 @@ cmd_delete() {
 		die "${EX_USAGE}" "unexpected argument: ${ARGS[2]}"
 	case ${what} in
 	backups)
+		if [[ -z ${ref} ]] && ((${OPT_SNAPSHOT_SET:-0} == 0)); then
+			# Sans référence, la commande visait « tout le dépôt ». Deux noms
+			# explicites valent mieux qu'un défaut qui emporte tout : le snapshot,
+			# ou `delete all` pour le dépôt entier.
+			die "${EX_USAGE}" "missing snapshot: 'delete backups REF' removes one snapshot (both trees); 'delete all' removes the whole repository, logs and configuration included."
+		fi
 		if [[ -n ${ref} ]]; then
 			((${OPT_SNAPSHOT_SET:-0} == 0)) ||
 				die "${EX_USAGE}" "snapshot given twice: '${ref}' and --snapshot '${OPT_SNAPSHOT}'."
@@ -280,6 +299,15 @@ cmd_delete() {
 	logs) delete_logs ;;
 	config) delete_config ;;
 	all)
+		# Le mot du dépôt d'abord : une seule barrière, avant que quoi que ce
+		# soit ne parte, plutôt qu'une confirmation par étape.
+		local repo_word=${DEST_REPO:-}
+		repo_word=${repo_word##*/}
+		ui_type_confirm "This erases every snapshot, the logs and the configuration" \
+			"${repo_word:-all}" || die "${EX_CANCELLED}" "deletion cancelled."
+		OPT_SNAPSHOT=all
+		OPT_SNAPSHOT_SET=1
+		DELETE_EVERY_CONFIRMED=1
 		delete_backups
 		delete_logs
 		delete_config

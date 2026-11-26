@@ -24,10 +24,25 @@ assert_eq "0" "${RC}" "delete logs"
 n=$(find "${DEST}/.backupsystem/logs" -mindepth 1 | wc -l)
 assert_eq "0" "${n}" "logs vidés"
 
-# --- suppression des sauvegardes -----------------------------------------
+# --- ceinture : sans référence, rien ne part ------------------------------
+# `delete backups` sans référence vidait le dépôt entier. Deux noms explicites
+# valent mieux qu'un défaut qui emporte tout.
 run_capture bsng delete backups --yes
-assert_eq "0" "${RC}" "delete backups"
+assert_eq "2" "${RC}" "delete backups sans référence => erreur d'usage"
+assert_exists "${REPO}"
+assert_contains "delete all" "${OUTPUT}" "le remède est nommé"
+
+# --- bretelles : le mot du dépôt doit être recopié, --yes ne suffit pas ---
+run_tty_capture "oui" "${BSNG_BIN}" --no-color --config "${CONF}" delete backups all --yes
+assert_eq "9" "${RC}" "mot faux => annulé (9)"
+assert_exists "${REPO}"
+
+# --- tous les snapshots, mot recopié (configuration conservée) -----------
+repo_name=${REPO##*/}
+run_tty_capture "${repo_name}" "${BSNG_BIN}" --no-color --config "${CONF}" delete backups all --yes
+assert_eq "0" "${RC}" "delete backups all avec le mot du dépôt"
 assert_missing "${REPO}"
+assert_exists "${CONF}"
 
 # --- la configuration n'est pas touchée par delete backups ---------------
 assert_exists "${CONF}"

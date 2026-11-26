@@ -63,7 +63,12 @@ if command -v script >/dev/null 2>&1; then
 		# des manifestes se font dans la même étape. Deux lignes successives
 		# laissaient un silence entre les deux — 2 s annoncées, puis 5 s muettes.
 		assert_contains "reading the repository" "${tty_out}" "l'attente est annoncée"
-		n_wait=$(printf '%s\n' "${tty_out}" | tr '\r' '\n' | grep -c 'INFO  .*reading' || true)
+		# Le compteur d'avancement redessine sa ligne : plusieurs trames
+		# portent le MÊME libellé, à l'horloge près. On compare donc les
+		# libellés nus, pas les trames — compter les trames faisait échouer le
+		# cas une fois sur trois dès qu'un run dépassait la seconde.
+		n_wait=$(printf '%s\n' "${tty_out}" | tr '\r' '\n' |
+			grep 'INFO  .*reading' | sed 's/ *[0-9][0-9]*s *$//' | sort -u | wc -l)
 		assert_eq "1" "${n_wait}" "une seule étape d'attente annoncée"
 		# Le tableau reste intact : la ligne d'avancement s'efface sans manger
 		# l'en-tête. On retire d'abord les effacements de ligne (« ESC [ K »)

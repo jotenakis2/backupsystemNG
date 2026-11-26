@@ -182,7 +182,8 @@ unset FAKE_REMOTE_FS
 
 # --- 3. la suppression et la mesure passent aussi par le serveur -----------
 : >"${FAKE_SSH_LOG}"
-run_capture bsng --yes delete backups
+repo_name=${REPO##*/}
+run_tty_capture "${repo_name}" "${BSNG_BIN}" --no-color --config "${CONF}" delete backups all --yes
 assert_eq "0" "${RC}" "suppression en transport ssh : ${OUTPUT}"
 log_ssh=$(cat "${FAKE_SSH_LOG}")
 assert_contains "bsng-rmtree" "${log_ssh}" "la suppression est déléguée au serveur, pas faite par NFS"

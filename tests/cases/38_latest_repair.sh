@@ -56,7 +56,10 @@ run_capture bsng list files --snapshot latest --part system
 assert_eq "0" "${RC}" "latest utilisable après réparation : ${OUTPUT}"
 
 # --- aucun snapshot sain restant : le lien est retiré, pas laissé mort --
-run_capture bsng delete all --yes
+# Tous les snapshots, mot du dépôt recopié : `--yes` ne suffit pas pour un
+# geste qui ne se rattrape pas (les journaux et la configuration restent).
+repo_name=${REPO##*/}
+run_tty_capture "${repo_name}" "${BSNG_BIN}" --no-color --config "${CONF}" delete backups all --yes
 assert_eq "0" "${RC}" "suppression de tout : ${OUTPUT}"
 if [[ -e ${SYSSNAPS}/latest || -L ${SYSSNAPS}/latest ]]; then
 	link=$(readlink -f -- "${SYSSNAPS}/latest") || link=""

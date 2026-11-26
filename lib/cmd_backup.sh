@@ -1272,6 +1272,14 @@ backup_data() {
 		fi
 		if ((${OPT_DRY_RUN:-0} == 0)); then
 			if dest_is_remote; then
+				# Le dossier du SNAPSHOT d'abord, avec la même politique que
+				# l'arbre system (2750, groupe des journaux). Sans lui, rsync
+				# --mkpath créait les parents avec l'umask du serveur : mesuré sur
+				# le NAS, `snapshots/data/<id>` sortait en 755 root:root là où
+				# `snapshots/system/<id>` était en 2750 root:logbkp — deux arbres
+				# aux droits différents pour la même sauvegarde.
+				repo_mkdir "$(snap_rel "${id}")" 700 ||
+					die "${EX_BACKUP}" "cannot create snapshot on the server: $(dest_path "$(snap_dir "${id}")")"
 				# « closed » : l'arbre d'une partie est une donnée, le groupe des
 				# journaux n'a rien à y faire (en local, snap_fix_modes le met en 2700).
 				repo_mkdir "$(snap_rel "${id}")/${rel}" 700 closed ||
@@ -2134,6 +2142,16 @@ cmd_backup() {
 	started=$(now_utc)
 	started_local=$(now_local)
 
+	# Le titre AVANT toute préparation. Il était écrit une fois le dépôt
+	# reconnu, les identifiants vérifiés et les dossiers créés — soit, en ssh,
+	# plusieurs connexions au serveur : la console restait vide quelques
+	# secondes, et rien ne disait ce qui se passait.
+	log_title "${BSNG_APP} ${BSNG_VERSION} — start ${started_local}"
+	ui_blank
+	# Le travail de préparation est muet par nature (allers-retours vers le
+	# dépôt) : un compteur le rend visible.
+	ui_ticker_start "preparing the destination"
+
 	local id base
 	base=$(snap_new_id "${OPT_TAG}")
 	id=${base}
@@ -2228,11 +2246,9 @@ cmd_backup() {
 			log_warn_row "unwritable log" "${RSYNC_LOG} (output sent to stdout)"
 		fi
 	fi
-	# heure locale pour l'humain ; le manifeste garde la valeur UTC
-	log_title "${BSNG_APP} ${BSNG_VERSION} — start ${started_local}"
-	# Une ligne vide sépare le titre du bloc de contexte : sans elle,
-	# « destination » colle au titre comme s'il en était la suite.
-	ui_blank
+	# La préparation est finie : le compteur s'efface, et le bloc de contexte
+	# vient sous le titre posé au début du run.
+	ui_ticker_stop
 	# Le transport D'ABORD : on atteint le dépôt par un transport, puis on nomme
 	# le chemin. « destination » seule laissait croire à un chemin local dans un
 	# run ssh, où ce chemin n'existe que sur le serveur.
