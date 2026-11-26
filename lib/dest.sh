@@ -40,15 +40,22 @@ ctx_load() {
 		config_validate
 	fi
 
-	DEST_RAW=${CFG[DESTINATION]}
-	# En ssh, DESTINATION peut être vide : la destination EST la racine vue par
-	# le serveur, et il n'existe alors aucune vue locale à interroger. Le reste du
-	# code continue de raisonner sur une seule arborescence — c'est ce qui rend la
-	# règle vérifiable : plus personne ne doit toucher le chemin localement.
+	# En ssh, DESTINATION est ignoré : la destination EST la racine vue par le
+	# serveur (SSH_PATH). Aucune vue locale n'existe, et le reste du code
+	# raisonne sur une seule arborescence — c'est ce qui rend la règle
+	# vérifiable : plus personne ne touche ce chemin localement.
 	DEST_NO_LOCAL=0
-	if [[ -z ${DEST_RAW} ]] && dest_is_remote; then
+	if dest_is_remote; then
 		DEST_RAW=$(dest_remote_root)
+		# Filet : une racine vide donnerait « /.backupsystem » et écrirait à la
+		# racine du serveur. La validation le refuse en amont ; ceci protège les
+		# chemins qui n'y passent pas.
+		if [[ -z ${DEST_RAW} ]]; then
+			die "${EX_CONFIG}" "SSH_PATH is empty: with the ssh transport it names the destination (DESTINATION is ignored)."
+		fi
 		DEST_NO_LOCAL=1
+	else
+		DEST_RAW=${CFG[DESTINATION]}
 	fi
 	DEST_RAW=${DEST_RAW%/}
 	DEST_META=${DEST_RAW}/.backupsystem
@@ -92,13 +99,12 @@ dest_verify_helper() {
 	dest_rsh_quiet sudo "${DEST_VERIFY_HELPER}" "$@"
 }
 
-# Racine de la destination telle que la voit le SERVEUR. Le montage local peut
-# pointer ailleurs : /media/NAS/backup/ordi ici, /media/diskusb/data/backup/ordi
-# là-bas. Vide : les deux chemins sont identiques.
+# Racine de la destination telle que la voit le SERVEUR : SSH_PATH, et rien
+# d'autre. Pas de repli sur DESTINATION — en transport ssh il n'existe aucune
+# vue locale, donc « le même chemin » ne veut rien dire. La validation refuse un
+# SSH_PATH vide avant qu'on arrive ici.
 dest_remote_root() {
-	local r=${CFG[SSH_PATH]:-}
-	[[ -n ${r} ]] || r=${DEST_RAW}
-	printf '%s\n' "${r%/}"
+	printf '%s\n' "${CFG[SSH_PATH]:-}"
 }
 
 # Traduit un chemin de la destination (vue locale) vers la vue du serveur.

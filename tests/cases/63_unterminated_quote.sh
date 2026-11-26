@@ -21,6 +21,7 @@ bad=${TS}/unterminated.conf
 cat >"${bad}" <<'EOF'
 DESTINATION="/srv/dest"
 DEST_TRANSPORT="ssh"
+SSH_PATH="/data/backup/ordi"
 SSH_HOST="olivier@example.invalid"
 SSH_OPTS="-o StrictHostKeyChecking=yes""        # e.g. "-i /root/.ssh/backup"
 ARCHIVE_DIR=""
@@ -30,7 +31,7 @@ run_capture "${BSNG_BIN}" --no-color --config "${bad}" config check
 if [[ ${RC} == 0 ]]; then
 	fail "une valeur au guillemet non fermé doit être refusée, pas acceptée"
 fi
-assert_contains "line 4" "${OUTPUT}" "le message nomme la ligne fautive"
+assert_contains "line 5" "${OUTPUT}" "le message nomme la ligne fautive"
 assert_contains "unterminated quote" "${OUTPUT}" "le message nomme la cause"
 
 # Le même fichier, guillemet corrigé, est valide — et la valeur vide reste lue.

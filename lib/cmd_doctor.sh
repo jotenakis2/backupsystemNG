@@ -305,14 +305,10 @@ cmd_doctor() {
 			local rrc=0
 			dest_rsh test -d "${dest}" >/dev/null 2>&1 || rrc=$?
 			if ((rrc == 0)); then
-				if ((${DEST_NO_LOCAL:-0})); then
-					_doc_row OK "${dlabel}" "${dest}"
-				else
-					# DESTINATION recopie SSH_PATH : le chemin n'existe que sur
-					# le serveur. Une seule vérité vaut mieux, et le dire évite
-					# un montage inutile.
-					_doc_row WARN "destination · server" "${dest}: server path only — leave DESTINATION empty with the ssh transport (SSH_PATH is the destination)"
-				fi
+				# En transport ssh la racine EST celle du serveur (SSH_PATH) :
+				# il n'y a pas de seconde vue à confronter, donc rien à
+				# recommander sur DESTINATION — il est ignoré.
+				_doc_row OK "${dlabel}" "${dest}"
 			elif ((rrc == 255)); then
 				_doc_row WARN "${dlabel}" "${dest}: server unreachable, existence not checked"
 			else

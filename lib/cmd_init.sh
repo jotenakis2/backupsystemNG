@@ -256,13 +256,14 @@ cmd_init() {
 		fi
 	fi
 
-	DEST_RAW=${CFG[DESTINATION]}
-	# ssh sans DESTINATION : la destination est la racine du serveur, et il n'y a
-	# aucune vue locale à créer ni à interroger.
+	# En ssh, DESTINATION est ignoré : la destination est la racine du serveur
+	# (SSH_PATH), et il n'y a aucune vue locale à créer ni à interroger.
 	DEST_NO_LOCAL=0
-	if [[ -z ${DEST_RAW} ]] && dest_is_remote; then
+	if dest_is_remote; then
 		DEST_RAW=$(dest_remote_root)
 		DEST_NO_LOCAL=1
+	else
+		DEST_RAW=${CFG[DESTINATION]}
 	fi
 	DEST_RAW=${DEST_RAW%/}
 	DEST_META=${DEST_RAW}/.backupsystem

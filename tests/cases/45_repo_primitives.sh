@@ -58,7 +58,7 @@ dans_le_depot() {
 		printf 'CFG[DEST_TRANSPORT]=%s\n' "${mode}"
 		printf 'CFG[SSH_HOST]=fauxhote\n'
 		printf 'CFG[SSH_OPTS]=""\n'
-		printf 'CFG[SSH_PATH]=""\n'
+		printf 'CFG[SSH_PATH]=%q\n' "${DEPOT}"
 		printf 'CFG[SSH_RSYNC_PATH]="sudo rsync"\n'
 		printf 'CFG[LOG_GROUP]=""\n'
 		printf 'DEST_RAW=%q\n' "${DEPOT}"

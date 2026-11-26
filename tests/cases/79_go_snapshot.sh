@@ -62,7 +62,7 @@ cat >"${probe}" <<'EOS'
 #!/usr/bin/env bash
 source "$1/util.sh"; source "$1/ui.sh"; source "$1/core.sh"
 source "$1/config.sh"; source "$1/dest.sh"
-declare -gA CFG=([DEST_TRANSPORT]=ssh [SSH_HOST]=olivier@nas [SSH_OPTS]="-i /cle")
+declare -gA CFG=([DEST_TRANSPORT]=ssh [SSH_HOST]=olivier@nas [SSH_OPTS]="-i /cle" [SSH_PATH]=/data/backup/ordi)
 DEST_RAW=/media/diskusb/data/backup/ordi
 dest_shell_in "$2/snapshots/system/2026-01-01T00-00-00+0100"
 EOS

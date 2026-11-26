@@ -50,7 +50,7 @@ out=$(PATH="${TS}/bin:${PATH}" bash -c '
 	declare -A CFG=()
 	CFG[DEST_TRANSPORT]=ssh
 	CFG[SSH_HOST]=fauxhote
-	CFG[SSH_PATH]=""
+	CFG[SSH_PATH]=$2
 	CFG[SSH_OPTS]=""
 	CFG[LOG_GROUP]=""
 	DEST_RAW=$2
@@ -79,7 +79,7 @@ out=$(PATH="${TS}/bin:${PATH}" bash -c '
 	declare -A CFG=()
 	CFG[DEST_TRANSPORT]=ssh
 	CFG[SSH_HOST]=fauxhote
-	CFG[SSH_PATH]=""
+	CFG[SSH_PATH]=$2
 	CFG[SSH_OPTS]=""
 	CFG[LOG_GROUP]=""
 	DEST_RAW=$2
@@ -111,7 +111,7 @@ out=$(PATH="${TS}/bin:${PATH}" bash -c '
 	declare -A CFG=()
 	CFG[DEST_TRANSPORT]=ssh
 	CFG[SSH_HOST]=fauxhote
-	CFG[SSH_PATH]=""
+	CFG[SSH_PATH]=$2
 	CFG[SSH_OPTS]=""
 	CFG[LOG_GROUP]=""
 	DEST_RAW=$2

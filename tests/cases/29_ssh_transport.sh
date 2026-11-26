@@ -151,6 +151,9 @@ export FAKE_REMOTE_ROOT="${DEST}"
 # l'hôte d'abord : config set valide la configuration entière, et « ssh sans
 # hôte » est un état invalide (le message nomme la clé manquante)
 bsng config set SSH_HOST "olivier@nas.test" >/dev/null
+# SSH_PATH est la SEULE racine en ssh, et il est obligatoire : ici le faux
+# serveur est la même machine, la racine est donc celle du bac à sable.
+bsng config set SSH_PATH "${DEST}" >/dev/null
 bsng config set DEST_TRANSPORT "ssh" >/dev/null
 bsng config set -- RSYNC_ARGS_SYSTEM "-aHXS" >/dev/null
 run_capture bsng backup --only system

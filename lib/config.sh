@@ -696,17 +696,18 @@ config_validate() {
 
 	key=DESTINATION
 	value=${CFG[${key}]:-}
-	if [[ -z ${value} ]]; then
-		# En transport ssh, DESTINATION n'a plus à être un chemin de CE système :
-		# la destination est celle que voit le serveur. La laisser vide est une
-		# configuration valide, à condition que SSH_PATH dise où écrire.
-		if [[ ${CFG[DEST_TRANSPORT]:-} == ssh ]]; then
-			if [[ -z ${CFG[SSH_PATH]:-} ]]; then
-				errs+=("DESTINATION and SSH_PATH are both empty: the ssh transport has nowhere to write")
-			fi
-		else
-			errs+=("${key} is empty (destination path required)")
+	if [[ ${CFG[DEST_TRANSPORT]:-} == ssh ]]; then
+		# En transport ssh, DESTINATION n'existe pas : la seule racine est celle
+		# que voit le serveur, donc SSH_PATH. Ce qui reste de DESTINATION dans le
+		# fichier est ignoré — et son absence n'est pas une erreur.
+		# SSH_PATH vide, en revanche, n'a AUCUN sens : sans lui il n'y a pas de
+		# destination. On refuse plutôt que de retomber sur « même chemin », qui
+		# supposait un montage local que ce mode n'a plus.
+		if [[ -z ${CFG[SSH_PATH]:-} ]]; then
+			errs+=("SSH_PATH is empty: with the ssh transport it names the destination (DESTINATION is ignored)")
 		fi
+	elif [[ -z ${value} ]]; then
+		errs+=("${key} is empty (destination path required)")
 	elif ! is_abs "${value}"; then
 		errs+=("${key} must be an absolute path: ${value}")
 	elif [[ ${value} == "/" ]]; then
