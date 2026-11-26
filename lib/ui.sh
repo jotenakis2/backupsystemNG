@@ -451,15 +451,25 @@ ui_ticker_start() { # $1=libellé
 	[[ ${TERM:-} != dumb ]] || return 0
 	local label=$1
 	UI_SPINNER_ACTIVE=1
-	printf '%s              ' "${label}"
+	# Une ligne du MÊME tableau que les autres : étiquette INFO, libellé dans sa
+	# colonne, chrono dans la colonne des valeurs (en rouge : c'est le seul
+	# élément qui bouge). Chaque trame commence par « \r\033[K » — sans cet
+	# effacement, la première s'ajoutait au libellé déjà écrit et le compteur
+	# clignotait (il apparaissait, disparaissait, revenait).
+	local -i labelw=${UI_LABELW}
+	local cell tag
+	cell=$(ui_pad "$(ui_fit "${label}" "${labelw}")" "${labelw}")
+	tag=$(ui_tag_pad "[INFO]")
+	printf '\r\033[K%s%s%s %s %s%7ds%s' \
+		"${C_BLUE}" "${tag}" "${C_RESET}" "${cell}" "${C_RED}" 0 "${C_RESET}"
 	(
-		local -i t=0
+		# La trame 0 est déjà écrite par le père : on attend la seconde suivante
+		# avant de redessiner, sinon le premier compteur s'affiche deux fois.
+		local -i t=1
 		while kill -0 "${PPID}" 2>/dev/null; do
-			# Le chrono en rouge : c'est le seul élément qui BOUGE, et il
-			# signale « ça travaille ». Même couleur que la colonne d'attente
-			# du compteur d'avancement, pour un seul vocabulaire visuel.
-			printf '\r\033[K%s %s%ds%s' "${label}" "${C_RED}" "${t}" "${C_RESET}"
 			sleep 1
+			printf '\r\033[K%s%s%s %s %s%7ds%s' \
+				"${C_BLUE}" "${tag}" "${C_RESET}" "${cell}" "${C_RED}" "${t}" "${C_RESET}"
 			t=$((t + 1))
 		done
 	) &
