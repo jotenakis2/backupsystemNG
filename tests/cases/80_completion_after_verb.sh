@@ -42,6 +42,15 @@ CASES = [
     ("backupsystem restore --lay", "out"),
     ("backupsystem prune --keep-system-l", "ast"),
     ("backupsystem delete lo", "gs"),
+    # Les options GLOBALES valent aussi après le verbe : la liste était
+    # recopiée à la main par bloc, donc `--part` ne complétait pas après
+    # `backup` alors qu'il complétait avant.
+    ("backupsystem backup --par", "t"),
+    ("backupsystem verify --par", "t"),
+    ("backupsystem delete --par", "t"),
+    # …et la VALEUR suit, une fois l'option écrite.
+    ("backupsystem backup --part sys", "tem"),
+    ("backupsystem verify --part dat", "a"),
 ]
 
 

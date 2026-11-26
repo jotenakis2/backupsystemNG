@@ -95,56 +95,63 @@ _backupsystem() {
 	local verb=${words[2]:-}
 	typeset -A opt_args
 
-	_arguments -s -S \
-		'(-h --help)'{-h,--help}'[afficher l’aide]' \
-		'(-V --version)'{-V,--version}'[afficher la version]' \
-		'(-n --dry-run)'{-n,--dry-run}'[change nothing]' \
-		'(-y --yes)'{-y,--yes}'[answer yes to confirmations]' \
-		'(-q --quiet)'{-q,--quiet}'[sortie minimale]' \
-		'(-v --verbose)'{-v,--verbose}'[detailed output]' \
-		'--json[JSON output (list, doctor)]' \
-		'--no-color[disable colours]' \
-		'--ascii[ASCII icons (TUI)]' \
-		'--progress[rsync progress (terminal)]' \
-		'(-c --config)'{-c,--config}'[configuration file]:file:_files' \
-		'--config-dir[configuration directory]:directory:_directories' \
-		'--destination[backup destination]:directory:_directories' \
-		'--only[families to write]:family:(system data)' \
-		'--part[tree to read]:family:(system data all)' \
-		'--snapshot[snapshot reference]:snapshot:__bsng_snapshots' \
-		'--tag[snapshot tag]:tag: ' \
-		'--source[source directory of a partial restore]:directory:_directories' \
-		'--to[restore directory]:directory:_directories' \
-		'--output[archive output directory]:directory:_directories' \
-		'--archive[archive to send]:file:_files' \
-		'--remote[rclone remote]:remote:__bsng_rclone_remotes' \
-		'--keep-system-last[system snapshots to keep]:count: ' \
-		'--keep-system-daily[system days to keep]:count: ' \
-		'--keep-system-weekly[system weeks to keep]:count: ' \
-		'--keep-system-monthly[system months to keep]:count: ' \
-		'--keep-data-last[data snapshots to keep]:count: ' \
-		'--keep-data-daily[data days to keep]:count: ' \
-		'--keep-data-weekly[data weeks to keep]:count: ' \
-		'--keep-data-monthly[data months to keep]:count: ' \
-		'--sample[checksums verified]:count: :nombre: ' \
-		'--daily[heure du snapshot quotidien]:heure: ' \
-		'--calendar[systemd calendar]:calendar: ' \
-		'--prune-calendar[systemd pruning calendar]:calendar: ' \
-		'--random-delay[random delay]:duration: ' \
-		'--unit-dir[unit directory]:directory:_directories' \
-		'--force[force]' \
-		'--in-place[write into the destination itself]' \
-		'--no-capabilities[do not reapply file capabilities]' \
-		'--mkdir[create the restore directory]' \
-		'--strict[doctor: fail on a warning]' \
-		'--transport[how the destination is reached]:mode:(mountpoint local ssh):mode:(mountpoint local ssh)' \
-		'--reinit[re-record the volume identity]' \
-		'--break-lock[clear a lock left by an interrupted run]' \
-		'--go-snapshot[open a shell in the snapshot after a successful run]' \
-		'--no-prune[do not prune after the backup]' \
-		'--no-enable[install without enabling the units]' \
-		'--no-systemctl[ne pas appeler systemctl]' \
-		'--checksums[empreintes des fichiers]' \
+	# La liste GLOBALE des options, en un seul endroit : chaque bloc de
+	# verbe la reprend telle quelle. Sans elle, seule une poignée d'options
+	# était proposée après le verbe, et `backup --part<TAB>` ne complétait
+	# rien alors que la même option complétait avant le verbe.
+	local -a common=(
+		'(-h --help)'{-h,--help}'[afficher l’aide]'
+		'(-V --version)'{-V,--version}'[afficher la version]'
+		'(-n --dry-run)'{-n,--dry-run}'[change nothing]'
+		'(-y --yes)'{-y,--yes}'[answer yes to confirmations]'
+		'(-q --quiet)'{-q,--quiet}'[sortie minimale]'
+		'(-v --verbose)'{-v,--verbose}'[detailed output]'
+		'--json[JSON output (list, doctor)]'
+		'--no-color[disable colours]'
+		'--ascii[ASCII icons (TUI)]'
+		'--progress[rsync progress (terminal)]'
+		'(-c --config)'{-c,--config}'[configuration file]:file:_files'
+		'--config-dir[configuration directory]:directory:_directories'
+		'--destination[backup destination]:directory:_directories'
+		'--only[families to write]:family:(system data)'
+		'--part[tree to read]:family:(system data all)'
+		'--snapshot[snapshot reference]:snapshot:__bsng_snapshots'
+		'--tag[snapshot tag]:tag: '
+		'--source[source directory of a partial restore]:directory:_directories'
+		'--to[restore directory]:directory:_directories'
+		'--output[archive output directory]:directory:_directories'
+		'--archive[archive to send]:file:_files'
+		'--remote[rclone remote]:remote:__bsng_rclone_remotes'
+		'--keep-system-last[system snapshots to keep]:count: '
+		'--keep-system-daily[system days to keep]:count: '
+		'--keep-system-weekly[system weeks to keep]:count: '
+		'--keep-system-monthly[system months to keep]:count: '
+		'--keep-data-last[data snapshots to keep]:count: '
+		'--keep-data-daily[data days to keep]:count: '
+		'--keep-data-weekly[data weeks to keep]:count: '
+		'--keep-data-monthly[data months to keep]:count: '
+		'--sample[checksums verified]:count: :nombre: '
+		'--daily[heure du snapshot quotidien]:heure: '
+		'--calendar[systemd calendar]:calendar: '
+		'--prune-calendar[systemd pruning calendar]:calendar: '
+		'--random-delay[random delay]:duration: '
+		'--unit-dir[unit directory]:directory:_directories'
+		'--force[force]'
+		'--in-place[write into the destination itself]'
+		'--no-capabilities[do not reapply file capabilities]'
+		'--mkdir[create the restore directory]'
+		'--strict[doctor: fail on a warning]'
+		'--transport[how the destination is reached]:mode:(mountpoint local ssh):mode:(mountpoint local ssh)'
+		'--reinit[re-record the volume identity]'
+		'--break-lock[clear a lock left by an interrupted run]'
+		'--go-snapshot[open a shell in the snapshot after a successful run]'
+		'--no-prune[do not prune after the backup]'
+		'--no-enable[install without enabling the units]'
+		'--no-systemctl[ne pas appeler systemctl]'
+		'--checksums[empreintes des fichiers]'
+	)
+
+	_arguments -s -S "${common[@]}" \
 		'1:verbe:->verb' \
 		'*::argument:->args'
 
@@ -156,14 +163,14 @@ _backupsystem() {
 		[[ -n ${verb} ]] || return 1
 		case ${verb} in
 		init)
-			_arguments -s -S '--destination:directory:_directories'
+			_arguments -s -S "${common[@]}" '--destination:directory:_directories'
 			;;
 		backup)
 			# Le verbe `backup` n'avait AUCUN bloc : zsh proposait des fichiers
 			# après `backupsystem backup --go<TAB>`, alors que la même option se
 			# complétait avant le verbe (liste globale). Un verbe se complète
 			# après lui, pas seulement avant.
-			_arguments -s -S \
+			_arguments -s -S "${common[@]}" \
 				'--only[families to write]:family:(system data)' \
 				'--tag[snapshot tag]:tag: ' \
 				'--checksums[force a full SHA-256 read of this run]' \
@@ -171,7 +178,7 @@ _backupsystem() {
 				'--go-snapshot[open a shell in the snapshot after a successful run]'
 			;;
 		restore)
-			_arguments -s -S \
+			_arguments -s -S "${common[@]}" \
 				'--snapshot:snapshot:__bsng_snapshots' \
 				'--part:famille:(system data all)' \
 				'--source:directory:_directories' \
@@ -179,22 +186,22 @@ _backupsystem() {
 				'--layout:disposition:(auto smart flat)'
 			;;
 		list)
-			_arguments -s -S '--snapshot:snapshot:__bsng_snapshots'
+			_arguments -s -S "${common[@]}" '--snapshot:snapshot:__bsng_snapshots'
 			;;
 		verify)
-			_arguments -s -S \
+			_arguments -s -S "${common[@]}" \
 				'--snapshot:snapshot:__bsng_snapshots' \
 				'--health[structure + readability only]' \
 				'--sample:nombre: '
 			;;
 		chroot)
-			_arguments -s -S \
+			_arguments -s -S "${common[@]}" \
 				'--to:directory:_directories' \
 				'--shell:interpreter: ' \
 				'--force[enter despite existing mounts]'
 			;;
 		prune)
-			_arguments -s -S \
+			_arguments -s -S "${common[@]}" \
 				'--only[families to prune]:family:(system data)' \
 				'--keep-system-last:nombre: ' '--keep-system-daily:nombre: ' \
 				'--keep-system-weekly:nombre: ' '--keep-system-monthly:nombre: ' \
@@ -202,20 +209,20 @@ _backupsystem() {
 				'--keep-data-weekly:nombre: ' '--keep-data-monthly:nombre: '
 			;;
 		archive)
-			_arguments -s -S \
+			_arguments -s -S "${common[@]}" \
 				'--snapshot:snapshot:__bsng_snapshots' \
 				'--output:directory:_directories'
 			;;
 		push)
-			_arguments -s -S \
+			_arguments -s -S "${common[@]}" \
 				'--archive:fichier:_files' \
 				'--remote:remote:__bsng_rclone_remotes'
 			;;
 		delete)
-			_arguments -s -S '1:quoi:(logs restore backups system data config all)'
+			_arguments -s -S "${common[@]}" '1:quoi:(logs restore backups system data config all)'
 			;;
 		schedule)
-			_arguments -s -S '1:action:(install remove show status)'
+			_arguments -s -S "${common[@]}" '1:action:(install remove show status)'
 			;;
 		config)
 			local -a actions=(path show check help get set edit)
