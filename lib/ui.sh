@@ -455,7 +455,10 @@ ui_ticker_start() { # $1=libellé
 	(
 		local -i t=0
 		while kill -0 "${PPID}" 2>/dev/null; do
-			printf '\r\033[K%s %ds' "${label}" "${t}"
+			# Le chrono en rouge : c'est le seul élément qui BOUGE, et il
+			# signale « ça travaille ». Même couleur que la colonne d'attente
+			# du compteur d'avancement, pour un seul vocabulaire visuel.
+			printf '\r\033[K%s %s%ds%s' "${label}" "${C_RED}" "${t}" "${C_RESET}"
 			sleep 1
 			t=$((t + 1))
 		done
@@ -719,7 +722,7 @@ ui_run_with_spinner() {
 				"$(ui_pad "$(ui_fit "${label}" "${labelw}")" "${labelw}")"
 			((count_ok)) && printf ' %s' "$(ui_pad "${count_cell}" "${wc}")"
 			((flow_mode > 0)) && printf ' %s' "$(ui_pad "${flow_cell}" "${wf}")"
-			printf ' %7s\033[K' "${state}"
+			printf ' %s%7s%s\033[K' "${C_RED}" "${state}" "${C_RESET}"
 		fi
 		# toutes les 5 s : trace dans le fichier de progression
 		if [[ -n ${progress} ]] && ((prev_t < 0 || elapsed - prev_t >= 5)); then
