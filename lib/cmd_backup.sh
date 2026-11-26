@@ -1030,7 +1030,11 @@ _coverage_warnings() {
 			[[ ,${listing}, == *",${e},"* ]] && continue
 			listing+=", ${e}"
 		done
-		log_warn "no data family in this run: ${listing} will not be backed up at all${reason}."
+		# Deux colonnes, comme le reste du bloc : la phrase entière en valeur
+		# d'une ligne étiquetée se lit dans la grille au lieu de flotter sous
+		# l'en-tête du run.
+		log_warn_row "no data family in this run" \
+			"${listing} — will not be backed up at all${reason}"
 		_backup_add_warning "partial" "families requested: ${OPT_PARTS}" \
 			"no data family in this run: ${listing} will not be backed up at all."
 		return 0
