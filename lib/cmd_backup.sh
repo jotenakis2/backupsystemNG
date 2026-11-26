@@ -2625,16 +2625,16 @@ cmd_backup() {
 		trees_desc+="${trees_desc:+, }${fam}"
 	done
 	ui_kv "trees" "${trees_desc}"
-	# Compte rendu d'une ligne : c'est ce que journalctl montrera d'un run lancé
-	# par minuteur (`--quiet`), et ce qui reste lisible six mois plus tard.
-	log_conclusion "backup ${id} ${status}: $(plural "${files}" file) · $(fmt_bytes "${size}") · $(fmt_duration "${duration}")"
 	# Même écriture que partout ailleurs (« 21m52s »), pas des secondes nues :
 	# 1312s se convertit de tête, 21m52s se lit.
 	ui_kv "duration" "$(fmt_duration "${duration}")"
 	if ((meta_file_count > 0)); then
-		# Le total inclut meta/ : on affiche la part de données et la part de
-		# métadonnées, qui s'additionnent pour donner le total du manifeste.
-		ui_kv "files" "$(_fmt_thousands "$((files - meta_file_count))") (+ $(_fmt_thousands "${meta_file_count}") metadata)"
+		# `files` compte le CONTENU des arbres (c'est ce que portent les
+		# manifestes depuis le découpage par arbre) : les métadonnées ne s'y
+		# ajoutent pas, elles se lisent à part. Les soustraire donnait un compte
+		# négatif dès qu'un run avait plus de fichiers de métadonnées que de
+		# fichiers — mesuré : « files -29 (+ 32 metadata) ».
+		ui_kv "files" "$(_fmt_thousands "${files}") (+ $(_fmt_thousands "${meta_file_count}") metadata)"
 	else
 		ui_kv "files" "$(_fmt_thousands "${files}")"
 	fi
@@ -2696,6 +2696,10 @@ cmd_backup() {
 	for fam_log in "${fams[@]}"; do
 		ui_kv "log (${fam_log})" "${SNAP_ROOT}/${fam_log}/${id}/logs/backup.log"
 	done
+	# Compte rendu d'une ligne, APRÈS le bloc : c'est ce que journalctl montrera
+	# d'un run lancé par minuteur (`--quiet`), et ce qui reste lisible six mois
+	# plus tard. Placée au milieu du tableau, elle le coupait en deux.
+	log_conclusion "backup ${id} ${status}: $(plural "${files}" file) · $(fmt_bytes "${size}") · $(fmt_duration "${duration}")"
 	# Rappel du titre avec l'heure de FIN : la sortie est encadrée par deux
 	# horodatages, et la durée se lit sans calcul.
 	local finished_local
