@@ -139,7 +139,9 @@ _doc_ssh_chain() {
 		elif [[ -z ${r} ]]; then
 			_doc_row FAIL "ssh transport · path" "${remote} not visible to ${CFG[SSH_HOST]}"
 		else
-			_doc_row OK "ssh transport · path" "${remote} (inode ${r})"
+			# L'inode a servi à DÉCIDER que les deux vues désignent le même
+			# arbre ; il n'apprend rien à la lecture et n'a pas à être affiché.
+			_doc_row OK "ssh transport · path" "${remote}"
 		fi
 	else
 		# 255 : la connexion elle-même a échoué (clé, hôte, réseau).
