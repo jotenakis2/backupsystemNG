@@ -25,7 +25,7 @@ avant=$(find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
 bsng config set DEST_TRANSPORT mountpoint >/dev/null
 run_capture bsng backup --only data
 assert_eq "4" "${RC}" "transport mountpoint sans montage => code 4"
-assert_contains "is not a mount point" "${OUTPUT}" "message qui nomme la cause"
+assert_contains "no volume is mounted at" "${OUTPUT}" "message qui nomme la cause"
 apres=$(find "${SNAPS}" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
 assert_eq "${avant}" "${apres}" "aucun snapshot créé par le run refusé"
 bsng config set DEST_TRANSPORT local >/dev/null
@@ -36,6 +36,71 @@ bsng config set DEST_TRANSPORT mountpoint >/dev/null
 run_capture bsng list
 assert_eq "4" "${RC}" "transport mountpoint : list refusé aussi"
 bsng config set DEST_TRANSPORT local >/dev/null
+
+# --- 2b. le dépôt peut vivre DANS le volume, pas seulement AU point de montage -
+# /media/NAS est le volume, /media/NAS/backup est le dépôt. Exiger que la
+# destination SOIT le point de montage obligeait à passer en « local », donc à
+# abandonner la garantie. La règle éprouvée ici est celle du code, isolée : un
+# faux findmnt dit quel volume contient le chemin.
+stub="${TS}/mountstub"
+mkdir -p -- "${stub}"
+cat >"${stub}/findmnt" <<'F'
+#!/usr/bin/env bash
+# Ne répond que pour --target/-T ; tout le reste va au vrai findmnt.
+target=""
+while (($#)); do
+	case $1 in
+	--target | -T) target=$2 ; shift 2 ;;
+	*) shift ;;
+	esac
+done
+if [[ -n ${target} ]]; then
+	# La racine répond toujours pareil : c'est elle, la référence. Le chemin
+	# éprouvé, lui, reçoit ce que le cas a décidé.
+	if [[ ${target} == "/" ]]; then
+		printf '/ /dev/root RACINE-UUID\n'
+	else
+		printf '%s %s %s\n' "${FAKE_TARGET:-/}" "${FAKE_SOURCE:-/dev/root}" "${FAKE_UUID:-}"
+	fi
+	exit 0
+fi
+exec /usr/bin/findmnt "$@"
+F
+chmod +x -- "${stub}/findmnt"
+rule="${TS}/mount-rule.sh"
+cat >"${rule}" <<'H'
+source "${BSNG_ROOT}/lib/util.sh"
+source "${BSNG_ROOT}/lib/ui.sh"
+source "${BSNG_ROOT}/lib/core.sh"
+source "${BSNG_ROOT}/lib/dest.sh"
+declare -A CFG=([DEST_TRANSPORT]=mountpoint [LOG_GROUP]="")
+dest_expect_mounted "$1"
+H
+ok() { printf 'ok: %s\n' "$*"; }
+accepte() { # $1=chemin $2=point de montage $3=source $4=uuid
+	FAKE_TARGET=$2 FAKE_SOURCE=$3 FAKE_UUID=$4 PATH="${stub}:${PATH}" BSNG_ROOT="${BSNG_ROOT}" \
+		bash "${rule}" "$1" >/dev/null 2>&1
+}
+# Le volume du NAS : autre système de fichiers, donc accepté même si le dépôt
+# est un sous-dossier.
+if accepte "/media/NAS/backup" "/media/NAS" "192.168.50.85:/data" ""; then
+	ok "destination dans un volume monté : acceptée"
+else
+	fail "destination dans un volume monté refusée"
+fi
+# Aucun volume au-dessus : le chemin est sur la racine.
+if accepte "/mnt/disque/backup" "/" "/dev/root" ""; then
+	fail "destination sur la racine acceptée"
+else
+	ok "destination sans volume au-dessus : refusée"
+fi
+# /home est un point de montage (sous-volume btrfs) ET le même disque que / :
+# c'est l'UUID qui doit trancher, pas le nom de la source.
+if accepte "/home/x/backup" "/home" "/dev/mapper/root[/@home]" "RACINE-UUID"; then
+	fail "sous-volume du même disque accepté"
+else
+	ok "point de montage du même disque : refusé"
+fi
 
 # --- 3. migration : « local » sur un point de montage devient « mountpoint » -
 # On ne peut pas monter dans le bac à sable : la sonde « mountpoint » est

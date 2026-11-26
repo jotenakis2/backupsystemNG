@@ -808,14 +808,57 @@ dest_assert_written() {
 # répertoire vide qui reste sur le disque racine. Le dépôt paraîtrait sain, il
 # serait sur le mauvais disque — et c'est exactement le scénario qu'on veut
 # rendre impossible.
+# Point de montage qui CONTIENT un chemin donné (le plus proche ancêtre
+# existant s'il n'existe pas encore).
+#
+# `mountpoint -q <chemin>` exigeait que la destination SOIT le point de montage :
+# /media/NAS/backup était refusé quand le volume est /media/NAS et que le dépôt
+# vit dans un sous-dossier — cas banal, et sans autre issue que de déclarer le
+# transport « local », ce qui abandonnait la garantie.
+_dest_mount_of() { # -> "<point de montage> <source>"
+	local p=$1 line
+	while [[ -n ${p} && ! -e ${p} ]]; do
+		p=$(dirname -- "${p}")
+	done
+	[[ -n ${p} ]] || return 1
+	line=$(findmnt -no TARGET,SOURCE,UUID --target "${p}" 2>/dev/null) || return 1
+	[[ -n ${line} ]] || return 1
+	printf '%s\n' "${line}"
+}
+
 dest_expect_mounted() {
 	local path=${1:-${DEST_RAW}}
 	[[ $(dest_transport) == "mountpoint" ]] || return 0
 	if [[ -z ${path} || ${path} == "/" ]]; then
 		die "${EX_PREFLIGHT}" "the root is not a destination: choose a mounted volume (DEST_TRANSPORT=mountpoint), or set DEST_TRANSPORT to local to back up onto the system disk."
 	fi
-	if ! mountpoint -q -- "${path}" 2>/dev/null; then
-		die "${EX_PREFLIGHT}" "mounted destination expected: ${path} is not a mount point (DEST_TRANSPORT=mountpoint). Mount the volume, or set DEST_TRANSPORT to local if it is a local disk."
+	# La promesse est « ce n'est pas le disque racine », pas « c'est exactement
+	# le point de montage » : ce qui compte est qu'un volume soit monté AU-DESSUS
+	# (ou là), pour qu'une NFS absente laisse un dossier vide sur / — et que le
+	# run s'arrête au lieu d'écrire sur le mauvais disque.
+	local target source uuid root_target root_source root_uuid
+	local line
+	if ! line=$(_dest_mount_of "${path}"); then
+		die "${EX_PREFLIGHT}" "cannot read the mount table for ${path} (findmnt failed): cannot check that a volume is mounted (DEST_TRANSPORT=mountpoint)."
+	fi
+	read -r target source uuid <<<"${line}"
+	# Un volume est monté au-dessus : reste à vérifier que ce n'est pas le même
+	# disque que la racine. /home en sous-volume btrfs est un « point de
+	# montage » — et pourtant le MÊME système de fichiers, avec une source
+	# écrite différemment (« /dev/mapper/root[/@home] »). C'est donc l'UUID qui
+	# tranche, et la source seulement quand il n'y en a pas (tmpfs, réseau).
+	if ! line=$(findmnt -no TARGET,SOURCE,UUID --target / 2>/dev/null); then
+		line="/ unknown "
+	fi
+	read -r root_target root_source root_uuid <<<"${line}"
+	local same_fs=0
+	if [[ -n ${uuid} && -n ${root_uuid} ]]; then
+		[[ ${uuid} == "${root_uuid}" ]] && same_fs=1
+	elif [[ ${source} == "${root_source}" ]]; then
+		same_fs=1
+	fi
+	if [[ ${target} == "/" ]] || ((same_fs != 0)); then
+		die "${EX_PREFLIGHT}" "no volume is mounted at ${path} or above it: the destination is on the same filesystem as / (DEST_TRANSPORT=mountpoint). Mount the volume, or set DEST_TRANSPORT to local if it is a local disk."
 	fi
 	return 0
 }
