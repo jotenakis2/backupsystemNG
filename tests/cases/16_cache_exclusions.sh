@@ -103,10 +103,19 @@ assert_exists "${DATATREE}/alice/.rustup/toolchains/1.99/bin/rustc"
 assert_exists "${DATATREE}/alice/.local/share/mise/installs/node/24/bin/node"
 
 # --- le relevé des exclusions est écrit dans le snapshot ------------------
+# Un relevé PAR ARBRE : le cache de alice relève de l'arbre data, pas de
+# l'arbre system. (Les deux recevaient le fichier commun, donc chacun annonçait
+# les exclusions de l'autre.)
 assert_exists "${SYSSNAPS}/${id}/logs/exclusions.txt"
-excl=$(cat "${SYSSNAPS}/${id}/logs/exclusions.txt")
-assert_contains "alice/app/GPUCache" "${excl}" "répertoire exclu listé"
-assert_contains "data part" "${excl}" "section de la partie spécifique"
+assert_exists "${DATASNAPS}/${id}/logs/exclusions.txt"
+assert_contains "system part" "$(cat "${SYSSNAPS}/${id}/logs/exclusions.txt")" \
+	"l'arbre system porte SA section"
+excl=$(cat "${DATASNAPS}/${id}/logs/exclusions.txt")
+assert_contains "alice/app/GPUCache" "${excl}" "répertoire exclu listé dans son arbre"
+assert_contains "data part" "${excl}" "section de la partie data"
+if grep -q 'alice/app/GPUCache' "${SYSSNAPS}/${id}/logs/exclusions.txt"; then
+	fail "l'arbre system liste une exclusion de l'arbre data"
+fi
 # Le journal est découpé par partie : la ligne de la partie data est dans
 # l'arbre data, pas dans celui de system.
 assert_contains "exclusions (data part)" "$(cat "${DATASNAPS}/${id}/logs/backup.log")" "résumé chiffré dans le journal"

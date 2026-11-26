@@ -47,6 +47,7 @@ BACKUP_META_BYTES=0
 # écrite pendant le transfert est une opération réseau qui vole du débit.
 BSNG_LOG_LOCAL=""
 BSNG_EXCL_LOCAL=""
+BSNG_EXCL_BASE=""
 BSNG_PROGRESS_LOCAL=""
 BSNG_LOGS_FLUSHED=0
 # Compteur d'entrées traitées : rsync écrit une ligne par élément dans un fichier
@@ -2180,10 +2181,15 @@ cmd_backup() {
 	fi
 	if [[ -n ${run_dir} ]]; then
 		BSNG_LOG_LOCAL=${run_dir}/${id}.log
-		BSNG_EXCL_LOCAL=${run_dir}/${id}.exclusions.txt
+		# UN relevé PAR ARBRE : la section « system part » n'a rien à faire
+		# dans l'arbre data. La base est posée ici, le suffixe par famille
+		# plus bas (la famille n'est pas encore connue).
+		BSNG_EXCL_BASE=${run_dir}/${id}
+		BSNG_EXCL_LOCAL=${BSNG_EXCL_BASE}.exclusions.txt
 		RSYNC_LOG=${run_dir}/${id}.rsync.log
 	else
 		BSNG_LOG_LOCAL=${LOG_DIR}/${id}.log
+		BSNG_EXCL_BASE=""
 		BSNG_EXCL_LOCAL=${dir}/logs/exclusions.txt
 		RSYNC_LOG=${LOG_DIR}/${id}.rsync.log
 	fi
@@ -2425,6 +2431,13 @@ cmd_backup() {
 	for fam in "${fams[@]}"; do
 		# Pose explicite : cette famille s'écrit dans CET arbre.
 		SNAP_FAMILY=${fam}
+		# Le relevé d'exclusions de CET arbre, et de lui seul : chaque arbre
+		# garde son journal, son rsync.log et son relevé.
+		if [[ -n ${BSNG_EXCL_BASE:-} ]]; then
+			BSNG_EXCL_LOCAL=${BSNG_EXCL_BASE}.${fam}.exclusions.txt
+		else
+			BSNG_EXCL_LOCAL=$(snap_dir "${id}")/${fam}/logs/exclusions.txt
+		fi
 		((tree_seen > 0)) && ui_blank
 		tree_seen=1
 		# La fenêtre de CETTE famille s'ouvre ici (les journaux sont des flux :
@@ -2939,8 +2952,13 @@ _flush_logs_do() {
 				_deliver_file "${BSNG_PROGRESS_LOCAL}" "${dir}/logs/progress.txt" || rc=1
 			fi
 		fi
-		if [[ -n ${BSNG_EXCL_LOCAL:-} ]]; then
-			_deliver_file "${BSNG_EXCL_LOCAL}" "${dir}/logs/exclusions.txt" || rc=1
+		# Le relevé de CETTE famille, pas le fichier commun aux deux.
+		local excl=${BSNG_EXCL_LOCAL:-}
+		if [[ -n ${BSNG_EXCL_BASE:-} ]]; then
+			excl=${BSNG_EXCL_BASE}.${fam}.exclusions.txt
+		fi
+		if [[ -n ${excl} && -f ${excl} ]]; then
+			_deliver_file "${excl}" "${dir}/logs/exclusions.txt" || rc=1
 		fi
 		# Liste des entrées touchées : le compteur du run porte une ligne par
 		# entrée (« date heure [pid] >f+++++++++ chemin »). Une fois le run fini,
