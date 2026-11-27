@@ -211,11 +211,14 @@ cmd_init() {
 				die "${EX_CONFIG}" "destination refused: ${_dest_eff} is on a virtual filesystem (${fs_type})"
 				;;
 		esac
-		# Un partage CIFS/SMB peut héberger un arbre DATA (les modes sont alors
-		# mesurés avant chaque run), jamais un arbre system. Ici on ne connaît pas
-		# l'arbre visé : on avertit, et le préflight tranche.
+		# Un partage CIFS/SMB ne peut pas porter un dépôt : on refuse À LA
+		# CONFIGURATION, pas seulement au premier run. Écrire une configuration
+		# qui ne pourra jamais servir est pire qu'un refus — l'utilisateur
+		# croirait son dépôt en place. Mesuré : le client relit 0670 là où le
+		# serveur stocke 0766, donc une restauration rendrait des clés privées
+		# lisibles par tous, et aucune sonde locale ne voit l'écart.
 		if dest_fs_refuses_repository "${fs_type}"; then
-			log_warn "${_dest_eff} is on ${fs_type}: owners are not storable and the server rewrites the modes (measured: 0670 stored as 0766). Every backup, verify and delete will be refused — use --transport ssh, a NFS mount, or 'archive --output'."
+			die "${EX_CONFIG}" "destination refused: ${_dest_eff} is on ${fs_type}, which cannot host a repository — it stores no owners and the server rewrites the modes (measured: 0670 read back by the client, 0766 stored). A restored key would be world-readable, and no check on this machine can tell. Use --transport ssh (rsync then runs on the server), a NFS mount, or 'archive --output' on the share."
 		fi
 	fi
 

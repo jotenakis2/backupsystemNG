@@ -13,8 +13,9 @@ relit 0640 dans les trois cas. Aucune sonde lancée sur cette machine ne disting
 donc un bon partage d'un mauvais, et une restauration rendrait des clés privées
 lisibles par tous.
 
-- le préflight refuse CIFS/SMB avant le premier octet, pour les DEUX arbres ;
-- `init` avertit dès la configuration, `doctor` signale un échec ;
+- `init` REFUSE la configuration sur CIFS/SMB, et le préflight refuse de
+  nouveau avant le premier octet (un montage peut changer après l'init) ;
+- `doctor` signale un échec, il ne se contente plus d'un avertissement ;
 - `dest_supports_xattrs` ne compte plus CIFS comme porteur d'attributs ;
 - restaurer vers CIFS retire `-o`/`-g` (`--no-owner --no-group`) et le dit, au
   lieu de compter des propriétaires non restaurés ;

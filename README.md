@@ -446,9 +446,9 @@ Two consequences, and neither can be worked around from the client:
   refused too, not just `system`;
 - the client **cannot see it**: with `modefromsid` it reads back exactly what it
   asked for while the server stores something else. No probe run on this
-  machine can tell a good share from a bad one, so the refusal is unconditional
-  (`init` warns, the preflight refuses before the first byte, `doctor` reports a
-  failure).
+  machine can tell a good share from a bad one, so the refusal is unconditional:
+  `init` **refuses the configuration**, the preflight refuses again before the
+  first byte (a mount can change after `init`), and `doctor` reports a failure.
 
 Hard links do work over SMB (measured: same inode, link count 2 on the server),
 so the objection is not about space. It is about what a restore gives back.

@@ -45,8 +45,10 @@ export PATH
 
 # --- 1. configurer une destination CIFS est permis, avec un avertissement ---
 run_capture bsng init --yes
-assert_eq 0 "${RC}" "init accepte de configurer un partage CIFS : ${OUTPUT}"
-assert_contains "rewrites the modes" "${OUTPUT}" "l'avertissement dit la mesure"
+assert_eq 3 "${RC}" "init INTERDIT un partage CIFS (EX_CONFIG)"
+assert_contains "cannot host a repository" "${OUTPUT}" "le refus dit ce qui est impossible"
+assert_contains "0766" "${OUTPUT}" "il cite la mesure"
+assert_contains "archive --output" "${OUTPUT}" "il nomme la seule voie qui reste"
 
 # --- 2. les deux arbres, refusés avant le premier octet --------------------
 for part in system data; do

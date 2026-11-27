@@ -490,8 +490,9 @@ Deux conséquences, qu'aucun réglage côté client ne corrige :
 - le client **ne le voit pas** : avec `modefromsid` il relit exactement ce qu'il
   a demandé pendant que le serveur stocke autre chose. Aucune sonde lancée sur
   cette machine ne distingue un bon partage d'un mauvais, d'où un refus sans
-  condition (`init` avertit, le préflight refuse avant le premier octet,
-  `doctor` signale un échec).
+  condition : `init` **refuse la configuration**, le préflight refuse de nouveau
+  avant le premier octet (un montage peut changer après `init`), et `doctor`
+  signale un échec.
 
 Les liens durs, eux, fonctionnent sur SMB (mesuré : même inode, 2 liens côté
 serveur) : l'objection ne porte pas sur la place occupée, mais sur ce qu'une

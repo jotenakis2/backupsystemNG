@@ -495,7 +495,7 @@ this machine can detect the difference, and a restored
 would be world-readable. The preflight therefore refuses it before any write,
 and
 .B init
-warns at configuration time. Use
+refuses the configuration outright. Use
 .B DEST_TRANSPORT=ssh
 (rsync then runs on the server) or a NFS mount; a share is still fine as the
 output of
