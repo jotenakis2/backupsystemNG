@@ -20,6 +20,13 @@ sandbox_init
 source "${BSNG_ROOT}/lib/util.sh" 2>/dev/null || true
 # shellcheck source=../../lib/config.sh
 source "${BSNG_ROOT}/lib/config.sh" 2>/dev/null || true
+# core.sh : _capability_dirs passe par system_source(), qui y vit. Sans lui, le
+# cas échouait sur « system_source: command not found » alors que le produit va
+# bien — le binaire charge tous les modules.
+# shellcheck source=../../lib/ui.sh
+source "${BSNG_ROOT}/lib/ui.sh" 2>/dev/null || true
+# shellcheck source=../../lib/core.sh
+source "${BSNG_ROOT}/lib/core.sh" 2>/dev/null || true
 # shellcheck source=../../lib/cmd_backup.sh
 source "${BSNG_ROOT}/lib/cmd_backup.sh" 2>/dev/null || true
 

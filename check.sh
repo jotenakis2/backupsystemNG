@@ -56,7 +56,7 @@ LINT_ENTRY_EXCLUDES=(-e "SC1091,SC2034")
 # frappe sur une variable y serait donc un vrai défaut, et doit rester visible.
 LINT_HARNESS_EXCLUDES=(-e "SC1091")
 LINT_TEST_EXCLUDES=(-e "SC1091,SC2034,SC2154,SC2329")
-LINT_MODULE_EXCLUDES=(-e "SC2034,SC2154,SC2312,SC2249,SC2016")
+LINT_MODULE_EXCLUDES=(-e "SC2034,SC2154,SC2329,SC2312,SC2249,SC2016")
 LINT_SHARE_EXCLUDES=(-e "SC2034,SC2154,SC1091")
 # Scripts de VM (outils de développement, jamais installés) : mêmes exclusions
 # que les modules, plus SC2250 (accolades autour de toute variable) — purement
