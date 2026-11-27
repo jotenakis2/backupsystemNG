@@ -57,7 +57,7 @@ __bsng_snapshots() {
 
 __bsng_config_keys() {
 	local -a keys=(
-		ARCHIVE_DIR ATTR_FAILURES_FATAL BACKUP_DATA BACKUP_SYSTEM CAP_ROOTS CHECKSUMS DATA_PATHS DATA_ROOT DESTINATION DEST_TRANSPORT
+		ARCHIVE_CALENDAR ARCHIVE_DIR ATTR_FAILURES_FATAL BACKUP_DATA BACKUP_SYSTEM CAP_ROOTS CHECKSUMS DATA_PATHS DATA_ROOT DESTINATION DEST_TRANSPORT
 		EMAIL EXCLUDE_BUILD_DIRS EXCLUDE_DU_TIMEOUT EXCLUDE_DATA EXCLUDE_SYSTEM EXCLUDE_SIZES
 		IONICE_ARGS KEEP_DATA_DAILY KEEP_DATA_LAST KEEP_DATA_MONTHLY KEEP_DATA_WEEKLY
 		KEEP_SYSTEM_DAILY KEEP_SYSTEM_LAST KEEP_SYSTEM_MONTHLY KEEP_SYSTEM_WEEKLY LOG_EXCLUSIONS LOG_GROUP
@@ -134,6 +134,7 @@ _backupsystem() {
 		'--daily[heure du snapshot quotidien]:heure: '
 		'--calendar[systemd calendar]:calendar: '
 		'--prune-calendar[systemd pruning calendar]:calendar: '
+		'--archive-calendar[archive + push calendar]:calendar: '
 		'--random-delay[random delay]:duration: '
 		'--unit-dir[unit directory]:directory:_directories'
 		'--force[force]'
@@ -146,6 +147,7 @@ _backupsystem() {
 		'--break-lock[clear a lock left by an interrupted run]'
 		'--go-snapshot[open a shell in the snapshot after a successful run]'
 		'--no-prune[do not prune after the backup]'
+		'--no-archive[do not install the archive + push unit]'
 		'--no-enable[install without enabling the units]'
 		'--no-systemctl[ne pas appeler systemctl]'
 		'--checksums[empreintes des fichiers]'

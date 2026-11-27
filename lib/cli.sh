@@ -76,8 +76,10 @@ parse_args() {
 	OPT_DAILY_SET=0
 	OPT_CALENDAR=""
 	OPT_PRUNE_CALENDAR=""
+	OPT_ARCHIVE_CALENDAR=""
 	OPT_RANDOM_DELAY="15m"
 	OPT_NO_PRUNE=0
+	OPT_NO_ARCHIVE=0
 	OPT_NO_CAPABILITIES=0
 	OPT_NO_ENABLE=0
 	OPT_NO_SYSTEMCTL=0
@@ -189,6 +191,10 @@ parse_args() {
 			OPT_NO_PRUNE=1
 			shift
 			;;
+		--no-archive)
+			OPT_NO_ARCHIVE=1
+			shift
+			;;
 		--no-enable)
 			OPT_NO_ENABLE=1
 			shift
@@ -224,6 +230,15 @@ parse_args() {
 		--prune-calendar)
 			_need_value "${arg}" "$#"
 			OPT_PRUNE_CALENDAR=$2
+			shift 2
+			;;
+		--archive-calendar=*)
+			OPT_ARCHIVE_CALENDAR=${arg#*=}
+			shift
+			;;
+		--archive-calendar)
+			_need_value "${arg}" "$#"
+			OPT_ARCHIVE_CALENDAR=$2
 			shift 2
 			;;
 		--random-delay=*)
@@ -855,14 +870,20 @@ ${C_BOLD}SCHEDULING${C_RESET} (systemd system units, no cron)
   SCHEDULE_DATA_CALENDAR, PRUNE_SYSTEM_CALENDAR, PRUNE_DATA_CALENDAR.
   A family disabled by BACKUP_SYSTEM=false / BACKUP_DATA=false gets no backup
   unit (its prune unit is still installed: existing snapshots keep a policy).
+  A fifth pair, backupsystem-archive, runs 'archive' then 'push' for both
+  trees' latest snapshots; ARCHIVE_CALENDAR names its calendar (empty = not
+  installed). It needs ARCHIVE_DIR and RCLONE_REMOTE.
 
 EOF
 	w=21
 	_help "${w}" "--daily HH:MM" "time of both daily snapshots (overrides both calendars)"
 	_help "${w}" "--calendar EXPR" "complete OnCalendar expression (overrides both calendars)"
 	_help "${w}" "--prune-calendar EXPR" "pruning for both families (overrides both prune calendars)"
+	_help "${w}" "--archive-calendar EXPR" "archive each tree's latest, then push it (adds the"
+	_help_cont "${w}" "archive unit; e.g. \"*-*-1,15 04:30\")"
 	_help "${w}" "--random-delay SPAN" "timer random delay (default 15m)"
 	_help "${w}" "--no-prune" "do not install the pruning units"
+	_help "${w}" "--no-archive" "do not install the archive + push unit"
 	_help "${w}" "--no-enable" "write the units without enabling the timers"
 	_help "${w}" "--no-systemctl" "do not call systemctl (tests, packaging)"
 	_help "${w}" "--unit-dir DIR" "unit directory (default /etc/systemd/system)"

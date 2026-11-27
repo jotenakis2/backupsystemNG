@@ -783,6 +783,7 @@ sudo backupsystem schedule install                     # système hebdo 03:00, d
 sudo backupsystem schedule install --daily 03:30       # les deux calendriers de sauvegarde à 03:30
 sudo backupsystem schedule install --calendar "Mon,Thu *-*-* 05:15"
 sudo backupsystem schedule install --no-prune          # sauvegardes seulement
+SUDO_ASKPASS="$__hermes_sudo_dir/a" sudo "${__hermes_sudo_o[@]}" backupsystem schedule install --archive-calendar "*-*-1,15 04:30"   # + archive et envoi, deux fois par mois
 sudo backupsystem schedule show                        # aperçu des unités, sans rien écrire
 sudo backupsystem schedule status                      # état des timers
 sudo backupsystem schedule remove                      # désactive et supprime
@@ -800,6 +801,17 @@ sauvegarde (son unité d'élagage reste : les snapshots existants gardent une
 politique). `Persistent=true` rattrape un run manqué
 après extinction, `RandomizedDelaySec` évite que tout le parc démarre à la même
 seconde, `Nice`/`IOSchedulingClass=idle` limitent l'impact.
+
+Une cinquième paire, `backupsystem-archive.{service,timer}`, lance `archive`
+puis `push` sur le dernier snapshot des **deux** arbres (une archive par arbre,
+chacune envoyée avec son `.sha256`). Elle n'est installée que si
+`ARCHIVE_CALENDAR` est posé — par exemple `*-*-1,15 04:30` pour deux fois par
+mois — ou avec `--archive-calendar`, et elle exige `ARCHIVE_DIR` et
+`RCLONE_REMOTE` ; `schedule install` refuse de l'écrire sinon. Dans l'unité,
+`push` ne part que si `archive` a réussi (deux `ExecStart` dans un service
+`Type=oneshot` s'arrêtent au premier échec), et la configuration rclone de
+l'utilisateur qui a lancé `sudo` est inscrite dans l'unité (`RCLONE_CONFIG`)
+quand celle de root ne connaît pas le remote.
 
 Le service référence explicitement le binaire et le fichier de configuration
 utilisés au moment de l'installation. Pour un test sans toucher à systemd :

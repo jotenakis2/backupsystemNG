@@ -731,6 +731,7 @@ sudo backupsystem schedule install                     # weekly system 03:00, da
 sudo backupsystem schedule install --daily 03:30       # both backup calendars at 03:30
 sudo backupsystem schedule install --calendar "Mon,Thu *-*-* 05:15"
 sudo backupsystem schedule install --no-prune          # snapshots only
+sudo backupsystem schedule install --archive-calendar "*-*-1,15 04:30"   # + archive and push, twice a month
 sudo backupsystem schedule show                        # preview units, write nothing
 sudo backupsystem schedule status                      # timer status
 sudo backupsystem schedule remove                      # disable and delete
@@ -747,6 +748,16 @@ unit (its prune unit stays, so existing snapshots keep a policy).
 `Persistent=true` catches up a missed run
 after shutdown, `RandomizedDelaySec` prevents the whole fleet from starting at
 the same second, `Nice`/`IOSchedulingClass=idle` limit the impact.
+
+A fifth pair, `backupsystem-archive.{service,timer}`, runs `archive` then `push`
+for **both** trees' latest snapshots (one archive per tree, each sent with its
+`.sha256`). It is installed only when `ARCHIVE_CALENDAR` is set — a calendar
+such as `*-*-1,15 04:30` for twice a month — or with `--archive-calendar`, and
+it needs `ARCHIVE_DIR` and `RCLONE_REMOTE`; `schedule install` refuses to write
+it otherwise. In the unit, `push` runs only if `archive` succeeded (two
+`ExecStart` lines in a `Type=oneshot` service stop at the first failure), and
+the rclone configuration of the user who ran `sudo` is recorded in the unit as
+`RCLONE_CONFIG` when the root one does not know the remote.
 
 The service explicitly references the binary and configuration file used at
 install time. For a test without touching systemd:

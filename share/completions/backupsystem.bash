@@ -22,7 +22,7 @@ _backupsystem() {
 		-c | --config | --config-dir | --unit-dir | --output | --archive | \
 			--remote | --tag | --snapshot | --source | --to | --only | \
 			--destination | --transport | --layout | --layout-map | --shell | \
-			--daily | --calendar | --prune-calendar | --random-delay | \
+			--daily | --calendar | --prune-calendar | --archive-calendar | --random-delay | \
 			--keep-system-last | --keep-system-daily | --keep-system-weekly | \
 			--keep-system-monthly | --keep-data-last | --keep-data-daily | \
 			--keep-data-weekly | --keep-data-monthly | --sample | --part) ((i++)) ;;
@@ -122,8 +122,9 @@ _backupsystem() {
 		COMPREPLY=($(compgen -W "--to --shell --force ${global[*]}" -- "${cur}"))
 		;;
 	schedule)
-		COMPREPLY=($(compgen -W "--daily --calendar --prune-calendar --random-delay
-			--no-prune --no-enable --no-systemctl --unit-dir ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--daily --calendar --prune-calendar --archive-calendar
+			--random-delay --no-prune --no-archive --no-enable --no-systemctl
+			--unit-dir ${global[*]}" -- "${cur}"))
 		;;
 	doctor)
 		COMPREPLY=($(compgen -W "--json ${global[*]}" -- "${cur}"))

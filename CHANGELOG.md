@@ -2,6 +2,33 @@
 
 ## 2.0.99 — non publiée
 
+### `schedule` : un couple « archive + push », deux fois par mois
+
+Une cinquième paire d'unités, `backupsystem-archive.{service,timer}`, archive le
+dernier snapshot des **deux** arbres puis envoie les deux archives (avec leurs
+empreintes) sur le remote rclone :
+
+    sudo backupsystem schedule install --archive-calendar "*-*-1,15 04:30"
+
+`ARCHIVE_CALENDAR` porte le calendrier dans la configuration ; vide, la paire
+n'est pas installée — elle suppose `ARCHIVE_DIR`, `RCLONE_REMOTE` et `rclone`,
+qu'une machine peut n'avoir ni l'un ni l'autre. `schedule install` refuse de
+l'écrire si l'un des trois manque, ou si le remote est inconnu : un échec à
+l'installation, pas à 4 h 30 du matin. `--no-archive` retire une paire déjà
+installée, comme `--no-prune` pour l'élagage.
+
+Le service porte deux `ExecStart` (`archive --quiet`, puis `push --quiet`) : en
+`Type=oneshot`, systemd s'arrête au premier échec, donc `push` ne part jamais
+sur une archive qui n'a pas été écrite (mesuré, pas supposé). Et il inscrit la
+configuration rclone de l'utilisateur qui a lancé `sudo` quand celle de root ne
+connaît pas le remote :
+
+    Environment=RCLONE_CONFIG=/home/<user>/.config/rclone/rclone.conf
+
+puisque l'unité, elle, tourne sans `SUDO_USER`. `archive` et `push` écrivent
+enfin chacun une ligne de conclusion : un run minuté laisse donc une trace par
+arbre dans `journalctl`.
+
 ### En ssh, `archive` ne prend plus le chemin du serveur pour un dossier local
 
 Sans `ARCHIVE_DIR` ni `--output`, `archive` retombait sur `DESTINATION` — qui, en

@@ -58,6 +58,12 @@ schedule_prune_unit() {
 	printf 'backupsystem-prune-%s\n' "$1"
 }
 
+# L'archive n'est pas par famille : `archive` et `push` prennent les deux arbres
+# quand on ne leur dit rien. Une seule paire d'unités, donc.
+schedule_archive_unit() {
+	printf 'backupsystem-archive\n'
+}
+
 schedule_check_time() {
 	local time=$1 label=$2
 	if [[ ! ${time} =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
@@ -110,6 +116,67 @@ schedule_prune_calendar() {
 	printf '%s\n' "${CFG[${key}]:-}"
 }
 
+# Calendrier du couple archive + push. Vide = unité non installée : elle
+# suppose ARCHIVE_DIR, RCLONE_REMOTE et la commande rclone, qu'une machine peut
+# n'avoir ni l'un ni l'autre. --no-archive l'emporte sur la configuration.
+schedule_archive_calendar() {
+	((${OPT_NO_ARCHIVE:-0} == 0)) || return 0
+	if [[ -n ${OPT_ARCHIVE_CALENDAR:-} ]]; then
+		printf '%s\n' "${OPT_ARCHIVE_CALENDAR}"
+		return 0
+	fi
+	printf '%s\n' "${CFG[ARCHIVE_CALENDAR]:-}"
+}
+
+# Le remote rclone est-il connu du fichier par DÉFAUT (celui que lira l'unité) ?
+schedule_rclone_has_remote() {
+	local name=$1
+	rclone listremotes 2>/dev/null | grep -Fxq -- "${name}:"
+}
+
+# Fichier rclone de l'utilisateur qui a lancé sudo. L'unité, elle, tourne sans
+# SUDO_USER : ce chemin doit être INSCRIT dans l'unité, sinon chaque run de
+# 4 h 30 échouerait sur « unknown rclone remote ».
+schedule_archive_remote_conf() {
+	local name=$1 conf
+	conf=$(_rclone_sudo_config) || return 1
+	[[ -n ${conf} ]] || return 1
+	rclone listremotes --config "${conf}" 2>/dev/null | grep -Fxq -- "${name}:" || return 1
+	printf '%s\n' "${conf}"
+}
+
+schedule_archive_env() {
+	local remote=${CFG[RCLONE_REMOTE]:-} name conf=""
+	name=${remote%%:*}
+	schedule_rclone_has_remote "${name}" && return 0
+	conf=$(schedule_archive_remote_conf "${name}") || conf=""
+	[[ -n ${conf} ]] || return 0
+	printf 'Environment=RCLONE_CONFIG=%s\n' "${conf}"
+}
+
+# Ce que l'unité archive doit avoir pour ne pas échouer à chaque déclenchement :
+# un dossier de sortie local, un remote, la commande, et un remote atteignable
+# par l'utilisateur root (celui qui exécute l'unité).
+schedule_validate_archive() {
+	local cal
+	cal=$(schedule_archive_calendar)
+	[[ -n ${cal} ]] || return 0
+	schedule_check_calendar "${cal}" "--archive-calendar"
+	if [[ -z ${CFG[ARCHIVE_DIR]:-} ]]; then
+		die "${EX_CONFIG}" "ARCHIVE_CALENDAR is set but ARCHIVE_DIR is empty: 'archive' needs a local output directory (in the ssh transport, DESTINATION is a path on the server)."
+	fi
+	if [[ -z ${CFG[RCLONE_REMOTE]:-} ]]; then
+		die "${EX_CONFIG}" "ARCHIVE_CALENDAR is set but RCLONE_REMOTE is empty: the unit runs 'push', which needs a remote."
+	fi
+	if ! have_cmd rclone; then
+		die "${EX_CLOUD}" "missing command: rclone (the archive unit pushes through it)"
+	fi
+	local name=${CFG[RCLONE_REMOTE]%%:*}
+	schedule_rclone_has_remote "${name}" && return 0
+	schedule_archive_remote_conf "${name}" >/dev/null && return 0
+	die "${EX_CLOUD}" "unknown rclone remote: ${name}: for the archive unit (looked in the default rclone configuration and in the caller's)."
+}
+
 schedule_validate() {
 	local fam
 	if ((${OPT_DAILY_SET:-0} != 0)); then
@@ -124,6 +191,7 @@ schedule_validate() {
 		fi
 	done
 	schedule_check_span "${OPT_RANDOM_DELAY}"
+	schedule_validate_archive
 }
 
 _schedule_common_service() {
@@ -160,6 +228,34 @@ schedule_emit_service_prune() {
 		"${bin}" "${conf}" "prune --yes --quiet --only ${fam}" "19"
 }
 
+# Deux ExecStart, dans l'ordre : `archive` puis `push`. En Type=oneshot, systemd
+# exécute plusieurs ExecStart l'un après l'autre et s'arrête au premier échec —
+# donc pas d'envoi d'une archive qui n'a pas été écrite.
+schedule_emit_service_archive() {
+	local bin conf env env_line=""
+	bin=$(schedule_binary)
+	conf=$(schedule_conf_path)
+	# La substitution retire le saut de ligne final : sans ce $'\n', la ligne
+	# Environment se collait au premier ExecStart.
+	env=$(schedule_archive_env)
+	[[ -z ${env} ]] || env_line="${env}"$'\n' 
+	cat <<EOF
+[Unit]
+Description=backupsystemNG — archive + cloud upload
+Documentation=file:///usr/local/share/doc/backupsystemNG/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+${env_line}ExecStart="${bin}" --config "${conf}" archive --quiet
+ExecStart="${bin}" --config "${conf}" push --quiet
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=infinity
+EOF
+}
+
 schedule_emit_timer() {
 	local description=$1 calendar=$2 unit=$3
 	cat <<EOF
@@ -182,6 +278,11 @@ schedule_emit_backup_timer() {
 	unit=$(schedule_backup_unit "${fam}")
 	schedule_emit_timer "backupsystemNG — ${fam} snapshot" \
 		"$(schedule_backup_calendar "${fam}")" "${unit}"
+}
+
+schedule_emit_archive_timer() {
+	schedule_emit_timer "backupsystemNG — archive + cloud" \
+		"$(schedule_archive_calendar)" "$(schedule_archive_unit)"
 }
 
 schedule_emit_prune_timer() {
@@ -253,7 +354,10 @@ schedule_install() {
 
 	ui_step "installing the systemd schedule"
 	local fam backup_unit prune_unit
-	local -a backup_timers=() prune_timers=()
+	local -a backup_timers=() prune_timers=() archive_timers=()
+	local archive_unit archive_cal
+	archive_unit=$(schedule_archive_unit)
+	archive_cal=$(schedule_archive_calendar)
 	for fam in "${SCHEDULE_FAMILIES[@]}"; do
 		backup_unit=$(schedule_backup_unit "${fam}")
 		prune_unit=$(schedule_prune_unit "${fam}")
@@ -274,6 +378,14 @@ schedule_install() {
 			ui_kv "prune ${fam}" "disabled (--no-prune)"
 		fi
 	done
+	if [[ -n ${archive_cal} ]]; then
+		ui_kv "archive + push" "${archive_cal}"
+		archive_timers+=("${archive_unit}.timer")
+	elif ((${OPT_NO_ARCHIVE:-0} != 0)); then
+		ui_kv "archive + push" "disabled (--no-archive)"
+	else
+		ui_kv "archive + push" "not installed (ARCHIVE_CALENDAR is empty)"
+	fi
 	ui_kv "random delay" "${OPT_RANDOM_DELAY}"
 	ui_kv "directory" "${unit_dir}"
 
@@ -296,6 +408,17 @@ schedule_install() {
 			schedule_remove_unit "${unit_dir}" "${prune_unit}.timer"
 		fi
 	done
+	if [[ -n ${archive_cal} ]]; then
+		schedule_write_unit "${unit_dir}/${archive_unit}.service" \
+			schedule_emit_service_archive
+		schedule_write_unit "${unit_dir}/${archive_unit}.timer" \
+			schedule_emit_archive_timer
+	else
+		# Un calendrier vidé (ou --no-archive) doit ARRÊTER un envoi déjà
+		# installé : sans ce retrait, la paire continuerait de partir.
+		schedule_remove_unit "${unit_dir}" "${archive_unit}.service"
+		schedule_remove_unit "${unit_dir}" "${archive_unit}.timer"
+	fi
 
 	if ((${OPT_NO_SYSTEMCTL:-0} == 0)); then
 		if ! schedule_systemd_available; then
@@ -306,7 +429,7 @@ schedule_install() {
 		fi
 		if ((${OPT_NO_ENABLE:-0} == 0)); then
 			local timer
-			for timer in "${backup_timers[@]}" "${prune_timers[@]}"; do
+			for timer in "${backup_timers[@]}" "${prune_timers[@]}" "${archive_timers[@]}"; do
 				if ! schedule_systemctl "enabling ${timer}" enable --now "${timer}"; then
 					die "${EX_PREFLIGHT}" "systemctl enable failed for ${timer} (unit directory outside the systemd path?)."
 				fi
@@ -335,6 +458,9 @@ schedule_remove() {
 		timers+=("${unit}.timer")
 		files+=("${unit}.timer" "${unit}.service")
 	done
+	unit=$(schedule_archive_unit)
+	timers+=("${unit}.timer")
+	files+=("${unit}.timer" "${unit}.service")
 
 	if ((${OPT_NO_SYSTEMCTL:-0} == 0)) && schedule_systemd_available; then
 		local timer
@@ -382,6 +508,19 @@ schedule_show() {
 			schedule_emit_prune_timer "${fam}"
 		fi
 	done
+	local archive_unit archive_cal
+	archive_unit=$(schedule_archive_unit)
+	archive_cal=$(schedule_archive_calendar)
+	ui_say ""
+	if [[ -n ${archive_cal} ]]; then
+		ui_say "# ${unit_dir}/${archive_unit}.service"
+		schedule_emit_service_archive
+		ui_say ""
+		ui_say "# ${unit_dir}/${archive_unit}.timer"
+		schedule_emit_archive_timer
+	else
+		ui_say "# ${unit_dir}/${archive_unit}.service: not installed (ARCHIVE_CALENDAR is empty)"
+	fi
 	return "${EX_OK}"
 }
 
@@ -395,6 +534,8 @@ schedule_status() {
 		unit=$(schedule_prune_unit "${fam}")
 		files+=("${unit}.service" "${unit}.timer")
 	done
+	unit=$(schedule_archive_unit)
+	files+=("${unit}.service" "${unit}.timer")
 	local file
 	local -i present=0
 	for file in "${files[@]}"; do

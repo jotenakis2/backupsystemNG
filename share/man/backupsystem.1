@@ -216,7 +216,21 @@ is given.
 .B schedule
 Generates and installs the
 .B systemd
-units (system scope, run as root). No cron.
+units (system scope, run as root). No cron. Two pairs, one per family: a backup
+unit and a prune unit. A fifth pair,
+.BR backupsystem-archive ,
+runs
+.B archive
+then
+.B push
+for both trees' latest snapshots; it exists only when
+.B ARCHIVE_CALENDAR
+names its calendar (for example
+.B "*-*-1,15 04:30"
+for twice a month), and needs
+.B ARCHIVE_DIR
+and
+.BR RCLONE_REMOTE .
 .TP
 .B server-setup
 Installs the server-side helpers over ssh and the sudoers rule they need, and

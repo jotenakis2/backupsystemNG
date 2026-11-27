@@ -139,10 +139,14 @@ _archive_one() {
 		# `checksums.sha256` du dépôt, qui est relatif lui aussi.
 		(cd -- "${out}" && sha256sum -- "$(basename -- "${file}")") >"${file}.sha256"
 		ui_ticker_stop
+		local elapsed=$((SECONDS - tar_start))
 		log_ok_row "archive created (${SNAP_FAMILY})" \
-			"$(fmt_bytes "${size}") · $(fmt_duration "$((SECONDS - tar_start))")"
+			"$(fmt_bytes "${size}") · $(fmt_duration "${elapsed}")"
 		ui_kv "file" "${file}"
 		ui_kv "checksum" "${file}.sha256"
+		# La ligne que journalctl garde d'un run minuté : sans elle, « a archivé »
+		# et « n'a rien fait » se ressemblaient dans le journal de l'unité.
+		log_conclusion "archive (${SNAP_FAMILY}): $(fmt_bytes "${size}") · $(fmt_duration "${elapsed}") · ${file}"
 	fi
 	return "${EX_OK}"
 }
@@ -288,7 +292,9 @@ _push_one() {
 	if ((dry != 0)); then
 		return 0
 	fi
-	log_ok_row "uploaded ${label}" "$(fmt_bytes "${size}") · $(fmt_duration "$((SECONDS - started))")"
+	local elapsed=$((SECONDS - started))
+	log_ok_row "uploaded ${label}" "$(fmt_bytes "${size}") · $(fmt_duration "${elapsed}")"
+	log_conclusion "push ${label}: $(fmt_bytes "${size}") · $(fmt_duration "${elapsed}") → ${remote}"
 }
 
 cmd_push() {

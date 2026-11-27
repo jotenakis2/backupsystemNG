@@ -484,7 +484,12 @@ _tui_schedule() {
 		time=$(_tui_input "Daily time (HH:MM): " "02:00") || return 0
 		local prune
 		prune=$(_tui_input "Prune (OnCalendar): " "Sun *-*-* 04:00:00") || return 0
+		# Archive + push : le seul couple qui suppose ARCHIVE_DIR,
+		# RCLONE_REMOTE et rclone — donc une question, pas un défaut.
+		local arch
+		arch=$(_tui_input "Archive + push (OnCalendar, empty = none): " "") || return 0
 		local -a args=(schedule install --daily "${time}" --prune-calendar "${prune}")
+		[[ -z ${arch} ]] || args+=(--archive-calendar "${arch}")
 		if _tui_confirm "Without scheduled pruning?"; then
 			args+=(--no-prune)
 		fi
