@@ -527,9 +527,13 @@ schedule_install() {
 
 	local -i installed=$(( ${#backup_timers[@]} + ${#prune_timers[@]} + ${#archive_timers[@]} ))
 	log_ok_row "schedule installed" "$(plural "${installed}" timer) · ${unit_dir}"
-	ui_say ""
-	ui_say "Check:  backupsystem schedule status"
-	ui_say "Next runs:  systemctl list-timers 'backupsystem-*'"
+	# Aucun timer installé : il n'y a ni état à consulter ni prochaine exécution
+	# à voir. Les deux conseils ne servent que s'il y a quelque chose à regarder.
+	if ((installed > 0)); then
+		ui_say ""
+		ui_say "Check:  backupsystem schedule status"
+		ui_say "Next runs:  systemctl list-timers 'backupsystem-*'"
+	fi
 	schedule_end_title
 	return "${EX_OK}"
 }

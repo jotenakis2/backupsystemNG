@@ -54,6 +54,10 @@ L'ancienne ligne d'étape `>>> installing the systemd schedule` devient un
 `INFO`: plus rien dans la sortie ne porte l'étiquette `>>>`, et `ui_step` a
 disparu avec elle.
 
+Aucun timer installé (`0 timers` — tout est vide ou désactivé dans cette
+configuration) : les deux lignes de conseil `Check:` et `Next runs:`
+disparaissent, il n'y a ni état ni prochaine exécution à regarder.
+
 La sortie de `systemctl` n'apparaît plus au milieu du bloc (« Created symlink
 … » quatre fois) : elle est capturée, rendue par `--verbose`, et montrée
 intégralement en cas d'échec — c'est alors le seul texte qui compte. Et
