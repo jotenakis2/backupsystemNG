@@ -194,17 +194,32 @@ _doc_ssh_chain() {
 		local rroot
 		rroot=$(dest_rsh cat /etc/bsng-rmtree.root 2>/dev/null) || rroot=""
 		rroot=${rroot//$'\r'/}
+		local rel=''
+		if [[ -n ${rroot} ]]; then
+			rel=$(dest_root_relation "${rroot}" "${CFG[SSH_PATH]}")
+		fi
 		if [[ -z ${rroot} ]]; then
 			# FAIL et non WARN : le message dit lui-même que tout échouera.
 			# Un minuteur ou un contrôle automatique qui ne lit que le code
 			# de sortie doit voir un échec, pas un feu vert.
 			_doc_row FAIL "ssh transport · allowed root" \
 				"/etc/bsng-rmtree.root missing on the server: every backup, verify and delete will fail (run 'backupsystem server-setup --apply')"
-		elif [[ ${rroot%/} != "${CFG[SSH_PATH]%/}" ]]; then
-			_doc_row FAIL "ssh transport · allowed root" \
-				"${rroot} on the server, SSH_PATH is ${CFG[SSH_PATH]}: the helpers confine elsewhere, so every backup will fail (run 'backupsystem server-setup')"
 		else
-			_doc_row OK "ssh transport · allowed root" "${rroot}"
+			case ${rel} in
+			same)
+				_doc_row OK "ssh transport · allowed root" "${rroot}"
+				;;
+			wide)
+				# Ça MARCHE : les aides acceptent leur racine et tout ce qui est
+				# dessous. Seulement elles confinent plus large que le dépôt.
+				_doc_row WARN "ssh transport · allowed root" \
+					"${rroot} on the server, SSH_PATH is ${CFG[SSH_PATH]}: the helpers allow their whole root, so backups work — but they confine wider than the repository. Run 'backupsystem server-setup --apply' to tighten it to SSH_PATH."
+				;;
+			*)
+				_doc_row FAIL "ssh transport · allowed root" \
+					"${rroot} on the server, SSH_PATH is ${CFG[SSH_PATH]}: ${CFG[SSH_PATH]} is NOT under the allowed root, so every lock and deletion will be refused (run 'backupsystem server-setup --apply')"
+				;;
+			esac
 		fi
 	fi
 

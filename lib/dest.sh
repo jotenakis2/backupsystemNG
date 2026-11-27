@@ -741,6 +741,33 @@ dest_fs_refuses_repository() {
 	return 1
 }
 
+# Relation entre la racine autorisée des aides serveur et SSH_PATH.
+#
+#   same    : identiques — tout est cohérent
+#   wide    : la racine autorisée est un PARENT de SSH_PATH. Les aides acceptent
+#             le dépôt (leur contrôle est « root ou dessous »), donc tout
+#             fonctionne ; seulement elles confinent plus large que nécessaire.
+#             Ce n'est pas une panne, c'est une permission plus large à resserrer.
+#   narrow  : la racine autorisée est SOUS SSH_PATH. Là, chaque verrou et chaque
+#             suppression sont refusés : c'est ce cas qui casse les runs.
+#   other   : aucun rapport — refus aussi.
+# Un « wide » annoncé comme « every backup will fail » était faux : mesuré sur
+# une installation réelle (racine /media/diskusb/data/backup, SSH_PATH
+# /media/diskusb/data/backup/ordi), les sauvegardes passaient.
+dest_root_relation() {
+	local allowed=${1%/} path=${2%/}
+	[[ -n ${allowed} && -n ${path} ]] || { printf 'other\n'; return 0; }
+	if [[ ${allowed} == "${path}" ]]; then
+		printf 'same\n'
+	elif [[ ${path} == "${allowed}"/* ]]; then
+		printf 'wide\n'
+	elif [[ ${allowed} == "${path}"/* ]]; then
+		printf 'narrow\n'
+	else
+		printf 'other\n'
+	fi
+}
+
 # Systèmes de fichiers pour lesquels il faut MESURER avant d'accepter un dépôt.
 dest_fs_needs_probe() {
 	case ${1:-} in

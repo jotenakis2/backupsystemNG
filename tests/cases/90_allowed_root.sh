@@ -127,4 +127,15 @@ assert_missing "${TS}/rmtree/victime"
 run_capture env BSNG_RMTREE_ROOT="${TS}/rmtree" bash "${BSNG_ROOT}/share/nas/bsng-rmtree.sh" /tmp/hors-racine
 assert_eq 2 "${RC}" "bsng-rmtree refuse un chemin hors racine"
 
+# --- la relation entre la racine autorisée et SSH_PATH --------------------
+# Un « wide » (racine autorisée = parent de SSH_PATH) FONCTIONNE : les aides
+# acceptent leur racine et tout ce qui est dessous. Mesuré sur une installation
+# réelle, et doctor l'annonçait « every backup will fail » — faux.
+eval "$(sed -n '/^dest_root_relation()/,/^}/p' "${BSNG_ROOT}/lib/dest.sh")"
+assert_eq "same" "$(dest_root_relation /data/backup/ordi /data/backup/ordi)" "identiques"
+assert_eq "wide" "$(dest_root_relation /data/backup /data/backup/ordi)" "racine autorisée plus large"
+assert_eq "narrow" "$(dest_root_relation /data/backup/ordi/x /data/backup/ordi)" "racine autorisée plus étroite"
+assert_eq "other" "$(dest_root_relation /mnt/a /srv/b)" "aucun rapport"
+assert_eq "other" "$(dest_root_relation "" /srv/b)" "racine vide"
+
 ok "racine des aides serveur : override honoré, absence refusée, arguments validés"
