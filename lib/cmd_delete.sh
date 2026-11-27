@@ -280,11 +280,15 @@ delete_store() {
 	fi
 	local rc=0
 	ui_ticker_start "deleting the store"
-	if repo_dir_exists "$(repo_rel "${repo}")" || [[ -d ${repo} ]]; then
+	# `[[ -d ${repo} ]]` ne voyait rien en ssh : ${repo} est un chemin du
+	# SERVEUR, donc la commande annonçait « store deleted » sans avoir touché un
+	# seul fichier (mesuré : .backupsystem/identity.json, logs et snapshots
+	# toujours là). On interroge le dépôt, jamais le montage.
+	if repo_dir_exists "$(repo_rel "${repo}")"; then
 		_safe_rm_tree "${repo}" "${root}" || rc=$?
 	fi
 	((rc == 0)) || die "${EX_BACKUP}" "deletion failed: ${repo}"
-	if [[ -d ${meta} ]]; then
+	if repo_dir_exists "$(repo_rel "${meta}")"; then
 		_safe_rm_tree "${meta}" "${root}" || rc=$?
 	fi
 	ui_ticker_stop
@@ -427,6 +431,15 @@ cmd_delete() {
 		DELETE_EVERY_CONFIRMED=1
 		delete_backups
 		delete_logs
+		# « all » doit être tout : l'identité et le verrou vivaient encore là
+		# (mesuré : identity.json et lock après « delete all »), et un dépôt qui
+		# garde son identité n'est pas un dépôt effacé. La racine reste, comme
+		# pour `delete store` : la configuration peut encore la désigner.
+		if ((${OPT_DRY_RUN:-0} == 0)) && repo_dir_exists "$(repo_rel "${DEST_META}")"; then
+			local rrc=0
+			_safe_rm_tree "${DEST_META}" "${DEST_RAW}" || rrc=$?
+			((rrc == 0)) || die "${EX_BACKUP}" "deletion failed: ${DEST_META}"
+		fi
 		delete_config
 		;;
 	esac

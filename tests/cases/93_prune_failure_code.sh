@@ -42,8 +42,12 @@ case ${OUTPUT} in
 *"unexpected failure"*) fail "le piège ERR a repris la main (code transformé en 1)" ;;
 *) ok "aucun « unexpected failure » : le code documenté est passé" ;;
 esac
+# Le rm échoue EN COURS de route : le dossier du snapshot survit, amputé (son
+# manifeste peut avoir disparu, donc il ne se liste plus). C'est précisément
+# pourquoi la commande doit échouer bruyamment plutôt que rendre 0.
 assert_is_dir "${REPO}/snapshots/data/${vieux}"
-assert_eq 2 "$(ids | wc -l)" "les deux snapshots sont toujours là (le second n'a pas été supprimé non plus)"
+n_dirs=$(find "${REPO}/snapshots/data" -mindepth 1 -maxdepth 1 -type d | wc -l)
+assert_eq 2 "${n_dirs}" "les deux dossiers de snapshot sont encore sur le disque"
 
 # --- et quand tout va bien, le code reste 0 ---------------------------------
 chmod 700 "${coince}"

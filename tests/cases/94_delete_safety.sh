@@ -59,6 +59,8 @@ assert_eq 5 "${RC}" "delete restore rend EX_BACKUP sur un vidage partiel"
 assert_contains "not emptied" "${OUTPUT}" "il nomme le dossier fautif"
 chmod 700 "${rd}/bloque"
 
+# `delete store` a son propre cas (84) : il demande le nom du dépôt à taper, ce
+# qui n'a rien à faire ici.
 # --- 4. et le cas normal reste normal ------------------------------------
 run_capture bsng delete logs --yes
 assert_eq 0 "${RC}" "un journal sans obstacle part normalement : ${OUTPUT}"
