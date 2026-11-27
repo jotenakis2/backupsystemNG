@@ -2,6 +2,36 @@
 
 ## 2.0.99 — non publiée
 
+### `archive` ne rapatrie plus le snapshot dans `/tmp`
+
+En transport ssh, `archive` copiait le snapshot dans un `mktemp -d` avant de le
+passer à `tar`. Sur une machine dont `/tmp` est un tmpfs, cette copie tient dans
+la mémoire : un arbre système de plusieurs gigaoctets saturait la RAM, et le run
+mourait au milieu du transfert.
+
+    rsync: [receiver] write failed on "/tmp/tmp.tFqVJ6sAhB/.../usr/lib/libnss_files.so.2":
+    No space left on device (28)
+
+Le transit vit désormais **dans le dossier de sortie**, à côté de l'archive
+(`.backupsystem-stage-<arbre>-<id>`) : il est effacé en fin de course, et aussi
+sur un `die` ou un Ctrl-C. Avant le premier octet copié, l'espace libre y est
+comparé à la taille du snapshot (plus 10 % pour l'arrondi aux blocs) ; un refus
+nomme les deux nombres :
+
+    not enough space in /mnt/archives to stage the system snapshot: 16.4 GiB needed, 4.9 GiB free.
+
+Quand l'espace suffit au transit mais pas aux deux copies à la fois (le transit
+disparaît après le `tar`, donc seulement au pic), une ligne `[WARN] tight space
+for the archive` le dit sans refuser. Et une simulation ne rapatrie plus rien du
+tout : elle transférait le snapshot pour rien.
+
+Le bloc est en deux colonnes, avec un chrono sur les trois étapes muettes —
+rapatriement, `tar`, empreinte :
+
+    INFO    creating archive (system)              /mnt/archives/<hôte>-system-<id>.tar.zst
+    INFO    snapshot fetched (system)              14.6 GiB · 03m12s
+    INFO    archive created (system)               4.9 GiB · 05m41s
+
 ### Un run minuté laisse une ligne dans journalctl
 
 `backup --quiet` et `prune --quiet` étaient silencieux **à l'écran comme au

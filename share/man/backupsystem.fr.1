@@ -159,7 +159,15 @@ borne le run à une famille.
 .B archive
 Crée une archive
 .B tar.zst
-d'un snapshot ; ACL et xattrs sont préservés.
+d'un snapshot ; ACL et xattrs sont préservés. Une archive par arbre : sans
+.BR \-\-part ,
+system et data sont tous deux archivés. En transport ssh, le snapshot est
+d'abord rapatrié dans le dossier de sortie — jamais dans
+.B /tmp
+— parce que
+.B tar
+a besoin de l'arbre ; l'espace libre y est comparé à la taille du snapshot
+avant toute copie.
 .TP
 .B push
 Envoie une archive vers un dépôt

@@ -12,12 +12,28 @@ archive_output_dir() {
 	printf '%s\n' "${out%/}"
 }
 
+# Répertoire de transit du snapshot rapatrié (transport ssh).
+#
+# Il vit dans le dossier de SORTIE, jamais dans /tmp : /tmp est un tmpfs sur la
+# plupart des machines, donc de la mémoire — un snapshot système de 15 Gio y
+# saturait la RAM et le run mourait sur « No space left on device » au milieu du
+# transfert. Le dossier de sortie doit de toute façon recevoir l'archive, et son
+# espace libre est vérifié avant le premier octet copié.
+_ARCHIVE_STAGE=""
+_archive_stage_cleanup() {
+	[[ -n ${_ARCHIVE_STAGE} ]] || return 0
+	if ! rm -rf -- "${_ARCHIVE_STAGE}" 2>/dev/null; then
+		log_warn_row "staging directory kept" "${_ARCHIVE_STAGE}"
+	fi
+	_ARCHIVE_STAGE=""
+	return 0
+}
+
 # _archive_one OUT -- archive l'arbre SNAP_FAMILY du snapshot SNAP_ID.
 # L'appelant a résolu l'identifiant ; cette fonction ne fait que le travail.
 _archive_one() {
 	local out=$1
-	local id=${SNAP_ID} snap
-	snap=$(snap_dir "${id}")
+	local id=${SNAP_ID}
 
 	# Le nom porte l'ARBRE : un même identifiant peut exister dans system et dans
 	# data, et deux archives ne doivent pas s'écraser l'une l'autre.
@@ -26,31 +42,70 @@ _archive_one() {
 		die "${EX_PREFLIGHT}" "archive already present: ${file} (use --force)."
 	fi
 
-	log_info "creating archive ${file}"
+	# Deux colonnes : le chemin est une valeur, pas la fin d'une phrase.
+	log_info_row "creating archive (${SNAP_FAMILY})" "${file}"
 	local rc=0
 	# --acls/--xattrs : sans eux, capacités de fichier (security.capability) et
 	# attributs utilisateur disparaissent de l'archive — donc des copies cloud.
 	# tar + zstd sur un snapshot complet : long, donc indiqué.
 	# En ssh le snapshot est rapatrié d'abord : tar a besoin de l'arbre, et le
-	# transport est le seul chemin d'accès. Le temporaire est libéré ensuite.
-	local tar_root
+	# transport est le seul chemin d'accès. Une simulation ne transfère rien.
+	local tar_root stage=""
 	tar_root=$(snap_tree_root)
-	local stage=""
-	if dest_is_remote; then
-		stage=$(mktemp -d) || die "${EX_PREFLIGHT}" "temporary directory failed"
-		repo_fetch_tree "$(snap_rel "${id}")" "${stage}/${id}" || {
-			rm -rf -- "${stage}"
+	if dest_is_remote && ((${OPT_DRY_RUN:-0} == 0)); then
+		local need avail guard
+		need=$(snap_manifest_get "${id}" SIZE_BYTES 2>/dev/null) || need=""
+		avail=$(df -B1 --output=avail -- "${out}" 2>/dev/null | awk 'END { print $1 }') || avail=""
+		# Refus net plutôt qu'un rsync à moitié écrit : le message donne les
+		# deux nombres, et le dossier de sortie est le seul qui doive les porter.
+		# Marge de 10 % : le manifeste compte la somme des tailles de fichiers,
+		# alors que la copie occupe des BLOCS — un arbre système compte des
+		# centaines de milliers de petits fichiers qui arrondissent chacun au
+		# bloc de 4 Kio.
+		guard=0
+		if [[ ${need} =~ ^[0-9]+$ ]] && ((need > 0)) &&
+			[[ ${avail} =~ ^[0-9]+$ ]]; then
+			guard=$((need + need / 10))
+			if ((avail < guard)); then
+				die "${EX_PREFLIGHT}" "not enough space in ${out} to stage the ${SNAP_FAMILY} snapshot: $(fmt_bytes "${guard}") needed, $(fmt_bytes "${avail}") free."
+			elif ((avail < need * 2)); then
+				# L'archive s'écrit À CÔTÉ du transit : tant que tar tourne, les
+				# deux occupent le même système de fichiers. Le transit disparaît
+				# ensuite, donc on prévient sans refuser.
+				log_warn_row "tight space for the archive" \
+					"$(fmt_bytes "$((need * 2))") needed at peak, $(fmt_bytes "${avail}") free"
+			fi
+		fi
+		# Nom déterministe : un dossier abandonné par un run tué porte le même
+		# nom, et on l'efface au lieu d'en empiler un second (un restant d'un
+		# autre run ne doit pas se retrouver dans l'archive).
+		stage=${out}/.backupsystem-stage-${SNAP_FAMILY}-${id}
+		_ARCHIVE_STAGE=${stage}
+		rm -rf -- "${stage}" 2>/dev/null || true
+		local fetch_rc=0 fetch_start=${SECONDS}
+		ui_run_with_spinner "fetching snapshot (${SNAP_FAMILY})" \
+			repo_fetch_tree "$(snap_rel "${id}")" "${stage}/${id}" || fetch_rc=$?
+		if ((fetch_rc != 0)); then
 			die "${EX_BACKUP}" "cannot fetch snapshot ${id}"
-		}
+		fi
 		tar_root=${stage}
+		local fetched
+		fetched=$(fmt_duration "$((SECONDS - fetch_start))")
+		if [[ ${need} =~ ^[0-9]+$ ]] && ((need > 0)); then
+			fetched="$(fmt_bytes "${need}") · ${fetched}"
+		fi
+		log_ok_row "snapshot fetched (${SNAP_FAMILY})" "${fetched}"
 	fi
 	# Le journal est passé à `run_cmd` : ses avertissements (« socket ignorée »
 	# pour chaque socket d'un /etc ou d'un ~/.config) partent dans le journal et
 	# non à l'écran, où ils ressemblaient à des erreurs alors que l'archive est
 	# complète. Sans journal, la sortie reste visible.
-	ui_run_with_spinner "archive ${id} (${SNAP_FAMILY})" \
+	# Le chrono du bilan : ui_run_with_spinner rend à SECONDS la durée qu'il a
+	# mesurée, donc l'écart reste juste.
+	local tar_start=${SECONDS}
+	ui_run_with_spinner "archiving snapshot (${SNAP_FAMILY})" \
 		run_cmd "${BSNG_LOG_FILE:-}" "tar ${id}" tar -C "${tar_root}" --acls --xattrs --xattrs-include='*' -I 'zstd -T0 -10' -cf "${file}" "${id}" || rc=$?
-	[[ -n ${stage} ]] && rm -rf -- "${stage}"
+	_archive_stage_cleanup
 	if ((rc != 0)); then
 		die "${EX_CLOUD}" "archive creation failed."
 	fi
@@ -58,10 +113,16 @@ _archive_one() {
 	if ((${OPT_DRY_RUN:-0} == 0)); then
 		local size
 		size=$(stat -c '%s' -- "${file}")
+		# Empreinte : muette elle aussi, et longue sur une archive de plusieurs
+		# gigaoctets (sha256sum est mono-thread). Compteur d'attente SEUL, sans
+		# colonne d'octets : cette étape ne transfère rien, et « 0 B written »
+		# pendant plusieurs minutes se lirait comme un gel.
+		ui_ticker_start "hashing archive (${SNAP_FAMILY})"
 		sha256sum -- "${file}" >"${file}.sha256"
-		log_ok "archive created"
+		ui_ticker_stop
+		log_ok_row "archive created (${SNAP_FAMILY})" \
+			"$(fmt_bytes "${size}") · $(fmt_duration "$((SECONDS - tar_start))")"
 		ui_kv "file" "${file}"
-		ui_kv "size" "$(fmt_bytes "${size}")"
 		ui_kv "checksum" "${file}.sha256"
 	fi
 	return "${EX_OK}"
@@ -97,6 +158,10 @@ cmd_archive() {
 	if [[ ${out_real} == "${snap_real}" || ${out_real} == "${snap_real}/"* ]]; then
 		die "${EX_USAGE}" "the output directory cannot be inside ${SNAP_ROOT}."
 	fi
+
+	# Un transit de snapshot peut peser des gigaoctets : Ctrl-C ou die doivent
+	# l'emporter, sinon le dossier de sortie garde une copie abandonnée.
+	trap '_archive_stage_cleanup' EXIT
 
 	local ref=${OPT_SNAPSHOT:-latest}
 	local -a fams=()
