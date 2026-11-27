@@ -42,14 +42,14 @@ CASES = [
     ("backupsystem restore --lay", "out"),
     ("backupsystem prune --keep-system-l", "ast"),
     ("backupsystem delete lo", "gs"),
-    # Les options GLOBALES valent aussi après le verbe : la liste était
-    # recopiée à la main par bloc, donc `--part` ne complétait pas après
-    # `backup` alors qu'il complétait avant.
-    ("backupsystem backup --par", "t"),
+    # `--part` ne complète QUE là où la CLI l'accepte : verify, list, restore,
+    # archive, push, delete. Après `backup`, il est refusé en 2 (« --part
+    # selects the tree to READ ») — ce cas exigeait la complétion d'une option
+    # que la CLI rejette, donc verrouillait un contrat faux.
     ("backupsystem verify --par", "t"),
     ("backupsystem delete --par", "t"),
+    ("backupsystem list --snap", "shot"),
     # …et la VALEUR suit, une fois l'option écrite.
-    ("backupsystem backup --part sys", "tem"),
     ("backupsystem verify --part dat", "a"),
     # Valeurs d'une option GLOBALE, après le verbe : la spécification portait
     # deux fois « :mode:(…) », reste d'une édition.

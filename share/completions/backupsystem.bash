@@ -94,7 +94,10 @@ _backupsystem() {
 			--force ${global[*]}" -- "${cur}"))
 		;;
 	list)
-		COMPREPLY=($(compgen -W "--snapshot --files --parts ${global[*]}" -- "${cur}"))
+		# `list` prend `--snapshot` et trois mots positionnels : snapshots, parts,
+		# files. `--files` et `--parts` n'existent pas (la CLI les refuse en 2) —
+		# les proposer envoyait l'utilisateur droit dans une erreur.
+		COMPREPLY=($(compgen -W "--snapshot snapshots parts files ${global[*]}" -- "${cur}"))
 		;;
 	prune)
 		COMPREPLY=($(compgen -W "--keep-system-last --keep-system-daily --keep-system-weekly --keep-system-monthly --keep-data-last --keep-data-daily --keep-data-weekly --keep-data-monthly ${global[*]}" -- "${cur}"))

@@ -262,7 +262,9 @@ restore_tree() {
 	log_info "${desc}"
 	ui_kv "from" "$(dest_path "${src}")/"
 	ui_kv "to" "${dest}/"
-	mkdir -p -- "${dest}"
+	# --dry-run ne doit rien changer : créer le dossier cible EST une écriture
+	# (mesuré : `restore --to … --mkdir --dry-run` laissait le dossier derrière).
+	((OPT_DRY_RUN)) || mkdir -p -- "${dest}"
 	local rc=0
 	# En ssh la source est lue SUR le serveur : un seul transfert, avec les mêmes
 	# attributs, sans jamais monter quoi que ce soit.
@@ -375,12 +377,15 @@ restore_capabilities() {
 restore_selinux() {
 	local snap=$1 dest=$2
 	local meta="${snap}/meta/selinux"
-	[[ -d ${meta} ]] || return 0
+	# En ssh, ${snap} est un chemin du SERVEUR : `[[ -d ]]` répondait non, et ce
+	# bloc sortait en silence — ni règles à réimporter, ni relabel, ni
+	# avertissement, sur une machine où SELinux est actif. On interroge le dépôt.
+	repo_dir_exists "$(repo_rel "${meta}")" || return 0
 	if ! selinux_enabled; then
 		log_info "SELinux inactive on this machine: the snapshot's labels are not reapplied"
 		return 0
 	fi
-	if [[ -s ${meta}/semanage.txt ]]; then
+	if repo_file_exists "$(repo_rel "${meta}/semanage.txt")"; then
 		if have_cmd semanage; then
 			log_warn "local SELinux rules to re-import: semanage import -f ${meta}/semanage.txt (not run: the policy is global)"
 		else

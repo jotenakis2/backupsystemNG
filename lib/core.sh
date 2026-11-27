@@ -358,17 +358,9 @@ log_info_row() {
 }
 
 # Même chose quand le fait est une RÉUSSITE (« rien à élaguer », « rien à
-# faire ») : la couleur dit le succès sans rendre la ligne bavarde.
-log_ok_row() {
-	local label=$1 value=$2
-	_log_file INFO "$(printf '%s %s' "${label}" "${value}")"
-	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
-		ui_row "${C_GREEN}" "[INFO]" "${label}" "${value}"
-	fi
-}
-
-# Pendant vert de log_info_row : un bilan d'étape se lit comme une réussite,
-# sur la même grille que tout le reste.
+# faire ») : la couleur dit le succès sans rendre la ligne bavarde. Définie UNE
+# fois : deux définitions du même nom, et c'est la seconde qui gagne — le niveau
+# écrit dans le fichier de journal dépendait donc de l'ordre du fichier.
 log_ok_row() {
 	local label=$1 value=$2
 	_log_file OK "$(printf '%s %s' "${label}" "${value}")"
@@ -376,6 +368,7 @@ log_ok_row() {
 		ui_row "${C_GREEN}" "[INFO]" "${label}" "${value}"
 	fi
 }
+
 
 log_warn_row() {
 	local label=$1 value=$2

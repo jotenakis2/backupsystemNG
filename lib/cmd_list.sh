@@ -236,6 +236,15 @@ list_snapshots() { # $1=copie rapatriée (vide : dépôt local) $2=fichier des l
 	log_info_row "snapshots" "${#rows[@]} (${fam_bits}) · $(fmt_duration "${dur}")"
 	ui_blank
 
+	# --quiet promet « une ligne sur la sortie standard : la conclusion du run ».
+	# Le tableau partait quand même, donc le drapeau était ignoré, et un
+	# `list --quiet` dans un script rendait trente lignes au lieu d'une. Qui veut
+	# le tableau ne passe pas --quiet (ou lit --json).
+	if ((${OPT_QUIET:-0} != 0)); then
+		log_conclusion "list${OPT_PARTS:+ (${OPT_PARTS})}: $(plural "${#rows[@]}" snapshot) — ${fam_bits:-none} · $(fmt_duration "${dur}")"
+		return "${EX_OK}"
+	fi
+
 	local status parts mark display_status wcodes size started idx
 	# Largeur de la colonne STATUS calculée sur le CONTENU : un statut
 	# « success_warnings (linkdest) » fait 28 caractères et débordait les 22

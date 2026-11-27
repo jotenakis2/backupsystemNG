@@ -207,6 +207,12 @@ cmd_verify() {
 	fi
 	if ((${#_SNAP_MANIFEST_TMP[@]})); then rm -f -- "${_SNAP_MANIFEST_TMP[@]}"; fi
 	if [[ -n ${meta_root} ]]; then rm -rf -- "${meta_root}"; fi
+	# Même promesse que pour `--snapshot all` : sous --quiet, une ligne.
+	if ((rc == 0)); then
+		log_conclusion "verify ${OPT_SNAPSHOT:-latest} (${OPT_PARTS:-all}): verified"
+	else
+		log_conclusion "verify ${OPT_SNAPSHOT:-latest} (${OPT_PARTS:-all}): FAILED (code ${rc})"
+	fi
 	_verify_end_title
 	# Code de sortie par `exit`, pas par `return` : le piège ERR du point
 	# d'entrée prenait un `return 4` (ou 10) pour un échec imprévu et ajoutait
@@ -353,6 +359,10 @@ _verify_all() { # $@=arbres
 	# (échec), donc celui de `cmd_verify` ne serait jamais atteint — le parcours
 	# `--snapshot all` finissait sur le bilan, sans cadre.
 	_verify_end_title
+	# Une ligne de conclusion, y compris sous --quiet : c'est la SEULE chose qu'un
+	# minuteur garde, et `verify --quiet` n'imprimait rien du tout — « a tourné »
+	# et « n'a rien fait » se lisaient pareil dans journalctl.
+	log_conclusion "verify: $(plural "${seen:-0}" snapshot) · $(plural "${n_ok:-0}" verified) · ${n_ko:-0} failed · ${n_err:-0} error(s) · ${n_skip:-0} skipped · $(fmt_duration "$((SECONDS - ${run_started:-SECONDS}))")"
 	((n_ko == 0 && n_err == 0)) && return "${EX_OK}"
 	exit "${EX_VERIFY}"
 }
@@ -706,8 +716,11 @@ _verify_snapshot() { # $1=identifiant
 	fi
 
 	if ((${OPT_JSON:-0} != 0)); then
-		printf '{"snapshot":"%s","status":"%s","mode":"%s","checksums":%s,"checked":%s,"failed":%s,"ok":%s,"problems":[' \
-			"$(json_escape "${id}")" "$(json_escape "${status}")" "$(json_escape "${mode_name}")" \
+		# `family` : sans lui, deux arbres rendent deux objets de même `snapshot`
+		# et un consommateur ne sait pas lequel il lit.
+		printf '{"snapshot":"%s","family":"%s","status":"%s","mode":"%s","checksums":%s,"checked":%s,"failed":%s,"ok":%s,"problems":[' \
+			"$(json_escape "${id}")" "$(json_escape "${SNAP_FAMILY}")" \
+			"$(json_escape "${status}")" "$(json_escape "${mode_name}")" \
 			"$([[ ${used_checksums} == 1 ]] && printf true || printf false)" \
 			"${checked}" "${failed}" "$([[ ${ok} == 1 ]] && printf true || printf false)"
 		local first=1 problem

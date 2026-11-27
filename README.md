@@ -898,6 +898,9 @@ file readable by others, a warning says so.
   modes and cannot store owners, so it is refused as a destination — see
   *Why a CIFS/SMB share cannot host a repository* above. `archive --output` on
   the share remains fine.
+- **Restore journals are not part of the retention**: `prune` follows its
+  snapshots (their journals go with them, and orphan journals are removed), but
+  `restore-*.log` accumulates until `delete logs`.
 - `--checksums` rereads the whole snapshot on each backup: reserve it for
   systems whose size allows it, or run it occasionally.
 - File **capabilities** (`setcap`) do not survive on an NFS repository: NFS

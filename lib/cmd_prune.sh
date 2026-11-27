@@ -368,8 +368,13 @@ cmd_prune() {
 	# pendant qu'une sauvegarde écrit, et peut effacer le snapshot qui vient de
 	# se terminer. Même verrou que backup, même code de sortie en cas de conflit.
 	require_root
-	dest_lock
-	trap 'dest_unlock' EXIT
+	# Hors simulation seulement : prendre le verrou RÉÉCRIT son fichier (mesuré :
+	# le pid changeait après un dry-run) et un dry-run était refusé en 8 parce
+	# qu'un run tenait le verrou — un plan n'a rien à verrouiller.
+	if ((${OPT_DRY_RUN:-0} == 0)); then
+		dest_lock
+		trap 'dest_unlock' EXIT
+	fi
 
 	# --json décrit un PLAN : sans --dry-run il faudrait rendre compte de chaque
 	# suppression, et un seul chiffre ne le ferait pas honnêtement.

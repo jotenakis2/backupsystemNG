@@ -107,7 +107,22 @@ esac
 # identité et journaux doivent réellement arriver, sinon snap_list ne voit
 # aucun snapshot et le cas ne teste plus rien.
 case " $* " in
-*" --stats "*) : ;;
+*" --stats "*)
+	# Le vrai rsync écrit l'arbre ; ce faux ne faisait rien, et le cas simulait
+	# donc une sauvegarde qui n'écrit rien — exactement ce que l'outil refuse
+	# maintenant (arbre absent = snapshot non signé).
+	dest=''
+	for a in "$@"; do
+		case $a in
+		backup@nas.test:*) dest=${a#backup@nas.test:} ;;
+		esac
+	done
+	if [[ -n ${dest} ]]; then
+		dest=${dest//\/data\/backup\/ordi/${FAKE_REMOTE_ROOT}}
+		mkdir -p -- "${dest}"
+		: >"${dest}/f.simule"
+	fi
+	;;
 *backup@nas.test:*)
 	args=()
 	skip=0

@@ -145,10 +145,16 @@ _doc_ssh_chain() {
 	fi
 	_doc_row OK "ssh transport · connection" "${CFG[SSH_HOST]} reachable"
 
-	if ! dest_rsh "$(dest_rsync_path)" --version >/dev/null 2>&1; then
+	local rver=''
+	rver=$(dest_rsh "$(dest_rsync_path)" --version 2>/dev/null |
+		awk '/^rsync/{for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit }}') || rver=''
+	if [[ -z ${rver} ]]; then
 		_doc_row FAIL "ssh transport · rsync" "refused on ${CFG[SSH_HOST]} (sudo NOPASSWD rule?)"
+	elif [[ $(printf '%s\n3.2.3\n' "${rver}" | sort -V | head -1) != "3.2.3" ]]; then
+		# `--version` répond, mais --mkpath (3.2.3) échouerait au premier transfert.
+		_doc_row FAIL "ssh transport · rsync" "${rver} on ${CFG[SSH_HOST]} is too old for --mkpath (3.2.3 required): every backup will fail"
 	else
-		_doc_row OK "ssh transport · rsync" "available as root"
+		_doc_row OK "ssh transport · rsync" "${rver}, available as root"
 	fi
 
 	local remote l r
@@ -213,6 +219,8 @@ _doc_ssh_chain() {
 		# passait pour absent, et CHECKSUMS pour impossible.
 		_doc_helper verify "ssh transport · checksums" "bsng-verify available" \
 			"bsng-verify missing or not allowed: CHECKSUMS unavailable over ssh (run 'backupsystem server-setup')"
+		_doc_helper lock "ssh transport · lock" "bsng-lock available" \
+			"bsng-lock NOT usable without a password: every backup will fail at the lock (run 'backupsystem server-setup --apply')"
 		_doc_helper rmtree "ssh transport · deletion" "bsng-rmtree available" \
 			"bsng-rmtree missing or not allowed: deletions will go over NFS"
 	fi
@@ -290,6 +298,9 @@ _doc_helper() {
 	case ${name} in
 	verify) path=/usr/local/sbin/bsng-verify ;;
 	rmtree) path=/usr/local/sbin/bsng-rmtree ;;
+	# lock manquait : le premier backup ssh échouait au verrou après un doctor
+	# vert. Même règle sudoers, même contrôle.
+	lock) path=/usr/local/sbin/bsng-lock ;;
 	*) return 1 ;;
 	esac
 	# `test -x` est INUTILE ici : les assistants sont en 0700 root:root, donc
@@ -469,7 +480,20 @@ cmd_doctor() {
 			fi
 		fi
 		if dest_is_initialized; then
-			_doc_row OK "identity" "$(dest_identity_value uuid || printf '?')"
+			# Le schéma compte autant que la présence : `backup` refuse une
+			# identité qu'il ne sait pas lire (schema 99), donc un doctor vert
+			# serait un feu vert avant un refus certain. Le contrôle est refait
+			# ICI, sans appeler dest_verify_identity : celle-ci `die`, et doctor
+			# sortait alors en 4 après son seul titre, sans aucune ligne.
+			local id_schema='' id_uuid=''
+			id_schema=$(dest_identity_value schema 2>/dev/null) || id_schema=''
+			id_uuid=$(dest_identity_value uuid 2>/dev/null) || id_uuid=''
+			if [[ ${id_schema} != "${BSNG_DEST_SCHEMA}" || -z ${id_uuid} ]]; then
+				_doc_row FAIL "identity" \
+					"schema ${id_schema:-missing} (expected ${BSNG_DEST_SCHEMA}) or missing uuid: every backup will be refused. Run 'init --reinit'."
+			else
+				_doc_row OK "identity" "${id_uuid}"
+			fi
 		else
 			_doc_row FAIL "identity" "destination not initialized"
 		fi

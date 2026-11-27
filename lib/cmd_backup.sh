@@ -2166,8 +2166,12 @@ cmd_backup() {
 	need_cmd flock
 
 	# Commande qui écrit : elle peut convertir un ancien
-	# DEST_TRANSPORT=local, une fois, dans le fichier de configuration.
-	export BSNG_CONFIG_MIGRATE=1
+	# DEST_TRANSPORT=local, une fois, dans le fichier de configuration. Pas en
+	# simulation : `backup --dry-run` réécrivait le fichier (mesuré : « local »
+	# devenait « mountpoint »), donc changeait le transport sans confirmation.
+	if ((${OPT_DRY_RUN:-0} == 0)); then
+		export BSNG_CONFIG_MIGRATE=1
+	fi
 	ctx_load
 	# Une sauvegarde ratée ne se signalait que par un code de sortie : personne
 	# ne le lit quand le run est lancé par un minuteur. Le piège est armé dès
@@ -3302,8 +3306,12 @@ _backup_exit() {
 		log_conclusion "backup ${BSNG_RUN_ID:-?} FAILED (code ${rc})"
 	fi
 	# Filet de sécurité : tout chemin de sortie non prévu (die au préflight,
-	# sortie inattendue) livre les journaux s'ils ne l'ont pas été.
-	_flush_logs
+	# sortie inattendue) livre les journaux s'ils ne l'ont pas été. SAUF quand le
+	# verrou a refusé le run : « nothing was modified » serait faux, et le dépôt
+	# est justement occupé par un autre run (mesuré : logs/<id>.log apparaissait).
+	if ((rc != EX_LOCKED)); then
+		_flush_logs
+	fi
 	dest_unlock
 	return 0
 }

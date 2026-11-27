@@ -962,6 +962,9 @@ lisible par d'autres, un avertissement le dit.
   modes et ne stocke pas les propriétaires : il est refusé comme destination —
   voir *Pourquoi un partage CIFS/SMB ne peut pas héberger un dépôt*. `archive
   --output` sur le partage reste possible.
+- **Les journaux de restauration ne font pas partie de la rétention** : `prune`
+  suit ses snapshots (leur journal part avec eux, et un journal orphelin est
+  retiré), mais `restore-*.log` s'accumule jusqu'à `delete logs`.
 - `--checksums` relit tout le snapshot à chaque sauvegarde : à réserver aux
   systèmes dont la taille le permet, ou à lancer ponctuellement.
 - Les **capacités de fichier** (`setcap`) ne survivent pas sur un dépôt NFS :

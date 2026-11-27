@@ -161,6 +161,14 @@ only the trees this configuration still writes are pruned
 .RB ( BACKUP_SYSTEM ", " BACKUP_DATA ) ;
 .B \-\-only
 names one family, including one that has been turned off, to clean up after it.
+.PP
+Journals follow their snapshot: the log of a snapshot this pass deletes goes
+with it, and an orphan journal (its snapshot is gone from both trees) is removed
+too. Restore journals
+.RB ( restore\-*.log )
+are NOT part of the retention — they accumulate until
+.BR "delete logs" ,
+which is the command for them.
 .TP
 .B archive
 Creates a

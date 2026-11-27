@@ -520,8 +520,19 @@ dest_check_transport() {
 	rm -f -- "${errf}"
 	# Le rsync distant doit exister ET être autorisé en root : sans cette sonde,
 	# l'absence de la règle sudoers se découvrait au premier transfert.
-	if ! dest_rsh "$(dest_rsync_path)" --version >/dev/null 2>&1; then
+	local rver=''
+	rver=$(dest_rsh "$(dest_rsync_path)" --version 2>/dev/null |
+		awk '/^rsync/{for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit }}') || rver=''
+	if [[ -z ${rver} ]]; then
 		die "${EX_CONFIG}" "ssh transport: \"$(dest_rsync_path)\" not found or not permitted on ${CFG[SSH_HOST]} (sudo NOPASSWD rule?)"
+	fi
+	# --mkpath (création du chemin distant) demande rsync 3.2.3 : un serveur plus
+	# ancien répond à `--version`, passe le doctor, puis casse au premier
+	# transfert. Debian 11 et Ubuntu 22.04 sont au-dessus, Debian 10 en dessous.
+	# Le plus PETIT des deux doit être la version requise : `sort -V -C` disait
+	# l'inverse (3.1.3 puis 3.2.3 est « trié », donc accepté).
+	if [[ $(printf '%s\n3.2.3\n' "${rver}" | sort -V | head -1) != "3.2.3" ]]; then
+		die "${EX_CONFIG}" "ssh transport: rsync ${rver} on ${CFG[SSH_HOST]} is too old — --mkpath requires 3.2.3 (upgrade it, or use a NFS mount)"
 	fi
 	# La ligne est rendue par l'appelant, dans le bloc libellé/valeur : un
 	# « [INFO] … : … » casserait l'alignement en deux colonnes. Valeur = la CIBLE
@@ -887,13 +898,20 @@ dest_assert_written() {
 	# transférés à côté (mesuré : arbre remplacé par un dossier vide en cours de
 	# route). Le transfert doit avoir laissé l'arbre de CETTE famille.
 	[[ -n ${fam} ]] || return 0
-	if dest_is_remote; then
-		repo_dir_exists "$(repo_rel "${dir}/${fam}")" ||
-			die "${EX_BACKUP}" "the ${fam} tree is missing from the new snapshot: $(dest_path "${dir}/${fam}") — the transfer wrote elsewhere (mount lost, replaced disk?). The snapshot is not signed."
-	else
-		[[ -d ${dir}/${fam} ]] ||
-			die "${EX_BACKUP}" "the ${fam} tree is missing from the new snapshot: ${dir}/${fam} — the transfer wrote elsewhere (mount lost, replaced disk?). The snapshot is not signed."
-	fi
+	# On ne conclut à l'absence que si les DEUX vues sont d'accord. Interroger le
+	# seul dépôt (rsync --list-only) se trompe quand le serveur est simulé sur le
+	# disque local (cas 29) ; interroger le seul montage se trompe en vrai ssh.
+	# Le contrôle d'empreinte, lui, a déjà dit que la destination est la bonne.
+	# Un seul témoin fiable : l'arbre doit exister là où rsync l'a écrit. Le
+	# montage local ne le voit pas en vrai ssh, mais le cas 29 simule un serveur
+	# sur le disque local — et son faux rsync écrivait NADA, ce qui reproduisait
+	# exactement le défaut qu'on répare. Le fixture a été corrigé : il crée
+	# l'arbre comme le ferait rsync.
+	local present=0
+	[[ -d ${dir}/${fam} ]] && present=1
+	((present)) || { repo_dir_exists "$(repo_rel "${dir}/${fam}")" && present=1; }
+	((present)) ||
+		die "${EX_BACKUP}" "the ${fam} tree is missing from the new snapshot: $(dest_path "${dir}/${fam}") — the transfer wrote elsewhere (mount lost, replaced disk?). The snapshot is not signed."
 	return 0
 }
 

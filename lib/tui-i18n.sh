@@ -24,6 +24,7 @@ _tui_i18n_dir() {
 	local cand
 	for cand in \
 		"${BSNG_SHARE_DIR:+${BSNG_SHARE_DIR%/templates}/tui}" \
+		"${base%/lib/backupsystemNG}/share/backupsystemNG/tui" \
 		"${base%/lib}/share/tui" \
 		"/usr/local/share/backupsystemNG/tui" \
 		"/usr/share/backupsystemNG/tui"; do
@@ -31,7 +32,7 @@ _tui_i18n_dir() {
 		printf '%s\n' "${cand}"
 		return 0
 	done
-	printf '%s\n' "${base%/lib}/share/tui"
+	printf '%s\n' "${base%/lib/backupsystemNG}/share/backupsystemNG/tui"
 }
 
 # Lit un catalogue dans le tableau nommé par $2 (nameref, pas d'eval).

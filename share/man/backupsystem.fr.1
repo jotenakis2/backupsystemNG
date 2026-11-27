@@ -170,6 +170,14 @@ seuls les arbres que cette configuration écrit encore sont élagués
 .RB ( BACKUP_SYSTEM ", " BACKUP_DATA ) ;
 .B \-\-only
 nomme une famille, y compris une famille éteinte, pour en faire le ménage.
+.PP
+Les journaux suivent leur snapshot : celui d'un snapshot supprimé par cette
+passe part avec lui, et un journal orphelin (snapshot absent des deux arbres)
+est retiré aussi. Les journaux de RESTAURATION
+.RB ( restore\-*.log )
+ne font PAS partie de la rétention : ils s'accumulent jusqu'à
+.BR "delete logs" ,
+qui est la commande prévue pour eux.
 .TP
 .B archive
 Crée une archive
