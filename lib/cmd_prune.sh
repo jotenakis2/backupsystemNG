@@ -67,7 +67,7 @@ _prune_orphan_logs() {
 		fi
 	done
 	if ((n > 0)); then
-		log_info "$(plural "${n}" "orphan log deleted" "orphan logs deleted") in ${LOG_DIR}"
+		log_info_row "orphan logs deleted" "${n} · ${LOG_DIR}"
 	fi
 	return 0
 }
@@ -135,7 +135,7 @@ _prune_one_tree() {
 	ui_ticker_stop
 
 	if ((${#all[@]} == 0)); then
-		ui_ok "nothing to prune in the ${SNAP_FAMILY} tree (no snapshot)"
+		log_ok_row "nothing to prune (${SNAP_FAMILY})" "no snapshot"
 		log_conclusion "prune (${SNAP_FAMILY}): no snapshot in the tree, nothing done"
 		return "${EX_OK}"
 	fi
@@ -164,7 +164,7 @@ _prune_one_tree() {
 		fi
 		# La politique est déjà dans le bloc, en deux colonnes : la répéter ici
 		# en « 3/7/4/6 » donnait deux écritures du même fait dans la même sortie.
-		ui_ok "nothing to prune in the ${SNAP_FAMILY} tree"
+		log_ok_row "nothing to prune (${SNAP_FAMILY})" "retention satisfied"
 		log_conclusion "prune (${SNAP_FAMILY}): 0 snapshot deleted, retention satisfied (policy ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
 		return "${EX_OK}"
 	fi
@@ -185,7 +185,10 @@ _prune_one_tree() {
 		ui_row "" "      " "" "${id}"
 	done
 
-	if ! ui_confirm "Delete $(plural "${#doomed[@]}" snapshot) from $(snap_tree_root)?" no; then
+	# L'arbre, pas son chemin : la destination est en tête de bloc, et le chemin
+	# complet dans la question remplissait la colonne des valeurs sans rien
+	# apprendre. La question reste explicite sur ce qui part, et sur combien.
+	if ! ui_confirm "Delete $(plural "${#doomed[@]}" snapshot) (${SNAP_FAMILY} tree)?" no; then
 		die "${EX_CANCELLED}" "prune cancelled."
 	fi
 

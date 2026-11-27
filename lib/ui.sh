@@ -247,7 +247,13 @@ ui_debug() {
 ui_confirm() {
 	local question=$1 default=${2:-}
 	if ((${OPT_YES:-0} != 0)); then
-		ui_info "${question} → yes (--yes)"
+		# Deux colonnes : la décision est une VALEUR. « Delete 1 snapshot from
+		# /…/snapshots/data? → yes (--yes) » se lisait comme une question posée
+		# à personne — c'est en réalité l'enregistrement d'une réponse venue du
+		# drapeau, et le libellé doit le dire.
+		# Sans le « ? » : la ligne enregistre une décision prise, elle ne la pose
+		# pas à nouveau.
+		log_info_row "confirmed (--yes)" "${question%\?}"
 		return 0
 	fi
 	if ((UI_TTY == 0)) || ! [[ -t 0 ]]; then

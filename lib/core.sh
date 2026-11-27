@@ -357,6 +357,16 @@ log_info_row() {
 	fi
 }
 
+# Même chose quand le fait est une RÉUSSITE (« rien à élaguer », « rien à
+# faire ») : la couleur dit le succès sans rendre la ligne bavarde.
+log_ok_row() {
+	local label=$1 value=$2
+	_log_file INFO "$(printf '%s %s' "${label}" "${value}")"
+	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
+		ui_row "${C_GREEN}" "[INFO]" "${label}" "${value}"
+	fi
+}
+
 # Pendant vert de log_info_row : un bilan d'étape se lit comme une réussite,
 # sur la même grille que tout le reste.
 log_ok_row() {

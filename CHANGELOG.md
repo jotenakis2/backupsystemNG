@@ -2,6 +2,27 @@
 
 ## 2.0.99 — non publiée
 
+### Les lignes de `prune` dans la grille, et la confirmation de `--yes`
+
+Trois lignes restaient en prose au milieu d'un bloc en deux colonnes :
+
+    INFO    nothing to prune in the system tree (no snapshot)
+    INFO    2 orphan logs deleted in /media/NAS/backup/.backupsystem/logs
+    INFO    Delete 1 snapshot from /media/NAS/backup/nfs/<hôte>/snapshots/data? → yes (--yes)
+
+Les deux premières sont devenues des lignes de la grille — `nothing to prune
+(system)` / `no snapshot` (ou `retention satisfied`), et `orphan logs deleted` /
+`2 · <dossier>`. La troisième était le plus gênant : elle se lit comme une
+question posée et laissée sans réponse, alors que c'est l'enregistrement d'une
+réponse venue du drapeau. `ui_confirm` écrit désormais
+
+    INFO    confirmed (--yes)     Delete 1 snapshot (data tree)
+
+— la décision en libellé, la question sans son `?` en valeur, et sans le chemin
+complet qui remplissait la colonne pour redire la destination déjà annoncée en
+tête de bloc.
+
+
 ### `prune` sans `--only` n'élague que les familles actives
 
 Une configuration qui ne sauvegarde plus le système (`BACKUP_SYSTEM=false`)

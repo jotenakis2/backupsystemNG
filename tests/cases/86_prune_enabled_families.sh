@@ -11,7 +11,8 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 # supprimer son historique parce qu'un drapeau est passé à false serait une
 # suppression que personne n'a demandée. Et le bloc « nothing to prune in the
 # system tree (no snapshot) » parlait d'un arbre que cette configuration ne
-# touche plus — c'est ce que ce cas refuse.
+# touche plus — c'est ce que ce cas refuse. Le constat est maintenant une ligne
+# en deux colonnes, nommée par la famille.
 sandbox_init
 
 ok() { printf 'ok: %s\n' "$*"; }
@@ -28,12 +29,12 @@ run_capture bsng prune --dry-run --yes
 assert_eq "0" "${RC}" "prune sans --only"
 assert_eq "" "$(printf '%s\n' "${OUTPUT}" | grep -E 'system tree|policy \(system\)' || true)" \
 	"aucune ligne sur l'arbre système (ni « no snapshot »)"
-assert_contains "data tree" "${OUTPUT}" "l'arbre actif est bien élagué"
+assert_contains "nothing to prune (data)" "${OUTPUT}" "l'arbre actif est bien élagué"
 
 # --- 2. --only system reste le moyen explicite de faire le ménage ----------
 run_capture bsng prune --dry-run --yes --only system
 assert_eq "0" "${RC}" "--only system sur une famille éteinte"
-assert_contains "nothing to prune in the system tree (no snapshot)" "${OUTPUT}" \
+assert_contains "nothing to prune (system)" "${OUTPUT}" \
 	"la demande explicite dit ce qu'elle trouve"
 
 # --- 3. les deux familles éteintes : refus nommé, pas un run à vide --------

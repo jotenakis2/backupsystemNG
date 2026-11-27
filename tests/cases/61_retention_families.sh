@@ -127,7 +127,7 @@ assert_eq "2026-10-31T02-30-00+0100" "$(latest_id system)" \
 rm -rf -- "${DATASNAPS}"
 run_capture bsng prune --only data --yes
 assert_eq "0" "${RC}" "prune d'un arbre vide : ${OUTPUT}"
-assert_contains "nothing to prune in the data tree (no snapshot)" "${OUTPUT}" \
+assert_contains "nothing to prune (data)" "${OUTPUT}" \
 	"l'arbre vide est dit tel quel"
 
 # --- 6. sans --only : deux passes, deux politiques, deux latest ----------
