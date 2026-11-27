@@ -2,6 +2,25 @@
 
 ## 2.0.99 — non publiée
 
+### `verify --sample` ne dit plus « all recorded files »
+
+Le mode affiché venait du seul manifeste (`CHECKSUMS=full`), pas du contrôle
+réellement fait : un `verify --sample 200` sur un instantané aux empreintes
+complètes annonçait
+
+    check    SHA-256 checksums: 200 (all recorded files)
+
+trois cents empreintes en moins. Le rapport lit maintenant ce qui a été fait :
+
+    SHA-256 checksums: 200 of 454 (sample)      # --sample 200
+    SHA-256 checksums: 454 (all recorded files) # sans --sample
+
+Le total est celui de `checksums.sha256` (454), pas le nombre de fichiers du
+manifeste (446) : c'est la liste qu'on a tirée au sort. Un `--sample` plus grand
+que la liste lit tout, et s'annonce donc comme complet — c'est la lecture qui
+décide, pas le drapeau. Le JSON suit (`"mode":"checksums-sample"`).
+
+
 ### TUI en français, CLI inchangée
 
 La TUI parle désormais la langue de `TUI_LANGUAGE` (`auto` suit `LANG`, `fr` et

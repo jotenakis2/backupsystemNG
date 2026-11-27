@@ -358,6 +358,10 @@ _verify_snapshot() { # $1=identifiant
 	# Compteurs du contrôle de lisibilité : l'échantillon demandé n'est pas
 	# toujours l'échantillon lu, et il faut pouvoir dire pourquoi.
 	local -i asked=0 capped=0
+	# --sample sur des empreintes COMPLÈTES : le total d'avant tirage et un
+	# drapeau, pour ne pas annoncer « all recorded files » après n'en avoir lu
+	# que 200.
+	local -i sampled=0 sum_total=0
 	# Volume couvert, rendu par l'assistant du serveur (0 = pas de valeur) :
 	# il lit déjà les fichiers, le calculer là-bas évite deux sessions.
 	local -i verified_bytes=0
@@ -587,11 +591,20 @@ _verify_snapshot() { # $1=identifiant
 		local list=${sumfile}
 		local tmp=""
 		if [[ -n ${OPT_SAMPLE_ARG:-} && ${OPT_SAMPLE_ARG} != "0" ]]; then
+			sum_total=$(wc -l <"${sumfile}" | tr -d ' ')
+			[[ ${sum_total} =~ ^[0-9]+$ ]] || sum_total=0
 			tmp=$(mktemp)
 			shuf -n "${OPT_SAMPLE_ARG}" -- "${sumfile}" >"${tmp}"
 			list=${tmp}
 		fi
 		claimed=$(wc -l <"${list}" | tr -d ' ')
+		# Un --sample plus grand que la liste lit tout : ce n'est plus un
+		# échantillon, et le dire le serait aussi peu que l'inverse.
+		if ((sum_total > 0 && claimed >= sum_total)); then
+			sampled=0
+		elif ((sum_total > 0)); then
+			sampled=1
+		fi
 
 		local out=""
 		local -i rc=0
@@ -666,6 +679,11 @@ _verify_snapshot() { # $1=identifiant
 	else
 		mode_name="health"
 	fi
+	# Un échantillon prélevé sur des empreintes complètes n'est pas « full » :
+	# le manifeste garde CHECKSUMS=full, mais le run n'a pas tout lu.
+	if ((sampled != 0)) && [[ ${mode_name} == checksums-full ]]; then
+		mode_name="checksums-sample"
+	fi
 
 	if ((${OPT_JSON:-0} != 0)); then
 		printf '{"snapshot":"%s","status":"%s","mode":"%s","checksums":%s,"checked":%s,"failed":%s,"ok":%s,"problems":[' \
@@ -690,6 +708,12 @@ _verify_snapshot() { # $1=identifiant
 		ui_kv "files (as per manifest)" "$(_fmt_thousands "${files}")"
 		case ${mode_name} in
 		checksums-full) ui_kv "check" "SHA-256 checksums: $(_fmt_thousands "${checked}") (all recorded files)" ;;
+		checksums-sample)
+			# Le chiffre à droite est le total de checksums.sha256, pas le
+			# nombre de fichiers du manifeste : les deux diffèrent (454 contre
+			# 446), et c'est le premier qu'on a tiré au sort.
+			ui_kv "check" "SHA-256 checksums: $(_fmt_thousands "${checked}") of $(_fmt_thousands "${sum_total}") (sample)"
+			;;
 		checksums-random)
 			# Un échantillon n'est pas « presque complet » : on dit le volume
 			# couvert et sa part du snapshot, plutôt que de laisser croire.
