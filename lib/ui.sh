@@ -218,11 +218,6 @@ ui_err() {
 	ui_tagged "${C_RED}" "[ERROR]" "$@" >&2
 }
 
-ui_step() {
-	((${OPT_QUIET:-0} != 0)) && return 0
-	ui_tagged "${C_BOLD}" ">>>" "$@"
-}
-
 ui_dry() {
 	((${OPT_QUIET:-0} != 0)) && return 0
 	# Étiquette « DEBUG », même couleur que [INFO] : c'est un plan, pas un

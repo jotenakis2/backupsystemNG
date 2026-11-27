@@ -405,7 +405,9 @@ schedule_install() {
 		fi
 	fi
 
-	ui_step "installing the systemd schedule"
+	# INFO comme le reste du bloc : « >>> » était le seul endroit de la sortie
+	# avec une autre étiquette, et le cadre horodaté dit déjà où l'on en est.
+	log_info "installing the systemd schedule"
 	local fam archive_unit archive_cal backup_unit prune_unit
 	local -a backup_timers=() prune_timers=() archive_timers=()
 	# UNE décision par unité, prise ici et relue à l'écriture : deux boucles qui

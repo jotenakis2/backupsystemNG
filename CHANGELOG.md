@@ -11,6 +11,10 @@ leurs faits passent en deux colonnes :
     INFO    timer enabled         backupsystem-backup-system.timer
     INFO    schedule installed    4 timers · /etc/systemd/system
 
+L'ancienne ligne d'étape `>>> installing the systemd schedule` devient un
+`INFO`: plus rien dans la sortie ne porte l'étiquette `>>>`, et `ui_step` a
+disparu avec elle.
+
 La sortie de `systemctl` n'apparaît plus au milieu du bloc (« Created symlink
 … » quatre fois) : elle est capturée, rendue par `--verbose`, et montrée
 intégralement en cas d'échec — c'est alors le seul texte qui compte. `show`
