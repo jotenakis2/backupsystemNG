@@ -52,6 +52,17 @@ run_capture bsng delete config </dev/null
 assert_eq "9" "${RC}" "suppression sans --yes => annulé (9)"
 assert_exists "${CONF}"
 
+# --- journaux : rien à supprimer au niveau du dépôt ----------------------
+# Les journaux vivent dans l'arbre de leur partie ; ce dossier ne se remplit que
+# par exception (run échoué, restaurations). Annoncer une suppression puis
+# demander confirmation pour zéro fichier faisait confirmer du vent.
+run_capture bsng delete logs --yes
+assert_eq "0" "${RC}" "delete logs sur un dépôt sans journal"
+assert_contains "no log at the repository level" "${OUTPUT}" "l'absence est dite, sans confirmation"
+if [[ ${OUTPUT} == *"Delete all logs?"* ]]; then
+	fail "une confirmation est demandée pour zéro journal"
+fi
+
 # --- suppression de la configuration -------------------------------------
 # SEULEMENT son fichier : le répertoire est partagé par toutes les
 # configurations qui y vivent (exclude-system.txt, exclude-data.txt, mail.conf).

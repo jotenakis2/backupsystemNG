@@ -195,11 +195,24 @@ delete_restore() {
 }
 
 delete_logs() {
-	repo_dir_exists "$(repo_rel "${LOG_DIR}")" || {
+	local rel
+	rel=$(repo_rel "${LOG_DIR}")
+	if ! repo_dir_exists "${rel}"; then
 		ui_info "no log"
 		return 0
-	}
-	ui_info "deleting logs in ${LOG_DIR}"
+	fi
+	# Ce dossier ne se remplit que par EXCEPTION : un run de sauvegarde échoué
+	# (ses arbres sont supprimés, il faut garder une trace) et les restaurations.
+	# Un dépôt qui n'a connu que des sauvegardes réussies le laisse VIDE — les
+	# journaux vivent dans l'arbre de leur partie. Annoncer « deleting logs » puis
+	# demander confirmation pour zéro fichier faisait confirmer du vent.
+	local -i nlog=0
+	nlog=$(repo_list "${rel}" 2>/dev/null | cut -f2 | grep -c . || true)
+	if ((nlog == 0)); then
+		ui_info "no log at the repository level (journals live in each snapshot tree)"
+		return 0
+	fi
+	ui_info "deleting $(plural "${nlog}" log logs) in ${LOG_DIR}"
 	ui_confirm "Delete all logs?" no || die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		ui_dry "empty ${LOG_DIR}"
