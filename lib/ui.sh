@@ -475,8 +475,12 @@ ui_ticker_start() { # $1=libellé
 		# ce parent vivait — la TUI continuait d'afficher « INFO reading (data
 		# tree) » pendant des minutes après la fin de la commande.
 		# La trame appartient au compteur : il l'efface en partant, même quand
-		# c'est un TERM qui l'arrête.
-		trap 'printf "\r\033[K"' EXIT
+		# c'est un TERM qui l'arrête — MAIS seulement si le CLI vit encore.
+		# Après sa mort, l'écran ne lui appartient plus : le père a déjà posé la
+		# ligne suivante (« Press Enter to return to the menu… », par exemple),
+		# et un effacement tardif l'emporterait, laissant la TUI attendre une
+		# touche sans rien demander.
+		trap 'kill -0 "$$" 2>/dev/null && printf "\r\033[K"' EXIT
 		while kill -0 "$$" 2>/dev/null; do
 			sleep 1
 			# Une seconde a passé : le CLI peut avoir fini ENTRE-TEMPS. Le

@@ -19,9 +19,12 @@ ensuite, au lieu d'une boucle jusqu'à la mort du parent.
 Reste la course d'une seconde : le compteur dessine APRÈS son `sleep`, donc si
 le CLI meurt pendant ce sommeil, la trame suivante arrivait après le verdict et
 y restait collée. Il revérifie maintenant la vie du CLI avant chaque trame, et
-efface la sienne en sortant (piège EXIT, qui couvre aussi le TERM de
-`ui_ticker_stop`). Mesuré : CLI mort à 2,5 s, verdict écrit juste après — aucune
-trame après le verdict.
+n'efface sa trame en sortant que si le CLI vit encore — sinon l'effacement tardif
+emportait la ligne que le père venait d'écrire. C'est ce qui faisait disparaître
+l'invite « Press Enter to return to the menu… » de la TUI après `verify` : elle
+était posée, puis effacée par la trame du compteur, et la TUI attendait une
+touche sans rien demander. Mesuré : CLI mort à 2,5 s, invite écrite juste après,
+parent vivant 6 s → trames 0s/1s/2s, aucune après le verdict, invite intacte.
 
 
 ### TUI : une action qui échoue ne ferme plus la TUI
