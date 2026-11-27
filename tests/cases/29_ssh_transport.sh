@@ -256,8 +256,13 @@ esac
 FAKE
 chmod +x -- "${fake_bin}/ssh"
 run_capture bsng backup --only system
-assert_eq "3" "${RC}" "un serveur qui ne voit pas le chemin arrête le run : ${OUTPUT}"
-assert_contains "cannot see" "${OUTPUT}" "la cause est nommée"
+# Le run s'arrête désormais PLUS TÔT, sur l'empreinte du système de fichiers du
+# serveur (dest_verify_fs) : elle ne peut pas la relever, donc le préflight
+# refuse en 4 avant même le contrôle de transport. C'est le même code que pour
+# le transport local (« destination unreachable »), et un contrôle plus fort :
+# il répond « on ne voit pas ce disque » au lieu de « on ne voit pas ce chemin ».
+assert_eq "4" "${RC}" "un serveur qui ne voit pas le chemin arrête le run : ${OUTPUT}"
+assert_contains "destination unreachable" "${OUTPUT}" "la cause est nommée"
 
 # --- 5. SSH_PATH : cible ET --link-dest exprimés dans la vue du serveur ----
 cat >"${fake_bin}/ssh" <<'FAKE'

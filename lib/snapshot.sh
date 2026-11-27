@@ -65,9 +65,12 @@ snap_ref_has() {
 	# cherche pas à la faire correspondre par préfixe.
 	[[ ${ref} != */* && ${ref} != "." && ${ref} != ".." ]] || return 1
 	snap_exists "${ref}" && return 0
+	# Même piège que dans _snap_resolve_core : un remplacement trop large avait
+	# posé ici un `${list}` qui n'existe pas dans cette fonction. La source est
+	# snap_list (le listing du dépôt, transport compris).
 	while IFS= read -r id; do
 		[[ ${id} == "${ref}"* ]] && return 0
-	done <<<"${list}"
+	done < <(snap_list)
 	return 1
 }
 
@@ -303,9 +306,12 @@ _snap_resolve_core() {
 	fi
 	local -a matches=()
 	local id
+	# Liste des identifiants de CET arbre : c'est snap_list (et non un `${list}`
+	# local à une autre fonction — un remplacement trop large avait laissé ici
+	# une variable jamais déclarée, et `set -u` tuait la résolution de préfixe).
 	while IFS= read -r id; do
 		[[ ${id} == "${ref}"* ]] && matches+=("${id}")
-	done <<<"${list}"
+	done < <(snap_list)
 	case ${#matches[@]} in
 	0)
 		# Dire où l'on a cherché, et si l'autre arbre le possède : sans cela, un
