@@ -32,6 +32,12 @@ rapatriement, `tar`, empreinte :
     INFO    snapshot fetched (system)              14.6 GiB · 03m12s
     INFO    archive created (system)               4.9 GiB · 05m41s
 
+Le journal du run suit les archives : il vivait dans `/tmp/backupsystem`, un
+tmpfs vidé au redémarrage, donc la seule trace d'un run de 27 Gio disparaissait
+au moment précis où on la cherche. Il s'écrit maintenant à côté de l'archive
+(`<hôte>-archive-<horodatage>.log`) ; une simulation garde le sien dans le
+répertoire de run volatil et n'écrit rien dans le dossier de sortie.
+
 ### Un run minuté laisse une ligne dans journalctl
 
 `backup --quiet` et `prune --quiet` étaient silencieux **à l'écran comme au

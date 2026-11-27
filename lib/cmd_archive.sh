@@ -138,14 +138,6 @@ cmd_archive() {
 	need_cmd sha256sum
 	need_cmd zstd
 
-	# Journal du run. Sans lui, `run_cmd` sans journal laisse passer la sortie
-	# d'erreur de tar, qui prévient pour chaque socket rencontré (« socket
-	# ignorée ») : sur un /etc ou un ~/.config vivants, cela faisait une dizaine
-	# de lignes au milieu d'une archive réussie.
-	local run_log
-	run_log="$(bsng_run_dir)/archive-$(now_local | tr ': ' '--').log"
-	log_open "${run_log}" noshare
-
 	local out
 	out=$(archive_output_dir)
 	if [[ ! -d ${out} ]]; then
@@ -158,6 +150,22 @@ cmd_archive() {
 	if [[ ${out_real} == "${snap_real}" || ${out_real} == "${snap_real}/"* ]]; then
 		die "${EX_USAGE}" "the output directory cannot be inside ${SNAP_ROOT}."
 	fi
+
+	# Journal du run. Sans lui, `run_cmd` sans journal laisse passer la sortie
+	# d'erreur de tar, qui prévient pour chaque socket rencontré (« socket
+	# ignorée ») : sur un /etc ou un ~/.config vivants, cela faisait une dizaine
+	# de lignes au milieu d'une archive réussie.
+	# Il vit À CÔTÉ des archives : dans /tmp/backupsystem, un tmpfs vidé au
+	# redémarrage, la seule trace d'un run de 27 Gio disparaissait — au moment
+	# précis où on la cherche (un envoi rclone refusé trois jours plus tard).
+	# Une simulation, elle, n'écrit rien dans le dossier de sortie.
+	local run_log
+	if ((${OPT_DRY_RUN:-0} == 0)); then
+		run_log="${out}/${HOST_SAFE}-archive-$(now_local | tr ': ' '--').log"
+	else
+		run_log="$(bsng_run_dir)/archive-$(now_local | tr ': ' '--').log"
+	fi
+	log_open "${run_log}" noshare
 
 	# Un transit de snapshot peut peser des gigaoctets : Ctrl-C ou die doivent
 	# l'emporter, sinon le dossier de sortie garde une copie abandonnée.
