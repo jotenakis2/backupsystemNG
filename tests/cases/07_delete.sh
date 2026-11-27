@@ -53,8 +53,23 @@ assert_eq "9" "${RC}" "suppression sans --yes => annulé (9)"
 assert_exists "${CONF}"
 
 # --- suppression de la configuration -------------------------------------
+# SEULEMENT son fichier : le répertoire est partagé par toutes les
+# configurations qui y vivent (exclude-system.txt, exclude-data.txt, mail.conf).
+# Les emporter cassait les autres — constaté avec `delete all -c …/nfs.conf`,
+# qui a vidé les quatre fichiers de /etc/backupsystemNG.
+echo "# autre configuration" >"${CFG_DIR}/autre.conf"
+echo "# partagé" >"${CFG_DIR}/exclude-system.txt"
+echo "# partagé" >"${CFG_DIR}/exclude-data.txt"
 run_capture bsng delete config --yes
 assert_eq "0" "${RC}" "delete config"
 assert_missing "${CONF}"
+assert_exists "${CFG_DIR}/autre.conf"
+assert_exists "${CFG_DIR}/exclude-system.txt"
+assert_exists "${CFG_DIR}/exclude-data.txt"
+if printf '%s\n' "${OUTPUT}" | grep -q "kept (shared by every configuration"; then
+	ok "les fichiers partagés sont annoncés comme conservés"
+else
+	fail "les fichiers partagés ne sont pas annoncés : ${OUTPUT}"
+fi
 
 printf 'delete : ok\n'

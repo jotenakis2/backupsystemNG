@@ -93,4 +93,11 @@ to="${TS}/restore"
 run_capture "${BSNG_BIN}" --no-color --config "${CONF}" restore \
 	--snapshot "$(basename "${snap}")" --part system --to "${to}" --mkdir
 assert_eq "0" "${RC}" "restauration : ${OUTPUT}"
-assert_contains "meta/packages/README" "${OUTPUT}" "la restauration cite le relevé"
+# Le relevé n'est plus cité à l'écran : il est au JOURNAL (avec la durée et les
+# capacités), pour ne pas encombrer le bloc de fin.
+rlog=$(find "${DEST}/.backupsystem/logs" -maxdepth 1 -name 'restore-*.log' -printf '%T@ %p\n' 2>/dev/null |
+	sort -n | tail -1 | cut -d' ' -f2-)
+assert_contains "meta/packages/README" "$(cat "${rlog}" 2>/dev/null)" "la restauration cite le relevé (journal)"
+if printf '%s\n' "${OUTPUT}" | grep -q 'meta/packages/README'; then
+	fail "le relevé s'affiche encore à l'écran"
+fi

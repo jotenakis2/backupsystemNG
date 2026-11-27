@@ -221,28 +221,35 @@ delete_config() {
 	if _delete_critical_path "${dir}"; then
 		die "${EX_USAGE}" "system directory, deletion refused: ${dir}"
 	fi
-	local -a known=()
-	local name
-	for name in "$(basename -- "$(config_file_path)")" \
-		backupsystemNG.conf exclude-system.txt exclude-data.txt mail.conf; do
-		[[ -f ${dir}/${name} ]] || continue
-		in_array "${name}" "${known[@]}" || known+=("${name}")
-	done
-	if ((${#known[@]} == 0)); then
-		ui_info "no ${BSNG_APP} file in ${dir}"
+	# SEULEMENT le fichier de configuration de CE run. Le répertoire est partagé :
+	# exclude-system.txt, exclude-data.txt et mail.conf servent à toutes les
+	# configurations qui y vivent (local.conf, nfs.conf…). Les effacer au passage
+	# cassait les autres — mesuré : `delete all -c /etc/backupsystemNG/nfs.conf`
+	# a emporté les quatre fichiers du répertoire.
+	local name cfg
+	cfg=$(basename -- "$(config_file_path)")
+	if [[ ! -f ${dir}/${cfg} ]]; then
+		ui_info "no ${BSNG_APP} configuration file in ${dir}"
 		return 0
 	fi
-	ui_info "deleting $(plural "${#known[@]}" "file" "files") of configuration in ${dir}"
-	ui_confirm "Delete the ${BSNG_APP} configuration?" no || die "${EX_CANCELLED}" "deletion cancelled."
+	ui_info "deleting the configuration file ${dir}/${cfg}"
+	ui_confirm "Delete the ${BSNG_APP} configuration (${cfg})?" no || die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "delete ${known[*]}"
+		ui_dry "delete ${dir}/${cfg}"
 		return 0
 	fi
-	for name in "${known[@]}"; do
-		rc=0
-		_safe_rm_tree "${dir}/${name}" "${dir}" || rc=$?
-		((rc == 0)) || die "${EX_BACKUP}" "deletion failed: ${dir}/${name}"
+	# La liste des fichiers PARTAGÉS n'est jamais touchée : elle n'appartient pas
+	# à cette configuration-ci.
+	local -a kept=()
+	for name in exclude-system.txt exclude-data.txt mail.conf; do
+		[[ -f ${dir}/${name} ]] && kept+=("${name}")
 	done
+	if ((${#kept[@]} > 0)); then
+		log_info "kept (shared by every configuration in ${dir}): ${kept[*]}"
+	fi
+	rc=0
+	_safe_rm_tree "${dir}/${cfg}" "${dir}" || rc=$?
+	((rc == 0)) || die "${EX_BACKUP}" "deletion failed: ${dir}/${cfg}"
 	# le répertoire n'est retiré que s'il est vide (il peut contenir autre chose)
 	rmdir -- "${dir}" 2>/dev/null || true
 	log_ok "configuration deleted"
