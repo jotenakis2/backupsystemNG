@@ -169,7 +169,12 @@ d'abord rapatrié dans le dossier de sortie — jamais dans
 a besoin de l'arbre ; l'espace libre y est comparé à la taille du snapshot
 avant toute copie.
 Le journal du run est écrit à côté de l'archive, jamais
-dans /tmp.
+dans /tmp. L'archive est un fichier local : en transport ssh, la destination
+est un chemin du serveur, donc
+.B ARCHIVE_DIR
+ou
+.B \-\-output
+est requis.
 .TP
 .B push
 Envoie une archive vers un dépôt

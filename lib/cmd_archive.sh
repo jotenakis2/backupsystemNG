@@ -4,12 +4,26 @@
 # archive : tar.zst d'un snapshot + empreinte SHA-256.
 # push    : envoi de l'archive vers un remote rclone.
 
+# Dossier de sortie des archives. L'archive est un fichier LOCAL : c'est lui que
+# `push` envoie ensuite par rclone, depuis cette machine.
+#
+# En transport ssh, DEST_RAW est le chemin du SERVEUR : le prendre pour un
+# dossier de sortie désignait un chemin qui n'existe pas ici (et le refus disait
+# « output directory missing: /data/backup/ordi », un chemin distant annoncé
+# comme local). Faute de ARCHIVE_DIR et de --output, la fonction ne rend donc
+# RIEN en ssh, et l'appelant refuse avec le nom des deux clés à poser.
 archive_output_dir() {
 	local out=${OPT_OUTPUT:-${CFG[ARCHIVE_DIR]:-}}
 	if [[ -z ${out} ]]; then
+		dest_is_remote && return 0
 		out=${DEST_RAW}
 	fi
 	printf '%s\n' "${out%/}"
+}
+
+# Refus commun à `archive` et `push` quand aucun dossier de sortie n'est nommé.
+_archive_out_required() {
+	die "${EX_CONFIG}" "no archive directory: set ARCHIVE_DIR in the configuration or pass --output DIR — the archive is a local file, and in the ssh transport DESTINATION names a path on the server."
 }
 
 # Répertoire de transit du snapshot rapatrié (transport ssh).
@@ -145,6 +159,7 @@ cmd_archive() {
 
 	local out
 	out=$(archive_output_dir)
+	[[ -n ${out} ]] || _archive_out_required
 	if [[ ! -d ${out} ]]; then
 		die "${EX_PREFLIGHT}" "output directory missing: ${out}"
 	fi
@@ -315,6 +330,9 @@ cmd_push() {
 		labels=("archive")
 	else
 		local -a fams=()
+		# Sans --archive, on cherche dans le dossier de sortie : il doit être
+		# nommé (en ssh, DESTINATION est un chemin serveur, pas un dossier ici).
+		[[ -n ${out} ]] || _archive_out_required
 		# `OPT_PART` vaut « all » par défaut : seul OPT_PART_SET dit que
 		# l'utilisateur a choisi un arbre.
 		if ((${OPT_PART_SET:-0} != 0)) && [[ ${OPT_PART:-all} != all ]]; then

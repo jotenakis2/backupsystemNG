@@ -2,6 +2,25 @@
 
 ## 2.0.99 — non publiée
 
+### En ssh, `archive` ne prend plus le chemin du serveur pour un dossier local
+
+Sans `ARCHIVE_DIR` ni `--output`, `archive` retombait sur `DESTINATION` — qui, en
+transport ssh, nomme un chemin **du serveur**. Le refus annonçait donc
+« output directory missing: /data/backup/ordi », un chemin distant présenté comme
+local, et `push` cherchait ses archives au même endroit.
+
+Les deux commandes refusent maintenant, avec les deux clés à poser :
+
+    no archive directory: set ARCHIVE_DIR in the configuration or pass --output DIR
+    — the archive is a local file, and in the ssh transport DESTINATION names a
+    path on the server.
+
+L'archive n'est jamais écrite sur le serveur : `tar` et `zstd` tournent ici, et
+c'est ce fichier local que `push` envoie ensuite par rclone. `push --archive
+FILE` reste utilisable sans dossier de sortie — il n'a rien à y chercher. Le
+repli sur la destination reste en place en transport `local`, où elle est un
+vrai chemin de cette machine.
+
 ### `push` envoie les deux arbres, et trouve le remote de l'appelant
 
 Deux refus pour une seule commande. Sans `--part`, `push` s'arrêtait sur

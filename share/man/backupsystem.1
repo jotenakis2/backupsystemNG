@@ -158,7 +158,13 @@ fetched into the output directory — never into /tmp — because
 .B tar
 needs the tree; the free space there is checked against the snapshot size
 before anything is copied.
-The run log is written next to the archive, not in /tmp.
+The run log is written next to the archive, not in /tmp. The archive is a
+local file: with the ssh transport the destination names a path on the
+server, so
+.B ARCHIVE_DIR
+or
+.B \-\-output
+is required.
 .TP
 .B push
 Sends an archive to an
