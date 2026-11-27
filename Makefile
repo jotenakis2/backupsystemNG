@@ -27,6 +27,8 @@ install: install-completion
 	install -m 644 share/lib/send_mailjet.py $(DESTDIR)$(LIBDIR)/send_mailjet.py
 	install -d $(DESTDIR)$(SHAREDIR)/templates
 	install -m 644 share/templates/* $(DESTDIR)$(SHAREDIR)/templates/
+	install -d $(DESTDIR)$(SHAREDIR)/tui
+	install -m 644 share/tui/*.conf $(DESTDIR)$(SHAREDIR)/tui/
 	install -d $(DESTDIR)$(SHAREDIR)/nas
 	install -m 644 share/nas/*.sh $(DESTDIR)$(SHAREDIR)/nas/
 	install -d $(DESTDIR)$(PREFIX)/share/man/man1
@@ -53,6 +55,7 @@ uninstall:
 	rm -rf $(DESTDIR)$(LIBDIR)
 	rm -rf $(DESTDIR)$(SHAREDIR)
 	rm -rf $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG
+	rm -rf $(DESTDIR)$(SHAREDIR)/tui
 	rm -f $(DESTDIR)$(PREFIX)/share/man/man1/backupsystem.1
 	rm -f $(DESTDIR)$(PREFIX)/share/man/fr/man1/backupsystem.1
 

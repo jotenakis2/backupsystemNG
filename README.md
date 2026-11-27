@@ -574,6 +574,11 @@ Details:
   `pkexec` (Omarchy polkit agent, fingerprint) preserving `--config`/`--config-dir`.
 - **Nerd Font**: glyphs are Font Awesome icons from the PUA range, stable in
   Nerd Fonts v3. `--ascii` or `BSNG_TUI_PLAIN=1` replaces them with text markers.
+- **Language**: the menus, questions and messages of the TUI follow
+  `TUI_LANGUAGE` (`auto` = the locale, `fr`, `en`). Only the TUI is translated:
+  the CLI, the run log and the manuals stay English, so a run started from the
+  menu reads exactly like one started from a terminal. A catalogue entry missing
+  from a translation falls back to English, never to a key name.
 - **Cancellation**: `Esc` at each step returns to the menu, without executing
   anything.
 - **Long outputs** (`list`, `doctor`, `schedule show`, prune preview) in Gum's

@@ -2,6 +2,31 @@
 
 ## 2.0.99 — non publiée
 
+### TUI en français, CLI inchangée
+
+La TUI parle désormais la langue de `TUI_LANGUAGE` (`auto` suit `LANG`, `fr` et
+`en` forcent) : menus, questions, confirmations et messages sont traduits. La
+CLI, le journal du run et les pages de manuel restent anglais — un run lancé
+depuis le menu se lit donc exactement comme un run lancé depuis un terminal, au
+lieu de mélanger deux vocabulaires dans le même écran.
+
+Les textes sont des données, pas du code : `share/backupsystemNG/tui/en.conf` et
+`fr.conf`, une paire `CLÉ=texte` par ligne, lues **sans eval**. Une clé absente
+d'une traduction retombe sur l'anglais (et non sur le nom de la clé), donc une
+traduction incomplète reste utilisable.
+
+Le préalable était de découpler les choix de leurs libellés : la TUI reconnaissait
+un choix en comparant le texte rendu par gum (`case ${choice#*  } in "System")`),
+ce qui tombait en silence dès que le libellé changeait. `_tui_choice_index` rend
+maintenant la **position** de la ligne choisie, et les huit menus décident sur ce
+nombre — le cas 85 refuse le retour d'une comparaison de texte.
+
+Mesuré sur le binaire, faux `gum` en travers du chemin : `TUI_LANGUAGE=fr` →
+« Sauvegarder … Quitter », `TUI_LANGUAGE=en` → « Backup … Quit », `auto` +
+`LANG=fr_FR.UTF-8` → français, `auto` + `LANG=C` → anglais. Une traduction
+amputée d'une clé rend l'anglais pour cette clé et garde le reste traduit.
+
+
 ### Le compteur d'attente s'arrête avec son processus
 
 `ui_ticker_start` surveillait `$PPID` : dans un sous-shell bash, `$$` garde la

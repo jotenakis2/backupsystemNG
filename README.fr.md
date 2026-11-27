@@ -614,6 +614,12 @@ Détails :
 - **Nerd Font** : les glyphes sont des icônes Font Awesome de la plage PUA,
   stables dans Nerd Fonts v3. `--ascii` ou `BSNG_TUI_PLAIN=1` les remplace par
   des repères texte.
+- **Langue** : les menus, questions et messages de la TUI suivent
+  `TUI_LANGUAGE` (`auto` = la locale, `fr`, `en`). Seule la TUI est traduite :
+  la CLI, le journal du run et les pages de manuel restent en anglais, si bien
+  qu'un run lancé depuis le menu se lit exactement comme un run lancé depuis un
+  terminal. Une clé absente d'une traduction retombe sur l'anglais, jamais sur
+  un nom de clé.
 - **Annulation** : `Esc` à chaque étape ramène au menu, sans rien exécuter.
 - **Sorties longues** (`list`, `doctor`, `schedule show`, aperçu d'élagage) dans
   le pager de Gum.

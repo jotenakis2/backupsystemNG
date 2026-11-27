@@ -61,6 +61,7 @@ SSH_HOST
 SSH_OPTS
 SSH_PATH
 SSH_RSYNC_PATH
+TUI_LANGUAGE
 UI_TAG_STYLE
 UMASK
 WARN_UNCOVERED_HOME
@@ -159,6 +160,7 @@ config_key_type() {
 	case ${key} in
 	DEST_TRANSPORT) printf 'local | mountpoint | ssh' ;;
 	UI_TAG_STYLE) printf 'plain | bracket' ;;
+	TUI_LANGUAGE) printf 'auto | fr | en' ;;
 	CHECKSUMS) printf 'false | random | full' ;;
 	ATTR_FAILURES_FATAL | BACKUP_SYSTEM | BACKUP_DATA | EXCLUDE_BUILD_DIRS | EXCLUDE_SIZES | LOG_EXCLUSIONS | SELINUX_RELABEL | REQUIRE_MOUNTPOINT | WARN_UNCOVERED_HOME)
 		printf 'true | false'
@@ -295,6 +297,9 @@ config_defaults() {
 	CFG[MAIL_COMMAND]="mail"
 	CFG[UMASK]="0077"
 	CFG[UI_TAG_STYLE]="plain"   # plain | bracket (polices à ligatures)
+	# Langue de la TUI SEULEMENT : la CLI, le journal et les pages de manuel
+	# restent anglais. « auto » suit LC_ALL / LC_MESSAGES / LANG.
+	CFG[TUI_LANGUAGE]="auto"
 	# Nommer les comptes de /home que ni le système (qui exclut /home) ni la
 	# famille data ne couvrent. Un compte oublié ne se voit nulle part ailleurs.
 	CFG[WARN_UNCOVERED_HOME]="true"
@@ -748,6 +753,13 @@ config_validate() {
 	case ${CFG[UI_TAG_STYLE]:-plain} in
 	plain | bracket) ;;
 	*) errs+=("UI_TAG_STYLE must be plain or bracket: ${CFG[UI_TAG_STYLE]}") ;;
+	esac
+
+	# Une langue sans catalogue refuserait tous les textes au dernier moment ;
+	# mieux vaut le dire au chargement, avec les langues réellement livrées.
+	case ${CFG[TUI_LANGUAGE]:-auto} in
+	auto | fr | en) ;;
+	*) errs+=("TUI_LANGUAGE must be auto, fr or en: ${CFG[TUI_LANGUAGE]}") ;;
 	esac
 
 	case ${CFG[DEST_TRANSPORT]:-mountpoint} in

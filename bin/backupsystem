@@ -101,6 +101,8 @@ source "${BSNG_LIB_DIR}/cmd_config.sh"
 source "${BSNG_LIB_DIR}/cmd_schedule.sh"
 # shellcheck source=../lib/cmd_verify.sh
 source "${BSNG_LIB_DIR}/cmd_verify.sh"
+# shellcheck source=../lib/tui-i18n.sh
+source "${BSNG_LIB_DIR}/tui-i18n.sh"
 # shellcheck source=../lib/cmd_tui.sh
 source "${BSNG_LIB_DIR}/cmd_tui.sh"
 
