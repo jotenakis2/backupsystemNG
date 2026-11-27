@@ -2,6 +2,26 @@
 
 ## 2.0.99 — non publiée
 
+### `prune` sans `--only` n'élague que les familles actives
+
+Une configuration qui ne sauvegarde plus le système (`BACKUP_SYSTEM=false`)
+entendait quand même, à chaque `prune` sans `--only` :
+
+    INFO    nothing to prune in the system tree (no snapshot)
+
+Deux choses fausses d'un coup : la ligne parle d'un arbre que cette
+configuration n'écrit plus, et elle décrit comme un simple constat une passe qui,
+si des snapshots système existaient, les aurait supprimés — une suppression que
+personne n'a demandée en passant le drapeau à `false`.
+
+`prune` sans `--only` ne parcourt donc plus que les familles actives, comme
+`backup`, la TUI et `schedule install`. `--only system` reste la façon explicite
+de faire le ménage dans une famille éteinte, et le dit alors franchement. Les
+deux familles éteintes ensemble : refus d'usage nommé (`BACKUP_SYSTEM and
+BACKUP_DATA are both false`), pas un run à vide. L'aide, les deux pages de
+manuel et les deux README le disent.
+
+
 ### La TUI n'élague plus avec une politique tapée au clavier
 
 L'entrée « Prune » demandait quatre nombres par arbre — huit questions pour

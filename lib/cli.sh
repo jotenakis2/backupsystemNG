@@ -866,8 +866,10 @@ ${C_BOLD}RETENTION${C_RESET}
   --keep-system-last N --keep-system-daily N --keep-system-weekly N
   --keep-system-monthly N, and the same with --keep-data-*.
   Defaults: system 2/0/4/6, data 3/7/4/6.
-  prune --only FAMILY prunes one tree; without --only both are pruned, each
-  with its own policy and its own 'latest' link.
+  prune --only FAMILY prunes one tree; without --only both ENABLED trees are
+  pruned, each with its own policy and its own 'latest' link. A family turned
+  off by BACKUP_SYSTEM=false / BACKUP_DATA=false is not pruned behind your back:
+  name it with --only to clean up what it left.
 
 ${C_BOLD}SCHEDULING${C_RESET} (systemd system units, no cron)
   Two pairs of units: backup+prune for the system family, backup+prune for the

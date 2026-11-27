@@ -152,9 +152,12 @@ pour l'arbre système ;
 pour l'arbre des données). Une passe par arbre, chacune avec sa politique et son
 lien
 .B latest
-propre ;
+propre. Sans
 .B \-\-only
-borne le run à une famille.
+seuls les arbres que cette configuration écrit encore sont élagués
+.RB ( BACKUP_SYSTEM ", " BACKUP_DATA ) ;
+.B \-\-only
+nomme une famille, y compris une famille éteinte, pour en faire le ménage.
 .TP
 .B archive
 Crée une archive

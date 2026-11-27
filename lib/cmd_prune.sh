@@ -304,7 +304,24 @@ cmd_prune() {
 	if [[ -n ${OPT_PARTS:-} ]]; then
 		read -r -a families <<<"${OPT_PARTS}"
 	else
-		families=("${SNAP_FAMILIES[@]}")
+		# Sans --only, seules les familles ACTIVES sont élaguées. Une famille
+		# éteinte (BACKUP_SYSTEM=false / BACKUP_DATA=false) n'est plus
+		# sauvegardée : décider de supprimer son historique parce qu'un drapeau
+		# est passé à false serait une suppression que personne n'a demandée, et
+		# le bloc « nothing to prune in the system tree (no snapshot) » annonçait
+		# un arbre que cette configuration ne touche plus. `--only system` reste
+		# la façon explicite de faire le ménage dans une famille éteinte.
+		local fam_on
+		for fam_on in "${SNAP_FAMILIES[@]}"; do
+			case ${fam_on} in
+			system) is_true "${CFG[BACKUP_SYSTEM]:-true}" || continue ;;
+			data) is_true "${CFG[BACKUP_DATA]:-true}" || continue ;;
+			esac
+			families+=("${fam_on}")
+		done
+		if ((${#families[@]} == 0)); then
+			die "${EX_USAGE}" "no family selected: without --only, BACKUP_SYSTEM and BACKUP_DATA are both false."
+		fi
 	fi
 
 	# Toutes les politiques sont validées AVANT la première suppression : un

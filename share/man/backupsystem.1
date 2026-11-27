@@ -143,9 +143,12 @@ for the system tree;
 .BR KEEP_DATA_MONTHLY
 for the data tree). One pass per tree, each with its own policy and its own
 .B latest
-link;
+link. Without
 .B \-\-only
-limits the run to one family.
+only the trees this configuration still writes are pruned
+.RB ( BACKUP_SYSTEM ", " BACKUP_DATA ) ;
+.B \-\-only
+names one family, including one that has been turned off, to clean up after it.
 .TP
 .B archive
 Creates a

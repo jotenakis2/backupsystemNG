@@ -136,7 +136,7 @@ and `DESTINATION` is ignored (see "Transport").
 | `backup` | creates a snapshot (`--only system|data`; omit it for both) |
 | `restore` | restores a snapshot, a part or a path |
 | `list` | snapshots, parts, files (`--json`) |
-| `prune` | applies the retention policy |
+| `prune` | applies the retention policy — both **enabled** trees unless `--only` names one |
 | `verify` | checks snapshot integrity (structure, checksums, sample) — **both** trees unless `--part` is given |
 | `archive` | `tar.zst` + `.sha256` of a snapshot — **both** trees unless `--part` is given |
 | `push` | uploads a snapshot's archives to an rclone remote — one per tree unless `--part` |
