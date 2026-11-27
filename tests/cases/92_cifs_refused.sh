@@ -103,19 +103,32 @@ export PATH
 eval "$(sed -n '/^dest_fs_refuses_repository()/,/^}/p' "${BSNG_ROOT}/lib/dest.sh")"
 eval "$(sed -n '/^dest_fs_needs_probe()/,/^}/p' "${BSNG_ROOT}/lib/dest.sh")"
 for fs in cifs smb3 smbfs; do
-	dest_fs_refuses_repository "${fs}" && ok "refusé sans condition : ${fs}" ||
+	if dest_fs_refuses_repository "${fs}"; then
+		ok "refusé sans condition : ${fs}"
+	else
 		fail "${fs} devrait être refusé"
+	fi
 done
 for fs in ext4 xfs btrfs zfs nfs nfs4 vfat exfat msdos ntfs ntfs3 fuseblk ""; do
-	dest_fs_refuses_repository "${fs}" && fail "${fs} ne doit pas être refusé sur le champ" ||
+	if dest_fs_refuses_repository "${fs}"; then
+		fail "${fs} ne doit pas être refusé sur le champ"
+	else
 		ok "pas de refus de principe : ${fs:-<vide>}"
+	fi
 done
 for fs in vfat exfat msdos ntfs ntfs3 fuseblk; do
-	dest_fs_needs_probe "${fs}" && ok "mesuré avant d'accepter : ${fs}" ||
+	if dest_fs_needs_probe "${fs}"; then
+		ok "mesuré avant d'accepter : ${fs}"
+	else
 		fail "${fs} devrait être mesuré"
+	fi
 done
 for fs in ext4 xfs btrfs nfs ""; do
-	dest_fs_needs_probe "${fs}" && fail "${fs} n'a rien à mesurer" || ok "sans mesure : ${fs:-<vide>}"
+	if dest_fs_needs_probe "${fs}"; then
+		fail "${fs} n'a rien à mesurer"
+	else
+		ok "sans mesure : ${fs:-<vide>}"
+	fi
 done
 
 ok "dépôt : SMB refusé sans condition, famille FAT/NTFS acceptée si la mesure passe"

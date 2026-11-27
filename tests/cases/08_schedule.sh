@@ -190,6 +190,7 @@ assert_contains "SCHEDULE_DATA_CALENDAR is empty" "${OUTPUT}" "la raison est dit
 assert_contains "PRUNE_DATA_CALENDAR is empty" "${OUTPUT}" "la raison est dite (prune data)"
 case ${OUTPUT} in
 *"# ${UNITS}/backupsystem-backup-data.timer"*) fail "show annonce un timer data sans calendrier : ${OUTPUT}" ;;
+*) : ;;
 esac
 run_capture bsng schedule install --unit-dir "${UNITS}" --no-systemctl
 assert_eq "0" "${RC}" "install sans les calendriers data : ${OUTPUT}"

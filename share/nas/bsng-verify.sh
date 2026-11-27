@@ -259,7 +259,8 @@ sample-check)
 	shuf -n "${req}" -- checksums.sha256 >"${sub}" || refuse "cannot sample the checksums"
 	# Le total d'avant tirage : sans lui, le rapport annoncerait « all recorded
 	# files » après en avoir lu dix.
-	printf 'TOTAL=%s\n' "$(wc -l <checksums.sha256 | tr -d ' ')"
+	total_all=$(wc -l <checksums.sha256) || total_all=0
+	printf 'TOTAL=%s\n' "${total_all// /}"
 	total=$(wc -l <"${sub}" | tr -d ' ')
 	out=$(LC_ALL=C sha256sum -c --quiet -- "${sub}" 2>&1)
 	rc=$?
