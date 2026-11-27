@@ -2,6 +2,37 @@
 
 ## 2.0.99 — non publiée
 
+### Planning : on montre les calendriers du fichier, puis on choisit
+
+L'entrée « Planification → Installer » demandait trois valeurs tapées au clavier
+avec des défauts codés en dur (`02:00`, `Sun *-*-* 04:00:00`) — donc sans jamais
+montrer les calendriers du fichier, et en proposant des horaires que la
+configuration ne contenait pas. La TUI affiche maintenant le plan du fichier
+(`schedule install --dry-run` : une ligne par travail et par famille), puis
+demande **« Utiliser ces calendriers ? »**. Sur non, elle reprend les cinq
+calendriers un par un, avec la valeur du fichier comme défaut, et un champ laissé
+**vide** veut dire « pas de minuterie pour ce travail ».
+
+Le préalable était que la CLI sache le dire : `--prune-calendar` écrasait les
+deux familles, `--no-prune` les deux aussi, et rien ne retirait la seule
+sauvegarde d'une famille. Quatre drapeaux nommés entrent donc —
+`--backup-calendar-system`, `--backup-calendar-data`,
+`--prune-calendar-system`, `--prune-calendar-data` — où une valeur vide retire
+cette minuterie-là. Le bloc d'installation nomme la vraie source (« not
+installed (--prune-calendar-system is empty) », et non la clé du fichier quand
+la réponse vient d'un drapeau), et une expression refusée est citée sous le nom
+du drapeau qui l'a portée.
+
+Deux corrections trouvées en chemin : `schedule install --dry-run` écrivait bien
+aucune unité mais **activait les minuteries** (daemon-reload puis
+`enable --now`) — la simulation ne touche plus à systemd et le dit ; et le bilan
+d'une simulation ne dit plus « schedule installed » mais « schedule (dry run) ».
+
+La ligne `Command:` de la TUI cite désormais les arguments tels qu'on pourrait
+les retaper : un argument vide s'écrit `''`, les valeurs à espaces sont entre
+guillemets.
+
+
 ### Les lignes de `prune` dans la grille, et la confirmation de `--yes`
 
 Trois lignes restaient en prose au milieu d'un bloc en deux colonnes :

@@ -237,6 +237,32 @@ parse_args() {
 			OPT_PRUNE_CALENDAR=$2
 			shift 2
 			;;
+		# Quatre calendriers NOMMÉS, un par travail et par famille. Une valeur
+		# VIDE est une réponse : « pas de minuterie pour ce travail » — c'est la
+		# même convention que la configuration, où une clé vide n'installe rien.
+		# Sans eux, la TUI ne pouvait pas exprimer « je n'en veux pas » quand le
+		# fichier, lui, en portait un.
+		--backup-calendar-system=* | --backup-calendar-data=* | \
+			--prune-calendar-system=* | --prune-calendar-data=*)
+			local _what=${arg%%=*} _val=${arg#*=}
+			case ${_what} in
+			--backup-calendar-system) OPT_BACKUP_SYSTEM_CALENDAR=${_val} OPT_BACKUP_SYSTEM_CALENDAR_SET=1 ;;
+			--backup-calendar-data) OPT_BACKUP_DATA_CALENDAR=${_val} OPT_BACKUP_DATA_CALENDAR_SET=1 ;;
+			--prune-calendar-system) OPT_PRUNE_SYSTEM_CALENDAR=${_val} OPT_PRUNE_SYSTEM_CALENDAR_SET=1 ;;
+			--prune-calendar-data) OPT_PRUNE_DATA_CALENDAR=${_val} OPT_PRUNE_DATA_CALENDAR_SET=1 ;;
+			esac
+			shift
+			;;
+		--backup-calendar-system | --backup-calendar-data | --prune-calendar-system | --prune-calendar-data)
+			_need_value "${arg}" "$#"
+			case ${arg} in
+			--backup-calendar-system) OPT_BACKUP_SYSTEM_CALENDAR=$2 OPT_BACKUP_SYSTEM_CALENDAR_SET=1 ;;
+			--backup-calendar-data) OPT_BACKUP_DATA_CALENDAR=$2 OPT_BACKUP_DATA_CALENDAR_SET=1 ;;
+			--prune-calendar-system) OPT_PRUNE_SYSTEM_CALENDAR=$2 OPT_PRUNE_SYSTEM_CALENDAR_SET=1 ;;
+			--prune-calendar-data) OPT_PRUNE_DATA_CALENDAR=$2 OPT_PRUNE_DATA_CALENDAR_SET=1 ;;
+			esac
+			shift 2
+			;;
 		--archive-calendar=*)
 			OPT_ARCHIVE_CALENDAR=${arg#*=}
 			shift
@@ -878,6 +904,12 @@ ${C_BOLD}SCHEDULING${C_RESET} (systemd system units, no cron)
   A unit is installed only if ITS calendar is set: an empty calendar means "no
   timer for this job" (and removes one that was installed), so a configuration
   that declares only some of them installs only those.
+  One job can be re-decided on the command line, the others left to the file:
+  --backup-calendar-system EXPR, --backup-calendar-data EXPR,
+  --prune-calendar-system EXPR, --prune-calendar-data EXPR (an EMPTY value
+  removes that timer), --archive-calendar EXPR or --no-archive.
+  'schedule install --dry-run' prints the plan and touches nothing: no unit
+  written, no timer enabled.
   A family disabled by BACKUP_SYSTEM=false / BACKUP_DATA=false gets neither
   unit: this configuration does not write that tree, so it has nothing to prune
   there either (the prune calendar is then irrelevant).

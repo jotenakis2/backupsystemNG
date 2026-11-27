@@ -789,11 +789,20 @@ sudo backupsystem schedule install                     # système hebdo 03:00, d
 sudo backupsystem schedule install --daily 03:30       # les deux calendriers de sauvegarde à 03:30
 sudo backupsystem schedule install --calendar "Mon,Thu *-*-* 05:15"
 sudo backupsystem schedule install --no-prune          # sauvegardes seulement
-SUDO_ASKPASS="$__hermes_sudo_dir/a" sudo "${__hermes_sudo_o[@]}" backupsystem schedule install --archive-calendar "*-*-1,15 04:30"   # + archive et envoi, deux fois par mois
+sudo backupsystem schedule install --archive-calendar "*-*-1,15 04:30"   # + archive et envoi, deux fois par mois
+sudo backupsystem schedule install --dry-run           # le plan seul : aucune unité, aucune minuterie activée
+sudo backupsystem schedule install --prune-calendar-system ""   # cette minuterie seule éteinte
 sudo backupsystem schedule show                        # aperçu des unités, sans rien écrire
 sudo backupsystem schedule status                      # état des timers
 sudo backupsystem schedule remove                      # désactive et supprime
 ```
+
+Un travail peut être re-décidé pour un run sans toucher au fichier :
+`--backup-calendar-system`, `--backup-calendar-data`,
+`--prune-calendar-system` et `--prune-calendar-data` nomment chacun un
+calendrier, et une valeur **vide** retire cette minuterie-là seulement.
+`--dry-run` affiche le plan sans rien toucher : aucune unité écrite, aucune
+minuterie activée.
 
 Ce qui est généré : quatre unités, une paire par famille —
 `backupsystem-backup-system.{service,timer}`, `backupsystem-prune-system.{...}`,

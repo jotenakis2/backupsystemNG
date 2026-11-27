@@ -23,6 +23,7 @@ _backupsystem() {
 			--remote | --tag | --snapshot | --source | --to | --only | \
 			--destination | --transport | --layout | --layout-map | --shell | \
 			--daily | --calendar | --prune-calendar | --archive-calendar | --random-delay | \
+			--backup-calendar-system | --backup-calendar-data | --prune-calendar-system | --prune-calendar-data | \
 			--keep-system-last | --keep-system-daily | --keep-system-weekly | \
 			--keep-system-monthly | --keep-data-last | --keep-data-daily | \
 			--keep-data-weekly | --keep-data-monthly | --sample | --part) ((i++)) ;;
@@ -123,6 +124,7 @@ _backupsystem() {
 		;;
 	schedule)
 		COMPREPLY=($(compgen -W "--daily --calendar --prune-calendar --archive-calendar
+			--backup-calendar-system --backup-calendar-data --prune-calendar-system --prune-calendar-data
 			--random-delay --no-prune --no-archive --no-enable --no-systemctl
 			--unit-dir ${global[*]}" -- "${cur}"))
 		;;

@@ -120,10 +120,25 @@ schedule_check_calendar() {
 	fi
 }
 
-# Calendrier de sauvegarde d'une famille : --calendar puis --daily écrasent les
-# deux familles (un seul horaire voulu), sinon la clé de CETTE famille décide.
+# Calendrier de sauvegarde d'une famille, par ordre de priorité : le drapeau
+# NOMMÉ de cette famille (qui peut être vide = pas de minuterie), puis --calendar
+# et --daily qui écrasent les deux familles, puis la clé de CETTE famille.
 schedule_backup_calendar() {
 	local fam=$1 key
+	case ${fam} in
+	system)
+		if ((${OPT_BACKUP_SYSTEM_CALENDAR_SET:-0} != 0)); then
+			printf '%s\n' "${OPT_BACKUP_SYSTEM_CALENDAR:-}"
+			return 0
+		fi
+		;;
+	data)
+		if ((${OPT_BACKUP_DATA_CALENDAR_SET:-0} != 0)); then
+			printf '%s\n' "${OPT_BACKUP_DATA_CALENDAR:-}"
+			return 0
+		fi
+		;;
+	esac
 	if [[ -n ${OPT_CALENDAR:-} ]]; then
 		printf '%s\n' "${OPT_CALENDAR}"
 		return 0
@@ -136,14 +151,72 @@ schedule_backup_calendar() {
 	printf '%s\n' "${CFG[${key}]:-}"
 }
 
+# D'où vient ce calendrier : le nom du drapeau ou de la clé qui l'a fourni. Le
+# bloc d'installation s'en sert pour dire POURQUOI une unité n'est pas installée
+# — nommer la clé de la configuration quand la réponse vient d'un drapeau
+# enverrait corriger un fichier qui n'y est pour rien.
+schedule_backup_calendar_from() {
+	local fam=$1
+	case ${fam} in
+	system) ((${OPT_BACKUP_SYSTEM_CALENDAR_SET:-0} != 0)) && {
+		printf '%s\n' "--backup-calendar-system"
+		return 0
+	} ;;
+	data) ((${OPT_BACKUP_DATA_CALENDAR_SET:-0} != 0)) && {
+		printf '%s\n' "--backup-calendar-data"
+		return 0
+	} ;;
+	esac
+	if [[ -n ${OPT_CALENDAR:-} ]]; then
+		printf '%s\n' "--calendar"
+	elif ((${OPT_DAILY_SET:-0} != 0)); then
+		printf '%s\n' "--daily"
+	else
+		printf '%s\n' "SCHEDULE_${fam^^}_CALENDAR"
+	fi
+}
+
 schedule_prune_calendar() {
 	local fam=$1 key
+	case ${fam} in
+	system)
+		if ((${OPT_PRUNE_SYSTEM_CALENDAR_SET:-0} != 0)); then
+			printf '%s\n' "${OPT_PRUNE_SYSTEM_CALENDAR:-}"
+			return 0
+		fi
+		;;
+	data)
+		if ((${OPT_PRUNE_DATA_CALENDAR_SET:-0} != 0)); then
+			printf '%s\n' "${OPT_PRUNE_DATA_CALENDAR:-}"
+			return 0
+		fi
+		;;
+	esac
 	if [[ -n ${OPT_PRUNE_CALENDAR:-} ]]; then
 		printf '%s\n' "${OPT_PRUNE_CALENDAR}"
 		return 0
 	fi
 	key="PRUNE_${fam^^}_CALENDAR"
 	printf '%s\n' "${CFG[${key}]:-}"
+}
+
+schedule_prune_calendar_from() {
+	local fam=$1
+	case ${fam} in
+	system) ((${OPT_PRUNE_SYSTEM_CALENDAR_SET:-0} != 0)) && {
+		printf '%s\n' "--prune-calendar-system"
+		return 0
+	} ;;
+	data) ((${OPT_PRUNE_DATA_CALENDAR_SET:-0} != 0)) && {
+		printf '%s\n' "--prune-calendar-data"
+		return 0
+	} ;;
+	esac
+	if [[ -n ${OPT_PRUNE_CALENDAR:-} ]]; then
+		printf '%s\n' "--prune-calendar"
+	else
+		printf '%s\n' "PRUNE_${fam^^}_CALENDAR"
+	fi
 }
 
 # Calendrier du couple archive + push. Vide = unité non installée : elle
@@ -218,10 +291,12 @@ schedule_validate() {
 	local cal
 	for fam in "${SCHEDULE_FAMILIES[@]}"; do
 		cal=$(schedule_backup_calendar "${fam}")
-		[[ -z ${cal} ]] || schedule_check_calendar "${cal}" "SCHEDULE_${fam^^}_CALENDAR"
+		# L'erreur nomme ce que l'utilisateur a écrit : le drapeau s'il vient de
+		# la ligne de commande, la clé sinon.
+		[[ -z ${cal} ]] || schedule_check_calendar "${cal}" "$(schedule_backup_calendar_from "${fam}")"
 		if ((${OPT_NO_PRUNE:-0} == 0)); then
 			cal=$(schedule_prune_calendar "${fam}")
-			[[ -z ${cal} ]] || schedule_check_calendar "${cal}" "PRUNE_${fam^^}_CALENDAR"
+			[[ -z ${cal} ]] || schedule_check_calendar "${cal}" "$(schedule_prune_calendar_from "${fam}")"
 		fi
 	done
 	schedule_check_span "${OPT_RANDOM_DELAY}"
@@ -436,7 +511,7 @@ schedule_install() {
 			continue
 		fi
 		if [[ -z $(schedule_backup_calendar "${fam}") ]]; then
-			ui_kv "backup ${fam}" "not installed (SCHEDULE_${fam^^}_CALENDAR is empty)"
+			ui_kv "backup ${fam}" "not installed ($(schedule_backup_calendar_from "${fam}") is empty)"
 		else
 			backup_cal[${fam}]=$(schedule_backup_calendar "${fam}")
 			ui_kv "backup ${fam}" "${backup_cal[${fam}]}"
@@ -445,7 +520,7 @@ schedule_install() {
 		if ((${OPT_NO_PRUNE:-0} != 0)); then
 			ui_kv "prune ${fam}" "disabled (--no-prune)"
 		elif [[ -z $(schedule_prune_calendar "${fam}") ]]; then
-			ui_kv "prune ${fam}" "not installed (PRUNE_${fam^^}_CALENDAR is empty)"
+			ui_kv "prune ${fam}" "not installed ($(schedule_prune_calendar_from "${fam}") is empty)"
 		else
 			prune_cal[${fam}]=$(schedule_prune_calendar "${fam}")
 			ui_kv "prune ${fam}" "${prune_cal[${fam}]}"
@@ -504,7 +579,10 @@ schedule_install() {
 		schedule_remove_unit "${unit_dir}" "${archive_unit}.timer"
 	fi
 
-	if ((${OPT_NO_SYSTEMCTL:-0} == 0)); then
+	# --dry-run ne touche à RIEN : l'écriture des unités était déjà sautée, pas
+	# l'activation — un « essai » laissait donc des minuteries armées, et il
+	# n'existait aucun moyen de montrer un plan sans l'appliquer.
+	if ((${OPT_NO_SYSTEMCTL:-0} == 0)) && ((${OPT_DRY_RUN:-0} == 0)); then
 		if ! schedule_systemd_available; then
 			die "${EX_PREFLIGHT}" "systemd is not active (${unit_dir}): units written but not enabled."
 		fi
@@ -517,16 +595,24 @@ schedule_install() {
 				if ! schedule_systemctl "enabling ${timer}" enable --now "${timer}"; then
 					die "${EX_PREFLIGHT}" "systemctl enable failed for ${timer} (unit directory outside the systemd path?)."
 				fi
-				((${OPT_DRY_RUN:-0} == 0)) || continue
 				log_info_row "timer enabled" "${timer}"
 			done
 		else
 			log_info "timers not enabled (--no-enable)"
 		fi
+	elif ((${OPT_NO_SYSTEMCTL:-0} != 0)); then
+		log_info "timers not enabled (--no-systemctl)"
+	else
+		log_info "nothing enabled (--dry-run)"
 	fi
 
 	local -i installed=$(( ${#backup_timers[@]} + ${#prune_timers[@]} + ${#archive_timers[@]} ))
-	log_ok_row "schedule installed" "$(plural "${installed}" timer) · ${unit_dir}"
+	# En simulation, « installed » serait faux : rien n'a été écrit ni activé.
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		log_ok_row "schedule (dry run)" "$(plural "${installed}" timer) · ${unit_dir}"
+	else
+		log_ok_row "schedule installed" "$(plural "${installed}" timer) · ${unit_dir}"
+	fi
 	# Aucun timer installé : il n'y a ni état à consulter ni prochaine exécution
 	# à voir. Les deux conseils ne servent que s'il y a quelque chose à regarder.
 	if ((installed > 0)); then

@@ -737,6 +737,8 @@ sudo backupsystem schedule install --daily 03:30       # both backup calendars a
 sudo backupsystem schedule install --calendar "Mon,Thu *-*-* 05:15"
 sudo backupsystem schedule install --no-prune          # snapshots only
 sudo backupsystem schedule install --archive-calendar "*-*-1,15 04:30"   # + archive and push, twice a month
+sudo backupsystem schedule install --dry-run           # the plan only: no unit, no timer enabled
+sudo backupsystem schedule install --prune-calendar-system ""   # that one timer off, the rest untouched
 sudo backupsystem schedule show                        # preview units, write nothing
 sudo backupsystem schedule status                      # timer status
 sudo backupsystem schedule remove                      # disable and delete
@@ -752,6 +754,12 @@ With several configuration files, unit names carry the file stem of the one
 they were installed for (`local.conf` → `backupsystem-backup-system-local`);
 the default `backupsystemNG.conf` keeps the bare names, so one installation
 never overwrites another.
+
+One job can be re-decided for one run without touching the file:
+`--backup-calendar-system`, `--backup-calendar-data`,
+`--prune-calendar-system` and `--prune-calendar-data` each name one calendar,
+and an **empty** value removes that timer alone. `--dry-run` prints the plan and
+touches nothing — no unit written, no timer enabled.
 
 A unit exists only if **its** calendar is set: leave `SCHEDULE_DATA_CALENDAR`
 empty and no data snapshot timer is installed (an installed one is removed) —

@@ -69,6 +69,22 @@ tui_item() {
 	printf '%s  %s' "$1" "$2"
 }
 
+# Arguments tels qu'on pourrait les retaper. Un argument VIDE s'écrit '' — sans
+# quoi « --prune-calendar-system  --prune-calendar-data » laisse croire que le
+# drapeau n'a pas de valeur et va avaler le suivant. Les valeurs à espaces ou à
+# jokers sont entre guillemets, comme dans un shell.
+_tui_args_render() {
+	local a out=""
+	for a in "$@"; do
+		case ${a} in
+		'') out+="'' " ;;
+		*[[:space:]*?[]*) out+="'${a}' " ;;
+		*) out+="${a} " ;;
+		esac
+	done
+	printf '%s' "${out% }"
+}
+
 _tui_header() {
 	local title=$1
 	gum style --border double --border-foreground 212 --foreground 212 \
@@ -240,7 +256,7 @@ _tui_backup() {
 		args+=(--dry-run)
 	fi
 
-	_tui_say "$(t_t tui.command) ${TUI_ARGS[*]:+${TUI_ARGS[*]} }${args[*]}"
+	_tui_say "$(t_t tui.command) $(_tui_args_render "${TUI_ARGS[@]}" "${args[@]}")"
 	if ! _tui_confirm "$(t_t backup.start)" 1; then
 		return 0
 	fi
@@ -350,7 +366,7 @@ _tui_restore() {
 		args+=(--mkdir)
 	fi
 
-	_tui_say "$(t_t tui.command) ${TUI_ARGS[*]:+${TUI_ARGS[*]} }${args[*]}"
+	_tui_say "$(t_t tui.command) $(_tui_args_render "${TUI_ARGS[@]}" "${args[@]}")"
 	if ! _tui_confirm "$(t_t restore.start)"; then
 		return 0
 	fi
@@ -590,20 +606,42 @@ _tui_schedule() {
 		_tui_paged schedule show
 		;;
 	2)
-		local time
-		time=$(_tui_input "$(t_t schedule.time) " "02:00") || return 0
-		local prune
-		prune=$(_tui_input "$(t_t schedule.prune) " "Sun *-*-* 04:00:00") || return 0
-		# Archive + push : le seul couple qui suppose ARCHIVE_DIR,
-		# RCLONE_REMOTE et rclone — donc une question, pas un défaut.
-		local arch
-		arch=$(_tui_input "$(t_t schedule.archive) " "") || return 0
-		local -a args=(schedule install --daily "${time}" --prune-calendar "${prune}")
-		[[ -z ${arch} ]] || args+=(--archive-calendar "${arch}")
-		if _tui_confirm "$(t_t schedule.no_prune)"; then
-			args+=(--no-prune)
+		# On MONTRE d'abord ce que le fichier propose, puis on demande s'il faut
+		# l'appliquer ou le corriger. Demander des calendriers avant de les avoir
+		# montrés obligeait à connaître son fichier par cœur — et laissait croire
+		# que la TUI travaillait avec ses propres horaires.
+		_tui_say "$(t_t schedule.current)"
+		_tui_paged schedule install --dry-run
+		if ((TUI_LAST_RC != 0)); then
+			_tui_pause
+			return 0
 		fi
-		_tui_say "$(t_t tui.command) ${TUI_ARGS[*]:+${TUI_ARGS[*]} }${args[*]}"
+		local -a args=(schedule install)
+		if ! _tui_confirm "$(t_t schedule.use)"; then
+			# Correction à la main : la valeur du fichier est le défaut, et un
+			# champ laissé VIDE veut dire « pas de minuterie pour ce travail » —
+			# même convention que la configuration et que les drapeaux nommés.
+			local c_bsys c_bdata c_psys c_pdata c_arch
+			c_bsys=$(_tui_input "$(t_t schedule.ask_backup_system) " "${CFG[SCHEDULE_SYSTEM_CALENDAR]:-}") || return 0
+			c_bdata=$(_tui_input "$(t_t schedule.ask_backup_data) " "${CFG[SCHEDULE_DATA_CALENDAR]:-}") || return 0
+			c_psys=$(_tui_input "$(t_t schedule.ask_prune_system) " "${CFG[PRUNE_SYSTEM_CALENDAR]:-}") || return 0
+			c_pdata=$(_tui_input "$(t_t schedule.ask_prune_data) " "${CFG[PRUNE_DATA_CALENDAR]:-}") || return 0
+			c_arch=$(_tui_input "$(t_t schedule.ask_archive) " "${CFG[ARCHIVE_CALENDAR]:-}") || return 0
+			args+=(
+				--backup-calendar-system "${c_bsys}"
+				--backup-calendar-data "${c_bdata}"
+				--prune-calendar-system "${c_psys}"
+				--prune-calendar-data "${c_pdata}"
+			)
+			# Le couple archive + push n'a pas de drapeau « vide » : c'est
+			# --no-archive qui le retire.
+			if [[ -z ${c_arch} ]]; then
+				args+=(--no-archive)
+			else
+				args+=(--archive-calendar "${c_arch}")
+			fi
+		fi
+		_tui_say "$(t_t tui.command) $(_tui_args_render "${TUI_ARGS[@]}" "${args[@]}")"
 		if ! _tui_confirm "$(t_t schedule.start)"; then
 			return 0
 		fi
