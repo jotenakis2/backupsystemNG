@@ -13,6 +13,13 @@ all: check
 check:
 	./check.sh
 
+# Confronte la liste de dépendances de doctor au code : une commande déclarée
+# sans appel (fausse dépendance dure) ou appelée sans déclaration (le cas
+# rclone) ressort ici. Hors de `check` : c'est un outil de développement, il
+# demande python3.
+audit-deps:
+	@python3 tools/audit-deps.py
+
 test:
 	bash tests/run.sh
 

@@ -383,21 +383,19 @@ cmd_doctor() {
 	# chrono, la commande restait muette puis tout apparaissait d'un coup.
 	ui_ticker_start "checking"
 
-	# Socle : sans l'une de ces commandes, AUCUNE commande ne travaille. La liste
-	# vient d'une analyse du code (qui appelle quoi), pas d'une intuition :
-	# `nice` est dans _run_prefix (chaque rsync), `install` sert à poser des
-	# dossiers avec leur mode, `flock` prend le verrou en 9 dans dest.sh.
-	# `nproc` et `touch` n'y sont plus : le premier ne sert qu'à bsng-verify.sh
-	# (côté serveur, avec repli à 1) et à tests/run.sh, le second n'était
-	# utilisé nulle part — deux fausses dépendances dures, trouvées en
-	# confrontant la liste au code commande par commande.
+	# Socle : sans l'une de ces commandes, AUCUNE commande ne travaille. Chaque
+	# nom a été confronté au code (qui l'appelle, dans quelle fonction) : `nice`
+	# est dans _run_prefix, donc chaque rsync ; `mountpoint` dès l'init ; `cksum`
+	# nomme les journaux ; `comm` produit changes.txt ; `gzip` compresse ces
+	# journaux ; `basename` sert sept fois dans les verbes. Rien n'entre ici sans
+	# un appel réel — `nproc` et `touch` en sont sortis pour cette raison.
 	_doc_deps "dependencies · core" hard "" \
-		rsync findmnt flock sha256sum nice install \
-		awk sed grep find xargs cat cut sort tr head tail wc stat dirname readlink \
+		rsync findmnt flock sha256sum nice install bash basename mountpoint cksum \
+		comm gzip xargs \
+		awk sed grep find cat cut sort tr head tail wc stat dirname readlink \
 		realpath mkdir rm rmdir cp mv chmod chgrp date df du id uname mktemp \
 		ls tee sleep getent
-	# Puis une ligne par FONCTION : ce qu'elle perd si la commande manque, et
-	# pourquoi elle n'est pas dans le socle.
+	# Puis une ligne par FONCTION : ce qu'elle perd si la commande manque.
 	_doc_deps "dependencies · archive" soft \
 		"archive refuses (tar + zstd build the tarball; snapshots are unaffected)" tar zstd
 	_doc_deps "dependencies · push" soft \
@@ -408,6 +406,12 @@ cmd_doctor() {
 		"'backupsystem tui' refuses (cli commands unaffected) — pacman -S gum, apt install gum, dnf install gum" gum
 	_doc_deps "dependencies · schedule" soft \
 		"'schedule install' refuses (systemd timers need systemctl)" systemctl
+	_doc_deps "dependencies · restore layout" soft \
+		"restore --layout, chroot --shell and capability restore degrade; a flat restore still works" mount umount blkid lsblk chroot setcap
+	_doc_deps "dependencies · system metadata" soft \
+		"the system snapshot records fewer facts (process list)" ps
+	_doc_deps "dependencies · filesystem probe" soft \
+		"a FAT/NTFS destination is refused: owners and modes cannot be probed" chown
 	# Les lignes conditionnelles : on ne signale une dépendance que si la
 	# fonction est RÉELLEMENT atteignable depuis cette configuration, sinon un
 	# rapport sur une machine sans SELinux se remplit d'avertissements inutiles —
@@ -427,18 +431,6 @@ cmd_doctor() {
 	if [[ -n ${CFG[IONICE_ARGS]:-} ]]; then
 		_doc_deps "dependencies · throttling" soft \
 			"no I/O niceness: IONICE_ARGS is ignored (nice still applies)" ionice
-	fi
-	# En mode verbeux, la liste de ce qui a RÉELLEMENT été cherché, et où il a
-	# été trouvé : « 23 commands present » ne dit ni lesquelles ni par quel
-	# binaire, et c'est justement ce qu'on veut voir quand une commande manque
-	# sur une autre machine (un `tar` BusyBox, un `find` sans -printf…).
-	# `log_debug_row` n'imprime QUE sous --verbose : la sortie normale ne bouge pas.
-	if ((${OPT_VERBOSE:-0} != 0)); then
-		local dep_path
-		for cmd in "${required[@]}"; do
-			dep_path=$(command -v -- "${cmd}" 2>/dev/null) || dep_path="MISSING"
-			log_debug_row "${cmd}" "${dep_path}"
-		done
 	fi
 
 	if ((BASH_VERSINFO[0] >= 5)); then
