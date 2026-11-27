@@ -2,6 +2,21 @@
 
 ## 2.0.99 — non publiée
 
+### Un plan vide proposait de sortir, pas de faire
+
+Deux fois le même manque, après le retrait des questions inutiles : quand le
+plan était vide, la TUI rendait la main sans rien proposer, alors qu'un menu
+interactif est justement là pour éviter d'aller éditer un fichier à la main.
+
+- **Planification** : un fichier sans aucun calendrier affiche son plan (tout
+  « not installed ») puis demande **« Aucun calendrier dans le fichier : en
+  saisir à la main ? »** — et la saisie des cinq calendriers suit, valeurs vides
+  par défaut. Un plan non vide garde sa question « Utiliser ces calendriers ? ».
+- **Élagage** : quand la politique garde tout, la TUI le dit (« rien à élaguer :
+  la politique du fichier garde tous les instantanés ») et propose d'ouvrir la
+  configuration pour la changer, au lieu de rendre la main sur une pause muette.
+
+
 ### La planification ne demande plus d'installer un plan vide
 
 Même défaut que l'élagage, un cran plus loin : après avoir montré les

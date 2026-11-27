@@ -574,6 +574,13 @@ Details:
   `pkexec` (Omarchy polkit agent, fingerprint) preserving `--config`/`--config-dir`.
 - **Nerd Font**: glyphs are Font Awesome icons from the PUA range, stable in
   Nerd Fonts v3. `--ascii` or `BSNG_TUI_PLAIN=1` replaces them with text markers.
+- **Scheduling**: the menu shows the calendars of the configuration before
+  asking anything, then offers to use them or to enter them by hand (empty = no
+  timer for that job). A file with no calendar at all goes straight to the
+  manual entry, and a plan with nothing to install and nothing to remove is not
+  followed by an "install?" question. `Prune` works the same way: the policy
+  comes from the configuration; when it keeps everything, the TUI says so and
+  points at the configuration instead of re-asking for numbers.
 - **Language**: the menus, questions and messages of the TUI follow
   `TUI_LANGUAGE` (`auto` = the locale, `fr`, `en`). Only the TUI is translated:
   the CLI, the run log and the manuals stay English, so a run started from the

@@ -614,6 +614,13 @@ Détails :
 - **Nerd Font** : les glyphes sont des icônes Font Awesome de la plage PUA,
   stables dans Nerd Fonts v3. `--ascii` ou `BSNG_TUI_PLAIN=1` les remplace par
   des repères texte.
+- **Planification** : le menu montre les calendriers du fichier avant de
+  demander quoi que ce soit, puis propose de les utiliser ou de les saisir à la
+  main (vide = pas de minuterie pour ce travail). Un fichier sans aucun
+  calendrier passe directement à la saisie, et un plan qui n'installe ni ne
+  retire rien n'est pas suivi d'une question « installer ? ». `Élaguer` suit la
+  même règle : la politique vient de la configuration ; quand elle garde tout,
+  la TUI le dit et renvoie au fichier au lieu de redemander des chiffres.
 - **Langue** : les menus, questions et messages de la TUI suivent
   `TUI_LANGUAGE` (`auto` = la locale, `fr`, `en`). Seule la TUI est traduite :
   la CLI, le journal du run et les pages de manuel restent en anglais, si bien

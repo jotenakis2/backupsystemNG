@@ -517,6 +517,13 @@ _tui_prune() {
 	doomed=$("${TUI_BIN}" "${TUI_ARGS[@]}" prune --dry-run --json 2>/dev/null |
 		sed -n 's/.*"to_delete":\([0-9]*\).*/\1/p' | awk '{ s += $1 } END { print s + 0 }')
 	if ((doomed == 0)); then
+		# Rien à jeter : pas de question sans objet, mais pas de sortie muette
+		# non plus. La politique vit dans le fichier, donc c'est là qu'elle se
+		# change — c'est la seule action qui reste, et elle est proposée.
+		_tui_say "$(t_t prune.nothing)"
+		if _tui_confirm "$(t_t prune.edit_policy)"; then
+			_tui_run action.config_edit config edit
+		fi
 		_tui_pause
 		return 0
 	fi
@@ -641,12 +648,23 @@ _tui_schedule() {
 		removals=$(printf '%s' "${plan}" | sed -n 's/.*"removals":\([0-9]*\).*/\1/p')
 		[[ ${timers} =~ ^[0-9]+$ ]] || timers=0
 		[[ ${removals} =~ ^[0-9]+$ ]] || removals=0
-		if ((timers == 0 && removals == 0)); then
-			_tui_pause
-			return 0
-		fi
 		local -a args=(schedule install)
-		if ! _tui_confirm "$(t_t schedule.use)"; then
+		local -i modify=0
+		if ((timers == 0 && removals == 0)); then
+			# Le fichier ne propose rien : demander « utiliser ces calendriers ? »
+			# n'aurait pas de suite. On propose la SAISIE — sinon la seule issue
+			# était de quitter la TUI et d'éditer le fichier à la main, ce qui
+			# est exactement ce qu'un menu interactif doit éviter.
+			if _tui_confirm "$(t_t schedule.none_ask)"; then
+				modify=1
+			else
+				_tui_pause
+				return 0
+			fi
+		elif ! _tui_confirm "$(t_t schedule.use)"; then
+			modify=1
+		fi
+		if ((modify != 0)); then
 			# Correction à la main : la valeur du fichier est le défaut, et un
 			# champ laissé VIDE veut dire « pas de minuterie pour ce travail » —
 			# même convention que la configuration et que les drapeaux nommés.
