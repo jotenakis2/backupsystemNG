@@ -407,7 +407,12 @@ cmd_doctor() {
 	_doc_deps "dependencies · schedule" soft \
 		"'schedule install' refuses (systemd timers need systemctl)" systemctl
 	_doc_deps "dependencies · restore layout" soft \
-		"restore --layout, chroot --shell and capability restore degrade; a flat restore still works" mount umount blkid lsblk chroot setcap
+		"restore --layout, capability restore and the chroot mounts degrade; a flat restore still works" mount umount blkid lsblk setcap
+	# `chroot` n'est appelé qu'en un point (cmd_chroot.sh, `chroot -- dir shell`),
+	# par le verbe `chroot` et par `restore --chroot` : sa propre ligne, pas
+	# mélangé à la restauration de disposition.
+	_doc_deps "dependencies · chroot" soft \
+		"the chroot subcommand (and restore --chroot) refuses; every other verb is unaffected" chroot
 	_doc_deps "dependencies · system metadata" soft \
 		"the system snapshot records fewer facts (process list)" ps
 	_doc_deps "dependencies · filesystem probe" soft \
