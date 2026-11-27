@@ -217,7 +217,8 @@ is given.
 Generates and installs the
 .B systemd
 units (system scope, run as root). No cron. Two pairs, one per family: a backup
-unit and a prune unit. A fifth pair,
+unit and a prune unit. A unit exists only if its calendar is set: an empty
+calendar means "no timer for this job" and removes one already installed. A fifth pair,
 .BR backupsystem-archive ,
 runs
 .B archive

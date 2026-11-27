@@ -182,12 +182,16 @@ schedule_validate() {
 	if ((${OPT_DAILY_SET:-0} != 0)); then
 		schedule_check_time "${OPT_DAILY}" "--daily"
 	fi
+	# Un calendrier VIDE n'installe pas d'unité : ce n'est pas une faute de
+	# configuration, c'est « pas de timer pour ce travail ». Seules les
+	# expressions réellement utilisées sont vérifiées.
+	local cal
 	for fam in "${SCHEDULE_FAMILIES[@]}"; do
-		schedule_check_calendar "$(schedule_backup_calendar "${fam}")" \
-			"SCHEDULE_${fam^^}_CALENDAR"
+		cal=$(schedule_backup_calendar "${fam}")
+		[[ -z ${cal} ]] || schedule_check_calendar "${cal}" "SCHEDULE_${fam^^}_CALENDAR"
 		if ((${OPT_NO_PRUNE:-0} == 0)); then
-			schedule_check_calendar "$(schedule_prune_calendar "${fam}")" \
-				"PRUNE_${fam^^}_CALENDAR"
+			cal=$(schedule_prune_calendar "${fam}")
+			[[ -z ${cal} ]] || schedule_check_calendar "${cal}" "PRUNE_${fam^^}_CALENDAR"
 		fi
 	done
 	schedule_check_span "${OPT_RANDOM_DELAY}"
@@ -353,31 +357,38 @@ schedule_install() {
 	fi
 
 	ui_step "installing the systemd schedule"
-	local fam backup_unit prune_unit
+	local fam archive_unit archive_cal backup_unit prune_unit
 	local -a backup_timers=() prune_timers=() archive_timers=()
-	local archive_unit archive_cal
-	archive_unit=$(schedule_archive_unit)
-	archive_cal=$(schedule_archive_calendar)
+	# UNE décision par unité, prise ici et relue à l'écriture : deux boucles qui
+	# rejugent les mêmes conditions finissent toujours par diverger, et c'est
+	# l'utilisateur qui découvre l'écart dans systemctl.
+	local -A backup_cal=() prune_cal=()
 	for fam in "${SCHEDULE_FAMILIES[@]}"; do
-		backup_unit=$(schedule_backup_unit "${fam}")
-		prune_unit=$(schedule_prune_unit "${fam}")
-		if schedule_backup_enabled "${fam}"; then
-			ui_kv "backup ${fam}" "$(schedule_backup_calendar "${fam}")"
-			backup_timers+=("${backup_unit}.timer")
-		else
+		backup_cal[${fam}]=""
+		if ! schedule_backup_enabled "${fam}"; then
 			# Le dire, et retirer une unité précédemment installée : sinon
 			# « désactivée » continuerait de copier chaque semaine.
 			ui_kv "backup ${fam}" "not installed (BACKUP_${fam^^}=false)"
-			schedule_remove_unit "${unit_dir}" "${backup_unit}.service"
-			schedule_remove_unit "${unit_dir}" "${backup_unit}.timer"
-		fi
-		if ((${OPT_NO_PRUNE:-0} == 0)); then
-			ui_kv "prune ${fam}" "$(schedule_prune_calendar "${fam}")"
-			prune_timers+=("${prune_unit}.timer")
+		elif [[ -z $(schedule_backup_calendar "${fam}") ]]; then
+			ui_kv "backup ${fam}" "not installed (SCHEDULE_${fam^^}_CALENDAR is empty)"
 		else
+			backup_cal[${fam}]=$(schedule_backup_calendar "${fam}")
+			ui_kv "backup ${fam}" "${backup_cal[${fam}]}"
+			backup_timers+=("$(schedule_backup_unit "${fam}").timer")
+		fi
+		prune_cal[${fam}]=""
+		if ((${OPT_NO_PRUNE:-0} != 0)); then
 			ui_kv "prune ${fam}" "disabled (--no-prune)"
+		elif [[ -z $(schedule_prune_calendar "${fam}") ]]; then
+			ui_kv "prune ${fam}" "not installed (PRUNE_${fam^^}_CALENDAR is empty)"
+		else
+			prune_cal[${fam}]=$(schedule_prune_calendar "${fam}")
+			ui_kv "prune ${fam}" "${prune_cal[${fam}]}"
+			prune_timers+=("$(schedule_prune_unit "${fam}").timer")
 		fi
 	done
+	archive_unit=$(schedule_archive_unit)
+	archive_cal=$(schedule_archive_calendar)
 	if [[ -n ${archive_cal} ]]; then
 		ui_kv "archive + push" "${archive_cal}"
 		archive_timers+=("${archive_unit}.timer")
@@ -392,13 +403,16 @@ schedule_install() {
 	for fam in "${SCHEDULE_FAMILIES[@]}"; do
 		backup_unit=$(schedule_backup_unit "${fam}")
 		prune_unit=$(schedule_prune_unit "${fam}")
-		if schedule_backup_enabled "${fam}"; then
+		if [[ -n ${backup_cal[${fam}]} ]]; then
 			schedule_write_unit "${unit_dir}/${backup_unit}.service" \
 				schedule_emit_service_backup "${fam}"
 			schedule_write_unit "${unit_dir}/${backup_unit}.timer" \
 				schedule_emit_backup_timer "${fam}"
+		else
+			schedule_remove_unit "${unit_dir}" "${backup_unit}.service"
+			schedule_remove_unit "${unit_dir}" "${backup_unit}.timer"
 		fi
-		if ((${OPT_NO_PRUNE:-0} == 0)); then
+		if [[ -n ${prune_cal[${fam}]} ]]; then
 			schedule_write_unit "${unit_dir}/${prune_unit}.service" \
 				schedule_emit_service_prune "${fam}"
 			schedule_write_unit "${unit_dir}/${prune_unit}.timer" \
@@ -414,8 +428,6 @@ schedule_install() {
 		schedule_write_unit "${unit_dir}/${archive_unit}.timer" \
 			schedule_emit_archive_timer
 	else
-		# Un calendrier vidé (ou --no-archive) doit ARRÊTER un envoi déjà
-		# installé : sans ce retrait, la paire continuerait de partir.
 		schedule_remove_unit "${unit_dir}" "${archive_unit}.service"
 		schedule_remove_unit "${unit_dir}" "${archive_unit}.timer"
 	fi
@@ -486,20 +498,30 @@ schedule_show() {
 	schedule_validate
 
 	local unit_dir=${OPT_UNIT_DIR}
-	local fam backup_unit prune_unit
+	local fam backup_unit prune_unit archive_unit archive_cal
 	for fam in "${SCHEDULE_FAMILIES[@]}"; do
 		backup_unit=$(schedule_backup_unit "${fam}")
 		prune_unit=$(schedule_prune_unit "${fam}")
-		if schedule_backup_enabled "${fam}"; then
+		# Même décision qu'à l'installation : ce qui n'a pas de calendrier (ou
+		# une famille désactivée) n'apparaît pas comme une unité à installer.
+		if ! schedule_backup_enabled "${fam}"; then
+			ui_say "# ${unit_dir}/${backup_unit}.service: not installed (BACKUP_${fam^^}=false)"
+		elif [[ -z $(schedule_backup_calendar "${fam}") ]]; then
+			ui_say "# ${unit_dir}/${backup_unit}.service: not installed (SCHEDULE_${fam^^}_CALENDAR is empty)"
+		else
 			ui_say "# ${unit_dir}/${backup_unit}.service"
 			schedule_emit_service_backup "${fam}"
 			ui_say ""
 			ui_say "# ${unit_dir}/${backup_unit}.timer"
 			schedule_emit_backup_timer "${fam}"
-		else
-			ui_say "# ${unit_dir}/${backup_unit}.service: not installed (BACKUP_${fam^^}=false)"
 		fi
-		if ((${OPT_NO_PRUNE:-0} == 0)); then
+		if ((${OPT_NO_PRUNE:-0} != 0)); then
+			ui_say ""
+			ui_say "# ${unit_dir}/${prune_unit}.service: disabled (--no-prune)"
+		elif [[ -z $(schedule_prune_calendar "${fam}") ]]; then
+			ui_say ""
+			ui_say "# ${unit_dir}/${prune_unit}.service: not installed (PRUNE_${fam^^}_CALENDAR is empty)"
+		else
 			ui_say ""
 			ui_say "# ${unit_dir}/${prune_unit}.service"
 			schedule_emit_service_prune "${fam}"
@@ -507,8 +529,7 @@ schedule_show() {
 			ui_say "# ${unit_dir}/${prune_unit}.timer"
 			schedule_emit_prune_timer "${fam}"
 		fi
-	done
-	local archive_unit archive_cal
+		done
 	archive_unit=$(schedule_archive_unit)
 	archive_cal=$(schedule_archive_calendar)
 	ui_say ""
@@ -518,6 +539,8 @@ schedule_show() {
 		ui_say ""
 		ui_say "# ${unit_dir}/${archive_unit}.timer"
 		schedule_emit_archive_timer
+	elif ((${OPT_NO_ARCHIVE:-0} != 0)); then
+		ui_say "# ${unit_dir}/${archive_unit}.service: disabled (--no-archive)"
 	else
 		ui_say "# ${unit_dir}/${archive_unit}.service: not installed (ARCHIVE_CALENDAR is empty)"
 	fi

@@ -2,6 +2,31 @@
 
 ## 2.0.99 — non publiée
 
+### `schedule install` n'applique que les calendriers renseignés
+
+Un calendrier vide n'est plus une configuration refusée : c'est « pas de timer
+pour ce travail ». `config set SCHEDULE_DATA_CALENDAR ""` est accepté, et
+`schedule install` n'écrit que les unités dont le calendrier est posé — en
+retirant celles qui ne le sont plus. Une configuration qui ne déclare que
+l'archive n'installe donc que la paire archive :
+
+    sudo backupsystem config set SCHEDULE_SYSTEM_CALENDAR ""
+    sudo backupsystem config set SCHEDULE_DATA_CALENDAR ""
+    sudo backupsystem config set PRUNE_SYSTEM_CALENDAR ""
+    sudo backupsystem config set PRUNE_DATA_CALENDAR ""
+    sudo backupsystem config set ARCHIVE_CALENDAR "*-*-1,15 04:30"
+    sudo backupsystem schedule install
+
+`schedule show` dit, pour chaque unité absente, pourquoi elle l'est
+(`not installed (SCHEDULE_DATA_CALENDAR is empty)`), et `config check` reste
+`valid`. Les expressions non vides sont toujours vérifiées par `systemd-analyze`
+avant d'être écrites. `BACKUP_SYSTEM=false` garde le pas sur le calendrier, et
+`--daily` / `--calendar` / `--prune-calendar` / `--archive-calendar` restent des
+drapeaux explicites qui, eux, s'appliquent même si la conf est vide.
+
+Cas 08 : le refus « calendrier vide » devient le retrait de l'unité, l'autre
+famille restant intacte.
+
 ### `schedule` : un couple « archive + push », deux fois par mois
 
 Une cinquième paire d'unités, `backupsystem-archive.{service,timer}`, archive le

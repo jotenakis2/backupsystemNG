@@ -227,7 +227,9 @@ et une arborescence qui porte déjà des montages sauf avec
 Génère et installe les unités
 .B systemd
 (portée système, lancées en root). Pas de cron. Deux paires, une par famille :
-une unité de sauvegarde et une d'élagage. Une cinquième paire,
+une unité de sauvegarde et une d'élagage. Une unité n'existe que si SON
+calendrier est renseigné : un calendrier vide veut dire « pas de timer pour ce
+travail » et retire celui qui serait installé. Une cinquième paire,
 .BR backupsystem-archive ,
 lance
 .B archive

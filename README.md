@@ -743,6 +743,9 @@ What is generated: four units, one pair per family —
 Each service carries `--only system` or `--only data`: a unit never touches the
 other tree. Calendars come from `SCHEDULE_SYSTEM_CALENDAR`,
 `SCHEDULE_DATA_CALENDAR`, `PRUNE_SYSTEM_CALENDAR` and `PRUNE_DATA_CALENDAR`.
+A unit exists only if **its** calendar is set: leave `SCHEDULE_DATA_CALENDAR`
+empty and no data snapshot timer is installed (an installed one is removed) —
+so a configuration that declares only some calendars installs only those.
 A family disabled by `BACKUP_SYSTEM=false` / `BACKUP_DATA=false` gets no backup
 unit (its prune unit stays, so existing snapshots keep a policy).
 `Persistent=true` catches up a missed run

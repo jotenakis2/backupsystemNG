@@ -868,6 +868,9 @@ ${C_BOLD}SCHEDULING${C_RESET} (systemd system units, no cron)
   Two pairs of units: backup+prune for the system family, backup+prune for the
   data family. Calendars come from SCHEDULE_SYSTEM_CALENDAR,
   SCHEDULE_DATA_CALENDAR, PRUNE_SYSTEM_CALENDAR, PRUNE_DATA_CALENDAR.
+  A unit is installed only if ITS calendar is set: an empty calendar means "no
+  timer for this job" (and removes one that was installed), so a configuration
+  that declares only some of them installs only those.
   A family disabled by BACKUP_SYSTEM=false / BACKUP_DATA=false gets no backup
   unit (its prune unit is still installed: existing snapshots keep a policy).
   A fifth pair, backupsystem-archive, runs 'archive' then 'push' for both

@@ -168,13 +168,34 @@ if command -v systemd-analyze >/dev/null 2>&1; then
 	assert_contains "invalid" "${OUTPUT}" "message de calendrier"
 fi
 
-# un calendrier de configuration vide est refusé au chargement, pas installé
+# --- un calendrier vide n'installe pas d'unité (et n'est plus une faute) ---
+# `schedule install` n'applique que les calendriers renseignés. Vider une clé,
+# c'est dire « pas de timer pour ce travail » — pas une configuration cassée,
+# puisqu'une machine peut ne faire que recevoir, ou reporter un envoi.
 cp -- "${CONF}" "${TS}/conf.orig"
+run_capture bsng schedule install --unit-dir "${UNITS}" --no-systemctl
+assert_eq "0" "${RC}" "installation complète avant le test : ${OUTPUT}"
 conf_put SCHEDULE_DATA_CALENDAR ""
-run_capture bsng schedule show
+conf_put PRUNE_DATA_CALENDAR ""
+run_capture bsng config check
+assert_eq "0" "${RC}" "calendriers vides : la configuration reste valide : ${OUTPUT}"
+run_capture bsng schedule show --unit-dir "${UNITS}"
+assert_eq "0" "${RC}" "schedule show sur une configuration partielle : ${OUTPUT}"
+assert_contains "SCHEDULE_DATA_CALENDAR is empty" "${OUTPUT}" "la raison est dite (backup data)"
+assert_contains "PRUNE_DATA_CALENDAR is empty" "${OUTPUT}" "la raison est dite (prune data)"
+case ${OUTPUT} in
+*"# ${UNITS}/backupsystem-backup-data.timer"*) fail "show annonce un timer data sans calendrier : ${OUTPUT}" ;;
+esac
+run_capture bsng schedule install --unit-dir "${UNITS}" --no-systemctl
+assert_eq "0" "${RC}" "install sans les calendriers data : ${OUTPUT}"
+assert_contains "SCHEDULE_DATA_CALENDAR is empty" "${OUTPUT}" "l'installation dit pourquoi"
+assert_missing "${UNITS}/backupsystem-backup-data.service"
+assert_missing "${UNITS}/backupsystem-backup-data.timer"
+assert_missing "${UNITS}/backupsystem-prune-data.timer"
+# l'autre famille n'est pas touchée
+assert_exists "${UNITS}/backupsystem-backup-system.timer"
+assert_exists "${UNITS}/backupsystem-prune-system.timer"
 cp -- "${TS}/conf.orig" "${CONF}"
-assert_eq "3" "${RC}" "calendrier vide => refus de configuration : ${OUTPUT}"
-assert_contains "SCHEDULE_DATA_CALENDAR is empty" "${OUTPUT}" "la clé fautive est nommée"
 
 # --- status et remove ----------------------------------------------------
 run_capture bsng schedule install --unit-dir "${UNITS}" --no-systemctl

@@ -173,7 +173,7 @@ config_key_type() {
 		EXCLUDE_DU_TIMEOUT) printf 'integer' ;;
 	SCHEDULE_SYSTEM_CALENDAR | SCHEDULE_DATA_CALENDAR | PRUNE_SYSTEM_CALENDAR | \
 		PRUNE_DATA_CALENDAR | ARCHIVE_CALENDAR)
-		printf 'systemd calendar (e.g. "*-*-* 02:00:00")'
+		printf 'systemd calendar (e.g. "*-*-* 02:00:00"); empty = no unit'
 		;;
 	DESTINATION | EXCLUDE_SYSTEM | EXCLUDE_DATA | SSH_PATH | ARCHIVE_DIR | RESTORE_DIR_SYSTEM | RESTORE_DIR_DATA | DATA_ROOT)
 		printf 'absolute path'
@@ -807,14 +807,11 @@ config_validate() {
 			errs+=("${key} must be a positive integer: ${value}")
 		fi
 	done
-	# Un calendrier vide n'installerait aucun timer : le refus appartient au
-	# chargement, pas à une unité systemd sans OnCalendar.
-	for key in SCHEDULE_SYSTEM_CALENDAR SCHEDULE_DATA_CALENDAR \
-		PRUNE_SYSTEM_CALENDAR PRUNE_DATA_CALENDAR; do
-		if [[ -z ${CFG[${key}]:-} ]]; then
-			errs+=("${key} is empty (systemd calendar expression expected, e.g. \"*-*-* 02:00:00\")")
-		fi
-	done
+	# Un calendrier VIDE est une intention, pas une faute : « ne pas installer ce
+	# timer » (report, archive, une machine qui ne fait que recevoir). `schedule
+	# install` n'écrit alors aucune unité pour ce travail, et retire celle qui
+	# existerait. Les expressions non vides, elles, sont vérifiées par
+	# systemd-analyze au moment de l'installation.
 
 	key=UMASK
 	value=${CFG[${key}]:-}

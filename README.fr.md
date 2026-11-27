@@ -795,7 +795,10 @@ Ce qui est généré : quatre unités, une paire par famille —
 Chaque service porte `--only system` ou `--only data` : une unité ne touche
 jamais l'arbre de l'autre. Les calendriers viennent de
 `SCHEDULE_SYSTEM_CALENDAR`, `SCHEDULE_DATA_CALENDAR`, `PRUNE_SYSTEM_CALENDAR`
-et `PRUNE_DATA_CALENDAR`. Une famille désactivée
+et `PRUNE_DATA_CALENDAR`. Une unité n'existe que si **son** calendrier est
+renseigné : laisser `SCHEDULE_DATA_CALENDAR` vide n'installe aucun timer de
+sauvegarde data (et retire celui qui existerait), si bien qu'une configuration
+qui n'en déclare que quelques-uns n'installe que ceux-là. Une famille désactivée
 (`BACKUP_SYSTEM=false` / `BACKUP_DATA=false`) ne reçoit pas d'unité de
 sauvegarde (son unité d'élagage reste : les snapshots existants gardent une
 politique). `Persistent=true` rattrape un run manqué
