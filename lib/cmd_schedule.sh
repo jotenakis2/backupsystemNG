@@ -474,6 +474,12 @@ schedule_end_title() {
 }
 
 schedule_install() {
+	# --json décrit un PLAN : sans --dry-run il faudrait rendre compte de chaque
+	# écriture et de chaque activation, ce qu'un objet unique ne ferait pas
+	# honnêtement. Même règle que `prune --json`.
+	if ((${OPT_JSON:-0} != 0)) && ((${OPT_DRY_RUN:-0} == 0)); then
+		die "${EX_USAGE}" "schedule install --json describes a plan: add --dry-run (or drop --json to install)."
+	fi
 	schedule_start_title
 	schedule_load_config
 	schedule_validate
@@ -546,6 +552,56 @@ schedule_install() {
 	fi
 	ui_kv "random delay" "${OPT_RANDOM_DELAY}"
 	ui_kv "directory" "${unit_dir}"
+
+	if ((${OPT_JSON:-0} != 0)); then
+		# Un plan, en une ligne : les minuteries qui SERAIENT installées, et
+		# celles qui seraient retirées (une unité présente qui n'est plus dans
+		# le plan). La TUI ne demande « installer ? » que s'il y a une action —
+		# un plan vide qui retirerait quelque chose n'en est pas un.
+		local -a planned=("${backup_timers[@]}" "${prune_timers[@]}" "${archive_timers[@]}")
+		local -a stale=()
+		local u f
+		for fam in "${SCHEDULE_FAMILIES[@]}"; do
+			for u in "$(schedule_backup_unit "${fam}")" "$(schedule_prune_unit "${fam}")"; do
+				# Dans le plan ? Alors rien à retirer pour cette unité.
+				local -i in_plan=0
+				for f in "${planned[@]}"; do
+					[[ ${f} == "${u}.timer" ]] && in_plan=1
+				done
+				((in_plan != 0)) && continue
+				for f in "${u}.timer" "${u}.service"; do
+					[[ -e ${unit_dir}/${f} ]] && stale+=("${f}")
+				done
+			done
+		done
+		local -i in_plan=0
+		for f in "${planned[@]}"; do
+			[[ ${f} == "$(schedule_archive_unit).timer" ]] && in_plan=1
+		done
+		if ((in_plan == 0)); then
+			for f in "$(schedule_archive_unit).timer" "$(schedule_archive_unit).service"; do
+				[[ -e ${unit_dir}/${f} ]] && stale+=("${f}")
+			done
+		fi
+		local first=1 item
+		printf '{"unit_dir":"%s","timers":%d,"removals":%d,"units":[' \
+			"$(json_escape "${unit_dir}")" "${#planned[@]}" "${#stale[@]}"
+		for item in "${planned[@]}"; do
+			((first == 1)) || printf ','
+			first=0
+			printf '"%s"' "$(json_escape "${item}")"
+		done
+		printf '],"remove":['
+		first=1
+		for item in "${stale[@]}"; do
+			((first == 1)) || printf ','
+			first=0
+			printf '"%s"' "$(json_escape "${item}")"
+		done
+		printf ']}\n'
+		schedule_end_title
+		return "${EX_OK}"
+	fi
 
 	for fam in "${SCHEDULE_FAMILIES[@]}"; do
 		backup_unit=$(schedule_backup_unit "${fam}")

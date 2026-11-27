@@ -627,6 +627,24 @@ _tui_schedule() {
 			_tui_pause
 			return 0
 		fi
+		# Ce plan a-t-il quelque chose à faire ? Le JSON dit combien de
+		# minuteries seraient installées ET combien d'unités seraient retirées :
+		# zéro des deux, il n'y a rien à appliquer — et demander « installer ? »
+		# pour ne rien installer était exactement le défaut de l'élagage. Un
+		# plan vide qui retirerait des unités, lui, reste une action.
+		local plan
+		# Pas de `head -1` : couper la sortie du binaire lui envoie un SIGPIPE,
+		# et avec pipefail l'affectation échoue — la TUI s'arrêtait là.
+		plan=$("${TUI_BIN}" "${TUI_ARGS[@]}" schedule install --dry-run --json 2>/dev/null) || plan=""
+		local -i timers=0 removals=0
+		timers=$(printf '%s' "${plan}" | sed -n 's/.*"timers":\([0-9]*\).*/\1/p')
+		removals=$(printf '%s' "${plan}" | sed -n 's/.*"removals":\([0-9]*\).*/\1/p')
+		[[ ${timers} =~ ^[0-9]+$ ]] || timers=0
+		[[ ${removals} =~ ^[0-9]+$ ]] || removals=0
+		if ((timers == 0 && removals == 0)); then
+			_tui_pause
+			return 0
+		fi
 		local -a args=(schedule install)
 		if ! _tui_confirm "$(t_t schedule.use)"; then
 			# Correction à la main : la valeur du fichier est le défaut, et un

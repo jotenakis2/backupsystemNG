@@ -334,7 +334,12 @@ ui_row() {
 }
 
 ui_kv() {
-	if ((${OPT_QUIET:-0} != 0)); then
+	# --json veut des données, pas une grille : un consommateur qui reçoit des
+	# lignes alignées avant son objet n'a rien à en faire. Les autres lignes du
+	# même genre (log_info_row, log_title, ui_blank) respectent déjà --json ;
+	# celle-ci ne le faisait pas, et le bloc de `schedule install --json`
+	# sortait avant le JSON.
+	if ((${OPT_QUIET:-0} != 0 || ${OPT_JSON:-0} != 0)); then
 		return 0
 	fi
 	local key=$1 value=$2

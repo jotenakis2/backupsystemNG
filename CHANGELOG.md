@@ -2,6 +2,25 @@
 
 ## 2.0.99 — non publiée
 
+### La planification ne demande plus d'installer un plan vide
+
+Même défaut que l'élagage, un cran plus loin : après avoir montré les
+calendriers, « Installer la planification ? » était posée même quand le plan
+n'installait **aucune** minuterie.
+
+`schedule install --dry-run --json` rend le plan en une ligne —
+`{"unit_dir":"…","timers":4,"removals":0,"units":[…],"remove":[…]}` — et la TUI
+lit ces deux chiffres. `timers` nul **et** `removals` nul : rien à poser, rien à
+retirer, retour au menu. Les deux, parce qu'un plan vide n'est pas toujours sans
+effet : sur un dossier qui porte déjà des unités, il en retire — et là la
+question reste légitime. Comme pour `prune`, `--json` exige `--dry-run`.
+
+Deux corrections au passage : `ui_kv` respecte maintenant `--json` (le bloc en
+deux colonnes de `schedule install --json` sortait avant l'objet, ce qui rendait
+la sortie imparable) ; et la TUI ne coupe plus la sortie du binaire avec
+`head -1` — le SIGPIPE qui en résultait, joint à `pipefail`, terminait la TUI.
+
+
 ### La TUI n'élague pas quand il n'y a rien à élaguer
 
 Après l'aperçu, la TUI demandait **« Appliquer ces suppressions ? »** même quand

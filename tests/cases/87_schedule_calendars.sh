@@ -50,4 +50,27 @@ assert_eq "2" "${RC}" "calendrier invalide"
 assert_contains "--prune-calendar-data invalid for systemd" "${OUTPUT}" \
 	"le refus nomme ce qui a été écrit"
 
+# --- 5. le plan JSON dit combien, et ce qu'il retirerait -------------------
+# La TUI s'en sert pour ne pas demander « installer ? » quand il n'y a rien à
+# faire — mais aussi pour ne PAS sauter un plan vide qui retirerait des unités.
+run_capture bsng schedule install --dry-run --json --unit-dir "${units}"
+assert_eq "0" "${RC}" "plan JSON"
+assert_contains '"timers":4' "${OUTPUT}" "quatre minuteries dans le plan"
+assert_contains '"removals":0' "${OUTPUT}" "rien à retirer sur un dossier vierge"
+assert_eq "1" "$(printf '%s\n' "${OUTPUT}" | grep -c '^{')" "une seule ligne, et c'est l'objet"
+
+run_capture bsng schedule install --json --unit-dir "${units}"
+assert_eq "2" "${RC}" "--json sans --dry-run est refusé"
+assert_contains "--json describes a plan" "${OUTPUT}" "le refus dit quoi ajouter"
+
+# Plan vide sur un dossier qui porte des unités : il y a des retraits à faire.
+run_capture bsng schedule install --dry-run --json --unit-dir "${units}" \
+	--backup-calendar-system "" --backup-calendar-data "" \
+	--prune-calendar-system "" --prune-calendar-data ""
+assert_contains '"timers":0' "${OUTPUT}" "aucune minuterie à poser"
+removals=$(printf '%s\n' "${OUTPUT}" | sed -n 's/.*"removals":\([0-9]*\).*/\1/p')
+assert_eq "1" "$(( ${removals:-0} > 0 ? 1 : 0 ))" \
+	"des fichiers à retirer : ce n'est pas « rien à faire »"
+
 ok "calendriers nommés, vide = pas de minuterie, simulation sans effet"
+
