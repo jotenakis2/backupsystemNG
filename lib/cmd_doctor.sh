@@ -386,12 +386,16 @@ cmd_doctor() {
 	# Socle : sans l'une de ces commandes, AUCUNE commande ne travaille. La liste
 	# vient d'une analyse du code (qui appelle quoi), pas d'une intuition :
 	# `nice` est dans _run_prefix (chaque rsync), `install` sert à poser des
-	# dossiers avec leur mode, `nproc` dimensionne les empreintes.
+	# dossiers avec leur mode, `flock` prend le verrou en 9 dans dest.sh.
+	# `nproc` et `touch` n'y sont plus : le premier ne sert qu'à bsng-verify.sh
+	# (côté serveur, avec repli à 1) et à tests/run.sh, le second n'était
+	# utilisé nulle part — deux fausses dépendances dures, trouvées en
+	# confrontant la liste au code commande par commande.
 	_doc_deps "dependencies · core" hard "" \
 		rsync findmnt flock sha256sum nice install \
 		awk sed grep find xargs cat cut sort tr head tail wc stat dirname readlink \
-		realpath mkdir rm rmdir cp mv chmod chgrp date df du id uname mktemp touch \
-		ls tee sleep nproc getent
+		realpath mkdir rm rmdir cp mv chmod chgrp date df du id uname mktemp \
+		ls tee sleep getent
 	# Puis une ligne par FONCTION : ce qu'elle perd si la commande manque, et
 	# pourquoi elle n'est pas dans le socle.
 	_doc_deps "dependencies · archive" soft \
