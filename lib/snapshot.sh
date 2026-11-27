@@ -596,11 +596,30 @@ snap_set_latest() {
 	repo_set_latest "$1" || true
 }
 
-snap_is_healthy() {
+# Santé d'un snapshot, en TROIS états — un booléen ne suffit pas.
+#
+#   ok      : le manifeste dit success / success_warnings
+#   failed  : le manifeste dit autre chose (aborted, incomplete…) → élagable
+#   unknown : le manifeste n'a pas pu ÊTRE LU (droits, NFS, fichier absent)
+#
+# Confondre « unknown » et « failed » fait supprimer un snapshot sain par une
+# erreur de lecture passagère : prune tourne au minuteur, personne ne regarde, et
+# le snapshot disparaît. Un inconnu se GARDE.
+snap_health() {
 	local id=$1 status
-	status=$(snap_manifest_get "${id}" STATUS) || status=""
-	[[ ${status} == "success" || ${status} == "success_warnings" ]]
+	if ! status=$(snap_manifest_get "${id}" STATUS 2>/dev/null); then
+		printf 'unknown\n'
+		return 0
+	fi
+	case ${status} in
+	success | success_warnings) printf 'ok\n' ;;
+	"") printf 'unknown\n' ;;
+	*) printf 'failed\n' ;;
+	esac
+	return 0
 }
+
+snap_is_healthy() { [[ $(snap_health "$1") == ok ]]; }
 
 # --- rétention -------------------------------------------------------------
 # Calcule la liste des snapshots sains à conserver, du plus récent au plus ancien.
@@ -620,11 +639,21 @@ snap_keep_set() {
 		mapfile -t all < <(snap_order_newest_first)
 	fi
 	local -a healthy=()
-	local id
+	local id health
+	# SNAP_UNKNOWN est lu par prune pour avertir : il liste les snapshots dont le
+	# manifeste est illisible, gardés par prudence.
+	SNAP_UNKNOWN=()
 	for id in "${all[@]}"; do
-		if snap_is_healthy "${id}"; then
+		health=${health:-}
+		health=$(snap_health "${id}")
+		case ${health} in
+		ok) healthy+=("${id}") ;;
+		unknown)
 			healthy+=("${id}")
-		fi
+			SNAP_UNKNOWN+=("${id}")
+			;;
+		*) ;; # failed : ni gardé pour la rétention, ni protégé — il part
+		esac
 	done
 	local -a keep=()
 	local day week month

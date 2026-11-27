@@ -150,6 +150,18 @@ _prune_one_tree() {
 	mapfile -t keep < <(snap_keep_set "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}" "${listfile}")
 	mapfile -t doomed < <(snap_prune_plan "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}" "${listfile}")
 	mapfile -t all <"${listfile}"
+
+	# Snapshots dont le manifeste est ILLISIBLE : ils sont gardés (voir
+	# snap_health), et le dire — sinon la rétention paraît ne pas s'appliquer, et
+	# la raison (droits, NFS, manifeste abîmé) reste invisible.
+	local -a unknown=() _u
+	for _u in "${all[@]}"; do
+		[[ $(snap_health "${_u}") == unknown ]] && unknown+=("${_u}")
+	done
+	if ((${#unknown[@]} > 0)); then
+		log_warn_row "unreadable manifest (${SNAP_FAMILY})" \
+			"$(plural "${#unknown[@]}" snapshot snapshots) kept, never pruned: ${unknown[*]}"
+	fi
 	rm -f -- "${listfile}"
 	ui_ticker_stop
 
