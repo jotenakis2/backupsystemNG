@@ -115,7 +115,11 @@ _tui_run() {
 		printf '\n'
 		_tui_fail "${description}: failed (code ${rc})"
 	fi
-	return "${rc}"
+	# 0, et pas le code de la commande : la TUI a DÉJÀ dit l'échec, et elle doit
+	# revenir au menu. Rendre un code non nul réveillait le piège ERR du point
+	# d'entrée (« unexpected failure (code 2, line …): return "${rc}" ») qui
+	# terminait la TUI — un `backup --only system` refusé fermait tout.
+	return 0
 }
 
 # Lance la CLI et affiche sa sortie dans le pager de gum.
@@ -129,26 +133,44 @@ _tui_paged() {
 	if ((rc != 0)); then
 		_tui_fail "command failed (code ${rc})"
 	fi
-	return "${rc}"
+	# Même règle que _tui_run : l'échec est dit, le menu reste.
+	return 0
 }
 
 # --- actions --------------------------------------------------------------
 
 _tui_backup() {
-	local choice parts tag
+	local choice parts="" tag
 	# Deux familles, chacune avec ses métadonnées — qui ne se demandent pas.
 	# « All » n'est pas une partie : c'est l'absence de --only.
-	choice=$(_tui_choose "What should be backed up?" \
-		"${TUI_ALL}  All (system + data)" \
-		"${TUI_SYS}  System" \
-		"${TUI_DATA}  Data") || return 0
-
-	case ${choice#*  } in
-	"All (system + data)") parts="" ;;
-	"System") parts="system" ;;
-	"Data") parts="data" ;;
-	*) return 0 ;;
-	esac
+	# Une famille désactivée n'est PAS proposée : `backup --only system` sur un
+	# BACKUP_SYSTEM=false est un refus d'usage (code 2), et la TUI n'a aucune
+	# raison de composer une commande vouée au refus.
+	local -i sys_on=1 data_on=1
+	is_true "${CFG[BACKUP_SYSTEM]:-true}" || sys_on=0
+	is_true "${CFG[BACKUP_DATA]:-true}" || data_on=0
+	if ((sys_on == 0)) && ((data_on == 0)); then
+		_tui_fail "both families are disabled (BACKUP_SYSTEM=false, BACKUP_DATA=false)"
+		_tui_pause
+		return 0
+	elif ((sys_on != 0)) && ((data_on != 0)); then
+		choice=$(_tui_choose "What should be backed up?" \
+			"${TUI_ALL}  All (system + data)" \
+			"${TUI_SYS}  System" \
+			"${TUI_DATA}  Data") || return 0
+		case ${choice#*  } in
+		"All (system + data)") parts="" ;;
+		"System") parts="system" ;;
+		"Data") parts="data" ;;
+		*) return 0 ;;
+		esac
+	elif ((sys_on != 0)); then
+		_tui_say "Only the system family is enabled in this configuration."
+		parts="system"
+	else
+		_tui_say "Only the data family is enabled in this configuration."
+		parts="data"
+	fi
 
 	tag=$(_tui_input "Tag (optional): " "") || return 0
 
@@ -172,7 +194,7 @@ _tui_backup() {
 		args+=(--dry-run)
 	fi
 
-	_tui_say "Command: backupsystem ${TUI_ARGS[*]} ${args[*]}"
+	_tui_say "Command: backupsystem ${TUI_ARGS[*]:+${TUI_ARGS[*]} }${args[*]}"
 	if ! _tui_confirm "Start the backup?" 1; then
 		return 0
 	fi
@@ -280,7 +302,7 @@ _tui_restore() {
 		args+=(--mkdir)
 	fi
 
-	_tui_say "Command: backupsystem ${TUI_ARGS[*]} ${args[*]}"
+	_tui_say "Command: backupsystem ${TUI_ARGS[*]:+${TUI_ARGS[*]} }${args[*]}"
 	if ! _tui_confirm "Restore now?"; then
 		return 0
 	fi
@@ -527,7 +549,7 @@ _tui_schedule() {
 		if _tui_confirm "Without scheduled pruning?"; then
 			args+=(--no-prune)
 		fi
-		_tui_say "Command: backupsystem ${TUI_ARGS[*]} ${args[*]}"
+		_tui_say "Command: backupsystem ${TUI_ARGS[*]:+${TUI_ARGS[*]} }${args[*]}"
 		if ! _tui_confirm "Install the schedule?"; then
 			return 0
 		fi

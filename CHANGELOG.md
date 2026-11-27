@@ -2,6 +2,26 @@
 
 ## 2.0.99 — non publiée
 
+### TUI : une action qui échoue ne ferme plus la TUI
+
+`backup --only system` sur une configuration où `BACKUP_SYSTEM=false` est un
+refus d'usage (code 2) : la TUI composait la commande, le refus s'affichait…
+puis la TUI **se terminait** sur
+
+    ERROR   unexpected failure (code 2, line …): return "${rc}"
+
+`_tui_run` et `_tui_paged` rendaient le code de la commande à `main`, qui porte
+le piège ERR : un code non nul y passait pour un défaut imprévu et sortait. Ils
+rendent maintenant 0 — l'échec est déjà dit par `backup: failed (code 2)` — et
+le menu revient.
+
+Et la question « What should be backed up? » ne propose plus une famille
+désactivée : les choix sont construits depuis `BACKUP_SYSTEM` / `BACKUP_DATA`,
+une seule famille active est annoncée et utilisée directement, aucune ne fait
+refuser la commande avec un message. La ligne `Command:` n'a plus de double
+espace quand aucun `-c` n'est passé.
+
+
 ### TUI : la liste s'affiche, les commandes montrées sont complètes, verify ne ment plus
 
 Trois constats de la passe de validation.
