@@ -813,7 +813,11 @@ cmd_tui() {
 	if [[ ! -t 0 || ! -t 1 ]]; then
 		die "${EX_USAGE}" "the TUI requires an interactive terminal (stdin and stdout)."
 	fi
-	need_cmd gum
+	# gum est la seule dépendance de la TUI, et elle n'est pas dans le socle :
+	# un message sans piste laissait l'utilisateur devant « missing command: gum ».
+	# Le paquet s'appelle « gum » partout (Arch, Debian 13, Fedora, Alpine) ;
+	# on nomme la commande d'installation la plus courante, pas une seule distro.
+	need_cmd gum "install it first: pacman -S gum, apt install gum, or dnf install gum"
 
 	if ((EUID != 0)) && [[ ${BSNG_TESTING:-0} != 1 ]]; then
 		local -a re=("${BSNG_BIN_DIR}/backupsystem")

@@ -356,6 +356,16 @@ cmd_doctor() {
 	else
 		_doc_row OK "dependencies" "${#required[@]} commands present"
 	fi
+	# La TUI est la seule dépendance hors socle. Elle ne doit pas faire échouer
+	# doctor — la CLI marche sans elle — mais un doctor vert suivi d'un `tui` qui
+	# refuse en 3 serait le feu vert trompeur qu'on pourchasse partout ailleurs :
+	# on l'annonce en avertissement, avec la commande d'installation.
+	if have_cmd gum; then
+		_doc_row OK "tui · gum" "$(command -v -- gum)"
+	else
+		_doc_row WARN "tui · gum" \
+			"missing: 'backupsystem tui' will refuse (cli commands unaffected) — pacman -S gum, apt install gum, or dnf install gum"
+	fi
 	# En mode verbeux, la liste de ce qui a RÉELLEMENT été cherché, et où il a
 	# été trouvé : « 23 commands present » ne dit ni lesquelles ni par quel
 	# binaire, et c'est justement ce qu'on veut voir quand une commande manque
