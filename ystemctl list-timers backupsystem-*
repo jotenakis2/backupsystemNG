@@ -1,0 +1,17 @@
+[4mNEXT                       [0m[4m [0m[4m    LEFT[0m[4m [0m[4mLAST                       [0m[4m [0m[4m      PASSED[0m[4m [0m[4mUNIT                                                                                  [0m[4m [0m[4mACTIVATES                                                                               [0m
+Fri 2026-11-27 14:33:05 CET 2min 31s Fri 2026-11-27 14:23:05 CET     7min ago d0c954a319c82a20cab92bf6a22790a89610ecffeb745654f278c1bf38858b4a-f736ff7a9b0ad4b.timer d0c954a319c82a20cab92bf6a22790a89610ecffeb745654f278c1bf38858b4a-f736ff7a9b0ad4b.service
+Fri 2026-11-27 15:00:26 CET    29min Fri 2026-11-27 14:01:40 CET    28min ago random-wallpaper.timer                                                                 random-wallpaper.service
+Fri 2026-11-27 15:25:00 CET    54min Thu 2026-11-26 15:25:07 CET            - private-data_backup@BRAVE.timer                                                        private-data_backup@BRAVE.service
+Fri 2026-11-27 18:00:00 CET 3h 29min Thu 2026-11-26 18:00:06 CET            - private-data_backup@SSH.timer                                                          private-data_backup@SSH.service
+Fri 2026-11-27 18:00:35 CET 3h 30min Fri 2026-11-27 12:01:30 CET 2h 29min ago rusttv-epg.timer                                                                       rusttv-epg.service
+Fri 2026-11-27 18:14:41 CET 3h 44min Thu 2026-11-26 18:09:57 CET            - tldr-update.timer                                                                      tldr-update.service
+Fri 2026-11-27 18:30:00 CET 3h 59min Thu 2026-11-26 18:30:09 CET            - private-data_backup@DOCUMENTS.timer                                                    private-data_backup@DOCUMENTS.service
+Fri 2026-11-27 19:00:00 CET 4h 29min Thu 2026-11-26 19:00:00 CET            - private-data_backup@PROJECTS.timer                                                     private-data_backup@PROJECTS.service
+Sat 2026-11-28 00:06:13 CET       9h Fri 2026-11-27 00:13:50 CET            - podman-auto-update.timer                                                               podman-auto-update.service
+Sat 2026-11-28 10:00:00 CET      19h Fri 2026-11-27 11:42:54 CET 2h 47min ago private-data_backup@ZSH_HISTORY.timer                                                  private-data_backup@ZSH_HISTORY.service
+Mon 2026-11-30 22:00:00 CET   3 days Mon 2026-11-23 22:00:08 CET            - private-data_backup@CONFIG.timer                                                       private-data_backup@CONFIG.service
+Tue 2026-12-01 18:00:00 CET   4 days Tue 2026-11-24 18:00:01 CET            - private-data_backup@IMAGES.timer                                                       private-data_backup@IMAGES.service
+Wed 2026-12-02 18:40:00 CET   5 days Wed 2026-11-25 18:40:00 CET            - private-data_backup@FIREFOX.timer                                                      private-data_backup@FIREFOX.service
+-                                  - Fri 2026-11-27 14:30:31 CET       2s ago gh-pr-watch.timer                                                                      gh-pr-watch.service
+
+[0;1;39m14 timers listed.[0m

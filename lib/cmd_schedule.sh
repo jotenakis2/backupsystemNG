@@ -331,7 +331,7 @@ schedule_write_unit() {
 	"${generator}" "$@" >"${tmp}"
 	chmod 644 -- "${tmp}"
 	mv -f -- "${tmp}" "${file}"
-	log_info "unit written: ${file}"
+	log_info_row "unit written" "${file}"
 }
 
 # Retire un fichier d'unité s'il existe (réinstallation d'une famille
@@ -344,13 +344,16 @@ schedule_remove_unit() {
 		return 0
 	fi
 	rm -f -- "${unit_dir}/${file}"
-	log_info "unit removed: ${unit_dir}/${file}"
+	log_info_row "unit removed" "${unit_dir}/${file}"
 }
 
 schedule_systemd_available() {
 	[[ -d /run/systemd/system ]] && have_cmd systemctl
 }
 
+# systemctl, dont la sortie n'a d'intérêt qu'en cas d'échec : « Created symlink
+# … » quatre fois au milieu d'un bloc aligné faisait quatre lignes de bruit.
+# --verbose la rend, un échec la montre entière.
 schedule_systemctl() {
 	local description=$1
 	shift
@@ -358,7 +361,16 @@ schedule_systemctl() {
 		ui_dry "${description} (systemctl skipped)"
 		return 0
 	fi
-	run_cmd "" "${description}" systemctl "$@"
+	local quoted out rc=0
+	printf -v quoted '%q ' systemctl "$@"
+	log_debug "${description} : ${quoted}"
+	out=$(systemctl "$@" 2>&1) || rc=$?
+	if ((rc != 0)); then
+		[[ -n ${out} ]] && printf '%s\n' "${out}" >&2
+		return "${rc}"
+	fi
+	[[ -z ${out} ]] || log_debug "${description}: ${out}"
+	return 0
 }
 
 schedule_backup_enabled() {
@@ -366,7 +378,21 @@ schedule_backup_enabled() {
 	is_true "${CFG[BACKUP_${fam^^}]:-true}"
 }
 
+# Même cadre que les autres commandes : un titre au début, un à la fin.
+# `show` n'en a pas : sa sortie EST le texte des unités (comme `config show`),
+# et un titre y entrerait dans un fichier redirigé.
+schedule_start_title() {
+	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
+	ui_blank
+}
+
+schedule_end_title() {
+	ui_blank
+	log_title "${BSNG_APP} ${BSNG_VERSION} — end $(now_local)"
+}
+
 schedule_install() {
+	schedule_start_title
 	schedule_load_config
 	schedule_validate
 
@@ -475,20 +501,25 @@ schedule_install() {
 				if ! schedule_systemctl "enabling ${timer}" enable --now "${timer}"; then
 					die "${EX_PREFLIGHT}" "systemctl enable failed for ${timer} (unit directory outside the systemd path?)."
 				fi
+				((${OPT_DRY_RUN:-0} == 0)) || continue
+				log_info_row "timer enabled" "${timer}"
 			done
 		else
 			log_info "timers not enabled (--no-enable)"
 		fi
 	fi
 
-	log_ok "schedule installed"
+	local -i installed=$(( ${#backup_timers[@]} + ${#prune_timers[@]} + ${#archive_timers[@]} ))
+	log_ok_row "schedule installed" "$(plural "${installed}" timer) · ${unit_dir}"
 	ui_say ""
 	ui_say "Check:  backupsystem schedule status"
 	ui_say "Next runs:  systemctl list-timers 'backupsystem-*'"
+	schedule_end_title
 	return "${EX_OK}"
 }
 
 schedule_remove() {
+	schedule_start_title
 	local unit_dir=${OPT_UNIT_DIR}
 	local -a timers=() files=()
 	local fam unit
@@ -519,7 +550,8 @@ schedule_remove() {
 	if ((${OPT_NO_SYSTEMCTL:-0} == 0)) && schedule_systemd_available; then
 		schedule_systemctl "reloading systemd" daemon-reload
 	fi
-	log_ok "schedule removed"
+	log_ok_row "schedule removed" "$(plural "${#timers[@]}" timer) · ${unit_dir}"
+	schedule_end_title
 	return "${EX_OK}"
 }
 
@@ -578,6 +610,7 @@ schedule_show() {
 }
 
 schedule_status() {
+	schedule_start_title
 	local unit_dir=${OPT_UNIT_DIR}
 	local -a files=()
 	local fam unit
@@ -599,13 +632,16 @@ schedule_status() {
 	done
 	if ((present == 0)); then
 		ui_info "no unit installed in ${unit_dir}"
+		schedule_end_title
 		return "${EX_OK}"
 	fi
 	if ! schedule_systemd_available; then
 		ui_warn "systemd is not active: timer state unavailable"
+		schedule_end_title
 		return "${EX_OK}"
 	fi
 	if ((${OPT_NO_SYSTEMCTL:-0} != 0)); then
+		schedule_end_title
 		return "${EX_OK}"
 	fi
 	local timer
@@ -620,6 +656,7 @@ schedule_status() {
 	done
 	ui_say ""
 	systemctl list-timers --all --no-pager 'backupsystem-*' 2>/dev/null || true
+	schedule_end_title
 	return "${EX_OK}"
 }
 

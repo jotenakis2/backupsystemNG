@@ -2,6 +2,20 @@
 
 ## 2.0.99 — non publiée
 
+### `schedule` dans le même cadre que les autres commandes
+
+`install`, `remove` et `status` ouvrent et ferment sur les titres horodatés, et
+leurs faits passent en deux colonnes :
+
+    INFO    unit written          /etc/systemd/system/backupsystem-backup-system.service
+    INFO    timer enabled         backupsystem-backup-system.timer
+    INFO    schedule installed    4 timers · /etc/systemd/system
+
+La sortie de `systemctl` n'apparaît plus au milieu du bloc (« Created symlink
+… » quatre fois) : elle est capturée, rendue par `--verbose`, et montrée
+intégralement en cas d'échec — c'est alors le seul texte qui compte. `show`
+reste sans titre : sa sortie **est** le texte des unités, comme `config show`.
+
 ### Deux configurations ne se volent plus leurs unités systemd
 
 `schedule install` écrivait `backupsystem-backup-system.service` quel que soit le
