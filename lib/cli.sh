@@ -720,7 +720,7 @@ EOF
 	_help "${w}" "--config-dir DIR" "configuration directory (default /etc/backupsystemNG)"
 	_help "${w}" "-n, --dry-run" "change nothing"
 	_help "${w}" "-y, --yes" "answer yes to confirmations"
-	_help "${w}" "-q, --quiet" "minimal output"
+	_help "${w}" "-q, --quiet" "one line: the run's conclusion (journalctl keeps it)"
 	_help "${w}" "-v, --verbose" "detailed output"
 	_help "${w}" "--json" "JSON output (list, doctor)"
 	_help "${w}" "--no-color" "disable colours"

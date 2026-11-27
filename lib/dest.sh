@@ -469,68 +469,36 @@ dest_check_transport() {
 		return 0
 	fi
 	need_cmd ssh || die "${EX_CONFIG}" "ssh transport requested but ssh is missing"
-	# Même arborescence = même inode. Les numéros de périphérique diffèrent par
-	# construction (NFS d'un côté, disque local de l'autre) : seul l'inode compare.
-	# On compare le chemin le plus profond qui existe déjà : au premier init,
-	# le dépôt n'est pas encore créé.
-	local probe=""
-	local cand
-	for cand in "${DEST_REPO}" "${DEST_META}" "${DEST_RAW}"; do
-		if [[ -e ${cand} ]]; then
-			probe=${cand}
-			break
-		fi
-	done
-	if [[ -n ${probe} ]]; then
-		local l r remote
-		remote=$(dest_path "${probe}")
-		l=$(stat -c %i -- "${probe}" 2>/dev/null) || l=""
-		# la raison du refus ssh (clé, known_hosts, droits) est ce qui aide :
-		# la jeter rendrait le diagnostic impossible.
-		local errf err=""
-		errf=$(mktemp)
-		if ! r=$(dest_rsh stat -c %i -- "${remote}" 2>"${errf}"); then
-			r=""
-			err=$(ui_one_line "$(<"${errf}")" | cut -c1-240)
-		fi
-		rm -f -- "${errf}"
-		r=$(printf '%s\n' "${r}" | awk 'NF { v = $1 } END { print v }')
-		if [[ -z ${r} ]]; then
-			die "${EX_CONFIG}" "ssh transport: ${CFG[SSH_HOST]} cannot see ${remote} — ${err:-no response}"
-		fi
-		if [[ -n ${l} && ${l} != "${r}" ]]; then
-			# Inode identique = même arborescence. Différent ne prouve rien : sur
-			# un export de sous-arbre (ou en NFSv3) le client fabrique ses numéros
-			# à partir des file handles, et les deux côtés diffèrent par
-			# construction. On tranche alors par le CONTENU : un jeton écrit d'un
-			# côté et relu de l'autre ne coïncide pas par hasard.
-			local token got
-			token="bsng-$(date +%s%N)-$$"
-			if printf '%s\n' "${token}" >"${probe}/.bsng-probe.$$" 2>/dev/null; then
-				got=$(dest_rsh cat -- "${remote}/.bsng-probe.$$" 2>/dev/null | head -1) || got=""
-				rm -f -- "${probe}/.bsng-probe.$$" 2>/dev/null || true
-				if [[ ${got} != "${token}" ]]; then
-					die "${EX_CONFIG}" "ssh transport: ${probe} (inode ${l}) and ${remote} (inode ${r}) do not designate the same tree (token read back: ${got:-nothing})"
-				fi
-			else
-				die "${EX_CONFIG}" "ssh transport: ${probe} and ${remote} have different inodes and the token could not be written into ${probe}: check SSH_PATH."
-			fi
+	# En ssh il n'y a AUCUNE vue locale : DEST_RAW **est** le chemin du serveur
+	# (SSH_PATH). L'ancien contrôle comparait l'inode de la vue locale et celui
+	# de la vue distante, avec un jeton écrit d'un côté et relu de l'autre — il
+	# ne pouvait plus rien comparer (`stat` local sur un chemin qui n'existe
+	# qu'ailleurs) et coûtait un aller-retour ssh par run. Ce qui reste utile,
+	# et que ceci fait : vérifier que le serveur voit le chemin.
+	local remote
+	remote=$(dest_path "${DEST_RAW}")
+	local errf err=""
+	errf=$(mktemp)
+	if ! dest_rsh test -e "${remote}" 2>"${errf}"; then
+		err=$(ui_one_line "$(<"${errf}")" | cut -c1-240)
+		# Une erreur sur la sortie d'erreur = ssh a échoué (clé, known_hosts,
+		# réseau, droits). Aucune erreur = le chemin n'existe pas encore, ce qui
+		# est l'état normal d'un premier `init` : on laisse faire.
+		if [[ -n ${err} ]]; then
+			rm -f -- "${errf}"
+			die "${EX_CONFIG}" "ssh transport: ${CFG[SSH_HOST]} cannot see ${remote} — ${err}"
 		fi
 	fi
+	rm -f -- "${errf}"
+	# Le rsync distant doit exister ET être autorisé en root : sans cette sonde,
+	# l'absence de la règle sudoers se découvrait au premier transfert.
 	if ! dest_rsh "$(dest_rsync_path)" --version >/dev/null 2>&1; then
 		die "${EX_CONFIG}" "ssh transport: \"$(dest_rsync_path)\" not found or not permitted on ${CFG[SSH_HOST]} (sudo NOPASSWD rule?)"
 	fi
 	# La ligne est rendue par l'appelant, dans le bloc libellé/valeur : un
 	# « [INFO] … : … » casserait l'alignement en deux colonnes. Valeur = la CIBLE
-	# du transport (l'hôte), le chemin restant sur la ligne « destination » :
-	# quand les deux coïncident (aucune vue locale), l'écrire deux fois ne
-	# dirait rien de plus ; quand ils diffèrent, la vue serveur est nommée.
+	# du transport (l'hôte), le chemin restant sur la ligne « destination ».
 	DEST_TRANSPORT_DESC=${CFG[SSH_HOST]}
-	local srv
-	srv=$(dest_remote_root)
-	if [[ ${srv} != "${DEST_RAW}" ]]; then
-		DEST_TRANSPORT_DESC+=" · ${srv}"
-	fi
 	return 0
 }
 

@@ -16,6 +16,61 @@ run interactif, lui, affiche déjà le bloc de synthèse et ne la répète pas :
 L'échec et la simulation en ont une aussi (`FAILED (code 4)`, `dry run, nothing
 written`), et `prune` conclut même quand la rétention ne supprime rien.
 
+### En transport ssh, `SSH_PATH` est la seule racine
+
+Deux modèles coexistaient : `DESTINATION` = montage local et `SSH_PATH` = chemin
+serveur, avec un `SSH_PATH` vide qui signifiait « les deux chemins sont
+identiques ». Ce mode supposait un montage local que le transport ssh n'a plus.
+
+Désormais, en ssh, `SSH_PATH` est la seule racine et `DESTINATION` est ignoré
+(ni lu, ni validé) ; un `SSH_PATH` vide est refusé :
+
+    SSH_PATH is empty: with the ssh transport it names the destination
+    (DESTINATION is ignored)
+
+Ce qui reste vérifié au préflight : le serveur atteint cette racine et
+`SSH_RSYNC_PATH` y fonctionne. L'ancien contrôle comparait l'inode des deux vues
+puis écrivait un jeton d'un côté pour le relire de l'autre — il n'y a plus deux
+vues, donc plus rien à comparer.
+
+`SSH_OPTS="-i /chemin/clé"` suffit : `IdentitiesOnly`, `StrictHostKeyChecking` et
+`UserKnownHostsFile` (déduit du dossier de la clé) sont ajoutés par le code,
+sans jamais écraser une option écrite à la main.
+
+### `mountpoint` : un volume au-dessus suffit
+
+`DESTINATION="/media/NAS/backup"` était refusé quand le volume est
+`/media/NAS` : la règle exigeait que la destination **soit** le point de
+montage, et un dépôt dans un sous-dossier du volume n'avait d'autre issue que
+`DEST_TRANSPORT=local` — c'est-à-dire renoncer à la garantie.
+
+Ce qui est exigé maintenant : un volume monté à la destination ou au-dessus, et
+un système de fichiers **autre** que celui du système (c'est l'UUID qui tranche,
+un sous-volume btrfs étant un point de montage sur le même disque). `doctor`
+applique la même règle et nomme le volume trouvé.
+
+### `delete store` : le dépôt, sans la configuration
+
+    backupsystem delete store -c /etc/backupsystemNG/nfs.conf
+
+efface l'arbre de cet hôte et `.backupsystem/` (identité, verrou, journaux), après
+recopie du nom du dépôt. Le fichier de configuration reste ; `delete all` reste
+le geste qui emporte les deux. Et `delete all` — ou `delete config` — n'efface
+plus que **son** fichier : `exclude-system.txt`, `exclude-data.txt` et
+`mail.conf` sont partagés par toutes les configurations du répertoire.
+
+### Journal, arbres et droits
+
+- les journaux d'un run restent dans l'arbre de leur partie ; `delete logs` ne
+  demande plus confirmation pour un dossier vide, et le relevé d'exclusions est
+  écrit **par arbre** (`system` n'annonce plus les entrées de `data`) ;
+- `snapshots/{system,data}` sont en `2750 root:<groupe des journaux>` : en 0700,
+  aucun membre du groupe ne pouvait atteindre `<id>/logs/backup.log`. Le contenu
+  d'un snapshot reste fermé, et la passe rsync corrige les dossiers existants ;
+- `identity.json` est écrit en 640 (groupe des journaux) : un `chmod 600` local
+  le dégradait, et ne s'exécutait pas en ssh — d'où deux modes pour le même
+  fichier selon le transport.
+
 ### `delete` ne se trompe plus de cible
 
 `delete backups latest --part data` effaçait le dépôt **entier** : la référence

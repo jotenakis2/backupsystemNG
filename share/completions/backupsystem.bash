@@ -110,7 +110,9 @@ _backupsystem() {
 		if ((cword == 2)); then
 			COMPREPLY=($(compgen -W "backups system data restore logs config store all" -- "${cur}"))
 		else
-			COMPREPLY=($(compgen -W "--snapshot --logs --config --part ${global[*]}" -- "${cur}"))
+			# --logs et --config n'existent pas ici : les cibles sont
+			# positionnelles (logs, store, config…) et --config est global.
+			COMPREPLY=($(compgen -W "--snapshot --part ${global[*]}" -- "${cur}"))
 		fi
 		;;
 	verify)

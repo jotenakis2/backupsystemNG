@@ -150,7 +150,10 @@ limits the run to one family.
 .B archive
 Creates a
 .B tar.zst
-archive of a snapshot; ACLs and xattrs are preserved.
+archive of a snapshot; ACLs and xattrs are preserved. One archive per tree:
+without
+.BR \-\-part ,
+both system and data are archived.
 .TP
 .B push
 Sends an archive to an
@@ -158,7 +161,12 @@ Sends an archive to an
 remote.
 .TP
 .B delete
-Deletes backups, logs or configuration.
+Deletes backups, a whole store, logs, restores or the configuration.
+.B store
+erases the repository this configuration designates (snapshots, logs, identity,
+lock) and keeps the configuration file;
+.B config
+does the opposite.
 .TP
 .B verify
 Checks a snapshot's integrity against its recorded checksums. Without
@@ -227,7 +235,9 @@ Change nothing.
 Answer yes to confirmations (mandatory outside a terminal).
 .TP
 .BR \-q ", " \-\-quiet
-Minimal output; nothing on standard output.
+One line on standard output: the conclusion of the run
+.RB ( "backupsystemNG: backup \(en success: 6 files \(en" ),
+which is what journalctl keeps for a timer.
 .TP
 .BR \-v ", " \-\-verbose
 Detailed output.
@@ -268,9 +278,9 @@ Repository root.
 .B DEST_TRANSPORT
 .BR mountpoint " (default), " local " or " ssh .
 .I mountpoint
-requires
+requires a volume mounted at
 .B DESTINATION
-to be a mount point, checked before the lock.
+or above it, on a filesystem other than the system's, checked before the lock.
 .I local
 accepts any path on this system, mounted or not.
 .I ssh
@@ -361,8 +371,15 @@ says how the destination is reached.
 With
 .BR mountpoint ,
 .B DESTINATION
-must be a mount point: a missing volume is refused instead of writing into the
-empty directory left on the root disk. This is the NAS and external-disk mode.
+may live inside a volume
+.RB ( /media/NAS/backup
+when the volume is
+.IR /media/NAS ).
+What is required is a volume mounted there or above it, and a filesystem other
+than the system's: a subvolume of the root filesystem is a mount point and still
+the same disk, so it is refused. A missing volume therefore stops the run
+instead of writing into the empty directory left on the root disk. This is the
+NAS and external-disk mode.
 .PP
 With
 .BR local ,
@@ -384,14 +401,16 @@ in root without a password, and the
 .B bsng\-rmtree
 helper for deletions.
 .PP
-Nothing has to be mounted locally, and
+Nothing has to be mounted locally, and there is no local view at all:
 .B DESTINATION
-may be empty: the repository is the server's. When the two machines see
-different paths,
+is ignored, and
 .B SSH_PATH
-names the root as the SERVER sees it
-.RB ( /media/diskusb/data/backup/ordi , for instance) and every path sent over
-the transport is translated. Left empty, the paths are identical on both sides.
+is the root as the SERVER sees it
+.RB ( /media/diskusb/data/backup/ordi , for instance). It is required: with no
+local view there is no "same path" to fall back on. The preflight checks that
+the server reaches that root and that
+.B SSH_RSYNC_PATH
+runs there.
 .SH EXIT STATUS
 .RS 4
 .nf

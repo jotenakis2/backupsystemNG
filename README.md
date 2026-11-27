@@ -125,8 +125,8 @@ sudo backupsystem config set DEST_TRANSPORT ssh   # last: validation requires SS
 sudo backupsystem doctor                          # mount, SSH and remote rsync
 ```
 
-Add `SSH_PATH` if the server does not see the same path as the local mount (see
-"Transport").
+With `DEST_TRANSPORT="ssh"`, `SSH_PATH` is **required**: it is the only root,
+and `DESTINATION` is ignored (see "Transport").
 
 ## Commands
 
@@ -138,9 +138,9 @@ Add `SSH_PATH` if the server does not see the same path as the local mount (see
 | `list` | snapshots, parts, files (`--json`) |
 | `prune` | applies the retention policy |
 | `verify` | checks snapshot integrity (structure, checksums, sample) — **both** trees unless `--part` is given |
-| `archive` | `tar.zst` + `.sha256` of a snapshot |
+| `archive` | `tar.zst` + `.sha256` of a snapshot — **both** trees unless `--part` is given |
 | `push` | uploads the archive to an rclone remote |
-| `delete` | deletes backups, logs, restore or configuration |
+| `delete` | deletes backups, a whole store, logs, restores or the configuration (`store` keeps the configuration file) |
 | `schedule` | generates and installs systemd timers (system, root) |
 | `doctor` | full diagnostic (`--json`, `--strict`) |
 | `config` | `path`, `show`, `check`, `get`, `set`, `edit` |
@@ -285,9 +285,15 @@ scripted run), because the old repository becomes orphaned and `latest`, `list`
 and `restore` point elsewhere. A refused destination changes nothing: the file
 is validated on a copy before replacement.
 
-There is no `REQUIRE_MOUNTPOINT` boolean to set anymore: mount checking is
-derived from the recorded fingerprint. On a filesystem without a UUID (tmpfs,
-NFS/CIFS, exFAT), the comparison uses the device and the mount point.
+There is no `REQUIRE_MOUNTPOINT` boolean to set anymore: mount checking comes
+from `DEST_TRANSPORT`. With `mountpoint`, the destination may live **inside** a
+volume (`/media/NAS/backup` when the volume is `/media/NAS`); what is required is
+a volume mounted at or above it **and** a filesystem other than the system's —
+`/home` on a btrfs subvolume is a mount point and still the same disk, so it is
+refused. A missing mount then stops the run instead of writing to a directory
+left empty on `/`. `doctor` applies the same rule and names the volume it found.
+On a filesystem without a UUID (tmpfs, NFS/CIFS, exFAT), the identity check uses
+the device and the mount point.
 
 ## Security and robustness
 
@@ -311,8 +317,11 @@ NFS/CIFS, exFAT), the comparison uses the device and the mount point.
   files take minutes sequentially. Eight in-flight streams attack latency
   instead of adding it up; `/` and the empty path are refused, and a missing
   `xargs` falls back to `rm -rf`.
-- `--quiet` produces no output on stdout (usable as-is in cron or a systemd
-  unit).
+- `--quiet` prints **one line**: the conclusion of the run
+  (`backupsystemNG: backup 2026-11-26T18-08-37+0100 success: 6 files · 130.5 KiB · 5s`).
+  That is the line journalctl keeps for a timer; without it, a finished run and a
+  run that did nothing looked the same. An interactive run prints the summary
+  block instead and does not repeat it.
 - Errors go to **stderr**; machine output (`--json`) stays pure on stdout.
 - `UMASK=0077` by default: backups may contain secrets.
 
@@ -382,13 +391,12 @@ SSH_RSYNC_PATH="sudo rsync"    # root on the server: without it, no chown
 SSH_OPTS=""                     # e.g. "-i /root/.ssh/backup"
 ```
 
-`DESTINATION` remains required: manifests, logs, lock, `latest` link and
-verification always go through the local path. At startup, the code compares the
-**inode** of the deepest existing path on both sides; if they differ (subtree
-export, NFSv3: the client fabricates its numbers from file handles), it writes a
-**token** into `DESTINATION` and reads it back over ssh — only the content
-decides. If the two views do not designate the same tree, the run stops (code 3)
-instead of writing elsewhere silently.
+There is **no local view** with `ssh`: `DESTINATION` is ignored, `SSH_PATH` is
+the root, and manifests, logs, lock, `latest` and the checks all travel over the
+ssh channel. Nothing compares two paths any more — there are not two. What the
+preflight does check is that the server reaches that root and that `SSH_RSYNC_PATH`
+runs there (the sudoers rule); otherwise the run stops (code 3) instead of
+writing elsewhere silently.
 
 The **lock** follows the same split. With `local` / `mountpoint` it is a `flock`:
 the kernel releases it when the process dies, so it cannot linger. With `ssh` it

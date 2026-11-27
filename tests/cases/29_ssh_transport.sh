@@ -14,7 +14,7 @@
 #   1. la cible rsync devient « hôte:chemin » et --rsync-path est passé ;
 #   2. les attributs ne sont plus retirés (-A/-X conservés) puisque le serveur
 #      est sur un FS local annoncé comme ext4 ;
-#   3. une arborescence incohérente entre les deux vues arrête le run.
+#   3. un serveur qui ne voit pas le chemin arrête le run.
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
@@ -215,7 +215,13 @@ assert_eq "0" "${RC}" "suppression en transport ssh : ${OUTPUT}"
 log_ssh=$(cat "${FAKE_SSH_LOG}")
 assert_contains "bsng-rmtree" "${log_ssh}" "la suppression est déléguée au serveur, pas faite par NFS"
 
-# --- 4. deux vues incohérentes : arrêt net ---------------------------------
+# --- 4. serveur qui ne voit pas le chemin : arrêt net ----------------------
+# L'ancien contrôle comparait l'inode de la vue locale avec celui de la vue
+# distante, puis écrivait un jeton d'un côté pour le relire de l'autre. En ssh
+# il n'y a plus de vue locale (DESTINATION est ignoré, SSH_PATH est la racine) :
+# il n'y a donc plus deux arborescences à confronter. Ce qui reste — et que ceci
+# vérifie — c'est que le serveur ATTEINT le chemin ; un refus de sa part arrête
+# le run au lieu d'écrire ailleurs.
 cat >"${fake_bin}/ssh" <<'FAKE'
 #!/usr/bin/env bash
 while (($#)); do
@@ -226,15 +232,17 @@ while (($#)); do
 	esac
 done
 case $* in
-*"stat -c %i"*) printf '999999\n' ;;
+*"test -e"*)
+	printf 'bash: line 1: cd: /data/backup/ordi: Permission denied\n' >&2
+	exit 1 ;;
 *"stat -f -c %T"*) printf 'ext4\n' ;;
 *) exit 0 ;;
 esac
 FAKE
 chmod +x -- "${fake_bin}/ssh"
 run_capture bsng backup --only system
-assert_eq "3" "${RC}" "une arborescence incohérente doit arrêter le run : ${OUTPUT}"
-assert_contains "do not designate the same tree" "${OUTPUT}" "la cause est nommée"
+assert_eq "3" "${RC}" "un serveur qui ne voit pas le chemin arrête le run : ${OUTPUT}"
+assert_contains "cannot see" "${OUTPUT}" "la cause est nommée"
 
 # --- 5. SSH_PATH : cible ET --link-dest exprimés dans la vue du serveur ----
 cat >"${fake_bin}/ssh" <<'FAKE'

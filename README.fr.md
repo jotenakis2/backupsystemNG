@@ -133,8 +133,8 @@ sudo backupsystem config set DEST_TRANSPORT ssh   # en dernier : la validation e
 sudo backupsystem doctor                          # montage, SSH et rsync distant
 ```
 
-Ajouter `SSH_PATH` si le serveur ne voit pas le même chemin que le montage local
-(voir « Transport »).
+Avec `DEST_TRANSPORT="ssh"`, `SSH_PATH` est **obligatoire** : c'est la seule
+racine, et `DESTINATION` est ignoré (voir « Transport »).
 
 ## Commandes
 
@@ -146,9 +146,9 @@ Ajouter `SSH_PATH` si le serveur ne voit pas le même chemin que le montage loca
 | `list` | snapshots, parties, fichiers (`--json`) |
 | `prune` | applique la politique de rétention |
 | `verify` | contrôle l'intégrité d'un snapshot (structure, empreintes, échantillon) ; les **deux** arbres, sauf `--part` |
-| `archive` | `tar.zst` + `.sha256` d'un snapshot |
+| `archive` | `tar.zst` + `.sha256` d'un snapshot — les **deux** arbres sauf `--part` |
 | `push` | envoie l'archive vers un remote rclone |
-| `delete` | supprime sauvegardes, logs, restauration ou configuration |
+| `delete` | supprime sauvegardes, dépôt entier, logs, restaurations ou configuration (`store` conserve le fichier) |
 | `schedule` | génère et installe les timers systemd (système, root) |
 | `doctor` | diagnostic complet (`--json`, `--strict`) |
 | `config` | `path`, `show`, `check`, `get`, `set`, `edit` |
@@ -300,10 +300,15 @@ une exécution scriptée), parce que l'ancien dépôt devient orphelin et que
 `latest`, `list` et `restore` pointent ailleurs. Une destination refusée ne
 modifie rien : le fichier est validé sur une copie avant remplacement.
 
-Il n'y a plus de booléen `REQUIRE_MOUNTPOINT` à régler : le contrôle de montage
-est déduit de l'empreinte enregistrée. Sur un système de fichiers sans UUID
-(tmpfs, NFS/CIFS, exFAT), la comparaison porte sur le device et le point de
-montage.
+Il n'y a plus de booléen `REQUIRE_MOUNTPOINT` à régler : le contrôle vient de
+`DEST_TRANSPORT`. En `mountpoint`, la destination peut vivre **dans** un volume
+(`/media/NAS/backup` quand le volume est `/media/NAS`) ; ce qui est exigé, c'est
+un volume monté là ou au-dessus **et** un système de fichiers autre que celui du
+système — `/home` sur un sous-volume btrfs est un point de montage et pourtant le
+même disque, donc refusé. Un montage absent arrête alors le run au lieu d'écrire
+dans un dossier vide sur `/`. `doctor` applique la même règle et nomme le volume
+trouvé. Sur un système de fichiers sans UUID (tmpfs, NFS/CIFS, exFAT), le
+contrôle d'identité porte sur le device et le point de montage.
 
 ## Sécurité et robustesse
 
@@ -329,8 +334,12 @@ montage.
   100 000 fichiers prennent des minutes en séquentiel. Huit flux en vol
   attaquent la latence au lieu de l'additionner ; `/` et le chemin vide sont
   refusés, et un `xargs` absent fait retomber sur `rm -rf`.
-- `--quiet` ne produit aucune sortie sur stdout (utilisable tel quel en cron ou
-  dans une unité systemd).
+- `--quiet` n'écrit **qu'une ligne** : la conclusion du run
+  (`backupsystemNG: backup 2026-11-26T18-08-37+0100 success: 6 files · 130.5 KiB · 5s`).
+  C'est ce que journalctl conserve d'un run minuté ; sans elle, un run terminé et
+  un run qui n'a rien fait se ressemblaient. Utilisable tel quel en cron ou dans
+  une unité systemd ; un run interactif affiche le bloc de synthèse et ne la
+  répète pas.
 - Les erreurs vont sur **stderr**, les sorties machine (`--json`) restent pures
   sur stdout.
 - `UMASK=0077` par défaut : les sauvegardes peuvent contenir des secrets.
@@ -428,13 +437,12 @@ SSH_RSYNC_PATH="sudo rsync"    # root côté serveur : sans ça, pas de chown
 SSH_OPTS=""                     # ex. "-i /root/.ssh/backup"
 ```
 
-`DESTINATION` reste nécessaire : manifestes, journaux, verrou, lien `latest` et
-vérification passent toujours par le chemin local. Au démarrage, le code compare
-l'**inode** du chemin le plus profond existant des deux côtés ; s'ils diffèrent
-(export d'un sous-arbre, NFSv3 : le client fabrique ses numéros à partir des
-file handles), il écrit un **jeton** dans `DESTINATION` et le relit par ssh —
-seul le contenu tranche. Si les deux vues ne désignent pas la même
-arborescence, le run s'arrête (code 3) au lieu d'écrire ailleurs en silence.
+Il n'y a **aucune vue locale** en `ssh` : `DESTINATION` est ignoré, `SSH_PATH`
+est la racine, et manifestes, journaux, verrou, `latest` et les contrôles passent
+tous par le canal ssh. Plus rien ne compare deux chemins — il n'y en a plus deux.
+Ce que le préflight vérifie, c'est que le serveur atteint cette racine et que
+`SSH_RSYNC_PATH` y fonctionne (la règle sudoers) ; sinon le run s'arrête (code 3)
+au lieu d'écrire ailleurs en silence.
 
 Côté serveur, **deux** règles `sudoers` sont nécessaires — `prepare-nas.sh` les
 installe et les valide :

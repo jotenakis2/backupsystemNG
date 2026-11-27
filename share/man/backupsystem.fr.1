@@ -167,7 +167,13 @@ Envoie une archive vers un dépôt
 distant.
 .TP
 .B delete
-Supprime des sauvegardes, des journaux ou la configuration.
+Supprime des sauvegardes, un dépôt entier, des journaux, des restaurations ou la
+configuration.
+.B store
+efface le dépôt que cette configuration désigne (snapshots, journaux, identité,
+verrou) et conserve le fichier de configuration ;
+.B config
+fait l'inverse.
 .TP
 .B verify
 Vérifie l'intégrité d'un snapshot contre ses empreintes enregistrées. Sans
@@ -235,7 +241,9 @@ Ne change rien.
 Répond oui aux confirmations (obligatoire hors terminal).
 .TP
 .BR \-q ", " \-\-quiet
-Sortie minimale ; rien sur la sortie standard.
+Une ligne sur la sortie standard : la conclusion du run
+.RB ( "backupsystemNG: backup \(en success: 6 files \(en" ),
+celle que journalctl conserve d'un run minuté.
 .TP
 .BR \-v ", " \-\-verbose
 Sortie détaillée.
@@ -280,7 +288,8 @@ la destination est alors celle que voit le serveur.
 .I mountpoint
 exige que
 .B DESTINATION
-soit un point de montage, vérifié avant le verrou.
+soit un volume monté là ou au-dessus, sur un système de fichiers autre que celui
+du système, vérifié avant le verrou.
 .I local
 accepte n'importe quel chemin de ce système, monté ou non.
 .I ssh
@@ -291,8 +300,10 @@ Hôte de destination en transport ssh
 .RB ( utilisateur@hôte ).
 .TP
 .B SSH_PATH
-Racine du dépôt telle que la voit le SERVEUR, quand les deux machines ne voient
-pas les mêmes chemins. Vide : les deux vues sont identiques.
+Racine du dépôt telle que la voit le SERVEUR. Obligatoire en transport ssh :
+c'est la SEULE racine, et
+.B DESTINATION
+est alors ignoré.
 .TP
 .B DATA_ROOT
 Racine absolue des arbres de données (défaut
@@ -381,9 +392,15 @@ dit comment la destination est atteinte.
 Avec
 .BR mountpoint ,
 .B DESTINATION
-doit être un point de montage : un volume absent est refusé au lieu d'écrire dans
-le répertoire vide laissé sur le disque racine. C'est le mode NAS et disque
-externe.
+peut vivre DANS un volume
+.RB ( /media/NAS/backup
+quand le volume est
+.IR /media/NAS ).
+Ce qui est exigé, c'est un volume monté là ou au-dessus, et un système de fichiers
+autre que celui du système : un sous-volume du système de fichiers racine est un
+point de montage et pourtant le même disque, donc refusé. Un volume absent
+arrête alors le run au lieu d'écrire dans le répertoire vide laissé sur le disque
+racine. C'est le mode NAS et disque externe.
 .PP
 Avec
 .BR local ,
@@ -405,15 +422,16 @@ en root sans mot de passe, et l'assistant
 .B bsng\-rmtree
 pour les suppressions.
 .PP
-Rien n'a besoin d'être monté localement, et
+Rien n'a besoin d'être monté localement, et il n'existe aucune vue locale :
 .B DESTINATION
-peut être vide : le dépôt appartient au serveur. Quand les deux machines ne
-voient pas les mêmes chemins,
+est ignoré, et
 .B SSH_PATH
 nomme la racine telle que la voit le SERVEUR
 .RB ( /media/diskusb/data/backup/ordi ,
-par exemple) et chaque chemin envoyé par le transport est traduit. Laissé vide,
-les chemins sont identiques des deux côtés.
+par exemple). Il est obligatoire : sans vue locale, il n'y a aucun « même chemin »
+sur quoi retomber. Le préflight vérifie que le serveur atteint cette racine et que
+.B SSH_RSYNC_PATH
+y fonctionne.
 .SH CODES DE SORTIE
 .RS 4
 .nf
