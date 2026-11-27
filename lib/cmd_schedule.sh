@@ -423,18 +423,25 @@ schedule_install() {
 	local -A backup_cal=() prune_cal=()
 	for fam in "${SCHEDULE_FAMILIES[@]}"; do
 		backup_cal[${fam}]=""
+		prune_cal[${fam}]=""
 		if ! schedule_backup_enabled "${fam}"; then
-			# Le dire, et retirer une unité précédemment installée : sinon
-			# « désactivée » continuerait de copier chaque semaine.
+			# Une famille que cette configuration n'écrit pas : ni sauvegarde ni
+			# élagage, quel que soit le calendrier d'élagage. La politique de
+			# rétention vieillit des snapshots de CE dépôt ; une famille jamais
+			# écrite ici n'en a aucun, et une famille arrêtée après usage se
+			# nettoie à la main (`delete backups`) — une unité qui tourne pour
+			# ne rien faire est un mensonge dans `systemctl list-timers`.
 			ui_kv "backup ${fam}" "not installed (BACKUP_${fam^^}=false)"
-		elif [[ -z $(schedule_backup_calendar "${fam}") ]]; then
+			ui_kv "prune ${fam}" "not installed (BACKUP_${fam^^}=false)"
+			continue
+		fi
+		if [[ -z $(schedule_backup_calendar "${fam}") ]]; then
 			ui_kv "backup ${fam}" "not installed (SCHEDULE_${fam^^}_CALENDAR is empty)"
 		else
 			backup_cal[${fam}]=$(schedule_backup_calendar "${fam}")
 			ui_kv "backup ${fam}" "${backup_cal[${fam}]}"
 			backup_timers+=("$(schedule_backup_unit "${fam}").timer")
 		fi
-		prune_cal[${fam}]=""
 		if ((${OPT_NO_PRUNE:-0} != 0)); then
 			ui_kv "prune ${fam}" "disabled (--no-prune)"
 		elif [[ -z $(schedule_prune_calendar "${fam}") ]]; then
@@ -594,7 +601,10 @@ schedule_show() {
 		# une famille désactivée) n'apparaît pas comme une unité à installer.
 		if ! schedule_backup_enabled "${fam}"; then
 			ui_say "# ${unit_dir}/${backup_unit}.service: not installed (BACKUP_${fam^^}=false)"
-		elif [[ -z $(schedule_backup_calendar "${fam}") ]]; then
+			ui_say "# ${unit_dir}/${prune_unit}.service: not installed (BACKUP_${fam^^}=false)"
+			continue
+		fi
+		if [[ -z $(schedule_backup_calendar "${fam}") ]]; then
 			ui_say "# ${unit_dir}/${backup_unit}.service: not installed (SCHEDULE_${fam^^}_CALENDAR is empty)"
 		else
 			ui_say "# ${unit_dir}/${backup_unit}.service"

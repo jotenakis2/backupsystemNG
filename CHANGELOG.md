@@ -2,6 +2,31 @@
 
 ## 2.0.99 — non publiée
 
+### `BACKUP_<famille>=false` supprime aussi l'unité d'élagage
+
+`schedule install` n'installait pas la sauvegarde d'une famille désactivée, mais
+laissait son **élagage** en place : « les snapshots existants gardent une
+politique ». Faux dans le cas qui compte : une configuration secondaire comme
+`nfs.conf` (`BACKUP_SYSTEM=false`) n'écrit jamais l'arbre system de SON dépôt —
+il n'y a donc aucun snapshot à y faire vieillir, et l'unité tournait pour rien.
+Pire, la ligne de résumé accusait le calendrier :
+
+    prune system    not installed (PRUNE_SYSTEM_CALENDAR is empty)
+
+alors que la raison est la famille elle-même. Désormais :
+
+    backup system   not installed (BACKUP_SYSTEM=false)
+    prune system    not installed (BACKUP_SYSTEM=false)
+
+et une paire précédemment installée est retirée. Le calendrier d'élagage devient
+sans effet pour une famille désactivée, quel qu'il soit.
+
+Conséquence à connaître : si une famille a été sauvegardée puis désactivée dans
+le même dépôt, ses anciens snapshots ne sont plus élagués automatiquement —
+`delete backups` les retire à la main, ou une configuration dédiée avec
+`BACKUP_<famille>=true` garde la politique.
+
+
 ### `archive --skip-existing` : une archive déjà écrite n'arrête plus l'unité
 
 L'unité planifiée lance `archive --quiet` puis `push --quiet`. Si l'archive du

@@ -803,9 +803,8 @@ jamais l'autre. Une unité n'existe que si **son** calendrier est
 renseigné : laisser `SCHEDULE_DATA_CALENDAR` vide n'installe aucun timer de
 sauvegarde data (et retire celui qui existerait), si bien qu'une configuration
 qui n'en déclare que quelques-uns n'installe que ceux-là. Une famille désactivée
-(`BACKUP_SYSTEM=false` / `BACKUP_DATA=false`) ne reçoit pas d'unité de
-sauvegarde (son unité d'élagage reste : les snapshots existants gardent une
-politique). `Persistent=true` rattrape un run manqué
+(`BACKUP_SYSTEM=false` / `BACKUP_DATA=false`) ne reçoit aucune des deux unités :
+cette configuration n'écrit pas cet arbre, elle n'a donc rien à y élaguer. `Persistent=true` rattrape un run manqué
 après extinction, `RandomizedDelaySec` évite que tout le parc démarre à la même
 seconde, `Nice`/`IOSchedulingClass=idle` limitent l'impact.
 

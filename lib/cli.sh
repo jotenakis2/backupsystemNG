@@ -876,8 +876,9 @@ ${C_BOLD}SCHEDULING${C_RESET} (systemd system units, no cron)
   A unit is installed only if ITS calendar is set: an empty calendar means "no
   timer for this job" (and removes one that was installed), so a configuration
   that declares only some of them installs only those.
-  A family disabled by BACKUP_SYSTEM=false / BACKUP_DATA=false gets no backup
-  unit (its prune unit is still installed: existing snapshots keep a policy).
+  A family disabled by BACKUP_SYSTEM=false / BACKUP_DATA=false gets neither
+  unit: this configuration does not write that tree, so it has nothing to prune
+  there either (the prune calendar is then irrelevant).
   A fifth pair, backupsystem-archive, runs 'archive' then 'push' for both
   trees' latest snapshots; ARCHIVE_CALENDAR names its calendar (empty = not
   installed). It needs ARCHIVE_DIR and RCLONE_REMOTE.

@@ -139,9 +139,14 @@ assert_contains "BACKUP_DATA=false" "${OUTPUT}" "la désactivation est dite"
 assert_missing "${UNITS}/backupsystem-backup-data.service"
 assert_missing "${UNITS}/backupsystem-backup-data.timer"
 assert_exists "${UNITS}/backupsystem-backup-system.timer"
-# l'élagage de la famille désactivée reste planifié : les snapshots existants
-# gardent une politique même quand on cesse d'en écrire.
-assert_exists "${UNITS}/backupsystem-prune-data.timer"
+# Une famille que cette configuration n'écrit pas n'a rien à élaguer ici : son
+# unité d'élagage n'est pas installée non plus, et le calendrier d'élagage n'y
+# change rien. La rétention vieillit des snapshots de CE dépôt ; une famille
+# jamais écrite ici n'en a aucun.
+assert_contains "prune data" "${OUTPUT}" "l'élagage de la famille désactivée est annoncé"
+assert_contains "BACKUP_DATA=false" "${OUTPUT}" "…avec SA raison, pas celle du calendrier"
+assert_missing "${UNITS}/backupsystem-prune-data.timer"
+assert_missing "${UNITS}/backupsystem-prune-data.service"
 bsng config set BACKUP_DATA true >/dev/null
 
 bsng config set BACKUP_SYSTEM false >/dev/null
@@ -151,7 +156,7 @@ assert_contains "BACKUP_SYSTEM=false" "${OUTPUT}" "la désactivation est dite"
 assert_missing "${UNITS}/backupsystem-backup-system.service"
 assert_missing "${UNITS}/backupsystem-backup-system.timer"
 assert_exists "${UNITS}/backupsystem-backup-data.timer"
-assert_exists "${UNITS}/backupsystem-prune-system.timer"
+assert_missing "${UNITS}/backupsystem-prune-system.timer"
 bsng config set BACKUP_SYSTEM true >/dev/null
 
 # --- validations ---------------------------------------------------------

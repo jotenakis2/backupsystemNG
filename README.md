@@ -751,8 +751,9 @@ never overwrites another.
 A unit exists only if **its** calendar is set: leave `SCHEDULE_DATA_CALENDAR`
 empty and no data snapshot timer is installed (an installed one is removed) —
 so a configuration that declares only some calendars installs only those.
-A family disabled by `BACKUP_SYSTEM=false` / `BACKUP_DATA=false` gets no backup
-unit (its prune unit stays, so existing snapshots keep a policy).
+A family disabled by `BACKUP_SYSTEM=false` / `BACKUP_DATA=false` gets neither
+unit — only its backup *and* its prune calendar matter for a tree this
+configuration actually writes.
 `Persistent=true` catches up a missed run
 after shutdown, `RandomizedDelaySec` prevents the whole fleet from starting at
 the same second, `Nice`/`IOSchedulingClass=idle` limit the impact.
