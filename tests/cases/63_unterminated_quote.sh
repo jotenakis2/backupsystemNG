@@ -22,7 +22,7 @@ cat >"${bad}" <<'EOF'
 DESTINATION="/srv/dest"
 DEST_TRANSPORT="ssh"
 SSH_PATH="/data/backup/ordi"
-SSH_HOST="olivier@example.invalid"
+SSH_HOST="backup@example.invalid"
 SSH_OPTS="-o StrictHostKeyChecking=yes""        # e.g. "-i /root/.ssh/backup"
 ARCHIVE_DIR=""
 EOF

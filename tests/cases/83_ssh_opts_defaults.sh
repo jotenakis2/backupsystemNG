@@ -31,12 +31,12 @@ probe() { # $1=SSH_OPTS
 }
 
 # --- 1. le cas courant : la clé seule --------------------------------------
-out=$(probe "-i /home/mbanjieu/.ssh/id_ed25519_backup")
+out=$(probe "-i /home/alice/.ssh/id_ed25519_backup")
 assert_contains "IdentitiesOnly=yes" "${out}" "IdentitiesOnly ajouté"
 assert_contains "StrictHostKeyChecking=yes" "${out}" "StrictHostKeyChecking ajouté"
-assert_contains "UserKnownHostsFile=/home/mbanjieu/.ssh/known_hosts" "${out}" \
+assert_contains "UserKnownHostsFile=/home/alice/.ssh/known_hosts" "${out}" \
 	"known_hosts déduit du dossier de la clé"
-assert_contains "-i /home/mbanjieu/.ssh/id_ed25519_backup" "${out}" "la clé demandée est transmise"
+assert_contains "-i /home/alice/.ssh/id_ed25519_backup" "${out}" "la clé demandée est transmise"
 
 # --- 2. ce que l'utilisateur écrit n'est jamais écrasé ---------------------
 out=$(probe "-i /cle -o UserKnownHostsFile=/autre/kh -o IdentitiesOnly=no")

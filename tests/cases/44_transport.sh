@@ -96,7 +96,7 @@ accepte() { # $1=chemin $2=point de montage $3=source $4=uuid
 }
 # Le volume du NAS : autre système de fichiers, donc accepté même si le dépôt
 # est un sous-dossier.
-if accepte "/media/NAS/backup" "/media/NAS" "192.168.50.85:/data" ""; then
+if accepte "/media/NAS/backup" "/media/NAS" "nas.lan:/data" ""; then
 	ok "destination dans un volume monté : acceptée"
 else
 	fail "destination dans un volume monté refusée"

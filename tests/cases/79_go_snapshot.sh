@@ -37,7 +37,7 @@ out=$(printf 'pwd\nexit\n' | script -qec \
 	/dev/null 2>&1 | tr -d '\r') || true
 
 snap_id=$(latest_id system)
-expected="${DEST}/omarchy-mac-v2/snapshots/system/${snap_id}"
+expected="${DEST}/${HOST_SAFE}/snapshots/system/${snap_id}"
 assert_contains "snapshot opened" "${out}" "la session est annoncée"
 assert_contains "${expected}" "${out}" "le chemin annoncé est celui du snapshot"
 # Le pwd du shell invité : la même ligne, mais elle vient du shell, pas de nous.
@@ -62,12 +62,12 @@ cat >"${probe}" <<'EOS'
 #!/usr/bin/env bash
 source "$1/util.sh"; source "$1/ui.sh"; source "$1/core.sh"
 source "$1/config.sh"; source "$1/dest.sh"
-declare -gA CFG=([DEST_TRANSPORT]=ssh [SSH_HOST]=olivier@nas [SSH_OPTS]="-i /cle" [SSH_PATH]=/data/backup/ordi)
-DEST_RAW=/media/diskusb/data/backup/ordi
+declare -gA CFG=([DEST_TRANSPORT]=ssh [SSH_HOST]=backup@nas [SSH_OPTS]="-i /cle" [SSH_PATH]=/srv/backups/desktop)
+DEST_RAW=/srv/backups/ordi
 dest_shell_in "$2/snapshots/system/2026-01-01T00-00-00+0100"
 EOS
 chmod +x "${probe}"
-out=$(PATH="${stub}:${PATH}" script -qec "${probe} '${lib_dir}' '${DEST}/omarchy-mac-v2'" /dev/null 2>&1 | tr -d '\r')
+out=$(PATH="${stub}:${PATH}" script -qec "${probe} '${lib_dir}' '${DEST}/${HOST_SAFE}'" /dev/null 2>&1 | tr -d '\r')
 assert_contains "ARG[--]" "${out}" "un faux ssh reçoit les arguments"
 last=$(printf '%s\n' "${out}" | grep -a '^ARG\[' | tail -1)
 last=${last#ARG[}

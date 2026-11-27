@@ -86,8 +86,8 @@ case " $* " in
 		case $1 in
 		--rsync-path=*) shift ;;
 		-e) shift 2 ;;
-		olivier@nas.test:*)
-			p=${1#olivier@nas.test:}
+		backup@nas.test:*)
+			p=${1#backup@nas.test:}
 			p=${p/\/data\/backup\/ordi/${FAKE_REMOTE_ROOT}}
 			args+=("$p")
 			shift
@@ -108,7 +108,7 @@ esac
 # aucun snapshot et le cas ne teste plus rien.
 case " $* " in
 *" --stats "*) : ;;
-*olivier@nas.test:*)
+*backup@nas.test:*)
 	args=()
 	skip=0
 	for a in "$@"; do
@@ -122,8 +122,8 @@ case " $* " in
 			skip=1
 			continue
 			;;
-		olivier@nas.test:*)
-			a=${a#olivier@nas.test:}
+		backup@nas.test:*)
+			a=${a#backup@nas.test:}
 			a=${a/\/data\/backup\/ordi/${FAKE_REMOTE_ROOT}}
 			;;
 		esac
@@ -150,7 +150,7 @@ export FAKE_REMOTE_ROOT="${DEST}"
 # --- 1. transport ssh : cible distante, --rsync-path, -A et -X conservés ----
 # l'hôte d'abord : config set valide la configuration entière, et « ssh sans
 # hôte » est un état invalide (le message nomme la clé manquante)
-bsng config set SSH_HOST "olivier@nas.test" >/dev/null
+bsng config set SSH_HOST "backup@nas.test" >/dev/null
 # SSH_PATH est la SEULE racine en ssh, et il est obligatoire : ici le faux
 # serveur est la même machine, la racine est donc celle du bac à sable.
 bsng config set SSH_PATH "${DEST}" >/dev/null
@@ -160,7 +160,7 @@ run_capture bsng backup --only system
 assert_eq "0" "${RC}" "backup en transport ssh : ${OUTPUT}"
 
 argv=$(cat "${FAKE_RSYNC_LOG}")
-assert_contains "olivier@nas.test:${DEST}/${HOST_SAFE}/snapshots/" "${argv}" "cible rsync distante"
+assert_contains "backup@nas.test:${DEST}/${HOST_SAFE}/snapshots/" "${argv}" "cible rsync distante"
 assert_contains "--rsync-path=sudo rsync" "${argv}" "le rsync distant est appelé en root"
 assert_contains "-e ssh -o BatchMode=yes" "${argv}" "rsync transporte en ssh avec les mêmes options"
 # ext4 côté serveur : -A et -X n'ont plus de raison d'être retirés
@@ -291,7 +291,7 @@ assert_eq "0" "${RC}" "backup avec SSH_PATH : ${OUTPUT}"
 run_capture bsng backup --only system
 assert_eq "0" "${RC}" "second backup avec SSH_PATH : ${OUTPUT}"
 argv3=$(last_transfer)
-assert_contains "olivier@nas.test:/data/backup/ordi/${HOST_SAFE}/snapshots/" "${argv3}" "cible écrite dans la vue serveur"
+assert_contains "backup@nas.test:/data/backup/ordi/${HOST_SAFE}/snapshots/" "${argv3}" "cible écrite dans la vue serveur"
 assert_contains "--link-dest=/data/backup/ordi/${HOST_SAFE}/snapshots/" "${argv3}" "référence --link-dest dans la vue serveur"
 
 # --- 6. les messages nomment le chemin du SERVEUR, pas le montage local ----

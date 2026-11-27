@@ -367,7 +367,7 @@ dest_rm_tree() {
 # Phrase de simulation d'une suppression : ce qui sera VRAIMENT lancé selon le
 # transport. Un dépôt ssh ne se supprime pas par un `rm` local — le chemin
 # distant n'existe pas sur le poste, et c'est l'assistant du serveur qui efface,
-# en root. Afficher « rm -rf /media/diskusb/... » laissait croire le contraire.
+# en root. Afficher « rm -rf /srv/backups/... » laissait croire le contraire.
 dest_rm_preview() {
 	local target=$1
 	if dest_is_remote; then
@@ -576,7 +576,7 @@ DEST_FS_TYPE=""
 
 # Lit l'empreinte du système de fichiers qui porte `path` : point de montage,
 # uuid, périphérique et TYPE. Le type n'est pas décoratif : sans lui, une ligne
-# qui annonce « filesystem: /dev/sdb1 on /media/diskusb » ne dit pas de quel
+# qui annonce « filesystem: /dev/sdb1 on /srv/backups » ne dit pas de quel
 # système de fichiers il s'agit, et le mot promet une information qu'elle ne
 # donne pas.
 dest_fs_read() {

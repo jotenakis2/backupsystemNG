@@ -125,8 +125,8 @@ for a in "$@"; do
 		skip=1
 		continue
 		;;
-	olivier@nas.test:*)
-		a=${a#olivier@nas.test:}
+	backup@nas.test:*)
+		a=${a#backup@nas.test:}
 		a=${a/\/data\/backup\/ordi/__SERVER__}
 		;;
 	esac
@@ -139,7 +139,7 @@ chmod +x -- "${fake_bin}/ssh" "${fake_bin}/rsync"
 export PATH="${fake_bin}:${PATH}"
 
 # --- configuration : la destination locale n'existe pas, et n'existera pas ----
-bsng -c "${CONF}" config set SSH_HOST olivier@nas.test >/dev/null
+bsng -c "${CONF}" config set SSH_HOST backup@nas.test >/dev/null
 bsng -c "${CONF}" config set SSH_PATH /data/backup/ordi >/dev/null
 bsng -c "${CONF}" config set SSH_RSYNC_PATH "sudo /usr/bin/rsync" >/dev/null
 bsng -c "${CONF}" config set DEST_TRANSPORT ssh >/dev/null
@@ -194,7 +194,7 @@ expect_mode() { # $1 chemin, $2 mode attendu, $3 groupe attendu, $4 libellé
 # nommer l'hôte et la vue du serveur, et taire --destination.
 run_capture bsng -c "${CONF}" list
 assert_eq 4 "${RC}" "list avant init : ${OUTPUT}"
-assert_contains "not initialized on olivier@nas.test" "${OUTPUT}" "l'erreur nomme l'hôte"
+assert_contains "not initialized on backup@nas.test" "${OUTPUT}" "l'erreur nomme l'hôte"
 assert_contains "/data/backup/ordi/identity.json" "${OUTPUT}" "l'erreur nomme le fichier côté serveur (SSH_PATH)"
 case ${OUTPUT} in
 *"init --destination"*) fail "l'erreur conseille « init --destination » en transport ssh : ${OUTPUT}" ;;
@@ -321,7 +321,7 @@ assert_eq 0 "${n_meta}" "le chemin des métadonnées n'est pas « /meta »"
 # nomme le chemin — et le libellé porte le mode, pas seulement « destination »,
 # qui laissait croire à un chemin local dans un run ssh.
 assert_contains "transport (ssh)" "${OUTPUT}" "la première ligne du bloc est le transport"
-assert_contains "olivier@nas.test" "${OUTPUT}" "le transport porte son hôte"
+assert_contains "backup@nas.test" "${OUTPUT}" "le transport porte son hôte"
 assert_contains "destination" "${OUTPUT}" "la destination suit le transport"
 n_tr=$(printf '%s\n' "${OUTPUT}" | grep -cE '^(INFO|\[INFO\]) +transport' ) || n_tr=0
 assert_eq 1 "${n_tr}" "une seule ligne de transport, et elle porte le mode"

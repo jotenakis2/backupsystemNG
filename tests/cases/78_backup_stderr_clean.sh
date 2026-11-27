@@ -81,7 +81,7 @@ assert_eq "" "$(cat -- "${TS}/err")" "stderr vide sur une sauvegarde des deux fa
 assert_contains "files written" "${OUTPUT}" "le bilan compte les fichiers écrits"
 
 # --- 3. les journaux sont livrés dans les DEUX arbres ----------------------
-snaps="${DEST}/omarchy-mac-v2/snapshots"
+snaps="${DEST}/${HOST_SAFE}/snapshots"
 for fam in system data; do
 	id=$(basename "$(readlink -f "${snaps}/${fam}/latest")")
 	assert_exists "${snaps}/${fam}/${id}/logs/changes.txt.gz"

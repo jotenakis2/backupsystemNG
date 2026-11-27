@@ -67,17 +67,17 @@ assert_exists "${DATASNAPS}/${id}/data/docs/2024/x.txt"
 # Les trois écritures désignent le même chemin. Aucune n'est exigée, aucune
 # n'est refusée, et l'arbre produit dans le snapshot est le même : c'est la
 # preuve que la résolution est identique, pas seulement que la clé est acceptée.
-for spelling in "mbanjieu" "./mbanjieu" "mbanjieu/"; do
-	mkdir -p -- "${DR}/mbanjieu"
-	printf 'home\n' >"${DR}/mbanjieu/f.txt"
+for spelling in "alice" "./alice" "alice/"; do
+	mkdir -p -- "${DR}/alice"
+	printf 'home\n' >"${DR}/alice/f.txt"
 	run_capture bsng config set DATA_PATHS "${spelling}"
 	assert_eq "0" "${RC}" "entrée '${spelling}' acceptée : ${OUTPUT}"
 	sleep 1
 	run_capture bsng backup --only data
 	assert_eq "0" "${RC}" "backup data avec '${spelling}' : ${OUTPUT}"
 	id=$(latest_id data)
-	assert_exists "${DATASNAPS}/${id}/data/mbanjieu/f.txt"
-	assert_eq "home" "$(cat -- "${DATASNAPS}/${id}/data/mbanjieu/f.txt")" \
+	assert_exists "${DATASNAPS}/${id}/data/alice/f.txt"
+	assert_eq "home" "$(cat -- "${DATASNAPS}/${id}/data/alice/f.txt")" \
 		"même arbre pour '${spelling}'"
 	# aucun répertoire littéralement nommé « . » ou vide dans l'arbre
 	assert_eq "1" "$(find "${DATASNAPS}/${id}/data" -mindepth 1 -maxdepth 1 -type d | wc -l)" \

@@ -394,7 +394,7 @@ repo_mkdir_many() {
 	done
 	# Le miroir porte lui-même les droits voulus : `-a` recopie les modes de la
 	# source, et `--chmod` ne fait que les corriger ensuite. Sans ce chmod,
-	# c'est l'umask du poste qui s'appliquait (mesuré : 700 mbanjieu au lieu de
+	# c'est l'umask du poste qui s'appliquait (mesuré : 700 alice au lieu de
 	# 2750 sur la racine du dépôt, dans un cas de test à umask 077).
 	find "${tmp}" -type d -exec chmod "${mode}" {} + 2>/dev/null || true
 	local rc=0
@@ -532,7 +532,7 @@ repo_set_latest() {
 	local tmp="${tree}/.latest.$$"
 	# Cible RELATIVE à l'arbre (« <id> », pas « snapshots/system/<id> ») : le
 	# dépôt se voit par deux chemins selon la machine (montage /media/NAS/... sur
-	# le poste, /media/diskusb/data/... sur le serveur). Un lien absolu ne
+	# le poste, /srv/backups/data/... sur le serveur). Un lien absolu ne
 	# résoudrait que d'un côté et laisserait un lien mort de l'autre.
 	ln -sfn -- "${id}" "${tmp}" &&
 		mv -Tf -- "${tmp}" "${tree}/latest"

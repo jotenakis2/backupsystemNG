@@ -19,7 +19,7 @@ ok() { printf 'ok: %s\n' "$*"; }
 . "${BSNG_ROOT}/lib/core.sh"
 
 # root via sudo : l'humain n'est pas root, son répertoire est privé → sudo.
-assert_eq "sudo tail -f /run/x.progress" "$(progress_follow_cmd /run/x.progress 0 mbanjieu)" \
+assert_eq "sudo tail -f /run/x.progress" "$(progress_follow_cmd /run/x.progress 0 alice)" \
 	"root via sudo : la commande porte sudo"
 # root sans sudo (console root, conteneur) : personne à qui prêter une erreur.
 assert_eq "tail -f /run/x.progress" "$(progress_follow_cmd /run/x.progress 0 '')" \

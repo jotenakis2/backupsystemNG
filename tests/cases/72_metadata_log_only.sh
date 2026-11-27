@@ -8,7 +8,7 @@
 #
 # Demandé après une vraie sauvegarde : « file capabilities 13 binaries », « mise
 # tools (root) 31 tools », « npm packages », « flatpak (system) », « environment
-# (mbanjieu) », « systemd timers (mbanjieu) 13 units enabled »… Ces lignes sont
+# (alice) », « systemd timers (alice) 13 units enabled »… Ces lignes sont
 # des PIÈCES du snapshot (des fichiers de ${meta}/), pas des événements du run :
 # elles n'ont pas à occuper la sortie d'une sauvegarde ordinaire. Elles restent
 # dans le journal, et reviennent à l'écran avec --verbose.

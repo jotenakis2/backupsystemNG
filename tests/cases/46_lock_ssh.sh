@@ -62,7 +62,7 @@ FAKE
 chmod +x -- "${fake}/ssh"
 export PATH="${fake}:${PATH}"
 
-bsng config set SSH_HOST "olivier@nas.test" >/dev/null
+bsng config set SSH_HOST "backup@nas.test" >/dev/null
 # En ssh, la seule racine est celle du serveur : SSH_PATH doit exister AVANT de
 # basculer le transport, sinon `config set` refuse la configuration transitoire.
 # Le faux ssh exécute les commandes LOCALEMENT : le chemin « serveur » est donc

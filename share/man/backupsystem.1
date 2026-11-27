@@ -366,10 +366,10 @@ The
 prefix and a trailing
 .B /
 are optional:
-.BR mbanjieu ,
-.B ./mbanjieu
+.BR alice ,
+.B ./alice
 and
-.B mbanjieu/
+.B alice/
 are the same entry. An entry must exist, must stay inside
 .BR DATA_ROOT ,
 must not use
@@ -468,7 +468,7 @@ Nothing has to be mounted locally, and there is no local view at all:
 is ignored, and
 .B SSH_PATH
 is the root as the SERVER sees it
-.RB ( /media/diskusb/data/backup/ordi , for instance). It is required: with no
+.RB ( /srv/backups/ordi , for instance). It is required: with no
 local view there is no "same path" to fall back on. The preflight checks that
 the server reaches that root and that
 .B SSH_RSYNC_PATH
