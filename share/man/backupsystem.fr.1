@@ -174,7 +174,15 @@ est un chemin du serveur, donc
 .B ARCHIVE_DIR
 ou
 .B \-\-output
-est requis.
+est requis. Une archive qui existe déjà est refusée, sauf
+.B \-\-force
+qui la réécrit ; avec
+.BR \-\-skip-existing ,
+elle est gardée et la commande réussit — un
+.B archive
+planifié suivi d'un
+.B push
+n'échoue donc pas sur un snapshot déjà exporté.
 .TP
 .B push
 Envoie une archive vers un dépôt

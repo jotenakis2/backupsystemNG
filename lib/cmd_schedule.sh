@@ -282,7 +282,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-${env_line}ExecStart="${bin}" --config "${conf}" archive --quiet
+${env_line}ExecStart="${bin}" --config "${conf}" archive --quiet --skip-existing
 ExecStart="${bin}" --config "${conf}" push --quiet
 Nice=10
 IOSchedulingClass=idle

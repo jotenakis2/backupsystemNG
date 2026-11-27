@@ -2,6 +2,20 @@
 
 ## 2.0.99 — non publiée
 
+### `archive --skip-existing` : une archive déjà écrite n'arrête plus l'unité
+
+L'unité planifiée lance `archive --quiet` puis `push --quiet`. Si l'archive du
+snapshot existait déjà — run manuel la veille, reprise après un échec —,
+`archive` s'arrêtait sur « archive already present (use --force) » : l'unité
+échouait, et la seconde `ExecStart` n'étant pas atteinte, **rien n'était
+envoyé**.
+
+`--skip-existing` garde l'archive en place (information en deux colonnes, aucune
+réécriture) et rend 0, donc l'envoi a lieu. C'est ce que porte désormais l'unité
+`backupsystem-archive` ; en interactif, le refus reste le comportement par
+défaut, et `--force` réécrit comme avant.
+
+
 ### `schedule` dans le même cadre que les autres commandes
 
 `install`, `remove` et `status` ouvrent et ferment sur les titres horodatés, et

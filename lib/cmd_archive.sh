@@ -53,7 +53,19 @@ _archive_one() {
 	# data, et deux archives ne doivent pas s'écraser l'une l'autre.
 	local file=${out}/${HOST_SAFE}-${SNAP_FAMILY}-${id}.tar.zst
 	if [[ -e ${file} ]] && ((${OPT_FORCE:-0} == 0)); then
-		die "${EX_PREFLIGHT}" "archive already present: ${file} (use --force)."
+		# --skip-existing : l'unité planifiée « archive + push » ne doit pas
+		# échouer parce que l'archive de ce snapshot existe déjà (run manuel la
+		# veille, reprise après un échec) — elle la garde et l'envoie. Un `die`
+		# ici ferait échouer l'unité et, la seconde ExecStart n'étant pas
+		# atteinte, l'envoi n'aurait pas lieu du tout.
+		if ((${OPT_SKIP_EXISTING:-0} == 0)); then
+			die "${EX_PREFLIGHT}" "archive already present: ${file} (use --force)."
+		fi
+		log_info_row "archive already present" "${file} (kept)"
+		if [[ ! -f ${file}.sha256 ]]; then
+			log_warn_row "no checksum alongside it" "${file}.sha256 is missing"
+		fi
+		return "${EX_OK}"
 	fi
 
 	# Deux colonnes : le chemin est une valeur, pas la fin d'une phrase.

@@ -99,7 +99,7 @@ _backupsystem() {
 		COMPREPLY=($(compgen -W "--keep-system-last --keep-system-daily --keep-system-weekly --keep-system-monthly --keep-data-last --keep-data-daily --keep-data-weekly --keep-data-monthly ${global[*]}" -- "${cur}"))
 		;;
 	archive)
-		COMPREPLY=($(compgen -W "--snapshot --part --output ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--snapshot --part --output --force --skip-existing ${global[*]}" -- "${cur}"))
 		;;
 	push)
 		COMPREPLY=($(compgen -W "--snapshot --part --archive --remote ${global[*]}" -- "${cur}"))

@@ -164,7 +164,15 @@ server, so
 .B ARCHIVE_DIR
 or
 .B \-\-output
-is required.
+is required. An archive that already exists is refused unless
+.B \-\-force
+rewrites it; with
+.B \-\-skip-existing
+it is kept and the command succeeds, so a scheduled
+.B archive
+followed by
+.B push
+does not fail on a snapshot it has already exported.
 .TP
 .B push
 Sends an archive to an

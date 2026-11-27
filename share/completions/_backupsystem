@@ -138,6 +138,7 @@ _backupsystem() {
 		'--random-delay[random delay]:duration: '
 		'--unit-dir[unit directory]:directory:_directories'
 		'--force[force]'
+		'--skip-existing[keep an existing archive instead of failing]'
 		'--in-place[write into the destination itself]'
 		'--no-capabilities[do not reapply file capabilities]'
 		'--mkdir[create the restore directory]'

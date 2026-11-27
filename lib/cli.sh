@@ -29,6 +29,7 @@ parse_args() {
 	OPT_PROGRESS=0
 	OPT_DELETE=0
 	OPT_FORCE=0
+	OPT_SKIP_EXISTING=0
 	OPT_IN_PLACE=0
 	OPT_MKDIR=0
 	OPT_STRICT=0
@@ -149,6 +150,10 @@ parse_args() {
 			;;
 		--delete)
 			OPT_DELETE=1
+			shift
+			;;
+		--skip-existing)
+			OPT_SKIP_EXISTING=1
 			shift
 			;;
 		--force)
@@ -903,6 +908,8 @@ EOF
 	_help "${w}" "--part PART" "which tree to read (system or data); without it, both"
 	_help "${w}" "--output DIR" "archive output directory (also where push looks)"
 	_help "${w}" "--archive FILE" "send exactly this file instead of the snapshot's"
+	_help "${w}" "--skip-existing" "archive: keep an archive that already exists instead"
+	_help_cont "${w}" "of failing (the scheduled archive + push unit uses it)"
 	_help "${w}" "--remote REMOTE" "rclone destination (e.g. PCloud:backups)"
 
 	cat <<EOF
