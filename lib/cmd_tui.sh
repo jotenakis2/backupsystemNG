@@ -172,7 +172,7 @@ _tui_backup() {
 		args+=(--dry-run)
 	fi
 
-	_tui_say "Command: backupsystem ${args[*]}"
+	_tui_say "Command: backupsystem ${TUI_ARGS[*]} ${args[*]}"
 	if ! _tui_confirm "Start the backup?" 1; then
 		return 0
 	fi
@@ -280,7 +280,7 @@ _tui_restore() {
 		args+=(--mkdir)
 	fi
 
-	_tui_say "Command: backupsystem ${args[*]}"
+	_tui_say "Command: backupsystem ${TUI_ARGS[*]} ${args[*]}"
 	if ! _tui_confirm "Restore now?"; then
 		return 0
 	fi
@@ -314,8 +314,27 @@ _tui_snapshots() {
 		return 0
 	fi
 
-	printf '%s\n' "FAMILY,SNAPSHOT,STATUS,SIZE,FILES,LATEST" "${rows[@]}" |
-		gum table --separator , || true
+	# Tableau en TEXTE, pas `gum table` : celui-ci est un SÉLECTEUR interactif
+	# (flèches, ENTER) qui redessine en boucle et ne rend la ligne choisie qu'à
+	# ENTER — l'en-tête s'affichait seul, puis les lignes en CSV sortaient après
+	# la touche. Un affichage n'a rien à demander.
+	local out
+	out=$(mktemp) || {
+		_tui_fail "cannot create a temporary file"
+		_tui_pause
+		return 0
+	}
+	{
+		printf '%-7s %-34s %-8s %9s %6s  %s\n' FAMILY SNAPSHOT STATUS SIZE FILES LATEST
+		local f i st sz fl mk
+		for row in "${rows[@]}"; do
+			IFS=, read -r f i st sz fl mk <<<"${row}"
+			printf '%-7s %-34s %-8s %9s %6s  %s\n' \
+				"${f}" "${i}" "${st}" "${sz}" "${fl}" "${mk}"
+		done
+	} >"${out}"
+	gum pager <"${out}" || true
+	rm -f -- "${out}"
 	_tui_pause
 }
 
@@ -343,13 +362,28 @@ _tui_verify() {
 	id=${row##*  }
 
 	# Le contrat de verify : l'intégrité est le DÉFAUT, --health est le contrôle
-	# léger. Le menu suit cet ordre, et ne propose plus --checksums qui n'existe
-	# plus côté verify (il faisait doublon avec le défaut).
+	# léger. Mais un snapshot ANTÉRIEUR aux empreintes n'a pas de
+	# checksums.sha256 : les deux modes d'intégrité refusent alors (code 4), donc
+	# on ne les propose pas — on l'explique et on propose le seul qui peut
+	# tourner. Même critère que verify : la présence du fichier d'empreintes.
+	SNAP_FAMILY=${fam}
+	local -i has_sum=0
+	if repo_file_exists "$(snap_rel "${id}")/checksums.sha256"; then
+		has_sum=1
+	fi
+	local -a levels=()
+	if ((has_sum != 0)); then
+		levels=(
+			"${TUI_VERIFY}  Integrity: SHA-256 checksums"
+			"${TUI_VERIFY}  Integrity, 200 checksums"
+			"${TUI_INFO}  Structure + readability (--health)"
+		)
+	else
+		_tui_say "No checksums.sha256 in this snapshot: only the readability check can run."
+		levels=("${TUI_INFO}  Structure + readability (--health)")
+	fi
 	local mode
-	mode=$(_tui_choose "Which check level?" \
-		"${TUI_VERIFY}  Integrity: SHA-256 checksums" \
-		"${TUI_VERIFY}  Integrity, 200 checksums" \
-		"${TUI_INFO}  Structure + readability (--health)") || return 0
+	mode=$(_tui_choose "Which check level?" "${levels[@]}") || return 0
 
 	# --part dit à verify QUEL arbre il contrôle : deux snapshots peuvent porter
 	# le même identifiant.
@@ -493,7 +527,7 @@ _tui_schedule() {
 		if _tui_confirm "Without scheduled pruning?"; then
 			args+=(--no-prune)
 		fi
-		_tui_say "Command: backupsystem ${args[*]}"
+		_tui_say "Command: backupsystem ${TUI_ARGS[*]} ${args[*]}"
 		if ! _tui_confirm "Install the schedule?"; then
 			return 0
 		fi

@@ -196,7 +196,14 @@ cmd_verify() {
 	if ((${#_SNAP_MANIFEST_TMP[@]})); then rm -f -- "${_SNAP_MANIFEST_TMP[@]}"; fi
 	if [[ -n ${meta_root} ]]; then rm -rf -- "${meta_root}"; fi
 	_verify_end_title
-	return "${rc}"
+	# Code de sortie par `exit`, pas par `return` : le piège ERR du point
+	# d'entrée prenait un `return 4` (ou 10) pour un échec imprévu et ajoutait
+	# « unexpected failure (code 4, line …): return "${rc}" » sous le verdict
+	# déjà rendu. Les codes 4 et 10 sont documentés, donc ils sortent.
+	if ((rc != 0)); then
+		exit "${rc}"
+	fi
+	return "${EX_OK}"
 }
 
 # Vérification d'UN arbre (SNAP_FAMILY déjà posée et CONTEXTE DÉJÀ CHARGÉ).

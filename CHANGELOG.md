@@ -2,6 +2,32 @@
 
 ## 2.0.99 — non publiée
 
+### TUI : la liste s'affiche, les commandes montrées sont complètes, verify ne ment plus
+
+Trois constats de la passe de validation.
+
+`gum table` servait à **afficher** la liste des snapshots : c'est un sélecteur
+interactif (flèches, ENTER) qui redessine en boucle et ne rend la ligne choisie
+qu'à la touche — l'en-tête s'affichait seul, puis les lignes sortaient en CSV
+après ENTER. La liste est maintenant un tableau en texte aligné, dans le pager,
+sans rien à choisir.
+
+La ligne `Command:` annonçait `backupsystem backup --tag test`, sans le
+`-c /etc/…` réellement utilisé : elle montre désormais la ligne complète
+(`backupsystem ${TUI_ARGS[*]} …`), backup, restore et schedule.
+
+`verify` proposait « Integrity: SHA-256 checksums » sur un snapshot antérieur
+aux empreintes : la commande refusait (code 4) et la TUI affichait en plus
+« unexpected failure … return "${rc}" ». Deux corrections : le menu lit la
+présence de `checksums.sha256` (même critère que `verify`) et ne propose que le
+contrôle de lisibilité quand il manque ; et `cmd_verify` sort par `exit` avec
+son code documenté (4, 10) au lieu de `return`, qui réveillait le piège ERR du
+point d'entrée.
+
+Enfin, un compteur d'attente en cours est arrêté par `die` / `_on_err` : sa
+dernière trame ne survit plus au verdict.
+
+
 ### `BACKUP_<famille>=false` supprime aussi l'unité d'élagage
 
 `schedule install` n'installait pas la sauvegarde d'une famille désactivée, mais

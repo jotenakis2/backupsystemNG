@@ -406,6 +406,12 @@ die() {
 	local code=$1
 	shift
 	trap - ERR
+	# Un compteur d'attente en cours laisserait sa dernière trame à l'écran :
+	# `die` sort sans repasser par `ui_ticker_stop`, et la ligne survivait sous
+	# le verdict (« INFO reading (data tree) 31s »).
+	if declare -F ui_ticker_stop >/dev/null; then
+		ui_ticker_stop
+	fi
 	# retenu pour l'alerte d'échec : au moment du piège EXIT, le message n'est
 	# plus dans la portée de la fonction qui a appelé die
 	BSNG_LAST_ERROR="$*"
@@ -417,6 +423,9 @@ die() {
 _on_err() {
 	local rc=$1 cmd=$2 line=$3
 	trap - ERR
+	if declare -F ui_ticker_stop >/dev/null; then
+		ui_ticker_stop
+	fi
 	# Retenu pour l'alerte d'échec (piège EXIT) : sans cela, un échec inattendu
 	# partait avec « message : inconnu » alors que le seul texte utile était ici.
 	BSNG_LAST_ERROR="unexpected failure (code ${rc}, line ${line}): ${cmd}"
