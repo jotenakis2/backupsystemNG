@@ -17,7 +17,11 @@ disparu avec elle.
 
 La sortie de `systemctl` n'apparaît plus au milieu du bloc (« Created symlink
 … » quatre fois) : elle est capturée, rendue par `--verbose`, et montrée
-intégralement en cas d'échec — c'est alors le seul texte qui compte. `show`
+intégralement en cas d'échec — c'est alors le seul texte qui compte. Et
+`schedule remove` n'essaie plus de désarmer un timer qui n'a jamais été
+installé : au lieu du « Failed to disable unit: … does not exist » de systemctl,
+une ligne le dit (`timer not installed`), et le bilan compte ce qui a été retiré
+(`4 timers · 8 unit files · …`) au lieu de ce qu'on a essayé de retirer. `show`
 reste sans titre : sa sortie **est** le texte des unités, comme `config show`.
 
 ### Deux configurations ne se volent plus leurs unités systemd

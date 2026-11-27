@@ -537,22 +537,39 @@ schedule_remove() {
 	timers+=("${unit}.timer")
 	files+=("${unit}.timer" "${unit}.service")
 
+	# Seuls les timers RÉELLEMENT installés sont désarmés : `systemctl disable`
+	# sur un timer absent écrit « Failed to disable unit: … does not exist » sur
+	# la sortie d'erreur, au milieu d'un retrait qui se passe bien. Et on le dit
+	# en clair, une fois par timer, plutôt que de laisser un « failed ».
+	local timer file
+	local -a installed_timers=()
+	for timer in "${timers[@]}"; do
+		if [[ -e ${unit_dir}/${timer} ]]; then
+			installed_timers+=("${timer}")
+		else
+			log_info_row "timer not installed" "${timer}"
+		fi
+	done
+
 	if ((${OPT_NO_SYSTEMCTL:-0} == 0)) && schedule_systemd_available; then
-		local timer
-		for timer in "${timers[@]}"; do
+		for timer in "${installed_timers[@]}"; do
 			schedule_systemctl "disabling ${timer}" disable --now "${timer}" || true
 		done
 	fi
 
-	local file
+	# Le bilan compte ce qui a été RETIRÉ, pas ce qu'on a essayé de retirer.
+	local -i removed=0
 	for file in "${files[@]}"; do
-		schedule_remove_unit "${unit_dir}" "${file}"
+		if [[ -e ${unit_dir}/${file} ]]; then
+			schedule_remove_unit "${unit_dir}" "${file}"
+			removed=$((removed + 1))
+		fi
 	done
 
 	if ((${OPT_NO_SYSTEMCTL:-0} == 0)) && schedule_systemd_available; then
 		schedule_systemctl "reloading systemd" daemon-reload
 	fi
-	log_ok_row "schedule removed" "$(plural "${#timers[@]}" timer) · ${unit_dir}"
+	log_ok_row "schedule removed" "$(plural "${#installed_timers[@]}" timer) · $(plural "${removed}" "unit file") · ${unit_dir}"
 	schedule_end_title
 	return "${EX_OK}"
 }
