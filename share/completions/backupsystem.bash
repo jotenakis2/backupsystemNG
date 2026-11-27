@@ -105,7 +105,13 @@ _backupsystem() {
 		COMPREPLY=($(compgen -W "--archive --remote ${global[*]}" -- "${cur}"))
 		;;
 	delete)
-		COMPREPLY=($(compgen -W "--snapshot --logs --config ${global[*]}" -- "${cur}"))
+		# Les cibles positionnelles de `delete` : sans elles, seule la première
+		# lettre tapée était complétée par le verbe lui-même.
+		if ((cword == 2)); then
+			COMPREPLY=($(compgen -W "backups system data restore logs config store all" -- "${cur}"))
+		else
+			COMPREPLY=($(compgen -W "--snapshot --logs --config --part ${global[*]}" -- "${cur}"))
+		fi
 		;;
 	verify)
 		COMPREPLY=($(compgen -W "--snapshot --health --sample ${global[*]}" -- "${cur}"))

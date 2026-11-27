@@ -222,6 +222,48 @@ delete_logs() {
 	log_ok "logs deleted"
 }
 
+# Supprime le dépôt désigné par CETTE configuration, et lui seul : l'arbre de
+# cet hôte (`<destination>/<hôte>`) et les métadonnées du dépôt (identité,
+# verrou, journaux). Le fichier de configuration RESTE — c'est `delete config`
+# qui le retire, et `delete all` qui fait les deux.
+delete_store() {
+	local root=${DEST_RAW:-}
+	local repo=${DEST_REPO:-}
+	local meta=${DEST_META:-}
+	[[ -n ${root} && -n ${repo} && -n ${meta} ]] ||
+		die "${EX_FAIL}" "cannot locate the store for this configuration"
+	if _delete_critical_path "${root}"; then
+		die "${EX_USAGE}" "system directory, deletion refused: ${root}"
+	fi
+	if [[ ${repo} == "${root}" || ${meta} == "${root}" ]]; then
+		die "${EX_USAGE}" "refusing to erase the destination root itself: ${root}"
+	fi
+	local word=${repo##*/}
+	ui_info "store: ${root}"
+	ui_type_confirm "This erases the store (snapshots, logs, repository metadata); the configuration file is kept" \
+		"${word:-all}" || die "${EX_CANCELLED}" "deletion cancelled."
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		ui_dry "delete ${repo} ${meta}"
+		return 0
+	fi
+	local rc=0
+	ui_ticker_start "deleting the store"
+	if repo_dir_exists "$(repo_rel "${repo}")" || [[ -d ${repo} ]]; then
+		_safe_rm_tree "${repo}" "${root}" || rc=$?
+	fi
+	((rc == 0)) || die "${EX_BACKUP}" "deletion failed: ${repo}"
+	if [[ -d ${meta} ]]; then
+		_safe_rm_tree "${meta}" "${root}" || rc=$?
+	fi
+	ui_ticker_stop
+	((rc == 0)) || die "${EX_BACKUP}" "deletion failed: ${meta}"
+	# La racine de destination RESTE : la configuration la désigne toujours, et la
+	# retirer la rendait invalide (destination absente ⇒ migration en mountpoint,
+	# puis refus). Vide, elle ne gêne personne ; `init` y reposera l'identité.
+	log_ok "store deleted: ${root}"
+	log_conclusion "delete store: ${root} erased (configuration file kept)"
+}
+
 delete_config() {
 	local dir
 	dir=$(dirname -- "$(config_file_path)")
@@ -283,7 +325,7 @@ cmd_delete() {
 	require_root
 	local what=${ARGS[0]:-}
 	if [[ -z ${what} ]]; then
-		die "${EX_USAGE}" "missing target: backups, system, data, restore, logs, config, all"
+		die "${EX_USAGE}" "missing target: backups, system, data, restore, logs, config, store, all"
 	fi
 	# `delete backups <référence>` vaut `--snapshot <référence>`.
 	#
@@ -297,7 +339,7 @@ cmd_delete() {
 	# 'config' ne charge pas la configuration : elle peut être justement
 	# cassée, et c'est le cas où l'on veut pouvoir la supprimer.
 	case ${what} in
-	backups | system | data | all)
+	backups | system | data | store | all)
 		ctx_load
 		dest_verify_identity
 		;;
@@ -329,6 +371,7 @@ cmd_delete() {
 	restore) delete_restore ;;
 	logs) delete_logs ;;
 	config) delete_config ;;
+	store) delete_store ;;
 	all)
 		# Le mot du dépôt d'abord : une seule barrière, avant que quoi que ce
 		# soit ne parte, plutôt qu'une confirmation par étape.

@@ -219,7 +219,7 @@ _backupsystem() {
 				'--remote:remote:__bsng_rclone_remotes'
 			;;
 		delete)
-			_arguments -s -S "${common[@]}" '1:quoi:(logs restore backups system data config all)'
+			_arguments -s -S "${common[@]}" '1:quoi:(logs restore backups system data config store all)'
 			;;
 		schedule)
 			_arguments -s -S "${common[@]}" '1:action:(install remove show status)'
