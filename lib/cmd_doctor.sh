@@ -295,13 +295,20 @@ _doc_btrfs_snapshots() {
 	fi
 }
 
+# $4 = largeur de la colonne des libellés, calculée par l'appelant sur le
+# CONTENU. Elle était figée à 28, et tout libellé plus long (« ssh transport ·
+# allowed root » = 30, « dependencies · btrfs metadata » = 29) décalait sa
+# valeur d'autant de colonnes : la grille à deux colonnes cessait d'en être une.
 _doc_print() {
-	local level=$1 label=$2 detail=$3
+	local level=$1 label=$2 detail=$3 width=${4:-28}
 	case ${level} in
 	# même étiquette que le reste de l'outil : la couleur verte porte le verdict
-	OK) printf '%s%s%s %s %s\n' "${C_GREEN}" "$(ui_tag_pad INFO)" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
-	WARN) printf '%s%s%s %s %s\n' "${C_YELLOW}" "$(ui_tag_pad WARN)" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
-	FAIL) printf '%s%s%s %s %s\n' "${C_RED}" "$(ui_tag_pad ERROR)" "${C_RESET}" "$(ui_pad "${label}" 28)" "${detail}" ;;
+	OK) printf '%s%s%s %s %s\n' "${C_GREEN}" "$(ui_tag_pad INFO)" "${C_RESET}" "$(ui_pad "${label}" "${width}")" "${detail}" ;;
+	WARN) printf '%s%s%s %s %s\n' "${C_YELLOW}" "$(ui_tag_pad WARN)" "${C_RESET}" "$(ui_pad "${label}" "${width}")" "${detail}" ;;
+	FAIL) printf '%s%s%s %s %s\n' "${C_RED}" "$(ui_tag_pad ERROR)" "${C_RESET}" "$(ui_pad "${label}" "${width}")" "${detail}" ;;
+	# DEBUG passe par la MÊME grille : log_debug_row a la sienne (ui_row), donc
+	# en --verbose le tableau se cassait en deux largeurs de colonne.
+	DEBUG) printf '%s%s%s %s %s\n' "${C_BLUE}" "$(ui_tag_pad DEBUG)" "${C_RESET}" "$(ui_pad "${label}" "${width}")" "${detail}" ;;
 	esac
 }
 
@@ -354,7 +361,7 @@ _doc_deps() {
 	local cmd path
 	for cmd in "$@"; do
 		if path=$(command -v -- "${cmd}" 2>/dev/null); then
-			((${OPT_VERBOSE:-0} != 0)) && log_debug_row "${cmd}" "${path}"
+			((${OPT_VERBOSE:-0} != 0)) && _doc_row DEBUG "${cmd}" "${path}"
 		else
 			missing+=("${cmd}")
 		fi
@@ -708,6 +715,9 @@ cmd_doctor() {
 		local first=1 row level label detail
 		for row in "${DOC_ROWS[@]}"; do
 			IFS=$'\x1f' read -r level label detail <<<"${row}"
+			# Les lignes DEBUG n'entrent pas dans le JSON : leur nombre dépend
+			# de --verbose, et un consommateur n'a pas à voir sa structure varier.
+			[[ ${level} == DEBUG ]] && continue
 			((first == 1)) || printf ','
 			first=0
 			printf '{"level":"%s","check":"%s","detail":"%s"}' \
@@ -715,10 +725,18 @@ cmd_doctor() {
 		done
 		printf ']}\n'
 	else
-		local row
+		# Largeur de la colonne : le maximum des libellés RÉELLEMENT présents,
+		# avec un plancher de 28 (l'alignement d'origine) et un plafond à 40.
+		local -i label_w=28
+		local row lv lb ld
+		for row in "${DOC_ROWS[@]}"; do
+			IFS=$'\x1f' read -r lv lb ld <<<"${row}"
+			((${#lb} > label_w)) && label_w=${#lb}
+		done
+		((label_w > 40)) && label_w=40
 		for row in "${DOC_ROWS[@]}"; do
 			IFS=$'\x1f' read -r level label detail <<<"${row}"
-			_doc_print "${level}" "${label}" "${detail}"
+			_doc_print "${level}" "${label}" "${detail}" "${label_w}"
 		done
 		# Le verdict dans la MÊME grille que le tableau : une phrase sans
 		# étiquette, collée sous des lignes alignées, se lisait comme une note
@@ -736,7 +754,7 @@ cmd_doctor() {
 		else
 			verdict="$(plural "${DOC_FAILS}" failure failures) · $(plural "${DOC_WARNS}" warning warnings)"
 		fi
-		_doc_print "${level}" checks "${verdict}"
+		_doc_print "${level}" checks "${verdict}" "${label_w}"
 	fi
 	_doctor_end_title
 
