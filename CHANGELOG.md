@@ -2,6 +2,21 @@
 
 ## 2.0.99 — non publiée
 
+### Deux configurations ne se volent plus leurs unités systemd
+
+`schedule install` écrivait `backupsystem-backup-system.service` quel que soit le
+fichier de configuration. Installer le planning d'une seconde configuration
+réécrivait donc celui de la première — le service pointe le fichier reçu à
+l'installation — et les snapshots d'une destination cessaient d'être pris
+pendant que l'autre passait deux fois.
+
+Le nom du fichier donne désormais le suffixe : `local.conf` →
+`backupsystem-backup-system-local.service`, `backupsystem-archive-local.timer`.
+La configuration par défaut (`backupsystemNG.conf`) garde les noms nus, donc une
+installation existante n'est pas réécrite. `schedule show`, `status` et `remove`
+appliquent la même règle — retirer le planning de `local.conf` ne touche pas
+celui de la conf par défaut — et l'installation affiche le suffixe retenu.
+
 ### `schedule install` n'applique que les calendriers renseignés
 
 Un calendrier vide n'est plus une configuration refusée : c'est « pas de timer

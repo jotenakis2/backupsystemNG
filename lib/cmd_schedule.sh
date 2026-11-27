@@ -50,18 +50,41 @@ schedule_load_config() {
 	fi
 }
 
+# Suffixe des configurations SECONDAIRES.
+#
+# Les unités vivent dans UN répertoire (/etc/systemd/system) : deux
+# configurations qui planifient la même famille écriraient le même fichier, et
+# la seconde remplacerait la première en silence — le service pointe le fichier
+# de configuration reçu à l'installation, donc les snapshots d'une destination
+# cesseraient d'être pris pendant que l'autre prendrait deux fois.
+#
+# Le nom du fichier donne le suffixe : `local.conf` → `-local`,
+# `nas-data.conf` → `-nas-data`. La configuration PAR DÉFAUT
+# (backupsystemNG.conf) garde les noms nus, pour ne pas réécrire une
+# installation existante.
+schedule_unit_suffix() {
+	local file base
+	file=$(schedule_conf_path) || return 0
+	base=${file##*/}
+	base=${base%.conf}
+	[[ ${base} == backupsystemNG ]] && return 0
+	base=$(printf '%s' "${base}" | tr -c 'A-Za-z0-9._-' '-' | sed -e 's/--*/-/g' -e 's/-*$//')
+	[[ -n ${base} ]] || return 0
+	printf -- '-%s\n' "${base}"
+}
+
 schedule_backup_unit() {
-	printf 'backupsystem-backup-%s\n' "$1"
+	printf 'backupsystem-backup-%s%s\n' "$1" "$(schedule_unit_suffix)"
 }
 
 schedule_prune_unit() {
-	printf 'backupsystem-prune-%s\n' "$1"
+	printf 'backupsystem-prune-%s%s\n' "$1" "$(schedule_unit_suffix)"
 }
 
 # L'archive n'est pas par famille : `archive` et `push` prennent les deux arbres
 # quand on ne leur dit rien. Une seule paire d'unités, donc.
 schedule_archive_unit() {
-	printf 'backupsystem-archive\n'
+	printf 'backupsystem-archive%s\n' "$(schedule_unit_suffix)"
 }
 
 schedule_check_time() {
@@ -396,6 +419,13 @@ schedule_install() {
 		ui_kv "archive + push" "disabled (--no-archive)"
 	else
 		ui_kv "archive + push" "not installed (ARCHIVE_CALENDAR is empty)"
+	fi
+	local sfx
+	sfx=$(schedule_unit_suffix)
+	if [[ -n ${sfx} ]]; then
+		# Les noms ne sont plus les mêmes que ceux de la configuration par
+		# défaut : le dire ici évite de chercher longtemps dans systemctl.
+		ui_kv "unit suffix" "${sfx} (secondary configuration)"
 	fi
 	ui_kv "random delay" "${OPT_RANDOM_DELAY}"
 	ui_kv "directory" "${unit_dir}"

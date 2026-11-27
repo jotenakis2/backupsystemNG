@@ -876,6 +876,9 @@ ${C_BOLD}SCHEDULING${C_RESET} (systemd system units, no cron)
   A fifth pair, backupsystem-archive, runs 'archive' then 'push' for both
   trees' latest snapshots; ARCHIVE_CALENDAR names its calendar (empty = not
   installed). It needs ARCHIVE_DIR and RCLONE_REMOTE.
+  Unit names carry the configuration's file stem unless it is the default one:
+  local.conf gives backupsystem-backup-system-local.service, so two
+  configurations can schedule the same family without overwriting each other.
 
 EOF
 	w=21

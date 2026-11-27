@@ -743,6 +743,11 @@ What is generated: four units, one pair per family —
 Each service carries `--only system` or `--only data`: a unit never touches the
 other tree. Calendars come from `SCHEDULE_SYSTEM_CALENDAR`,
 `SCHEDULE_DATA_CALENDAR`, `PRUNE_SYSTEM_CALENDAR` and `PRUNE_DATA_CALENDAR`.
+With several configuration files, unit names carry the file stem of the one
+they were installed for (`local.conf` → `backupsystem-backup-system-local`);
+the default `backupsystemNG.conf` keeps the bare names, so one installation
+never overwrites another.
+
 A unit exists only if **its** calendar is set: leave `SCHEDULE_DATA_CALENDAR`
 empty and no data snapshot timer is installed (an installed one is removed) —
 so a configuration that declares only some calendars installs only those.
