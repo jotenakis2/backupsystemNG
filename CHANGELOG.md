@@ -16,6 +16,13 @@ Le garde est désormais `$$`, le PID du CLI : il disparaît avec lui. Mesuré av
 un CLI qui meurt à 2 s et un parent qui vit 6 s — deux trames (0s, 1s) et rien
 ensuite, au lieu d'une boucle jusqu'à la mort du parent.
 
+Reste la course d'une seconde : le compteur dessine APRÈS son `sleep`, donc si
+le CLI meurt pendant ce sommeil, la trame suivante arrivait après le verdict et
+y restait collée. Il revérifie maintenant la vie du CLI avant chaque trame, et
+efface la sienne en sortant (piège EXIT, qui couvre aussi le TERM de
+`ui_ticker_stop`). Mesuré : CLI mort à 2,5 s, verdict écrit juste après — aucune
+trame après le verdict.
+
 
 ### TUI : une action qui échoue ne ferme plus la TUI
 

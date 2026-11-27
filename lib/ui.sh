@@ -474,8 +474,15 @@ ui_ticker_start() { # $1=libellé
 		# sorti laissait donc son compteur dessiner toutes les secondes tant que
 		# ce parent vivait — la TUI continuait d'afficher « INFO reading (data
 		# tree) » pendant des minutes après la fin de la commande.
+		# La trame appartient au compteur : il l'efface en partant, même quand
+		# c'est un TERM qui l'arrête.
+		trap 'printf "\r\033[K"' EXIT
 		while kill -0 "$$" 2>/dev/null; do
 			sleep 1
+			# Une seconde a passé : le CLI peut avoir fini ENTRE-TEMPS. Le
+			# revérifier AVANT de dessiner, sinon la dernière trame arrive après
+			# le verdict et reste affichée sous « verification: done ».
+			kill -0 "$$" 2>/dev/null || break
 			printf '\r\033[K%s%s%s %s %s%7ds%s' \
 				"${C_BLUE}" "${tag}" "${C_RESET}" "${cell}" "${C_RED}" "${t}" "${C_RESET}"
 			t=$((t + 1))
