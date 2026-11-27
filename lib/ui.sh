@@ -468,7 +468,13 @@ ui_ticker_start() { # $1=libellé
 		# La trame 0 est déjà écrite par le père : on attend la seconde suivante
 		# avant de redessiner, sinon le premier compteur s'affiche deux fois.
 		local -i t=1
-		while kill -0 "${PPID}" 2>/dev/null; do
+		# Le veilleur est `$$`, le PID du CLI lui-même. `$PPID` désignait le
+		# PARENT du CLI : dans un sous-shell bash, `$$` garde la valeur du shell
+		# principal et `$PPID` celle du grand-parent (vérifié). Un CLI tué ou
+		# sorti laissait donc son compteur dessiner toutes les secondes tant que
+		# ce parent vivait — la TUI continuait d'afficher « INFO reading (data
+		# tree) » pendant des minutes après la fin de la commande.
+		while kill -0 "$$" 2>/dev/null; do
 			sleep 1
 			printf '\r\033[K%s%s%s %s %s%7ds%s' \
 				"${C_BLUE}" "${tag}" "${C_RESET}" "${cell}" "${C_RED}" "${t}" "${C_RESET}"

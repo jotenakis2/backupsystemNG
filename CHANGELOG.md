@@ -2,6 +2,21 @@
 
 ## 2.0.99 — non publiée
 
+### Le compteur d'attente s'arrête avec son processus
+
+`ui_ticker_start` surveillait `$PPID` : dans un sous-shell bash, `$$` garde la
+valeur du shell principal et `$PPID` celle du **grand-parent**. Le compteur
+observait donc le processus qui a lancé le CLI — le shell, ou la TUI — et non le
+CLI lui-même : une commande terminée (ou tuée) laissait son compteur dessiner
+toutes les secondes tant que ce parent vivait. Constaté dans la TUI :
+`INFO reading (data tree) 31s`, 32s, 33s… pendant des minutes après la fin de
+la commande.
+
+Le garde est désormais `$$`, le PID du CLI : il disparaît avec lui. Mesuré avec
+un CLI qui meurt à 2 s et un parent qui vit 6 s — deux trames (0s, 1s) et rien
+ensuite, au lieu d'une boucle jusqu'à la mort du parent.
+
+
 ### TUI : une action qui échoue ne ferme plus la TUI
 
 `backup --only system` sur une configuration où `BACKUP_SYSTEM=false` est un
