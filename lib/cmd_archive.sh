@@ -169,9 +169,9 @@ cmd_archive() {
 
 	ctx_load
 	dest_verify_identity
-	need_cmd tar
+	need_cmd tar "archive needs it to build the tarball: pacman -S tar, apt install tar"
 	need_cmd sha256sum
-	need_cmd zstd
+	need_cmd zstd "archive needs it to compress: pacman -S zstd, apt install zstd, dnf install zstd"
 
 	local out
 	out=$(archive_output_dir)
@@ -323,7 +323,7 @@ cmd_push() {
 	# une dépendance manquante pour l'envoi relève de la famille archive/cloud
 	# (code 7), pas de la configuration : l'aide le documente ainsi.
 	if ! command -v rclone >/dev/null 2>&1; then
-		die "${EX_CLOUD}" "missing command: rclone (upload to an rclone remote)"
+		die "${EX_CLOUD}" "missing command: rclone (push uploads to an rclone remote; the snapshot and archive commands are unaffected) — pacman -S rclone, apt install rclone, or https://rclone.org/install/"
 	fi
 
 	local out

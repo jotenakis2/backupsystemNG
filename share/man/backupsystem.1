@@ -282,6 +282,32 @@ subvolumes. Exits with code 4 when a check fails. With
 .BR \-\-verbose
 it also lists every external command it looked for, with the binary it found —
 what is missing, and which one, is the first question on another machine.
+.PP
+Dependencies come in two groups.
+.B "dependencies · core"
+is fatal: without one of those commands no subcommand works at all. Every other
+line names a FEATURE and only warns, because it says what is lost:
+.B archive
+needs
+.B tar
+and
+.BR zstd ,
+.B push
+needs
+.BR rclone ,
+.B tui
+needs
+.BR gum ,
+.B "schedule install"
+needs
+.BR systemctl .
+A missing
+.B zstd
+therefore stops
+.BR archive ,
+not the backup. Lines whose feature is not reachable from the current
+configuration (ssh without the ssh transport, SELinux tools on a machine without
+SELinux, btrfs tools on another filesystem) are omitted rather than warned.
 .TP
 .B config
 Shows, validates or changes the configuration.

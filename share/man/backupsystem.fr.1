@@ -292,6 +292,34 @@ sous-volumes btrfs. Sort en code 4 quand un contrôle échoue. Avec
 .BR \-\-verbose ,
 il liste aussi chaque commande externe cherchée, avec le binaire trouvé — savoir
 laquelle manque, et laquelle, est la première question sur une autre machine.
+.PP
+Les dépendances forment deux groupes.
+.B "dependencies · core"
+est fatal : sans l'une de ces commandes, aucune sous-commande ne travaille. Toute
+autre ligne nomme une FONCTION et se contente d'avertir, parce qu'elle dit ce
+qui est perdu :
+.B archive
+demande
+.B tar
+et
+.BR zstd ,
+.B push
+demande
+.BR rclone ,
+.B tui
+demande
+.BR gum ,
+.B "schedule install"
+demande
+.BR systemctl .
+Un
+.B zstd
+absent arrête donc
+.BR archive ,
+pas la sauvegarde. Les lignes dont la fonction n'est pas atteignable depuis la
+configuration courante (ssh sans transport ssh, outils SELinux sur une machine
+sans SELinux, outils btrfs sur un autre système de fichiers) sont omises plutôt
+qu'averties.
 .TP
 .B config
 Affiche, valide ou modifie la configuration.

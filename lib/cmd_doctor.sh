@@ -337,6 +337,37 @@ _doctor_end_title() {
 	return 0
 }
 
+# Une famille de dépendances, et son verdict.
+#
+# HARD : le socle. Sans l'une de ces commandes, backup/restore/list/prune/verify
+#        ne peuvent pas travailler — c'est un échec.
+# SOFT : une FONCTION, pas le produit. `zstd` manquant, c'est `archive` qui
+#        refuse, pas la sauvegarde ; `rclone` manquant, c'est `push` ; `gum`
+#        manquant, c'est `tui`. Les annoncer en échec faisait échouer doctor sur
+#        une machine où tout le reste fonctionnait, et le message ne disait pas
+#        quelle commande était en cause.
+# $1 = libellé, $2 = hard|soft, $3 = conséquence (soft seulement), $4… = commandes.
+_doc_deps() {
+	local label=$1 kind=$2 consequence=$3
+	shift 3 || :
+	local -a missing=()
+	local cmd path
+	for cmd in "$@"; do
+		if path=$(command -v -- "${cmd}" 2>/dev/null); then
+			((${OPT_VERBOSE:-0} != 0)) && log_debug_row "${cmd}" "${path}"
+		else
+			missing+=("${cmd}")
+		fi
+	done
+	if ((${#missing[@]} == 0)); then
+		_doc_row OK "${label}" "$(plural "$#" command)" present
+	elif [[ ${kind} == hard ]]; then
+		_doc_row FAIL "${label}" "missing: ${missing[*]} — nothing works without them"
+	else
+		_doc_row WARN "${label}" "missing: ${missing[*]} — ${consequence}"
+	fi
+}
+
 cmd_doctor() {
 	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
 	ui_blank
@@ -345,26 +376,46 @@ cmd_doctor() {
 	# chrono, la commande restait muette puis tout apparaissait d'un coup.
 	ui_ticker_start "checking"
 
-	local -a required=(rsync tar zstd flock findmnt df awk sed grep find date cut sort cp mv rm mkdir install sha256sum mktemp realpath shuf xargs)
-	local -a missing=()
-	local cmd
-	for cmd in "${required[@]}"; do
-		have_cmd "${cmd}" || missing+=("${cmd}")
-	done
-	if ((${#missing[@]} > 0)); then
-		_doc_row FAIL "dependencies" "missing: ${missing[*]}"
-	else
-		_doc_row OK "dependencies" "${#required[@]} commands present"
+	# Socle : sans l'une de ces commandes, AUCUNE commande ne travaille. La liste
+	# vient d'une analyse du code (qui appelle quoi), pas d'une intuition :
+	# `nice` est dans _run_prefix (chaque rsync), `install` sert à poser des
+	# dossiers avec leur mode, `nproc` dimensionne les empreintes.
+	_doc_deps "dependencies · core" hard "" \
+		rsync findmnt flock sha256sum nice install \
+		awk sed grep find xargs cat cut sort tr head tail wc stat dirname readlink \
+		realpath mkdir rm rmdir cp mv chmod chgrp date df du id uname mktemp touch \
+		ls tee sleep nproc getent
+	# Puis une ligne par FONCTION : ce qu'elle perd si la commande manque, et
+	# pourquoi elle n'est pas dans le socle.
+	_doc_deps "dependencies · archive" soft \
+		"archive refuses (tar + zstd build the tarball; snapshots are unaffected)" tar zstd
+	_doc_deps "dependencies · push" soft \
+		"push refuses (rclone uploads; backup and archive unaffected) — https://rclone.org/install/" rclone
+	_doc_deps "dependencies · sample" soft \
+		"--sample refuses (a random draw needs shuf; normal runs unaffected)" shuf
+	_doc_deps "dependencies · tui" soft \
+		"'backupsystem tui' refuses (cli commands unaffected) — pacman -S gum, apt install gum, dnf install gum" gum
+	_doc_deps "dependencies · schedule" soft \
+		"'schedule install' refuses (systemd timers need systemctl)" systemctl
+	# Les lignes conditionnelles : on ne signale une dépendance que si la
+	# fonction est RÉELLEMENT atteignable depuis cette configuration, sinon un
+	# rapport sur une machine sans SELinux se remplit d'avertissements inutiles —
+	# et un lecteur apprend à les ignorer.
+	if [[ $(findmnt -n -o FSTYPE / 2>/dev/null) == btrfs ]]; then
+		_doc_deps "dependencies · btrfs metadata" soft \
+			"the system snapshot records fewer facts (subvolumes and their snapshots)" btrfs
 	fi
-	# La TUI est la seule dépendance hors socle. Elle ne doit pas faire échouer
-	# doctor — la CLI marche sans elle — mais un doctor vert suivi d'un `tui` qui
-	# refuse en 3 serait le feu vert trompeur qu'on pourchasse partout ailleurs :
-	# on l'annonce en avertissement, avec la commande d'installation.
-	if have_cmd gum; then
-		_doc_row OK "tui · gum" "$(command -v -- gum)"
-	else
-		_doc_row WARN "tui · gum" \
-			"missing: 'backupsystem tui' will refuse (cli commands unaffected) — pacman -S gum, apt install gum, or dnf install gum"
+	if selinux_enabled; then
+		_doc_deps "dependencies · selinux restore" soft \
+			"SELinux labels are not reapplied (restore says so)" semanage restorecon
+	fi
+	if [[ $(dest_transport) == ssh ]]; then
+		_doc_deps "dependencies · ssh transport" soft \
+			"the ssh transport refuses (mountpoint and local are unaffected)" ssh
+	fi
+	if [[ -n ${CFG[IONICE_ARGS]:-} ]]; then
+		_doc_deps "dependencies · throttling" soft \
+			"no I/O niceness: IONICE_ARGS is ignored (nice still applies)" ionice
 	fi
 	# En mode verbeux, la liste de ce qui a RÉELLEMENT été cherché, et où il a
 	# été trouvé : « 23 commands present » ne dit ni lesquelles ni par quel
