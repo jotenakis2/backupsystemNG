@@ -108,6 +108,25 @@ _prune_repair_latest() {
 	return 0
 }
 
+# Le plan d'une passe, en une ligne de JSON : la TUI (et un script) n'ont pas à
+# lire une grille pour savoir s'il y a quelque chose à supprimer. Une ligne par
+# arbre, comme `list --json` : rien à assembler, rien à parser deux fois.
+_prune_json_plan() {
+	local -a doomed=("$@")
+	local -i snapshots=${#PRUNE_JSON_ALL[@]} kept=${#PRUNE_JSON_KEEP[@]}
+	local first=1 id
+	printf '{"family":"%s","policy":{"last":%d,"daily":%d,"weekly":%d,"monthly":%d},"snapshots":%d,"kept":%d,"to_delete":%d,"to_delete_ids":[' \
+		"$(json_escape "${SNAP_FAMILY}")" \
+		"${PRUNE_JSON_POLICY[0]}" "${PRUNE_JSON_POLICY[1]}" "${PRUNE_JSON_POLICY[2]}" "${PRUNE_JSON_POLICY[3]}" \
+		"${snapshots}" "${kept}" "${#doomed[@]}"
+	for id in "${doomed[@]}"; do
+		((first == 1)) || printf ','
+		first=0
+		printf '"%s"' "$(json_escape "${id}")"
+	done
+	printf ']}\n'
+}
+
 # Une passe d'élagage, dans l'arbre déjà posé par l'appelant (SNAP_FAMILY).
 # $1..$4 = keep_last keep_daily keep_weekly keep_monthly.
 _prune_one_tree() {
@@ -135,6 +154,14 @@ _prune_one_tree() {
 	ui_ticker_stop
 
 	if ((${#all[@]} == 0)); then
+		if ((${OPT_JSON:-0} != 0)); then
+			PRUNE_JSON_ALL=("${all[@]}")
+			PRUNE_JSON_KEEP=("${keep[@]}")
+			PRUNE_JSON_POLICY=("${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}")
+			_prune_json_plan
+			log_conclusion "prune (${SNAP_FAMILY}): no snapshot in the tree, nothing done"
+			return "${EX_OK}"
+		fi
 		log_ok_row "nothing to prune (${SNAP_FAMILY})" "no snapshot"
 		log_conclusion "prune (${SNAP_FAMILY}): no snapshot in the tree, nothing done"
 		return "${EX_OK}"
@@ -155,6 +182,15 @@ _prune_one_tree() {
 	done
 	if ((kept_ok + kept_warnings == 0)); then
 		die "${EX_PREFLIGHT}" "prune refused in the ${SNAP_FAMILY} tree: no healthy snapshot would be kept."
+	fi
+
+	if ((${OPT_JSON:-0} != 0)); then
+		PRUNE_JSON_ALL=("${all[@]}")
+		PRUNE_JSON_KEEP=("${keep[@]}")
+		PRUNE_JSON_POLICY=("${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}")
+		_prune_json_plan "${doomed[@]}"
+		log_conclusion "prune (${SNAP_FAMILY}): dry run, $(plural "${#doomed[@]}" snapshot) to delete"
+		return "${EX_OK}"
 	fi
 
 	if ((${#doomed[@]} == 0)); then
@@ -300,6 +336,12 @@ cmd_prune() {
 	require_root
 	dest_lock
 	trap 'dest_unlock' EXIT
+
+	# --json décrit un PLAN : sans --dry-run il faudrait rendre compte de chaque
+	# suppression, et un seul chiffre ne le ferait pas honnêtement.
+	if ((${OPT_JSON:-0} != 0)) && ((${OPT_DRY_RUN:-0} == 0)); then
+		die "${EX_USAGE}" "prune --json describes a plan: add --dry-run (or drop --json to delete)."
+	fi
 
 	# --only limite l'élagage à une famille : un arbre élagué, l'autre intact.
 	# Sans --only les deux passes ont lieu, chacune avec SA politique.

@@ -509,6 +509,17 @@ _tui_prune() {
 		_tui_pause
 		return 0
 	fi
+	# Combien de snapshots l'aperçu propose-t-il de supprimer ? Le plan JSON le
+	# dit chiffre par chiffre ; le lire dans la grille obligerait à reconnaître
+	# une phrase, ce qui casse au premier changement de libellé. Rien à jeter :
+	# on ne demande rien — l'aperçu vient de l'expliquer, arbre par arbre.
+	local -i doomed
+	doomed=$("${TUI_BIN}" "${TUI_ARGS[@]}" prune --dry-run --json 2>/dev/null |
+		sed -n 's/.*"to_delete":\([0-9]*\).*/\1/p' | awk '{ s += $1 } END { print s + 0 }')
+	if ((doomed == 0)); then
+		_tui_pause
+		return 0
+	fi
 	if ! _tui_confirm "$(t_t prune.apply)"; then
 		return 0
 	fi

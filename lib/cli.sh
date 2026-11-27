@@ -769,7 +769,7 @@ EOF
 	_help "${w}" "-y, --yes" "answer yes to confirmations"
 	_help "${w}" "-q, --quiet" "one line: the run's conclusion (journalctl keeps it)"
 	_help "${w}" "-v, --verbose" "detailed output"
-	_help "${w}" "--json" "JSON output (list, doctor)"
+	_help "${w}" "--json" "JSON output (list, doctor; verify; prune with --dry-run)"
 	_help "${w}" "--no-color" "disable colours"
 	_help "${w}" "--ascii" "ASCII icons instead of Nerd Font glyphs (TUI)"
 	_help "${w}" "--progress" "rsync progress (terminal only)"

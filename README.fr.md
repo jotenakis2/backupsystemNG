@@ -144,7 +144,7 @@ racine, et `DESTINATION` est ignoré (voir « Transport »).
 | `backup` | crée un snapshot (`--only system|data` ; omettre pour les deux) |
 | `restore` | restaure un snapshot, une partie ou un chemin |
 | `list` | snapshots, parties, fichiers (`--json`) |
-| `prune` | applique la politique de rétention — les deux arbres **actifs** sauf `--only` |
+| `prune` | applique la politique de rétention — les deux arbres **actifs** sauf `--only` ; `--dry-run --json` rend le plan, une ligne par arbre |
 | `verify` | contrôle l'intégrité d'un snapshot (structure, empreintes, échantillon) ; les **deux** arbres, sauf `--part` |
 | `archive` | `tar.zst` + `.sha256` d'un snapshot — les **deux** arbres sauf `--part` |
 | `push` | envoie les archives d'un snapshot vers un remote rclone — une par arbre sauf `--part` |

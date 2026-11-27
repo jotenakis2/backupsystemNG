@@ -2,6 +2,23 @@
 
 ## 2.0.99 — non publiée
 
+### La TUI n'élague pas quand il n'y a rien à élaguer
+
+Après l'aperçu, la TUI demandait **« Appliquer ces suppressions ? »** même quand
+le plan était vide — une question à laquelle il n'y avait rien à répondre, et un
+« oui » qui lançait un élagage sans objet.
+
+`prune --dry-run --json` rend désormais le plan en une ligne par arbre —
+`{"family":"data","policy":{…},"snapshots":3,"kept":1,"to_delete":2,
+"to_delete_ids":[…]}` — et la TUI lit ce chiffre : `to_delete` nul sur tous les
+arbres, pas de question, retour au menu (l'aperçu vient d'expliquer pourquoi,
+arbre par arbre). Le chiffre plutôt que la phrase : reconnaître « nothing to
+prune » dans une grille casse au premier changement de libellé, ce que ce
+chantier vient justement de faire.
+
+`--json` décrit un plan : sans `--dry-run`, la commande refuse et le dit.
+
+
 ### Planning : on montre les calendriers du fichier, puis on choisit
 
 L'entrée « Planification → Installer » demandait trois valeurs tapées au clavier

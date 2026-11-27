@@ -52,4 +52,15 @@ run_capture bsng prune --yes
 assert_eq "0" "${RC}" "prune réel sur les deux familles actives"
 assert_exists "${SNAPS}/data/latest"
 
+# --- 5. le plan JSON dit combien, et seulement pour un plan ----------------
+# La TUI s'en sert pour ne pas demander « appliquer ? » quand il n'y a rien à
+# jeter : elle lit un chiffre, pas une phrase.
+run_capture bsng prune --dry-run --json
+assert_eq "0" "${RC}" "plan JSON"
+assert_contains '"family":"data"' "${OUTPUT}" "une ligne par arbre actif"
+assert_contains '"to_delete":0' "${OUTPUT}" "rien à jeter : zéro"
+run_capture bsng prune --json
+assert_eq "2" "${RC}" "--json sans --dry-run est refusé"
+assert_contains "--json describes a plan" "${OUTPUT}" "le refus dit quoi ajouter"
+
 ok "prune sans --only ne touche que les familles actives"
