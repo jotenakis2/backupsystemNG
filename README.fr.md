@@ -147,7 +147,7 @@ racine, et `DESTINATION` est ignoré (voir « Transport »).
 | `prune` | applique la politique de rétention |
 | `verify` | contrôle l'intégrité d'un snapshot (structure, empreintes, échantillon) ; les **deux** arbres, sauf `--part` |
 | `archive` | `tar.zst` + `.sha256` d'un snapshot — les **deux** arbres sauf `--part` |
-| `push` | envoie l'archive vers un remote rclone |
+| `push` | envoie les archives d'un snapshot vers un remote rclone — une par arbre sauf `--part` |
 | `delete` | supprime sauvegardes, dépôt entier, logs, restaurations ou configuration (`store` conserve le fichier) |
 | `schedule` | génère et installe les timers systemd (système, root) |
 | `doctor` | diagnostic complet (`--json`, `--strict`) |

@@ -174,7 +174,14 @@ dans /tmp.
 .B push
 Envoie une archive vers un dépôt
 .B rclone
-distant.
+distant. Sans
+.BR \-\-archive ,
+il envoie les archives du snapshot : une par arbre, sauf si
+.B \-\-part
+en restreint une. Sous
+.B sudo
+la configuration rclone de l'utilisateur qui a lancé la commande sert quand
+celle par défaut ne connaît pas le remote.
 .TP
 .B delete
 Supprime des sauvegardes, un dépôt entier, des journaux, des restaurations ou la

@@ -587,7 +587,7 @@ parse_args() {
 		# lit pas un. L'accepter en silence laissait croire que le filtre
 		# s'appliquait — mesuré : `backup --part system` a écrit les DEUX arbres.
 		if ((${OPT_PART_SET:-0} != 0)); then
-			die "${EX_USAGE}" "--part selects the tree to READ (verify, list, restore, archive, delete); to write a single tree, use --only system|data."
+			die "${EX_USAGE}" "--part selects the tree to READ (verify, list, restore, archive, push, delete); to write a single tree, use --only system|data."
 		fi
 		if [[ -n ${OPT_ONLY_RAW} ]]; then
 			# Jamais dans une substitution de commande : un `die` n'y tuerait
@@ -599,7 +599,7 @@ parse_args() {
 	prune)
 		# Même piège que pour `backup` : --part se lit, --only s'écrit.
 		if ((${OPT_PART_SET:-0} != 0)); then
-			die "${EX_USAGE}" "--part selects the tree to READ (verify, list, restore, archive, delete); to prune a single tree, use --only system|data."
+			die "${EX_USAGE}" "--part selects the tree to READ (verify, list, restore, archive, push, delete); to prune a single tree, use --only system|data."
 		fi
 		# `prune --only data` n'élague qu'un arbre. La validation est la même
 		# que pour backup : une famille inconnue est une erreur d'usage, pas un
@@ -696,6 +696,7 @@ EOF
 	_help "${w}" archive "create a tar.zst archive of a snapshot"
 	_help_cont "${w}" "without --part: one archive per tree"
 	_help "${w}" push "send an archive to an rclone remote"
+	_help_cont "${w}" "without --archive: that snapshot's archives, one per tree"
 	_help "${w}" delete "delete backups, store, logs or configuration"
 	_help_cont "${w}" "'delete backups REF' one snapshot, 'all' every snapshot"
 	_help_cont "${w}" "(the repository name is typed back; --yes is not enough)"
@@ -871,9 +872,10 @@ EOF
 ${C_BOLD}ARCHIVE / CLOUD${C_RESET}
 EOF
 	w=15
-	_help "${w}" "--part PART" "which tree to archive (system or data)"
-	_help "${w}" "--output DIR" "archive output directory"
-	_help "${w}" "--archive FILE" "archive to send"
+	_help "${w}" "--snapshot REF" "latest (default), exact identifier or unique prefix"
+	_help "${w}" "--part PART" "which tree to read (system or data); without it, both"
+	_help "${w}" "--output DIR" "archive output directory (also where push looks)"
+	_help "${w}" "--archive FILE" "send exactly this file instead of the snapshot's"
 	_help "${w}" "--remote REMOTE" "rclone destination (e.g. PCloud:backups)"
 
 	cat <<EOF

@@ -139,7 +139,7 @@ and `DESTINATION` is ignored (see "Transport").
 | `prune` | applies the retention policy |
 | `verify` | checks snapshot integrity (structure, checksums, sample) — **both** trees unless `--part` is given |
 | `archive` | `tar.zst` + `.sha256` of a snapshot — **both** trees unless `--part` is given |
-| `push` | uploads the archive to an rclone remote |
+| `push` | uploads a snapshot's archives to an rclone remote — one per tree unless `--part` |
 | `delete` | deletes backups, a whole store, logs, restores or the configuration (`store` keeps the configuration file) |
 | `schedule` | generates and installs systemd timers (system, root) |
 | `doctor` | full diagnostic (`--json`, `--strict`) |

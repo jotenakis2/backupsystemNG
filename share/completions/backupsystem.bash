@@ -99,10 +99,10 @@ _backupsystem() {
 		COMPREPLY=($(compgen -W "--keep-system-last --keep-system-daily --keep-system-weekly --keep-system-monthly --keep-data-last --keep-data-daily --keep-data-weekly --keep-data-monthly ${global[*]}" -- "${cur}"))
 		;;
 	archive)
-		COMPREPLY=($(compgen -W "--snapshot --output ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--snapshot --part --output ${global[*]}" -- "${cur}"))
 		;;
 	push)
-		COMPREPLY=($(compgen -W "--archive --remote ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--snapshot --part --archive --remote ${global[*]}" -- "${cur}"))
 		;;
 	delete)
 		# Les cibles positionnelles de `delete` : sans elles, seule la première

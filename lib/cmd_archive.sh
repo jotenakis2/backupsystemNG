@@ -212,7 +212,62 @@ cmd_archive() {
 	return "${EX_OK}"
 }
 
+# Fichier rclone de l'utilisateur qui a lancé `sudo`.
+#
+# Sous sudo, rclone lit /root/.config/rclone/rclone.conf : le remote de cet
+# utilisateur devient invisible et l'erreur dit « (configured: ) » — un remote
+# qui existe pourtant, configuré dans SON home. Le fichier n'est proposé que si
+# le défaut ne connaît pas le remote demandé (voir cmd_push), et jamais quand
+# RCLONE_CONFIG est déjà posé : une variable d'environnement explicite gagne.
+_rclone_sudo_config() {
+	((EUID == 0)) || return 1
+	[[ -z ${RCLONE_CONFIG:-} ]] || return 1
+	local user=${SUDO_USER:-}
+	[[ -n ${user} && ${user} != root ]] || return 1
+	local home
+	home=$(getent passwd "${user}" 2>/dev/null | cut -d: -f6) || home=""
+	[[ -n ${home} ]] || return 1
+	local conf=${home}/.config/rclone/rclone.conf
+	[[ -f ${conf} && -r ${conf} ]] || return 1
+	printf '%s\n' "${conf}"
+}
+
+# _push_one FILE REMOTE LABEL — envoie une archive et son empreinte.
+_push_one() {
+	local file=$1 remote=$2 label=$3
+	local dry=${OPT_DRY_RUN:-0}
+	local started=${SECONDS} size rc=0
+	size=$(stat -c '%s' -- "${file}")
+	if ((dry == 0)); then
+		log_info_row "uploading ${label}" "$(basename -- "${file}") → ${remote}"
+		ui_ticker_start "uploading ${label}"
+	fi
+	# rclone -v écrit sur la sortie d'erreur : au journal quand il y en a un,
+	# sinon ses lignes de statistiques percent la ligne d'attente.
+	run_cmd "${BSNG_LOG_FILE:-}" "rclone copy" \
+		rclone copy --update -v --stats-one-line --stats=10s -- "${file}" "${remote}" || rc=$?
+	# L'empreinte suit l'archive : sans elle, un fichier altéré en transit ne se
+	# voit qu'au moment de le restaurer.
+	if ((rc == 0)) && [[ -f ${file}.sha256 ]]; then
+		run_cmd "${BSNG_LOG_FILE:-}" "rclone copy (checksum)" \
+			rclone copy --update -- "${file}.sha256" "${remote}" || true
+	fi
+	ui_ticker_stop
+	if ((rc != 0)); then
+		die "${EX_CLOUD}" "rclone transfer failed (code ${rc})."
+	fi
+	# Une simulation a écrit son plan : rien n'est parti, donc annoncer
+	# « uploaded » serait faux.
+	if ((dry != 0)); then
+		return 0
+	fi
+	log_ok_row "uploaded ${label}" "$(fmt_bytes "${size}") · $(fmt_duration "$((SECONDS - started))")"
+}
+
 cmd_push() {
+	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
+	ui_blank
+
 	ctx_load
 	dest_verify_identity
 
@@ -226,36 +281,110 @@ cmd_push() {
 		die "${EX_CLOUD}" "missing command: rclone (upload to an rclone remote)"
 	fi
 
-	local file=${OPT_ARCHIVE:-}
-	if [[ -z ${file} ]]; then
-		# archive du snapshot demandé (ou la plus récente du dossier de sortie)
-		local out
-		out=$(archive_output_dir)
-		local id
-		snap_resolve "${OPT_SNAPSHOT}"
-		id=${SNAP_ID}
-		file=${out}/${HOST_SAFE}-${SNAP_FAMILY}-${id}.tar.zst
-	fi
-	if [[ ! -f ${file} ]]; then
-		die "${EX_PREFLIGHT}" "archive missing: ${file} (run 'backupsystem archive')."
-	fi
+	local out
+	out=$(archive_output_dir)
 
-	local remotes
-	remotes=$(rclone listremotes 2>/dev/null) || die "${EX_CLOUD}" "rclone returned no remote."
-	local name=${remote%%:*}
+	# Journal du run : à côté des archives, comme celui de `archive` — dans
+	# /tmp il disparaît au redémarrage, et un envoi refusé trois jours plus tard
+	# se diagnostique avec lui. Une simulation n'écrit rien dans la sortie.
+	local run_log
+	if ((${OPT_DRY_RUN:-0} == 0)) && [[ -d ${out} ]]; then
+		run_log="${out}/${HOST_SAFE}-push-$(now_local | tr ': ' '--').log"
+	else
+		run_log="$(bsng_run_dir)/push-$(now_local | tr ': ' '--').log"
+	fi
+	log_open "${run_log}" noshare
+
+	# --- quelles archives ? ---------------------------------------------------
+	local ref=${OPT_SNAPSHOT:-latest} fam candidate line
+	local -a files=() labels=() missing=()
+	if [[ -n ${OPT_ARCHIVE:-} ]]; then
+		files=("${OPT_ARCHIVE}")
+		labels=("archive")
+	else
+		local -a fams=()
+		# `OPT_PART` vaut « all » par défaut : seul OPT_PART_SET dit que
+		# l'utilisateur a choisi un arbre.
+		if ((${OPT_PART_SET:-0} != 0)) && [[ ${OPT_PART:-all} != all ]]; then
+			snap_resolve "${ref}"
+			fams=("${SNAP_FAMILY}")
+		else
+			# Sans --part : les DEUX arbres, comme `archive`, `verify` et
+			# « delete backups ». Une archive par arbre, donc un envoi par arbre.
+			for fam in system data; do
+				SNAP_FAMILY=${fam}
+				snap_ref_has "${ref}" && fams+=("${fam}")
+			done
+			if ((${#fams[@]} == 0)); then
+				# Aucun arbre ne porte la référence : laisser parler la
+				# résolution habituelle, qui dit où elle a cherché.
+				snap_resolve "${ref}"
+			fi
+		fi
+		for fam in "${fams[@]}"; do
+			# OPT_PART est posé par arbre : `snap_resolve` refuse d'arbitrer
+			# entre deux arbres, et c'est cette information qu'on lui donne.
+			OPT_PART=${fam}
+			OPT_PART_SET=1
+			snap_resolve "${ref}"
+			candidate=${out}/${HOST_SAFE}-${SNAP_FAMILY}-${SNAP_ID}.tar.zst
+			if [[ -f ${candidate} ]]; then
+				files+=("${candidate}")
+				labels+=("archive (${SNAP_FAMILY})")
+			else
+				missing+=("${SNAP_FAMILY}: ${candidate}")
+			fi
+		done
+	fi
+	if ((${#files[@]} == 0)); then
+		if [[ -n ${OPT_ARCHIVE:-} ]]; then
+			die "${EX_PREFLIGHT}" "archive missing: ${OPT_ARCHIVE} (run 'backupsystem archive')."
+		fi
+		die "${EX_PREFLIGHT}" "no archive in ${out} for snapshot ${ref} (run 'backupsystem archive' with the same --output)."
+	fi
+	# Contrôle d'existence AVANT le premier envoi : un `--archive` qui ne désigne
+	# rien doit être refusé comme tel, pas par rclone au milieu du bloc.
+	local f
+	for f in "${files[@]}"; do
+		if [[ ! -f ${f} ]]; then
+			die "${EX_PREFLIGHT}" "archive missing: ${f} (run 'backupsystem archive')."
+		fi
+	done
+	# Un arbre du snapshot qui n'a pas d'archive : le dire une fois, sans
+	# refuser — l'envoi de l'autre arbre reste légitime.
+	for line in "${missing[@]}"; do
+		log_warn_row "no archive to push" "${line}"
+	done
+
+	# --- remote ---------------------------------------------------------------
+	local remotes name
+	name=${remote%%:*}
+	remotes=$(rclone listremotes 2>/dev/null) || remotes=""
+	if ! printf '%s\n' "${remotes}" | grep -Fxq -- "${name}:"; then
+		# Sous sudo, rclone ne voit pas le fichier de l'utilisateur qui a lancé
+		# la commande. On ne prend le sien que s'il connaît CE remote : un
+		# fichier racine complet ne doit pas être remplacé par celui d'un
+		# utilisateur qui ne l'a pas.
+		local user_conf=""
+		user_conf=$(_rclone_sudo_config) || user_conf=""
+		if [[ -n ${user_conf} ]] &&
+			rclone listremotes --config "${user_conf}" 2>/dev/null | grep -Fxq -- "${name}:"; then
+			export RCLONE_CONFIG=${user_conf}
+			remotes=$(rclone listremotes 2>/dev/null) || remotes=""
+			log_info_row "rclone config" "${user_conf}"
+		fi
+	fi
 	if ! printf '%s\n' "${remotes}" | grep -Fxq -- "${name}:"; then
 		die "${EX_CLOUD}" "unknown rclone remote: ${name}: (configured: $(printf '%s' "${remotes}" | tr '\n' ' '))"
 	fi
 
-	log_info "uploading $(basename -- "${file}") to ${remote}"
-	local rc=0
-	run_cmd "" "rclone copy" rclone copy --update -v --stats-one-line --stats=10s -- "${file}" "${remote}" || rc=$?
-	if ((rc != 0)); then
-		die "${EX_CLOUD}" "rclone transfer failed (code ${rc})."
-	fi
-	if [[ -f ${file}.sha256 ]]; then
-		run_cmd "" "rclone copy (checksum)" rclone copy --update -- "${file}.sha256" "${remote}" || true
-	fi
-	log_ok "transfer complete: ${remote}/$(basename -- "${file}")"
+	local i
+	for i in "${!files[@]}"; do
+		_push_one "${files[${i}]}" "${remote}" "${labels[${i}]}" || return $?
+	done
+
+	ui_kv "log" "${run_log}"
+	ui_blank
+	log_title "${BSNG_APP} ${BSNG_VERSION} — end $(now_local)"
 	return "${EX_OK}"
 }

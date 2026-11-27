@@ -163,7 +163,14 @@ The run log is written next to the archive, not in /tmp.
 .B push
 Sends an archive to an
 .B rclone
-remote.
+remote. Without
+.BR \-\-archive ,
+it sends the archives of the snapshot: one per tree, unless
+.B \-\-part
+limits it. Under
+.B sudo
+the rclone configuration of the user who invoked it is used when the default
+one does not define the remote.
 .TP
 .B delete
 Deletes backups, a whole store, logs, restores or the configuration.

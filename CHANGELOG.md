@@ -2,6 +2,30 @@
 
 ## 2.0.99 — non publiée
 
+### `push` envoie les deux arbres, et trouve le remote de l'appelant
+
+Deux refus pour une seule commande. Sans `--part`, `push` s'arrêtait sur
+« snapshot latest exists in both trees » : une commande de LECTURE demandait
+l'arbitrage que `archive`, `verify` et « delete backups » savent rendre seuls.
+Il envoie désormais une archive par arbre (l'arbre qui n'a pas d'archive est
+nommé, sans que l'envoi de l'autre soit refusé), et `--part` reste le filtre.
+
+    INFO    uploading archive (system)    omarchy-mac-v2-system-<id>.tar.zst → pcloud:
+    INFO    uploaded archive (system)     4.6 GiB · 38s
+    INFO    uploading archive (data)      omarchy-mac-v2-data-<id>.tar.zst → pcloud:
+    INFO    uploaded archive (data)       27.3 GiB · 3m12s
+
+Et sous `sudo`, rclone lisait `/root/.config/rclone/rclone.conf` : le remote de
+l'utilisateur qui a lancé la commande était invisible, d'où « unknown rclone
+remote: pcloud: (configured: ) » pour un remote qui existe. Le fichier de cet
+utilisateur (`getent passwd "$SUDO_USER"`) n'est adopté que si le fichier par
+défaut ne connaît pas le remote demandé, et jamais quand `RCLONE_CONFIG` est
+déjà posé : une variable explicite gagne.
+
+Le journal du run suit les archives, comme celui de `archive`
+(`<hôte>-push-<horodatage>.log`), et la sortie `-v` de rclone y va au lieu de
+percer la ligne d'attente.
+
 ### `archive` ne rapatrie plus le snapshot dans `/tmp`
 
 En transport ssh, `archive` copiait le snapshot dans un `mktemp -d` avant de le
