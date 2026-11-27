@@ -2,6 +2,34 @@
 
 ## 2.0.99 — non publiée
 
+### `backup --sample N` : un instantané de test en quelques secondes
+
+Éprouver les transports (local, nfs, ssh), `verify`, `list`, `restore`,
+`prune`, `archive` ou `push` demandait un run complet — des heures sur un poste
+de bureau. `backup --sample N` n'écrit qu'un **instantané de test** : au plus N
+fichiers ordinaires par arbre, tirés au hasard, chacun de moins de 10 Mio.
+
+C'est un vrai snapshot — manifeste, métadonnées, arbre dense par `--link-dest` —
+donc tout ce qui le lit ensuite fonctionne sans aménagement. Trois choses le
+distinguent d'une sauvegarde, et aucune n'est silencieuse :
+
+- l'identifiant porte le tag `sample` (`2026-11-27T19-17-55+0100-sample`, ou
+  `…-essai-sample` avec `--tag essai`) ;
+- la console écrit `WARN sample mode (data tree) 10 files drawn at random, each
+  under 10 MiB — TEST snapshot, not a backup` ;
+- le drapeau force les empreintes complètes (`--checksums`), sans quoi `verify`
+  refuserait l'instantané (« has no checksums »).
+
+Le tirage écarte les fichiers de plus de 10 Mio, ne traverse pas un montage
+(`-xdev`) et remet les chemins relatifs à leur source, ce qu'attend
+`rsync --files-from` — avec `--from0`, la liste étant séparée par des NUL : sans
+lui, rsync lit des lignes et n'en copie qu'une (mesuré : 10 tirés, 1 copié).
+
+CLI seulement : la TUI ne le propose pas. `--sample 0` ou `--sample abc` sont
+refusés (rc 2), et le drapeau l'est aussi sur les commandes qui ne l'emploient
+pas.
+
+
 ### La saisie d'un calendrier est guidée et vérifiée
 
 Le champ s'appelait « type something » : `vdfklfdkldsd` était accepté, la

@@ -181,6 +181,7 @@ _backupsystem() {
 				'--only[families to write]:family:(system data)' \
 				'--tag[snapshot tag]:tag: ' \
 				'--checksums[force a full SHA-256 read of this run]' \
+				'--sample[TEST snapshot: N files per tree, under 10 MiB]:count: ' \
 				'--break-lock[clear a lock left by an interrupted run]' \
 				'--go-snapshot[open a shell in the snapshot after a successful run]'
 			;;

@@ -627,6 +627,29 @@ parse_args() {
 	# configuration décident alors des familles écrites.
 	OPT_PARTS=""
 	OPT_ONLY=""
+	# --sample a deux emplois voisins : N fichiers à copier (backup) ou N sommes
+	# à contrôler (verify). Ailleurs il ne s'applique pas — l'accepter en silence
+	# laisserait croire à un run réduit.
+	if [[ -n ${OPT_SAMPLE_ARG:-} ]]; then
+		case ${CMD} in
+		backup)
+			# 0 n'a pas de sens ici (aucun fichier), contrairement à verify où
+			# il veut dire « toutes les sommes ».
+			if [[ ! ${OPT_SAMPLE_ARG} =~ ^[0-9]+$ ]] || ((10#${OPT_SAMPLE_ARG} == 0)); then
+				die "${EX_USAGE}" "--sample expects a positive integer (backup: files per tree, each under 10 MiB): '${OPT_SAMPLE_ARG}'."
+			fi
+			# Un instantané d'essai doit pouvoir être VÉRIFIÉ : sans empreintes,
+			# `verify` refuse (« has no checksums ») et le test des transports
+			# s'arrête là. Dix fichiers, le calcul est gratuit.
+			OPT_CHECKSUMS=1
+			;;
+		verify) ;;
+		*)
+			die "${EX_USAGE}" "--sample applies to backup (N files per tree, each under 10 MiB) and verify (N checksums)."
+			;;
+		esac
+	fi
+
 	case ${CMD} in
 	backup)
 		# --part ne se lit pas ici : la sauvegarde ÉCRIT des arbres, elle n'en
@@ -786,6 +809,9 @@ EOF
 	_help "${w}" "--only FAMILY" "family to write: system or data (omit it for both;"
 	_help_cont "${w}" "a run without --only writes two snapshots)"
 	_help "${w}" "--tag NAME" "readable suffix appended to the snapshot identifier"
+	_help "${w}" "--sample N" "TEST snapshot: only N files per tree, drawn at random, each"
+	_help "${w}" "" "under 10 MiB (adds the 'sample' tag and full checksums, so"
+	_help "${w}" "" "verify has something to read back)"
 	_help "${w}" "--checksums" "force a FULL SHA-256 read of this run's trees"
 	_help_cont "${w}" "(overrides CHECKSUMS, even when it says random)"
 	_help_cont "${w}" "(same as CHECKSUMS=full; over ssh, computed on the server)"

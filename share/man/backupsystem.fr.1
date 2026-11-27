@@ -75,7 +75,19 @@ Crée un snapshot. Options :
 .BR \-\-tag
 pour suffixer l'identifiant ;
 .B \-\-checksums
-pour calculer des empreintes SHA-256 (lecture complète du snapshot).
+pour calculer des empreintes SHA-256 (lecture complète du snapshot) ;
+.BI \-\-sample " N"
+pour un snapshot de TEST : seulement
+.I N
+fichiers ordinaires par arbre, tirés au hasard et chacun de moins de 10 Mio.
+L'identifiant porte alors le tag
+.I sample
+et l'arbre reçoit ses empreintes complètes, pour que
+.B verify
+et
+.B restore
+aient de quoi lire ; c'est fait pour éprouver un transport en quelques
+secondes, jamais pour conserver un système.
 Exige les droits root : sans eux
 .I /etc/shadow
 est illisible, les capacités et les xattrs ne sont pas relevés, et

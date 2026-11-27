@@ -419,6 +419,21 @@ over NFS costs two round trips per entry.
 `dest_check_transport` also verifies that the remote rsync answers `--version`
 — in `BatchMode`, so a missing password fails immediately.
 
+### Exercising a transport in seconds
+
+`backup --sample N` writes a **test** snapshot instead of a backup: at most `N`
+regular files per tree, drawn at random, each under 10 MiB. Everything
+downstream works on it at full speed — `verify`, `list`, `restore`, `prune`,
+`archive`, `push` — because it is a real snapshot: manifest, metadata, and full
+checksums (the flag adds them, otherwise `verify` would have nothing to read).
+
+The identifier carries the `sample` tag and the run says so on the console, so
+such a snapshot can never be mistaken for a backup:
+
+    sudo backupsystem backup --only data --sample 10
+    sudo backupsystem verify --part data --snapshot latest
+    sudo backupsystem restore --part data --to /var/tmp/essai --yes
+
 ## Extended attributes and ACLs: what survives depending on the destination
 
 `-X` copies xattrs, `-A` POSIX ACLs. Both cost at least one round trip per file

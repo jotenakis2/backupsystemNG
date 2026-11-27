@@ -457,6 +457,22 @@ une suppression par NFS coûte deux allers-retours par entrée.
 `dest_check_transport` vérifie aussi que ce rsync distant répond à `--version`
 — en `BatchMode`, donc un mot de passe manquant échoue immédiatement.
 
+### Éprouver un transport en quelques secondes
+
+`backup --sample N` écrit un snapshot de **test** au lieu d'une sauvegarde : au
+plus `N` fichiers ordinaires par arbre, tirés au hasard, chacun de moins de
+10 Mio. Tout ce qui suit travaille dessus à pleine vitesse — `verify`, `list`,
+`restore`, `prune`, `archive`, `push` — parce que c'est un vrai snapshot :
+manifeste, métadonnées et empreintes complètes (le drapeau les ajoute, sans quoi
+`verify` n'aurait rien à lire).
+
+L'identifiant porte le tag `sample` et le run le dit sur la console : un tel
+snapshot ne peut pas se confondre avec une sauvegarde.
+
+    sudo backupsystem backup --only data --sample 10
+    sudo backupsystem verify --part data --snapshot latest
+    sudo backupsystem restore --part data --to /var/tmp/essai --yes
+
 ## Attributs étendus et ACL : ce qui survit selon la destination
 
 `-X` recopie les xattrs, `-A` les ACL POSIX. Les deux coûtent au moins un

@@ -1108,6 +1108,57 @@ _progress_count_enable() {
 	return 0
 }
 
+# --- --sample : un instantané de TEST ---------------------------------------
+# N fichiers au hasard par arbre, chacun de moins de 10 Mio, pour éprouver les
+# transports (local, nfs, ssh, archive, push), verify, list et restore en
+# quelques secondes au lieu des heures d'un run complet. L'instantané obtenu est
+# un vrai snapshot — manifeste, sommes, métadonnées — simplement minuscule.
+SAMPLE_MAX_BYTES=$((10 * 1024 * 1024))
+SAMPLE_LIST=""
+SAMPLE_COUNT=0
+
+# Chemins RELATIFS à leur source : c'est ce qu'attend `rsync --files-from`, et
+# les entrées sont séparées par des NUL (un nom de fichier peut porter un saut
+# de ligne). -xdev : un montage posé sous la source n'est pas parcouru — le NAS
+# monté sous /home coûtait des minutes pour dix fichiers.
+_sample_files_list() {
+	local root=${1%/} n=$2 dest_list=$3 f rel
+	: >"${dest_list}"
+	[[ -n ${root} ]] || root=/
+	[[ -d ${root} ]] || return 0
+	find "${root}" -xdev -type f -size -"${SAMPLE_MAX_BYTES}"c -print0 2>/dev/null |
+		shuf -z -n "${n}" 2>/dev/null |
+		while IFS= read -r -d '' f; do
+			rel=${f#"${root}"}
+			printf '%s\0' "${rel#/}"
+		done >"${dest_list}"
+	return 0
+}
+
+# Prépare la liste pour une partie. Sans --sample, ne fait rien (SAMPLE_COUNT
+# reste 0, donc aucun --files-from n'est posé).
+_sample_prepare() {
+	local src=$1 label=$2
+	SAMPLE_LIST=""
+	SAMPLE_COUNT=0
+	[[ -n ${OPT_SAMPLE_ARG:-} ]] || return 0
+	SAMPLE_LIST=$(mktemp "${TMPDIR:-/tmp}/bsng-sample-XXXXXX") ||
+		die "${EX_BACKUP}" "cannot create the sample list"
+	_sample_files_list "${src}" "${OPT_SAMPLE_ARG}" "${SAMPLE_LIST}"
+	SAMPLE_COUNT=$(tr -cd '\0' <"${SAMPLE_LIST}" | wc -c)
+	# Un instantané de dix fichiers ne doit jamais passer pour une sauvegarde :
+	# le dire au moment où il est écrit, et le dire dans son nom (tag « sample »).
+	log_warn_row "sample mode (${label})" \
+		"$(plural "${SAMPLE_COUNT}" file files) drawn at random, each under 10 MiB — TEST snapshot, not a backup"
+	return 0
+}
+
+_sample_cleanup() {
+	[[ -n ${SAMPLE_LIST:-} && -f ${SAMPLE_LIST} ]] && rm -f -- "${SAMPLE_LIST}"
+	SAMPLE_LIST=""
+	return 0
+}
+
 backup_system() {
 	local id=$1 prev=$2
 	local dir
@@ -1138,6 +1189,13 @@ backup_system() {
 	# Toujours : c'est la source du pourcentage et du débit affichés (le détail
 	# par fichier reste réservé à --progress, qui l'imprime en direct).
 	args+=(--info=progress2)
+	_sample_prepare "${src}" "system tree"
+	if ((SAMPLE_COUNT > 0)); then
+		# --from0 : la liste est séparée par des NUL, comme les noms de fichiers
+		# peuvent l'être ; sans lui rsync lit une liste de LIGNES et n'en copie
+		# qu'une seule (mesuré : 10 fichiers tirés, 1 copié).
+		args+=(--from0 "--files-from=${SAMPLE_LIST}")
+	fi
 	# La destination ne doit jamais être incluse dans son propre snapshot. En
 	# transport ssh, c'est le rsync DU SERVEUR qui applique les filtres : il faut
 	# lui donner le chemin tel qu'il le voit, pas celui du montage.
@@ -1177,6 +1235,7 @@ backup_system() {
 	local -a run=()
 	read -r -a run <<<"$(_run_prefix)"
 	_rsync_part "system backup of ${src}" "rsync ${src} → ${dir}/system" "${run[@]}" rsync "${args[@]}" "${src_arg}" "${tgt}/" || prc=$?
+	_sample_cleanup
 	if ((prc != 0)); then
 		return "${prc}"
 	fi
@@ -1236,6 +1295,11 @@ backup_data() {
 		read -r -a extra <<<"$(_rsync_flags "${CFG[RSYNC_ARGS_DATA]}")"
 		args+=("${extra[@]}")
 		args+=(--info=progress2)
+		_sample_prepare "${src}" "data tree (${rel})"
+		if ((SAMPLE_COUNT > 0)); then
+			# --from0 : liste séparée par des NUL (voir la partie system).
+			args+=(--from0 "--files-from=${SAMPLE_LIST}")
+		fi
 		if [[ -f ${CFG[EXCLUDE_DATA]} ]]; then
 			args+=("--exclude-from=${CFG[EXCLUDE_DATA]}")
 		else
@@ -1302,6 +1366,7 @@ backup_data() {
 		local -a run=()
 		read -r -a run <<<"$(_run_prefix)"
 		_rsync_part "data backup of ${src}" "rsync ${src} → ${dest}" "${run[@]}" rsync "${args[@]}" "$(src_trailing_slash "${src}")" "${tgt}/" || prc=$?
+		_sample_cleanup
 		if ((prc != 0)); then
 			return "${prc}"
 		fi
@@ -2155,8 +2220,13 @@ cmd_backup() {
 	# dépôt) : un compteur le rend visible.
 	ui_ticker_start "preparing the destination"
 
-	local id base
-	base=$(snap_new_id "${OPT_TAG}")
+	local id base tag=${OPT_TAG}
+	# --sample marque son instantané : dans `list`, un snapshot de test ne doit
+	# pas se confondre avec une sauvegarde.
+	if [[ -n ${OPT_SAMPLE_ARG:-} && ${tag} != *sample* ]]; then
+		tag="${tag:+${tag}-}sample"
+	fi
+	base=$(snap_new_id "${tag}")
 	id=${base}
 	# deux exécutions dans la même seconde (test, automatisation) ne doivent
 	# pas se marcher dessus : suffixe incrémental tant que le dossier existe.

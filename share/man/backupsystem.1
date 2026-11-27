@@ -70,7 +70,19 @@ Creates a snapshot. Options:
 .BR \-\-tag
 to suffix the identifier;
 .B \-\-checksums
-to compute SHA-256 checksums (a full read of the snapshot).
+to compute SHA-256 checksums (a full read of the snapshot);
+.BI \-\-sample " N"
+for a TEST snapshot: only
+.I N
+regular files per tree, drawn at random and each under 10 MiB. The identifier
+then carries the
+.I sample
+tag and the tree gets full checksums, so
+.B verify
+and
+.B restore
+have something to read; it is meant to exercise a transport in seconds, never
+to keep a system.
 Requires root: without it
 .I /etc/shadow
 is unreadable, capabilities and xattrs are not collected, and
