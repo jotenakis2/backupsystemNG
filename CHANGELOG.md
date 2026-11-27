@@ -2,6 +2,22 @@
 
 ## 2.0.99 — non publiée
 
+### La saisie d'un calendrier est guidée et vérifiée
+
+Le champ s'appelait « type something » : `vdfklfdkldsd` était accepté, la
+commande composée avec, et le refus n'arrivait qu'après « Installer la
+planification ? ». Trois changements :
+
+- une ligne de syntaxe, une seule fois, avant les cinq questions :
+  « syntaxe systemd, par ex. « Mon..Fri *-*-* 03:00:00 » ou « *-*-1,15 04:30 »
+  — vide = pas de minuterie » ;
+- chaque valeur est validée à la frappe, avec le **même juge que la CLI**
+  (`systemd-analyze calendar`) : le refus arrive là où l'erreur se corrige, avec
+  l'expression citée et le renvoi à `systemd.time(7)` ;
+- la valeur fautive reste dans le champ, donc on la corrige au lieu de la
+  retaper de zéro. Vide passe sans reproche : c'est « pas de minuterie ».
+
+
 ### Un plan vide proposait de sortir, pas de faire
 
 Deux fois le même manque, après le retrait des questions inutiles : quand le

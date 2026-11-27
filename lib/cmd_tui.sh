@@ -136,6 +136,39 @@ _tui_input() {
 	gum input --prompt "${prompt}" --value "${default}" --width 50
 }
 
+# Un calendrier systemd valide ? Même juge que la CLI (systemd-analyze), pour
+# que le refus arrive ici, à la frappe, et non après la composition d'une
+# commande vouée à l'échec. Sans l'outil, on laisse la CLI trancher.
+_tui_calendar_ok() {
+	have_cmd systemd-analyze || return 0
+	systemd-analyze calendar -- "$1" >/dev/null 2>&1
+}
+
+# Saisie d'un calendrier : la valeur est VALIDÉE et redemandée tant qu'elle ne
+# l'est pas. Vide = pas de minuterie (ce n'est pas une erreur). La réponse est
+# posée dans TUI_CALENDAR, pas sur la sortie : les messages d'aide passent par
+# l'écran, et une fonction qui écrit son aide sur stdout ne peut pas être
+# capturée par `x=$(...)`.
+_tui_calendar_input() {
+	local prompt=$1 default=$2 answer
+	TUI_CALENDAR=""
+	while :; do
+		answer=$(_tui_input "${prompt} " "${default}") || return 1
+		if [[ -z ${answer} ]]; then
+			TUI_CALENDAR=""
+			return 0
+		fi
+		if _tui_calendar_ok "${answer}"; then
+			TUI_CALENDAR=${answer}
+			return 0
+		fi
+		_tui_fail "$(t_t schedule.calendar_invalid "${answer}")"
+		# La valeur fautive reste dans le champ : on la corrige au lieu de la
+		# retaper de zéro.
+		default=${answer}
+	done
+}
+
 _tui_pause() {
 	printf '\n'
 	read -r -p "  ${TUI_INFO}  $(t_t tui.press_enter) " _ || true
@@ -668,12 +701,20 @@ _tui_schedule() {
 			# Correction à la main : la valeur du fichier est le défaut, et un
 			# champ laissé VIDE veut dire « pas de minuterie pour ce travail » —
 			# même convention que la configuration et que les drapeaux nommés.
+			# L'exemple une fois, puis chaque champ validé : sans ça, un champ
+			# « type something » acceptait n'importe quoi et la commande partait.
+			_tui_say "$(t_t schedule.calendar_hint)"
 			local c_bsys c_bdata c_psys c_pdata c_arch
-			c_bsys=$(_tui_input "$(t_t schedule.ask_backup_system) " "${CFG[SCHEDULE_SYSTEM_CALENDAR]:-}") || return 0
-			c_bdata=$(_tui_input "$(t_t schedule.ask_backup_data) " "${CFG[SCHEDULE_DATA_CALENDAR]:-}") || return 0
-			c_psys=$(_tui_input "$(t_t schedule.ask_prune_system) " "${CFG[PRUNE_SYSTEM_CALENDAR]:-}") || return 0
-			c_pdata=$(_tui_input "$(t_t schedule.ask_prune_data) " "${CFG[PRUNE_DATA_CALENDAR]:-}") || return 0
-			c_arch=$(_tui_input "$(t_t schedule.ask_archive) " "${CFG[ARCHIVE_CALENDAR]:-}") || return 0
+			_tui_calendar_input "$(t_t schedule.ask_backup_system)" "${CFG[SCHEDULE_SYSTEM_CALENDAR]:-}" || return 0
+			c_bsys=${TUI_CALENDAR}
+			_tui_calendar_input "$(t_t schedule.ask_backup_data)" "${CFG[SCHEDULE_DATA_CALENDAR]:-}" || return 0
+			c_bdata=${TUI_CALENDAR}
+			_tui_calendar_input "$(t_t schedule.ask_prune_system)" "${CFG[PRUNE_SYSTEM_CALENDAR]:-}" || return 0
+			c_psys=${TUI_CALENDAR}
+			_tui_calendar_input "$(t_t schedule.ask_prune_data)" "${CFG[PRUNE_DATA_CALENDAR]:-}" || return 0
+			c_pdata=${TUI_CALENDAR}
+			_tui_calendar_input "$(t_t schedule.ask_archive)" "${CFG[ARCHIVE_CALENDAR]:-}" || return 0
+			c_arch=${TUI_CALENDAR}
 			args+=(
 				--backup-calendar-system "${c_bsys}"
 				--backup-calendar-data "${c_bdata}"
