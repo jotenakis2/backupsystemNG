@@ -19,7 +19,7 @@
 set -uo pipefail
 
 usage() {
-	printf '[ERROR] usage\tbsng-verify record <dossier> [--sample N] | check <dossier>\n' >&2
+	printf '[ERROR] usage\tbsng-verify record <dossier> [--sample N] | check <dossier> | sample <dossier> [N] | sample-check <dossier> [N]\n' >&2
 	exit 2
 }
 
@@ -29,7 +29,7 @@ usage() {
 # de lisibilité) : oublier la troisième faisait tomber le client sur son repli
 # lent, qui relisait l'arbre et signalait les liens sortants comme illisibles.
 case ${1:-} in
-record | check | sample) ;;
+record | check | sample | sample-check) ;;
 *) usage ;;
 esac
 
@@ -76,7 +76,7 @@ while (($#)); do
 done
 
 case ${action} in
-record | check | sample) ;;
+record | check | sample | sample-check) ;;
 *) usage ;;
 esac
 
@@ -244,6 +244,39 @@ sample)
 		size=$(stat -c %s -- "${p}" 2>/dev/null) || size=0
 		printf '%s\t%s\n' "${size}" "${p#./}"
 	done
+	;;
+sample-check)
+	# Contrôle d'intégrité BORNÉ : N lignes tirées de checksums.sha256, et rien
+	# d'autre. Sans cette action, le client qui demandait --sample N en ssh
+	# relisait tout le snapshot en annonçant « all recorded files » : un rapport
+	# faux, et un coût non borné.
+	[[ -s checksums.sha256 ]] || refuse "no checksums in ${real_target}"
+	req=${sample:-0}
+	((req > 0)) || req=100
+	sub=$(mktemp) || refuse "cannot create a temporary file in ${real_target}"
+	# shellcheck disable=SC2064
+	trap "rm -f -- '${sub}'" EXIT
+	shuf -n "${req}" -- checksums.sha256 >"${sub}" || refuse "cannot sample the checksums"
+	# Le total d'avant tirage : sans lui, le rapport annoncerait « all recorded
+	# files » après en avoir lu dix.
+	printf 'TOTAL=%s\n' "$(wc -l <checksums.sha256 | tr -d ' ')"
+	total=$(wc -l <"${sub}" | tr -d ' ')
+	out=$(LC_ALL=C sha256sum -c --quiet -- "${sub}" 2>&1)
+	rc=$?
+	printf 'CHECKED=%s\n' "${total}"
+	covered=0
+	while IFS= read -r line; do
+		p=${line#*  }
+		[[ -n ${p} && -f ${p} ]] || continue
+		covered=$((covered + $(stat -c %s -- "${p}" 2>/dev/null || printf 0)))
+	done <"${sub}"
+	printf 'COVERED=%s\n' "${covered}"
+	printf '%s\n' "${out}" | sed -n 's/.*FAILED.*/&/p' | sed 's/^/FAILED /'
+	if ((rc != 0)) && ! printf '%s\n' "${out}" | grep -q 'FAILED'; then
+		printf 'FAILED (sha256sum failed, code %s)\n' "${rc}"
+	fi
+	printf 'RC=%s\n' "${rc}"
+	exit "${rc}"
 	;;
 check)
 	# -s et non -f : un échantillon d'empreintes peut être VIDE (tous les

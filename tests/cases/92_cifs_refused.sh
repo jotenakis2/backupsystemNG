@@ -5,19 +5,20 @@
 # shellcheck source=../lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
-# Un partage CIFS/SMB ne peut porter qu'un arbre DATA, et seulement si les modes
-# survivent — mesuré, pas supposé.
+# Un dépôt a besoin d'une destination qui rend l'arbre qu'elle a reçu.
 #
-# Mesuré sur un partage Samba réel (force create mode = 0666) : un fichier créé
-# en 0600 côté client est stocké en 0766. Les hardlinks, eux, passent (même
-# inode, h=2 côté serveur) : --link-dest fonctionne, les snapshots ne gonflent
-# pas. Les propriétaires, jamais : SMB2 ne transporte pas d'uid POSIX, donc tout
-# appartiendra à la session SMB.
+# SMB : refus sans condition. Mesuré sur un partage Samba réel : un fichier créé
+# en 0640 revient 0666 côté serveur (force create mode), 0766 avec modefromsid,
+# 0666 encore avec vfs objects = acl_xattr — alors que le client relit toujours
+# 0640. Aucune sonde lancée ici ne distingue donc un bon partage d'un mauvais :
+# une clé privée restaurée serait lisible par tous, et le contrôle ne verrait
+# rien. Les liens durs, eux, passent (même inode, h=2) : l'objection n'est pas
+# l'espace, c'est ce que la restauration rend.
 #
-# Et avec modefromsid, le client relit 0670 pendant que le serveur stocke 0766
-# (Samba reconvertit le security descriptor à la création, faute de
-# vfs objects = acl_xattr). Une sonde côté client goberait ce mensonge : c'est
-# pourquoi il n'y en a pas, et pourquoi les DEUX arbres sont refusés.
+# FAT, exFAT, NTFS : pas de refus de principe, une MESURE. En local (et en ssh,
+# où c'est le serveur qui écrit), ce que `stat` répond EST ce qui est stocké :
+# ntfs-3g monté avec `permissions` porte propriétaires et modes, ntfs3 et exFAT
+# les fabriquent depuis uid=/umask= et échouent à la sonde.
 sandbox_init
 
 # Un findmnt qui ment sur le type du système de fichiers de la destination ;
@@ -43,7 +44,7 @@ real_path=${PATH}
 PATH="${faux_bin}:${PATH}"
 export PATH
 
-# --- 1. configurer une destination CIFS est permis, avec un avertissement ---
+# --- 1. SMB : init interdit la configuration -------------------------------
 run_capture bsng init --yes
 assert_eq 3 "${RC}" "init INTERDIT un partage CIFS (EX_CONFIG)"
 assert_contains "cannot host a repository" "${OUTPUT}" "le refus dit ce qui est impossible"
@@ -59,33 +60,62 @@ for part in system data; do
 	assert_contains "--transport ssh" "${OUTPUT}" "il nomme la voie de sortie (${part})"
 done
 
-# --- 3. la sonde de modes a disparu : un client qui relit ce qu'il a demandé
-# ne prouve rien (mesuré : 0670 côté client, 0766 côté serveur). On vérifie que
-# le code ne se fie plus à une lecture côté client.
+# --- 3. aucune sonde côté client pour SMB : elle goberait le mensonge ------
 if grep -q 'dest_mode_roundtrip' "${BSNG_ROOT}/lib/dest.sh"; then
-	fail "la sonde de modes côté client est revenue : elle se laisse tromper par le montage"
+	fail "la sonde de modes côté client est revenue : le montage la tromperait"
 else
-	ok "aucune sonde côté client : le refus ne dépend pas d'une valeur que le client invente"
+	ok "SMB : pas de sonde côté client, le refus ne dépend pas d'une valeur inventée"
 fi
 
-# --- 5. doctor avertit, sans échouer : le verdict dépend de l'arbre --------
+# --- 4. doctor échoue, il n'avertit pas -----------------------------------
 run_capture bsng doctor
 assert_contains "destination · filesystem" "${OUTPUT}" "doctor consacre une ligne au système de fichiers"
 assert_contains "rewrites the modes" "${OUTPUT}" "…et cite la mesure"
 assert_eq 4 "${RC}" "…en échec, pas en avertissement"
 
+# --- 5. famille FAT/NTFS : mesurée, pas condamnée d'avance ----------------
+# a) un montage qui ignore chmod/chown (ntfs3, exFAT) → refus
+sed -i 's/echo cifs/echo exfat/' "${faux_bin}/findmnt"
+printf '#!/usr/bin/env bash\nexit 0\n' >"${faux_bin}/chmod"
+printf '#!/usr/bin/env bash\nexit 0\n' >"${faux_bin}/chown"
+chmod +x "${faux_bin}/chmod" "${faux_bin}/chown"
+run_capture bsng backup --only data
+assert_eq 4 "${RC}" "des propriétaires/modes non conservés font refuser l'arbre data"
+assert_contains "does not keep owners and modes" "${OUTPUT}" "le refus cite la mesure"
+assert_contains "permissions" "${OUTPUT}" "…et le remède (ntfs-3g)"
+rm -f "${faux_bin}/chmod" "${faux_bin}/chown"
+
+# b) le même montage qui applique vraiment chmod/chown (ntfs-3g -o permissions)
+#    → accepté, avec l'avertissement sur ce qui manque encore
+run_capture bsng backup --only data
+assert_eq 0 "${RC}" "propriétaires et modes conservés : arbre data accepté : ${OUTPUT}"
+assert_contains "owners and modes survive" "${OUTPUT}" "l'avertissement dit ce qui manque encore"
+
+shopt -s nullglob
+restes=("${DEST}"/.bsng-meta-probe.*)
+shopt -u nullglob
+assert_eq 0 "${#restes[@]}" "aucun fichier de sonde laissé (FAT/NTFS)"
+
 PATH=${real_path}
 export PATH
 
-# --- 6. le prédicat, une seule vérité -------------------------------------
+# --- 6. les prédicats, extraits du fichier réel ---------------------------
 eval "$(sed -n '/^dest_fs_refuses_repository()/,/^}/p' "${BSNG_ROOT}/lib/dest.sh")"
+eval "$(sed -n '/^dest_fs_needs_probe()/,/^}/p' "${BSNG_ROOT}/lib/dest.sh")"
 for fs in cifs smb3 smbfs; do
-	dest_fs_refuses_repository "${fs}" && ok "refusé pour l'arbre system : ${fs}" ||
-		fail "${fs} devrait être refusé pour l'arbre system"
+	dest_fs_refuses_repository "${fs}" && ok "refusé sans condition : ${fs}" ||
+		fail "${fs} devrait être refusé"
 done
-for fs in ext4 xfs btrfs nfs nfs4 vfat exfat ""; do
-	dest_fs_refuses_repository "${fs}" && fail "${fs} ne doit pas être refusé" ||
-		ok "sans restriction : ${fs:-<vide>}"
+for fs in ext4 xfs btrfs zfs nfs nfs4 vfat exfat msdos ntfs ntfs3 fuseblk ""; do
+	dest_fs_refuses_repository "${fs}" && fail "${fs} ne doit pas être refusé sur le champ" ||
+		ok "pas de refus de principe : ${fs:-<vide>}"
+done
+for fs in vfat exfat msdos ntfs ntfs3 fuseblk; do
+	dest_fs_needs_probe "${fs}" && ok "mesuré avant d'accepter : ${fs}" ||
+		fail "${fs} devrait être mesuré"
+done
+for fs in ext4 xfs btrfs nfs ""; do
+	dest_fs_needs_probe "${fs}" && fail "${fs} n'a rien à mesurer" || ok "sans mesure : ${fs:-<vide>}"
 done
 
-ok "CIFS : refusé pour les deux arbres, sur une mesure et non sur une supposition"
+ok "dépôt : SMB refusé sans condition, famille FAT/NTFS acceptée si la mesure passe"

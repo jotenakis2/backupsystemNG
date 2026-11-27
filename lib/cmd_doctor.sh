@@ -102,10 +102,17 @@ _doc_dest_fs() {
 	fi
 	[[ -n ${fs} ]] || return 0
 	if dest_fs_refuses_repository "${fs}"; then
-		# Ni FAIL ni OK : cela dépend de l'arbre, et le préflight le mesure à
-		# chaque run (modes sur la destination, arbre system refusé).
 		_doc_row FAIL "destination · filesystem" \
 			"${fs} stores no owners and the server rewrites the modes (measured 0670 → 0766): every backup will be refused. Use ssh, a NFS mount, or archive --output."
+	elif dest_fs_needs_probe "${fs}"; then
+		# Le verdict dépend du montage : on mesure ici, comme le préflight.
+		if dest_metadata_roundtrip "${DEST_RAW}/.bsng-meta-probe.$$"; then
+			_doc_row WARN "destination · filesystem" \
+				"${fs}: owners and modes survive (measured), but no xattrs, capabilities or ACLs — no -X, no setcap on restore."
+		else
+			_doc_row FAIL "destination · filesystem" \
+				"${fs} does not keep owners and modes here (measured 0670 / 1234:1234): every backup will be refused. Mount with 'permissions' (ntfs-3g) or use a POSIX filesystem."
+		fi
 	else
 		_doc_row OK "destination · filesystem" "${fs} · owners and ACLs storable"
 	fi
@@ -147,7 +154,7 @@ _doc_ssh_chain() {
 	local remote l r
 	remote=$(dest_path "${DEST_REPO}")
 	local rc=0
-	out=$(dest_rsh stat -c %i -- "${remote}" 2>"${err}") || rc=$?
+	out=$(dest_rsh_q stat -c %i -- "${remote}" 2>"${err}") || rc=$?
 	if ((rc == 0)); then
 		r=$(printf '%s\n' "${out}" | awk 'NF { v = $1 } END { print v }')
 		l=$(stat -c %i -- "${DEST_REPO}" 2>/dev/null) || l=""
@@ -387,7 +394,7 @@ cmd_doctor() {
 			# serveur ne répond pas. « missing » pour un serveur injoignable
 			# envoie chercher un dossier qui existe peut-être.
 			local rrc=0
-			dest_rsh test -d "${dest}" >/dev/null 2>&1 || rrc=$?
+			dest_rsh_q test -d "${dest}" >/dev/null 2>&1 || rrc=$?
 			if ((rrc == 0)); then
 				# En transport ssh la racine EST celle du serveur (SSH_PATH) :
 				# il n'y a pas de seconde vue à confronter, donc rien à

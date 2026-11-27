@@ -74,6 +74,13 @@ _verify_valid_listing() {
 # secondes, et rien ne l'annonçait.
 _verify_helper_capture() { # $1=fichier $2=chemin distant
 	local f=$1 path=$2
+	# --sample N borne le contrôle, et l'assistant a une action pour ça : sans
+	# elle, le client demandait N empreintes et l'assistant en relisait la
+	# totalité en annonçant « all recorded files ».
+	if [[ -n ${OPT_SAMPLE_ARG:-} && ${OPT_SAMPLE_ARG} != "0" ]]; then
+		dest_verify_helper sample-check "${path}" --sample "${OPT_SAMPLE_ARG}" >"${f}" 2>&1
+		return
+	fi
 	dest_verify_helper check "${path}" >"${f}" 2>&1
 }
 
@@ -104,8 +111,13 @@ _verify_prefill_manifests() { # $1=copie rapatriée (vide : rien à préremplir)
 		if [[ -z ${latest} && -n ${pairs} ]]; then
 			latest=$(printf '%s' "${pairs}" | sort -r | head -1 | cut -f2)
 		fi
-		[[ -n ${latest} ]] && _SNAP_LATEST_CACHE["${fam}"]=${latest}
+		# `||` et non `&&` : quand une famille n'a aucun snapshot (dépôt mono-arbre,
+		# cas normal après « backup --only system »), `[[ -n "" ]]` rend 1, et comme
+		# c'était la dernière commande de la boucle, `set -e` tuait verify :
+		# « unexpected failure (code 1) » au lieu de vérifier l'arbre présent.
+		[[ -z ${latest} ]] || _SNAP_LATEST_CACHE["${fam}"]=${latest}
 	done
+	return 0
 }
 
 # Titre de fin : le pendant du titre de début, comme en sauvegarde et en
@@ -485,6 +497,14 @@ _verify_snapshot() { # $1=identifiant
 			hout=$(cat -- "${hfile}" 2>/dev/null) || hout=""
 			rm -f -- "${hfile}"
 			checked=$(printf '%s\n' "${hout}" | sed -n 's/^CHECKED=//p' | head -1)
+			# Échantillon demandé : l'assistant a fait le tirage sur SON disque et
+			# dit le total d'avant tirage. Sans ces deux lignes, le rapport
+			# annonçait « 1 (all recorded files) » — un mensonge de comptage.
+			if [[ -n ${OPT_SAMPLE_ARG:-} && ${OPT_SAMPLE_ARG} != "0" ]]; then
+				sampled=1
+				sum_total=$(printf '%s\n' "${hout}" | sed -n 's/^TOTAL=//p' | head -1)
+				[[ ${sum_total} =~ ^[0-9]+$ ]] || sum_total=${checked}
+			fi
 			[[ ${checked} =~ ^[0-9]+$ ]] || checked=0
 			verified_bytes=$(printf '%s\n' "${hout}" | sed -n 's/^COVERED=//p' | head -1)
 			[[ ${verified_bytes} =~ ^[0-9]+$ ]] || verified_bytes=0

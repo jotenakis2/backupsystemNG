@@ -96,7 +96,7 @@ dest_is_remote() { [[ $(dest_transport) == ssh ]]; }
 readonly DEST_VERIFY_HELPER=/usr/local/sbin/bsng-verify
 
 dest_verify_helper() {
-	dest_rsh_quiet sudo "${DEST_VERIFY_HELPER}" "$@"
+	dest_rsh_quiet_q sudo "${DEST_VERIFY_HELPER}" "$@"
 }
 
 # Racine de la destination telle que la voit le SERVEUR : SSH_PATH, et rien
@@ -167,6 +167,34 @@ dest_rsh() {
 	# stdin vers la commande distante — et lancé en tâche de fond, il lit le
 	# terminal, reçoit SIGTTIN et se suspend, entraînant tout le pipeline.
 	ssh -n -o BatchMode=yes -o ConnectTimeout=10 "${opts[@]}" "${CFG[SSH_HOST]}" -- "$@"
+}
+
+# Les arguments d'une commande distante, quotés un par un.
+#
+# ssh recolle ses arguments par des espaces et les fait lire par le shell du
+# serveur : `ssh hote -- test -e "/srv/back up/x"` arrive côté serveur en DEUX
+# arguments, et `bsng-lock acquire "/srv/back up"` reçoit trois mots au lieu de
+# deux (il sort alors en 2, traduit en EX_PREFLIGHT). Mesuré avec un faux ssh
+# qui recolle comme OpenSSH. À utiliser pour tout ARGV ; garder dest_rsh pour un
+# script entier passé en UN argument.
+dest_quote_argv() {
+	local a
+	for a in "$@"; do
+		printf '%q ' "${a}"
+	done
+	printf '\n'
+}
+dest_rsh_q() {
+	local line
+	line=$(dest_quote_argv "$@")
+	# shellcheck disable=SC2086 # la ligne est déjà quotée argument par argument
+	dest_rsh ${line}
+}
+dest_rsh_quiet_q() {
+	local line
+	line=$(dest_quote_argv "$@")
+	# shellcheck disable=SC2086
+	dest_rsh_quiet ${line}
 }
 
 # Comme dest_rsh, mais SANS « -n » : ssh recopie alors son entrée standard vers
@@ -358,7 +386,7 @@ dest_rm_tree() {
 		# l'identité de l'utilisateur : un snapshot appartient à root. L'assistant
 		# bsng-rmtree est le seul binaire autorisé en plus de rsync, et il refuse
 		# tout chemin hors de la racine de sauvegarde.
-		dest_rsh_quiet sudo /usr/local/sbin/bsng-rmtree "$(dest_path "${target}")"
+		dest_rsh_quiet_q sudo /usr/local/sbin/bsng-rmtree "$(dest_path "${target}")"
 		return $?
 	fi
 	rm_tree "${target}"
@@ -419,7 +447,7 @@ dest_remote_fs_type() {
 		return 0
 	fi
 	local out
-	out=$(dest_rsh stat -f -c %T -- "$(dest_path "${DEST_REPO}")" 2>/dev/null) || return 1
+	out=$(dest_rsh_q stat -f -c %T -- "$(dest_path "${DEST_REPO}")" 2>/dev/null) || return 1
 	out=$(printf '%s\n' "${out}" | awk 'NF { v = $1 } END { print v }')
 	[[ -n ${out} ]] || return 1
 	printf '%s\n' "${out}" >"${DEST_FS_TYPE_CACHE_FILE}" 2>/dev/null || true
@@ -479,7 +507,7 @@ dest_check_transport() {
 	remote=$(dest_path "${DEST_RAW}")
 	local errf err=""
 	errf=$(mktemp)
-	if ! dest_rsh test -e "${remote}" 2>"${errf}"; then
+	if ! dest_rsh_q test -e "${remote}" 2>"${errf}"; then
 		err=$(ui_one_line "$(<"${errf}")" | cut -c1-240)
 		# Une erreur sur la sortie d'erreur = ssh a échoué (clé, known_hosts,
 		# réseau, droits). Aucune erreur = le chemin n'existe pas encore, ce qui
@@ -675,11 +703,70 @@ dest_nfs_version() {
 # dossier root:root 755 inscriptible par personne. Dans les deux cas, restaurer
 # depuis ce dépôt rendrait un système aux droits faux sans que rien ne parle.
 # Le même disque en NFS, ou la même cible via ssh, n'a pas ce défaut.
+#   cifs, smb3, smbfs        SMB2 ne transporte pas d'uid/gid, et le serveur
+#                            réécrit les modes (mesuré : 0670 relu, 0766 stocké)
+#   vfat, exfat, msdos       aucun propriétaire, modes fabriqués depuis les
+#   ntfs, ntfs3, fuseblk     options de montage : une restauration rend des
+#                            fichiers à tout le monde
+#
+# Un dépôt doit rendre l'arbre qu'il a pris : sans propriétaires ni modes, ce
+# n'est pas une sauvegarde, c'est une copie d'octets. Les formats POSIX
+# (ext4, xfs, btrfs, zfs, nfs) sont, eux, acceptés.
+# Deux familles, deux traitements — et la différence est mesurable.
+#
+# SMB : refus inconditionnel. Le client relit ce qu'il a demandé pendant que le
+# serveur stocke autre chose (mesuré 0670/0766) : aucune sonde lancée ici ne
+# peut distinguer un bon partage d'un mauvais.
+#
+# FAT, exFAT, NTFS : pas de refus de principe, mais une MESURE. En local, il n'y
+# a pas de second point de vue à interroger : ce que `stat` dit EST ce qui est
+# stocké. ntfs-3g monté avec `permissions` porte réellement propriétaires et
+# modes ; ntfs3 (noyau) et exFAT fabriquent tout depuis uid=/umask= et échouent
+# donc à la sonde. C'est elle qui tranche, pas une liste.
 dest_fs_refuses_repository() {
 	case ${1:-} in
 	cifs | smb3 | smbfs) return 0 ;;
 	esac
 	return 1
+}
+
+# Systèmes de fichiers pour lesquels il faut MESURER avant d'accepter un dépôt.
+dest_fs_needs_probe() {
+	case ${1:-} in
+	vfat | exfat | msdos | ntfs | ntfs3 | fuseblk) return 0 ;;
+	esac
+	return 1
+}
+
+# Propriétaires et modes traversent-ils un aller-retour sur CETTE destination ?
+# Mesuré, jamais supposé : un chmod et un chown qui « réussissent » sans effet
+# sont le défaut par défaut de FAT, d'exFAT et de ntfs3. 0670 ET 1234:1234
+# parce qu'aucun umask ni uid par défaut ne les produit.
+dest_metadata_roundtrip() {
+	local path=${1:-} out=''
+	[[ -n ${path} ]] || return 1
+	if dest_is_remote; then
+		local qp
+		printf -v qp '%q' "$(dest_path "${path}")"
+		out=$(dest_rsh "p=${qp}; : >\"\$p\" 2>/dev/null && chmod 0670 \"\$p\" && chown 1234:1234 \"\$p\" 2>/dev/null; stat -c '%a %u:%g' \"\$p\" 2>/dev/null; rm -f \"\$p\"" 2>/dev/null) || out=''
+	else
+		out=''
+		if : >"${path}" 2>/dev/null; then
+			chmod 0670 "${path}" 2>/dev/null || :
+			chown 1234:1234 "${path}" 2>/dev/null || :
+			out=$(stat -c '%a %u:%g' "${path}" 2>/dev/null) || out=''
+			rm -f -- "${path}" 2>/dev/null || :
+		fi
+	fi
+	out=$(printf '%s\n' "${out}" | awk 'NF { print $1, $2 }' | tail -1)
+	# Le propriétaire ne se teste que si on peut changer d'identité : hors root,
+	# chown échoue partout et la sonde refuserait un système de fichiers sain.
+	# Un run de sauvegarde tourne en root ; les tests, non.
+	if ((EUID == 0)); then
+		[[ ${out} == "670 1234:1234" ]]
+		return
+	fi
+	[[ ${out} == 670* ]]
 }
 
 # Type de système de fichiers d'un chemin quelconque (destination, cible de
@@ -710,7 +797,7 @@ dest_supports_xattrs() {
 		esac
 		return 1
 		;;
-	vfat | exfat | cifs | smb3 | smbfs | fuse.sshfs | fuse.rclone*) return 1 ;;
+	vfat | exfat | msdos | ntfs | ntfs3 | fuseblk | cifs | smb3 | smbfs | fuse.sshfs | fuse.rclone*) return 1 ;;
 	esac
 	return 0
 }
@@ -1361,7 +1448,7 @@ dest_free_bytes() {
 	if dest_is_remote; then
 		# l'espace qui compte est celui du SERVEUR : c'est son disque qui reçoit
 		# les données, pas celui du poste.
-		bytes=$(dest_rsh_quiet df -P -B1 -- "$(dest_path "${path}")" 2>/dev/null |
+		bytes=$(dest_rsh_quiet_q df -P -B1 -- "$(dest_path "${path}")" 2>/dev/null |
 			awk 'NR==2 { print $4 }') || return 1
 		[[ ${bytes} =~ ^[0-9]+$ ]] || return 1
 		printf '%s\n' "${bytes}"
@@ -1459,13 +1546,23 @@ dest_preflight() {
 		_fs=$(dest_fs_type 2>/dev/null) || _fs=""
 	fi
 	if dest_fs_refuses_repository "${_fs}"; then
-		# Mesuré sur un partage Samba AVEC modefromsid : le client relit 670 (le
-		# mode qu'il a demandé, repris du security descriptor qu'il a envoyé) et
-		# le serveur stocke 766 (force create mode). Sans vfs objects = acl_xattr,
-		# Samba n'a nulle part où ranger ce SD et reconvertit à la création.
-		# C'est PIRE qu'un refus : aucune sonde côté client ne voit l'écart, donc
-		# un dépôt paraîtrait sain et rendrait des fichiers en 0766.
-		die "${EX_PREFLIGHT}" "destination refused: ${_fs} cannot store owners, and the server rewrites the modes (measured: the client reads 0670 where the server stores 0766). A system tree would lose /etc/shadow's 0600 root:root, setuid bits and ACLs; a data tree would give back world-readable keys. Use --transport ssh (rsync then runs on the server), a NFS mount, or 'archive --output' on the share."
+		# Refus inconditionnel, et seulement pour SMB. Mesuré sur Samba AVEC
+		# modefromsid : le client relit 670 (le mode du security descriptor qu'il
+		# a envoyé) et le serveur stocke 766 (force create mode) — sans
+		# vfs objects = acl_xattr, il n'a nulle part où ranger ce SD. C'est PIRE
+		# qu'un refus : aucune sonde lancée ici ne voit l'écart.
+		die "${EX_PREFLIGHT}" "destination refused: ${_fs} stores no owners and the server rewrites the modes (measured: the client reads 0670 where the server stores 0766). A system tree would lose /etc/shadow's 0600 root:root, setuid bits and ACLs; a data tree would give back world-readable keys. Use --transport ssh (rsync then runs on the server), a NFS mount, or 'archive --output' on the share."
+	fi
+
+	# FAT, exFAT, NTFS : pas de refus de principe — une mesure. En local comme en
+	# ssh, ce que `stat` répond EST ce qui est stocké (il n'y a pas de second
+	# point de vue qui puisse mentir) : ntfs-3g monté avec `permissions` porte
+	# propriétaires et modes, ntfs3 et exFAT les fabriquent depuis uid=/umask=.
+	if dest_fs_needs_probe "${_fs}"; then
+		if ! dest_metadata_roundtrip "${DEST_RAW}/.bsng-meta-probe.$$"; then
+			die "${EX_PREFLIGHT}" "destination refused: ${_fs} does not keep owners and modes here (measured: a file set to 0670 and chowned to 1234:1234 does not read back that way). A restored tree would belong to whoever mounts the disk, with wrong permissions. Mount it with 'permissions' (ntfs-3g), or use a POSIX filesystem (ext4, xfs, btrfs, zfs), or 'archive --output'."
+		fi
+		log_warn "repository on ${_fs}: owners and modes survive (measured), but extended attributes, capabilities and ACLs do not — no -X, no setcap on restore."
 	fi
 
 	dest_check_space

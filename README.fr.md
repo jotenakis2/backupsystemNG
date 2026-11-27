@@ -468,6 +468,23 @@ deux allers-retours par entrée.
 `dest_check_transport` vérifie aussi que ce rsync distant répond à `--version`
 — en `BatchMode`, donc un mot de passe manquant échoue immédiatement.
 
+### Choisir la destination
+
+Par ordre, du meilleur au moins bon :
+
+| | transport | pourquoi |
+|---|---|---|
+| 1 | `ssh` | rsync tourne **sur le serveur** : propriétaires, modes, ACL et liens durs passent par ses propres appels système, et le réseau ne transporte que le flux. Le plus rapide sur beaucoup de petits fichiers. |
+| 2 | `mountpoint` sur **NFS** | complet et correct, mais chaque attribut coûte un aller-retour, et l'export doit être en `no_root_squash` sinon `rsync -a` échoue sur `chown`. |
+| 3 | `local` | un second disque de cette machine, ou un disque externe qui reste branché. |
+| — | CIFS/SMB | **refusé** : SMB2 ne transporte pas de métadonnées POSIX et le serveur réécrit les modes (voir ci-dessous). |
+| — | FAT, exFAT, NTFS | **refusés** : aucun propriétaire, des modes inventés depuis les options de montage. |
+
+Le système de fichiers qui porte le dépôt doit être POSIX — **ext4, xfs, btrfs,
+zfs** (ou tout système qui stocke propriétaires, modes et attributs étendus).
+NTFS et exFAT ressemblent à des disques et se comportent comme un dossier
+partagé : à réserver à `archive --output`, pas à un dépôt.
+
 ### Pourquoi un partage CIFS/SMB ne peut pas héberger un dépôt
 
 SMB2/3 ne transporte aucune métadonnée POSIX : une ouverture ou une création ne

@@ -425,6 +425,23 @@ over NFS costs two round trips per entry.
 `dest_check_transport` also verifies that the remote rsync answers `--version`
 — in `BatchMode`, so a missing password fails immediately.
 
+### Choosing the destination
+
+In order, best first:
+
+| | transport | why |
+|---|---|---|
+| 1 | `ssh` | rsync runs **on the server**: owners, modes, ACLs and hard links are its own system calls, and the network carries only the stream. Clearly the fastest on many small files. |
+| 2 | `mountpoint` on **NFS** | complete and correct, but every attribute costs a round trip, and the export needs `no_root_squash` or `rsync -a` fails on `chown`. |
+| 3 | `local` | a second disk on this machine, or an external one that stays attached. |
+| — | CIFS/SMB | **refused**: SMB2 carries no POSIX metadata and the server rewrites the modes (see below). |
+| — | FAT, exFAT, NTFS | **refused**: no owners at all, modes invented from the mount options. |
+
+The filesystem holding the repository must be a POSIX one — **ext4, xfs, btrfs,
+zfs** (or any filesystem that stores owners, modes and extended attributes).
+NTFS and exFAT look like disks and behave like a shared folder: use them for
+`archive --output`, not for a repository.
+
 ### Why a CIFS/SMB share cannot host a repository
 
 SMB2/3 carries no POSIX metadata: an open or a create says nothing about uid,

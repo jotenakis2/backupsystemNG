@@ -145,7 +145,10 @@ _prune_one_tree() {
 	# dépôt laisse donc la console muette après le titre de début.
 	local -i bad=0
 	ui_ticker_start "reading (${SNAP_FAMILY} tree)"
-	snap_order_newest_first >"${listfile}"
+	if ! snap_order_newest_first >"${listfile}"; then
+		rm -f -- "${listfile}"
+		die "${EX_PREFLIGHT}" "cannot list the snapshots of the ${SNAP_FAMILY} tree: retention was NOT applied (repository unreachable?)."
+	fi
 
 	local -a keep=() doomed=() all=()
 	mapfile -t keep < <(snap_keep_set "${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}" "${listfile}")

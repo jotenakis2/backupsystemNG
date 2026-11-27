@@ -474,6 +474,31 @@ the server reaches that root and that
 .B SSH_RSYNC_PATH
 runs there.
 .PP
+Best first: the
+.B ssh
+transport (rsync runs on the server, so owners, modes, ACLs and hard links are
+its own system calls and the network carries only the stream), then
+.B mountpoint
+on NFS (complete, but one round trip per attribute, and the export needs
+.BR no_root_squash ),
+then
+.B local
+for a disk attached here. The filesystem holding the repository must store
+owners, modes and extended attributes:
+.BR ext4 ,
+.BR xfs ,
+.B zfs
+or
+.BR btrfs .
+.BR NTFS ,
+.B exFAT
+and
+.B FAT
+are refused for a repository, like
+.BR CIFS/SMB :
+use them as the output of
+.BR "archive --output" .
+.PP
 A
 .B CIFS/SMB
 share cannot host the repository, whatever its options say. SMB2 carries no

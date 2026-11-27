@@ -220,6 +220,12 @@ cmd_init() {
 		if dest_fs_refuses_repository "${fs_type}"; then
 			die "${EX_CONFIG}" "destination refused: ${_dest_eff} is on ${fs_type}, which cannot host a repository — it stores no owners and the server rewrites the modes (measured: 0670 read back by the client, 0766 stored). A restored key would be world-readable, and no check on this machine can tell. Use --transport ssh (rsync then runs on the server), a NFS mount, or 'archive --output' on the share."
 		fi
+		# FAT, exFAT, NTFS : accepté seulement si la mesure passe, et re-mesuré à
+		# chaque run (le montage peut changer d'options). À l'init, on ne peut pas
+		# garantir le résultat : on le dit.
+		if dest_fs_needs_probe "${fs_type}"; then
+			log_warn "${_dest_eff} is on ${fs_type}: owners and modes are kept only if the mount really applies them (ntfs-3g with 'permissions'). Each run measures it and refuses otherwise; extended attributes and ACLs are never stored."
+		fi
 	fi
 
 	if [[ -n ${OPT_DESTINATION:-} ]]; then

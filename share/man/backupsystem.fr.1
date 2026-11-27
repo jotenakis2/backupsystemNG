@@ -499,6 +499,31 @@ sur quoi retomber. Le préflight vérifie que le serveur atteint cette racine et
 .B SSH_RSYNC_PATH
 y fonctionne.
 .PP
+Du meilleur au moins bon : le transport
+.B ssh
+(rsync tourne sur le serveur, propriétaires, modes, ACL et liens durs passent par
+ses propres appels système, le réseau ne transporte que le flux), puis
+.B mountpoint
+sur NFS (complet, mais un aller-retour par attribut, et l'export doit être en
+.BR no_root_squash ),
+puis
+.B local
+pour un disque branché ici. Le système de fichiers du dépôt doit stocker les
+propriétaires, les modes et les attributs étendus :
+.BR ext4 ,
+.BR xfs ,
+.B zfs
+ou
+.BR btrfs .
+.BR NTFS ,
+.B exFAT
+et
+.B FAT
+sont refusés pour un dépôt, comme
+.BR CIFS/SMB :
+à réserver à la sortie de
+.BR "archive --output" .
+.PP
 Un partage
 .B CIFS/SMB
 ne peut pas héberger le dépôt, quelles que soient ses options. SMB2 ne transporte

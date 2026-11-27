@@ -22,18 +22,44 @@ _delete_critical_path() {
 }
 
 _delete_entries() {
-	local dir=$1
+	local dir=$1 entry rel
+	local -i bad=0
+	local rrc=0
+	# En ssh, ${dir} est un chemin du SERVEUR : `[[ -d ]]` et `find` regardaient
+	# donc le poste, ne trouvaient rien, et la commande annonçait « logs deleted »
+	# avec un code 0 sans avoir rien supprimé. Mesuré : le journal restait.
+	if dest_is_remote; then
+		rel=$(repo_rel "${dir}")
+		local -a names=()
+		mapfile -t names < <(repo_list "${rel}" 2>/dev/null | cut -f2 | sed '/^$/d')
+		for entry in "${names[@]}"; do
+			rrc=0
+			ui_ticker_start "deleting ${entry}"
+			_safe_rm_tree "$(dest_path "${dir}")/${entry}" "${dir}" || rrc=$?
+			ui_ticker_stop
+			if ((rrc != 0)); then
+				bad=$((bad + 1))
+				log_warn_row "incomplete deletion" "${entry} (code ${rrc})"
+			fi
+		done
+		((bad == 0)) || return 1
+		return 0
+	fi
 	[[ -d ${dir} ]] || return 0
-	local entry
 	while IFS= read -r entry; do
 		[[ -n ${entry} ]] || continue
 		# un échec est rendu à l'appelant, il ne tue pas la boucle (piège ERR)
-		local rrc=0
+		rrc=0
 		ui_ticker_start "deleting $(basename -- "${entry}")"
 		_safe_rm_tree "${entry}" "${dir}" || rrc=$?
 		ui_ticker_stop
-		((rrc == 0)) || log_warn_row "incomplete deletion" "${entry} (code ${rrc})"
+		if ((rrc != 0)); then
+			bad=$((bad + 1))
+			log_warn_row "incomplete deletion" "${entry} (code ${rrc})"
+		fi
 	done < <(find "${dir}" -mindepth 1 -maxdepth 1)
+	((bad == 0)) || return 1
+	return 0
 }
 
 delete_backups() {
@@ -189,7 +215,11 @@ delete_restore() {
 			ui_dry "empty ${dir}"
 			continue
 		fi
-		_delete_entries "${dir}"
+		# Un vidage partiel n'est pas un vidage : avant, l'échec était un WARN
+		# et la commande annonçait « restore directories emptied » en 0.
+		if ! _delete_entries "${dir}"; then
+			die "${EX_BACKUP}" "restore directory not emptied: ${dir} (see the warnings above)."
+		fi
 	done
 	log_ok "restore directories emptied"
 }
@@ -218,7 +248,9 @@ delete_logs() {
 		ui_dry "empty ${LOG_DIR}"
 		return 0
 	fi
-	_delete_entries "${LOG_DIR}"
+	if ! _delete_entries "${LOG_DIR}"; then
+		die "${EX_BACKUP}" "logs could not all be deleted: some entries are still in ${LOG_DIR} (see the warnings above)."
+	fi
 	log_ok "logs deleted"
 }
 
@@ -342,6 +374,17 @@ cmd_delete() {
 	backups | system | data | store | all)
 		ctx_load
 		dest_verify_identity
+		# Ces cibles SUPPRIMENT. Sans le verrou, `delete backups` peut tomber au
+		# milieu d'une sauvegarde et emporter le --link-dest du run en cours, et
+		# `delete store` effacer le dépôt sous un rsync qui écrit. Mesuré : un
+		# flock tenu sur DEST/.backupsystem/lock n'empêchait rien. Même verrou,
+		# même code de sortie en cas de conflit que backup et prune.
+		# `delete logs` et `delete restore` n'écrivent pas le dépôt : ils restent
+		# sans verrou, pour pouvoir purger un journal pendant un run.
+		if ((${OPT_DRY_RUN:-0} == 0)); then
+			dest_lock
+			trap 'dest_unlock' EXIT
+		fi
 		;;
 	restore | logs) ctx_load ;;
 	config) ;;

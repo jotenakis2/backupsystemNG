@@ -67,7 +67,7 @@ snap_ref_has() {
 	snap_exists "${ref}" && return 0
 	while IFS= read -r id; do
 		[[ ${id} == "${ref}"* ]] && return 0
-	done < <(snap_list)
+	done <<<"${list}"
 	return 1
 }
 
@@ -128,8 +128,17 @@ snap_new_id() {
 	fi
 }
 
+# Le code de retour REMONTE. En pipeline, le `die` de repo_list_snapshots ne
+# tuait que le sous-shell de gauche : `sort` rendait 0, l'appelant croyait à une
+# liste vide, et prune concluait « nothing to prune » avec un code de succès
+# pendant qu'un minuteur notait la rétention appliquée. Mesuré : listing en 255,
+# « 0 snapshot » et rc=0.
 snap_list() {
-	repo_list_snapshots | sort -u
+	local out rc=0
+	out=$(repo_list_snapshots) || rc=$?
+	((rc == 0)) || return "${rc}"
+	[[ -n ${out} ]] || return 0
+	printf '%s\n' "${out}" | sort -u
 }
 
 # Supprime les dossiers de snapshots incomplets (sans manifeste).
@@ -209,14 +218,17 @@ snap_check_schema() {
 # désignait l'avant-dernier. Un manifeste sans STARTED_UTC (snapshot ancien)
 # retombe sur son identifiant : moins juste, jamais faux d'un cran de plus.
 snap_order_newest_first() {
-	local id utc
+	local id utc rc=0 list
 	local -a pairs=()
+	# Même raison : une substitution de processus masquerait l'échec du listing.
+	list=$(snap_list) || rc=$?
+	((rc == 0)) || return "${rc}"
 	while IFS= read -r id; do
 		[[ -n ${id} ]] || continue
 		utc=$(snap_manifest_get "${id}" STARTED_UTC 2>/dev/null) || utc=""
 		[[ -n ${utc} ]] || utc=${id}
 		pairs+=("${utc}"$'\t'"${id}")
-	done < <(snap_list)
+	done <<<"${list}"
 	((${#pairs[@]})) || return 0
 	printf '%s\n' "${pairs[@]}" | sort -r -k1,1 | cut -f2-
 }
@@ -293,7 +305,7 @@ _snap_resolve_core() {
 	local id
 	while IFS= read -r id; do
 		[[ ${id} == "${ref}"* ]] && matches+=("${id}")
-	done < <(snap_list)
+	done <<<"${list}"
 	case ${#matches[@]} in
 	0)
 		# Dire où l'on a cherché, et si l'autre arbre le possède : sans cela, un

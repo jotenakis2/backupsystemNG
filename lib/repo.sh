@@ -548,7 +548,7 @@ repo_set_latest() {
 # Prend le verrou distant. 0 pris, 3 déjà tenu, autre : erreur.
 repo_lock_take() {
 	dest_is_remote || return 0
-	dest_rsh_quiet sudo /usr/local/sbin/bsng-lock acquire "$(dest_path "${DEST_RAW}")"
+	dest_rsh_quiet_q sudo /usr/local/sbin/bsng-lock acquire "$(dest_path "${DEST_RAW}")"
 }
 
 # Lève le verrou distant, quel qu'en soit le détenteur. Passe par l'assistant de
