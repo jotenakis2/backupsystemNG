@@ -530,7 +530,7 @@ data_root_recorded() {
 }
 
 # Écriture canonique d'une entrée : le préfixe « ./ » et les « / » de fin sont
-# FACULTATIFS. « mbanjieu », « ./mbanjieu » et « mbanjieu/ » désignent le même
+# FACULTATIFS. « alice », « ./alice » et « alice/ » désignent le même
 # chemin, et « . » seul désigne la racine. Aucune forme n'est exigée, aucune
 # n'est refusée : seule la forme canonique sert à résoudre, à comparer et à
 # nommer l'arbre dans le snapshot.
@@ -721,6 +721,15 @@ config_validate() {
 		# supposait un montage local que ce mode n'a plus.
 		if [[ -z ${CFG[SSH_PATH]:-} ]]; then
 			errs+=("SSH_PATH is empty: with the ssh transport it names the destination (DESTINATION is ignored)")
+		elif ! is_abs "${CFG[SSH_PATH]}"; then
+			# Relatif, la racine des aides serveur serait interprétée depuis leur
+			# répertoire courant : le confinement ne veut plus rien dire.
+			errs+=("SSH_PATH must be an absolute path: ${CFG[SSH_PATH]}")
+		elif [[ ${CFG[SSH_PATH]} == "/" ]]; then
+			# « / » désactive le confinement : bsng-rmtree retire le « / » final
+			# (racine vide, motif « /* » qui accepte tout) et bsng-lock échoue sur
+			# un realpath vide. Refusé ici, donc jamais écrit sur le serveur.
+			errs+=("SSH_PATH cannot be the root /: it confines the server helpers (bsng-lock, bsng-verify, bsng-rmtree)")
 		fi
 	elif [[ -z ${value} ]]; then
 		errs+=("${key} is empty (destination path required)")
@@ -766,7 +775,7 @@ config_validate() {
 	local | mountpoint) ;;
 	ssh)
 		if [[ -z ${CFG[SSH_HOST]:-} ]]; then
-			errs+=("SSH_HOST is required when DEST_TRANSPORT=ssh (e.g. olivier@192.168.50.85)")
+			errs+=("SSH_HOST is required when DEST_TRANSPORT=ssh (e.g. backup@nas.lan)")
 		fi
 		if [[ -z ${CFG[SSH_RSYNC_PATH]:-} ]]; then
 			errs+=("SSH_RSYNC_PATH cannot be empty")

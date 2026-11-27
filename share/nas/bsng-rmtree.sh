@@ -9,20 +9,27 @@
 # chemin, et seulement sous la racine déclarée dans /etc/bsng-rmtree.root.
 set -eu
 
-# Racine autorisée : celle de l'installation (écrite par prepare-nas.sh), sinon
-# la valeur historique. Le refus de « .. » porte sur les composants du chemin,
-# pas sur la sous-chaîne : un dossier nommé « a..b » est légitime.
-root=/media/diskusb/data/backup
-if [ -r /etc/bsng-rmtree.root ]; then
-	read -r root < /etc/bsng-rmtree.root || true
-fi
-root=${root%/}
-
+# Racine autorisée : celle de l'installation (écrite par prepare-nas.sh).
+# Pas de repli codé en dur — il vaudrait le chemin d'une autre installation. Le
+# refus de « .. » porte sur les composants du chemin, pas sur la sous-chaîne :
+# un dossier nommé « a..b » est légitime.
+# L'usage AVANT la configuration : pas de chemin = erreur d'appel (2).
 target=${1:-}
 if [ -z "${target}" ]; then
 	printf '[ERROR] no path given\n' >&2
 	exit 2
 fi
+
+root=""
+if [ -r /etc/bsng-rmtree.root ]; then
+	# `|| :` : à EOF sans saut de ligne, read renvoie 1 mais affecte la ligne.
+	read -r root < /etc/bsng-rmtree.root || :
+fi
+if [ -z "${root}" ]; then
+	printf '[ERROR] no allowed root\t/etc/bsng-rmtree.root is missing or empty (run "%s" from the machine that takes the backup)\n' "backupsystem server-setup --apply" >&2
+	exit 4
+fi
+root=${root%/}
 
 case /${target}/ in
 */../*)

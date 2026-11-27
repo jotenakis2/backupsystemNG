@@ -646,7 +646,7 @@ _pkg_as_user() {
 # elles ne gardent donc la trace d'aucune version. Ces fichiers sont la seule
 # trace de l'état réel, et ils portent la ligne de commande prête à copier.
 #
-# Un fichier PAR COMPTE ET PAR GESTIONNAIRE (`mise-mbanjieu.list`,
+# Un fichier PAR COMPTE ET PAR GESTIONNAIRE (`mise-alice.list`,
 # `npm-root.list`…) : chaque relevé est exécuté sous ce compte, depuis son home.
 # Un fichier par compte, plus un README qui dit dans quel ordre s'y prendre.
 _pkg_inventory_user() {
@@ -961,7 +961,7 @@ _system_overlap_excludes() {
 	# Guillemets OBLIGATOIRES : sans eux, `/home/*` est développé par le shell
 	# contre le /home de la machine qui exécute l'outil, et le motif devient la
 	# liste des comptes locaux — le répertoire /home n'est alors plus capturé
-	# (mesuré : la sauvegarde lisait --exclude=/home/mbanjieu --exclude=/home/test).
+	# (mesuré : la sauvegarde lisait --exclude=/home/alice --exclude=/home/test).
 	local -a pats=("/home/*")
 	while IFS= read -r src; do
 		[[ -n ${src} ]] || continue
@@ -2867,7 +2867,7 @@ _tree_list() { # $1=arbre
 	fi
 	local out
 	if dest_is_remote; then
-		# Barre finale : les noms sortent relatifs à l'arbre (« mbanjieu/… »),
+		# Barre finale : les noms sortent relatifs à l'arbre (« alice/… »),
 		# pas préfixés par son nom — le compteur rsync, lui, donne des chemins
 		# relatifs, et les deux listes doivent se comparer.
 		out=$(dest_rsh "$(dest_rsync_path) --list-only -r $(printf '%q' "${tree}/")" 2>/dev/null |

@@ -78,6 +78,14 @@ _cs_check() { # $1=nom ; 0 = à jour, 2 = présent mais dépassé, 1 = absent
 	rm -f -- "${tmp}"
 	[[ -n ${lsum} && -n ${rsum} ]] || return 0
 	[[ ${lsum} == "${rsum}" ]] || return 2
+	# La RACINE fait partie de l'état installé : /etc/bsng-rmtree.root décide du
+	# confinement des trois aides. Un SSH_PATH déplacé, ou le fichier effacé,
+	# laissait des binaires identiques — donc « nothing to do » — alors que le
+	# verrou et chaque suppression échouaient ensuite en code 4.
+	local rroot
+	rroot=$(dest_rsh cat /etc/bsng-rmtree.root 2>/dev/null) || rroot=""
+	rroot=${rroot//$'\r'/}
+	[[ ${rroot%/} == "${CFG[SSH_PATH]%/}" ]] || return 2
 	return 0
 }
 
@@ -219,8 +227,21 @@ cmd_server_setup() {
 	# serveur, puisque seule une session root peut le faire là-bas.
 	local group_arg=""
 	[[ -n ${log_group} ]] && group_arg="BSNG_LOG_GROUP=${log_group} "
+	# La racine autorisée des aides serveur est le dépôt tel que le SERVEUR le
+	# voit : c'est SSH_PATH, la seule valeur que la configuration connaisse.
+	# prepare-nas.sh n'a plus de défaut — sans ce --root, il refuse de tourner.
+	local root_arg="" user_arg=""
+	printf -v root_arg '%q' "${CFG[SSH_PATH]:-}"
+	root_arg="BSNG_RM_ROOT=${root_arg} "
+	local ssh_user=${CFG[SSH_HOST]:-}
+	ssh_user=${ssh_user%%@*}
+	[[ ${ssh_user} == "${CFG[SSH_HOST]:-}" ]] && ssh_user=""
+	[[ -n ${ssh_user} ]] && {
+		printf -v user_arg '%q' "${ssh_user}"
+		user_arg="BSNG_SSH_USER=${user_arg} "
+	}
 	local install_cmd
-	install_cmd="rm -rf ${remote_dir} && mkdir -p ${remote_dir} && tar -xzf ${remote_tgz} -C ${remote_dir} && ${group_arg}bash ${remote_dir}/prepare-nas.sh --apply"
+	install_cmd="rm -rf ${remote_dir} && mkdir -p ${remote_dir} && tar -xzf ${remote_tgz} -C ${remote_dir} && ${group_arg}${root_arg}${user_arg}bash ${remote_dir}/prepare-nas.sh --apply"
 
 	if ((OPT_DRY_RUN)); then
 		for name in "${group_work[@]}"; do
@@ -265,13 +286,20 @@ cmd_server_setup() {
 	dest_ssh_opts
 	local -a opts=("${DEST_SSH_OPTS[@]}")
 	# AUCUN filtre sur la sortie : la demande de mot de passe de sudo
-	# (« [sudo] password for olivier: ») n'a pas de retour à la ligne, et un
+	# (« [sudo] password for <user>: ») n'a pas de retour à la ligne, et un
 	# `sed`/`grep` posé derrière ssh la garde dans son tampon — l'invite
 	# n'apparaît jamais, et la commande reste figée à attendre une saisie que
 	# personne ne voit. Constaté en vrai. La bannière du serveur s'affiche donc
 	# aussi : c'est le prix d'une invite visible.
 	log_info "the server may print its banner, then asks for the sudo password: type it here."
-	ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "sudo sh -c '${install_cmd}'" || rc=$?
+	# Un SEUL niveau de quoting : install_cmd est déjà protégée mot par mot par
+	# `printf %q`, et on la protège une fois de plus pour le shell distant. Des
+	# apostrophes manuelles autour d'elle se refermaient sur une apostrophe du
+	# chemin (« /srv/a'b ») : le serveur répondait « unexpected EOF » au lieu du
+	# refus de prepare-nas.sh.
+	local remote_cmd
+	printf -v remote_cmd '%q' "${install_cmd}"
+	ssh -t -o BatchMode=no "${opts[@]}" "${CFG[SSH_HOST]}" -- "sudo sh -c ${remote_cmd}" || rc=$?
 	if ((rc != 0)); then
 		die "${EX_PREFLIGHT}" "installation failed on ${CFG[SSH_HOST]} (code ${rc}). The script explains what it refused."
 	fi

@@ -2,6 +2,36 @@
 
 ## 2.0.99 — non publiée
 
+### La racine autorisée des aides serveur vient de la configuration
+
+Les trois aides du transport `ssh` (`bsng-lock`, `bsng-verify`, `bsng-rmtree`)
+avaient `/media/diskusb/data/backup` comme valeur de repli **codée en dur**, et
+`prepare-nas.sh` un compte par défaut (`${SUDO_USER:-olivier}`) : c'était le
+chemin d'une installation particulière, pas une valeur neutre. Chez quelqu'un
+d'autre, les aides confinaient à un dossier inexistant — soit tout était refusé
+avec un message parlant d'un chemin inconnu, soit l'écriture était autorisée
+sous une arborescence qui n'était pas la sienne.
+
+- `prepare-nas.sh` exige `--root` (ou `BSNG_RM_ROOT`) et `--user` (ou
+  `SUDO_USER`), valide que la racine est **absolue et différente de `/`**, et
+  `server-setup` lui transmet `SSH_PATH` et le compte de `SSH_HOST`.
+- Les trois aides **refusent de tourner** sans racine déclarée : code 4 avec un
+  message qui nomme `/etc/bsng-rmtree.root` et la commande de réparation. Un
+  chemin de repli, même « raisonnable », ne peut pas être correct pour tout le
+  monde.
+- L'usage reste prioritaire sur la configuration : un appel fautif rend 2, pas 4.
+- `config_validate` refuse `SSH_PATH=/` — qui vidait le confinement de
+  `bsng-rmtree` (racine vide, motif `/*` acceptant tout) — et les chemins
+  relatifs.
+- `server-setup` compare désormais `/etc/bsng-rmtree.root` à `SSH_PATH` : un
+  dépôt déplacé, ou le fichier effacé, réinstalle au lieu de répondre
+  « nothing to do » alors que chaque verrou échoue ensuite en 4.
+- `doctor` sonde le même fichier et avertit au lieu de donner un feu vert.
+- La commande d'installation distante n'est plus protégée deux fois : `%q` par
+  mot **puis** une paire d'apostrophes se refermait sur une apostrophe du chemin
+  (`/srv/a'b`) et le serveur répondait « unexpected EOF ».
+
+
 ### `backup --sample N` : un instantané de test en quelques secondes
 
 Éprouver les transports (local, nfs, ssh), `verify`, `list`, `restore`,
@@ -474,14 +504,14 @@ l'arbitrage que `archive`, `verify` et « delete backups » savent rendre seuls.
 Il envoie désormais une archive par arbre (l'arbre qui n'a pas d'archive est
 nommé, sans que l'envoi de l'autre soit refusé), et `--part` reste le filtre.
 
-    INFO    uploading archive (system)    omarchy-mac-v2-system-<id>.tar.zst → pcloud:
+    INFO    uploading archive (system)    laptop-system-<id>.tar.zst → cloud:
     INFO    uploaded archive (system)     4.6 GiB · 38s
-    INFO    uploading archive (data)      omarchy-mac-v2-data-<id>.tar.zst → pcloud:
+    INFO    uploading archive (data)      laptop-data-<id>.tar.zst → cloud:
     INFO    uploaded archive (data)       27.3 GiB · 3m12s
 
 Et sous `sudo`, rclone lisait `/root/.config/rclone/rclone.conf` : le remote de
 l'utilisateur qui a lancé la commande était invisible, d'où « unknown rclone
-remote: pcloud: (configured: ) » pour un remote qui existe. Le fichier de cet
+remote: cloud: (configured: ) » pour un remote qui existe. Le fichier de cet
 utilisateur (`getent passwd "$SUDO_USER"`) n'est adopté que si le fichier par
 défaut ne connaît pas le remote demandé, et jamais quand `RCLONE_CONFIG` est
 déjà posé : une variable explicite gagne.
@@ -705,7 +735,7 @@ Les cas 47 et 49 suivent (deux assertions portaient sur le texte français).
 L'installation des assistants passe par `ssh -t` : sudo demande son mot de passe
 sur le terminal distant. La sortie traversait un filtre qui jetait les lignes de
 bannière du serveur (`/^#/d`) — et ce filtre gardait l'invite
-« [sudo] password for olivier: » dans son tampon, parce qu'elle n'a **pas de
+« [sudo] password for alice: » dans son tampon, parce qu'elle n'a **pas de
 retour à la ligne** : rien ne s'affichait, et la commande restait figée à
 attendre une saisie que personne ne voyait. Reproduit hors de l'outil : un
 producteur qui écrit une invite sans fin de ligne puis attend, passé dans
@@ -854,7 +884,7 @@ normal). `--part` restreint toujours à un arbre.
 La simulation de `delete` dit ce qui sera VRAIMENT lancé : sur un dépôt ssh, le
 chemin distant n'existe pas sur le poste et ce n'est pas un `rm` local qui
 efface, mais l'assistant du serveur en root. Elle affiche donc
-« on olivier@hôte: sudo /usr/local/sbin/bsng-rmtree /media/diskusb/… » au lieu
+« on backup@hôte: sudo /usr/local/sbin/bsng-rmtree /srv/backups/… » au lieu
 d'un « rm -rf » sur un chemin absent ; en transport local, rien ne change.
 
 Le bilan de `prune` distingue deux chiffres : la **somme des tailles
@@ -1112,7 +1142,7 @@ tout produit quelques Mio par arbre ; les suivants, quelques Kio.
 ### Les métadonnées disent leur résultat, et prennent leur temps
 
 Les deux parties n'annonçaient pas la même chose : `system metadata backup
-olivier@…:/tmp/backupsystem/meta` — un répertoire de staging, qui n'existe plus
+backup@…:/tmp/backupsystem/meta` — un répertoire de staging, qui n'existe plus
 après le run — puis `data metadata 1 tree recorded (TREES=1, COLLECTED=ok)`,
 des compteurs internes. Et quand elles ont fini par se ressembler, les unités
 différaient encore : « records » d'un côté, « tree » de l'autre. Elles disent
@@ -1120,7 +1150,7 @@ maintenant la même chose, dans le même ordre et avec les mêmes unités — le
 arbres décrits — nommés, pas seulement comptés —, fichiers écrits, volume :
 
     [INFO] system metadata backup   1 tree (/) · 31 files · 126.7 KiB · 3s
-    [INFO] data metadata backup     1 tree (/home/mbanjieu) · 2 files · 221 B · 0s
+    [INFO] data metadata backup     1 tree (/home/alice) · 2 files · 221 B · 0s
 
 avec la mécanique des transferts : le chrono pendant la collecte, puis le bilan.
 Pas de ligne `— running` séparée — elle doublait l'annonce faite par le chrono —
@@ -1311,8 +1341,8 @@ messages et il ne peut pas la filtrer.
 ### Les relevés de métadonnées vont au journal, plus à l'écran
 
 `file capabilities 13 binaries`, `mise tools (root) 31 tools`, `npm packages
-(root) 4 packages`, `flatpak (system) 7 applications`, `environment (mbanjieu)
-PATH, 23 completion directories`, `systemd timers (mbanjieu) 13 units enabled` :
+(root) 4 packages`, `flatpak (system) 7 applications`, `environment (alice)
+PATH, 23 completion directories`, `systemd timers (alice) 13 units enabled` :
 ces lignes décrivent des FICHIERS du snapshot, pas des événements du run, et
 elles occupaient la sortie d'une sauvegarde ordinaire.
 
@@ -1366,11 +1396,11 @@ quand un processus meurt entre deux mesures.
 
 ### Le type du système de fichiers est nommé là où on en parle
 
-« server filesystem: /dev/sdb1 on /media/diskusb » promettait le système de
+« server filesystem: /dev/sdb1 on /srv/backups » promettait le système de
 fichiers et ne donnait qu'un périphérique et un point de montage. `findmnt` est
 désormais interrogé aussi pour `FSTYPE` (côté serveur comme en local), et le
 type est nommé dans les trois endroits où le mot apparaît : la ligne du run
-(« ext4 on /dev/sdb1 (mounted on /media/diskusb) »), le récapitulatif d'`init`
+(« ext4 on /dev/sdb1 (mounted on /srv/backups) »), le récapitulatif d'`init`
 et les lignes `filesystem` de `doctor`.
 
 ### Les lignes de tracé suivent la grille du bloc de contexte
@@ -1388,11 +1418,11 @@ journal gardant son niveau `OK`.
 
 ### Le transport ouvre le bloc de contexte
 
-`destination /media/diskusb/data/backup/ordi` ne disait pas qu'un run ssh
+`destination /srv/backups/ordi` ne disait pas qu'un run ssh
 n'écrit pas là, mais sur le disque du serveur : le mot seul laissait chercher
 un montage local. La première ligne est désormais le transport, avec le mode
 DÉCLARÉ par la configuration dans le libellé et sa cible en valeur —
-`transport (ssh)` / `olivier@192.168.50.85`, `transport (mountpoint)` ou
+`transport (ssh)` / `backup@nas.lan`, `transport (mountpoint)` ou
 `transport (local)` / le point de montage. La `destination` suit et ne porte plus
 que le chemin, sans le répéter deux fois.
 
@@ -1523,7 +1553,7 @@ journaux n'a rien à faire dans les données.
 
 `doctor` annonçait « /home is excluded … nothing backs up /home » dès que
 `DATA_PATHS` ne couvrait pas `/home` **lui-même** — y compris quand l'unique
-compte l'était (`DATA_ROOT=/home/mbanjieu`, `DATA_PATHS="."`). Une alerte fausse
+compte l'était (`DATA_ROOT=/home/alice`, `DATA_PATHS="."`). Une alerte fausse
 sur une configuration correcte, et l'habitude de l'ignorer. Le rapport liste
 désormais les entrées réellement non couvertes, et se tait quand il n'y en a
 aucune.
@@ -1540,7 +1570,7 @@ restait à 0. Le compteur lit désormais `wchar`, qui compte tous les octets pas
 
 ### Le rapport dit de quelle vue il parle
 
-`doctor` affichait `destination /media/diskusb/data/backup/ordi` en transport
+`doctor` affichait `destination /srv/backups/ordi` en transport
 ssh : un chemin du SERVEUR, présenté comme un chemin local. On cherchait un
 montage qui n'a aucune raison d'exister. Les libellés distinguent désormais
 `destination · server (ssh)`, `destination · local`, et le cas où `DESTINATION`
@@ -1660,7 +1690,7 @@ hors `/home` en sort donc aussi, et rien n'est copié deux fois.
   données. Refusée si elle vaut `/` ou n'existe pas.
 - `DATA_PATHS` (défaut `.`) : entrées **relatives** à `DATA_ROOT`, séparées par
   des espaces ; `.` désigne la racine. Le préfixe `./` et le `/` final sont
-  facultatifs (`mbanjieu`, `./mbanjieu`, `mbanjieu/` : même arbre). Sont refusés,
+  facultatifs (`alice`, `./alice`, `alice/` : même arbre). Sont refusés,
   en nommant l'entrée : chemin absolu, `..`, entrée inexistante, entrée qui sort
   de `DATA_ROOT` une fois les liens résolus, deux entrées dont l'une contient
   l'autre. Une espace dans un nom de dossier est refusée en le disant.
@@ -1819,7 +1849,7 @@ Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
   producteur faisait tomber le pipeline et le piège ERR signalait « sort -u »
   (code 1) pour un simple compte sans outil.
 - Le relevé des outils hors pacman est fait **par compte** : un fichier
-  `meta/packages/<outil>-<compte>.list` (`mise-mbanjieu.list`,
+  `meta/packages/<outil>-<compte>.list` (`mise-alice.list`,
   `npm-root.list`…) pour `mise`, `npm`, `cargo`, `rustup`, `pipx`, `pip` et
   `flatpak`, avec la commande de reconstitution en tête. Chaque relevé est
   exécuté **sous ce compte**, depuis son home, avec son `HOME`, son

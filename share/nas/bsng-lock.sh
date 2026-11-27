@@ -11,25 +11,34 @@
 # Sortie  : 0 verrou pris · 3 déjà tenu · 4 chemin refusé · 2 usage
 set -eu
 
-# Racine autorisée : celle de l'installation, sinon la valeur historique.
+# Racine autorisée : celle de l'installation, écrite par prepare-nas.sh.
+# Aucune valeur par défaut : un chemin de repli codé en dur confinerait à un
+# dossier qui n'existe pas chez le suivant — soit tout est refusé avec un
+# message qui parle d'un chemin inconnu, soit l'écriture est autorisée sous une
+# arborescence qui n'est pas la sienne. Sans racine déclarée, on refuse.
 # BSNG_LOCK_ROOT existe pour les tests : sans lui, le script ne peut être
 # éprouvé que sur un vrai serveur, et c'est ainsi qu'un refus de tout chemin
 # absolu a pu passer inaperçu.
-root=${BSNG_LOCK_ROOT:-}
-if [ -z "${root}" ]; then
-	root=/media/diskusb/data/backup
-	if [ -r /etc/bsng-rmtree.root ]; then
-		read -r root < /etc/bsng-rmtree.root || true
-	fi
-fi
-root=${root%/}
-
 usage() {
 	printf '[ERROR] usage\t%s acquire <repository-root>\n' "$0" >&2
 	exit 2
 }
 
+# L'usage AVANT la configuration : une invocation fautive est une erreur
+# d'appel (2), pas un défaut d'installation (4).
 [ $# -eq 2 ] || usage
+
+root=${BSNG_LOCK_ROOT:-}
+if [ -z "${root}" ] && [ -r /etc/bsng-rmtree.root ]; then
+	# `|| :` et non `|| root=""` : à EOF sans saut de ligne, read renvoie 1
+	# mais AFFECTE la ligne lue. L'écraser perdrait une racine valide.
+	read -r root < /etc/bsng-rmtree.root || :
+fi
+if [ -z "${root}" ]; then
+	printf '[ERROR] no allowed root\t/etc/bsng-rmtree.root is missing or empty (run "%s" from the machine that takes the backup)\n' "backupsystem server-setup --apply" >&2
+	exit 4
+fi
+root=${root%/}
 action=${1}
 repo=${2}
 

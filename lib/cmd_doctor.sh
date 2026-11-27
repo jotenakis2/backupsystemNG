@@ -151,8 +151,27 @@ _doc_ssh_chain() {
 	fi
 	rm -f -- "${err}"
 
+	# La racine autorisée est un ÉTAT installé, pas un réglage : sans
+	# /etc/bsng-rmtree.root, les trois aides refusent (code 4) et le verrou comme
+	# les suppressions échouent. La règle sudoers, elle, existe toujours — d'où ce
+	# contrôle séparé, sinon doctor donne un feu vert avant une panne certaine.
+	if have_cmd ssh; then
+		local rroot
+		rroot=$(dest_rsh cat /etc/bsng-rmtree.root 2>/dev/null) || rroot=""
+		rroot=${rroot//$'\r'/}
+		if [[ -z ${rroot} ]]; then
+			_doc_row WARN "ssh transport · allowed root" \
+				"/etc/bsng-rmtree.root missing on the server: every backup, verify and delete will fail (run 'backupsystem server-setup --apply')"
+		elif [[ ${rroot%/} != "${CFG[SSH_PATH]%/}" ]]; then
+			_doc_row WARN "ssh transport · allowed root" \
+				"${rroot} on the server, SSH_PATH is ${CFG[SSH_PATH]}: the helpers confine elsewhere (run 'backupsystem server-setup')"
+		else
+			_doc_row OK "ssh transport · allowed root" "${rroot}"
+		fi
+	fi
+
 	# L'assistant de suppression : sans lui, une suppression de snapshot repasse
-	# par NFS et prend des heures. Il refuse un chemin vide (code 2) : c'est la
+	# par NFS et prend des heures. Il refuse un appel vide (code 2) : c'est la
 	# réponse attendue, et la preuve que le sudo distant fonctionne.
 	if have_cmd ssh; then
 		# Deux conditions, et non une : le binaire doit EXISTER et la règle

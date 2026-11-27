@@ -7,20 +7,12 @@
 #
 # Sans --apply, rien n'est modifié : le script décrit ce qu'il ferait.
 #
-#   sudo bash prepare-nas.sh            # simulation
-#   sudo bash prepare-nas.sh --apply    # pour de vrai
+#   sudo bash prepare-nas.sh --root /srv/backups --user alice            # simulation
+#   sudo bash prepare-nas.sh --root /srv/backups --user alice --apply    # pour de vrai
+#
+# En pratique on ne le lance pas à la main : `backupsystem server-setup --apply`
+# l'envoie sur le serveur avec la racine de SSH_PATH et le compte de SSH_HOST.
 set -euo pipefail
-
-APPLY=0
-[[ ${1:-} == "--apply" ]] && APPLY=1
-
-USER_NAME=${SUDO_USER:-olivier}
-SUDO_FILE=/etc/sudoers.d/rsync-backup
-RSYNC=/usr/bin/rsync
-HELPER=/usr/local/sbin/bsng-rmtree
-LOCK_HELPER=/usr/local/sbin/bsng-lock
-VERIFY_HELPER=/usr/local/sbin/bsng-verify
-RM_ROOT=${BSNG_RM_ROOT:-/media/diskusb/data/backup}
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 info() { printf '  %s\n' "$*"; }
@@ -35,6 +27,57 @@ run() {
 		printf '  [dry run] %s\n' "$*"
 	fi
 }
+
+APPLY=0
+# Racine autorisée et compte ssh : DONNÉS, jamais devinés. Un défaut codé en
+# dur (« /srv/backups », « alice ») ne vaut que pour une
+# installation, et confinerait les autres à un chemin qui n'est pas le leur.
+RM_ROOT=${BSNG_RM_ROOT:-}
+SSH_USER=${BSNG_SSH_USER:-}
+while (($# > 0)); do
+	case $1 in
+	--apply) APPLY=1 ;;
+	--root)
+		shift
+		[[ -n ${1:-} && ${1} != -* ]] || die "--root needs a value (the repository root on this server)"
+		RM_ROOT=$1
+		;;
+	--root=*) RM_ROOT=${1#*=} ;;
+	--user)
+		shift
+		[[ -n ${1:-} && ${1} != -* ]] || die "--user needs a value (the ssh account the client uses)"
+		SSH_USER=$1
+		;;
+	--user=*) SSH_USER=${1#*=} ;;
+	-h | --help)
+		printf 'usage: %s [--apply] --root /repo/root [--user NAME]\n' "$0"
+		printf '\n  --root  repository root ON THIS SERVER: the confinement for\n'
+		printf '          bsng-lock, bsng-verify and bsng-rmtree (required)\n'
+		printf '  --user  ssh account used by the client (default: SUDO_USER)\n'
+		exit 0
+		;;
+	*) die "unknown argument: $1 (see --help)" ;;
+	esac
+	shift
+done
+
+USER_NAME=${SSH_USER:-${SUDO_USER:-}}
+SUDO_FILE=/etc/sudoers.d/rsync-backup
+RSYNC=/usr/bin/rsync
+HELPER=/usr/local/sbin/bsng-rmtree
+LOCK_HELPER=/usr/local/sbin/bsng-lock
+VERIFY_HELPER=/usr/local/sbin/bsng-verify
+
+# Les ARGUMENTS d'abord, le privilège ensuite : un chemin relatif ou un drapeau
+# sans valeur est une faute de saisie, pas un problème de droits — et la dire
+# avant « run this as root » rend le refus lisible (et testable sans root).
+[[ -n ${RM_ROOT} ]] || die "--root is required: the repository root on THIS server (e.g. --root /srv/backups). It is what confines bsng-lock, bsng-verify and bsng-rmtree."
+case ${RM_ROOT} in
+/*) ;;
+*) die "--root must be an absolute path: ${RM_ROOT}" ;;
+esac
+[[ ${RM_ROOT%/} != "" ]] || die "--root cannot be / : it would remove the confinement of the three helpers."
+[[ -n ${USER_NAME} ]] || die "--user is required (the ssh account the client uses), or run with sudo from that account."
 
 uid=$(id -u)
 [[ ${uid} -eq 0 ]] || die "run this as root: sudo bash $0"

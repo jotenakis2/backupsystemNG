@@ -117,7 +117,10 @@ case $cmd in
 'cat > '*) cat >/dev/null ; exit 0 ;;
 'sudo sh -c '*)
 	# prepare-nas.sh, simulé : il crée le groupe que la ligne lui confie.
-	g=$(printf '%s\n' "$cmd" | sed -n 's/.*BSNG_LOG_GROUP=\([a-z0-9_-]*\) .*/\1/p')
+	# La commande distante arrive protégée par printf %q : les séparateurs sont
+	# des « \ » + espace. On extrait donc la VALEUR, pas « valeur + espace ».
+	g=$(printf '%s\n' "$cmd" | grep -o 'BSNG_LOG_GROUP=[a-z0-9_-]*' | head -1)
+	g=${g#BSNG_LOG_GROUP=}
 	[ -n "$g" ] && printf '%s\n' "$g" >>"${REMOTE_GROUPS:?}"
 	exit 0
 	;;
@@ -132,7 +135,7 @@ cfg=${TS}/ssh-group.conf
 cat >"${cfg}" <<EOF
 DESTINATION=""
 DEST_TRANSPORT="ssh"
-SSH_HOST="olivier@nas.test"
+SSH_HOST="backup@nas.test"
 SSH_PATH="/data/backup/ordi"
 SSH_OPTS="-o ConnectTimeout=2"
 MIN_FREE="1GiB"
@@ -147,7 +150,13 @@ case ${OUTPUT} in
 *) ok "un groupe manquant n'est pas « rien à faire »" ;;
 esac
 assert_contains "create group ${GNAME} on this machine" "${OUTPUT}" "le plan nomme la création locale"
-assert_contains "create group ${GNAME} on olivier@nas.test" "${OUTPUT}" "le plan nomme la création côté serveur"
+assert_contains "create group ${GNAME} on backup@nas.test" "${OUTPUT}" "le plan nomme la création côté serveur"
+# La racine autorisée des aides vient de SSH_PATH, jamais d'un défaut : c'est la
+# ligne que prepare-nas.sh reçoit, et elle seul décide du confinement.
+assert_contains "BSNG_RM_ROOT=/data/backup/ordi" "${OUTPUT}" \
+	"le plan transmet la racine configurée (SSH_PATH) à prepare-nas.sh"
+assert_contains "BSNG_SSH_USER=backup" "${OUTPUT}" \
+	"le plan transmet aussi le compte ssh de SSH_HOST"
 # Le groupe ne doit pas être créé par une simulation.
 assert_eq "" "$(cat -- "${GROUPADD_LOG}")" "la simulation n'exécute aucun groupadd"
 

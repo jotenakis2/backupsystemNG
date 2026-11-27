@@ -59,19 +59,27 @@ sauvegarde par snapshots (hardlinks).
 - la complétion optionnelle pour zsh dans
   `/usr/local/share/zsh/site-functions`.
 
-Il dépose aussi deux scripts dans `/usr/local/share/backupsystemNG/nas/`. Ils
+Il dépose aussi quatre scripts dans `/usr/local/share/backupsystemNG/nas/`. Ils
 concernent **uniquement le transport SSH** et ne s'exécutent pas sur le poste :
 
-- `prepare-nas.sh` : à copier puis lancer en root sur le serveur. Il y installe
-  `rsync` si nécessaire, l'assistant `bsng-rmtree` et les règles `sudoers` sans
-  mot de passe ;
-- `bsng-rmtree.sh` : source de cet assistant. `prepare-nas.sh` l'installe sous
-  `/usr/local/sbin/bsng-rmtree`, le chemin que le client appelle par `ssh` pour
-  supprimer un snapshot.
+- `prepare-nas.sh` : l'installeur. `backupsystem server-setup --apply` l'envoie
+  sur le serveur et l'y lance en root, avec `--root` (la racine du dépôt sur ce
+  serveur, donc `SSH_PATH`) et `--user` (le compte ssh). Il y installe `rsync`
+  si nécessaire, les trois assistants et les règles `sudoers` sans mot de passe,
+  et enregistre la racine autorisée dans `/etc/bsng-rmtree.root` ;
+- `bsng-rmtree.sh`, `bsng-verify.sh` : sources des assistants de suppression et
+  d'empreintes, installés sous `/usr/local/sbin/bsng-{rmtree,verify}` ;
+- `bsng-lock.sh` : source de l'assistant de verrou, installé sous
+  `/usr/local/sbin/bsng-lock` ; il ne fait que créer le dossier de verrou (un
+  `mkdir` atomique) sous la racine autorisée.
 
-Le transport `local` n'a besoin d'aucun de ces deux scripts. `man backupsystem`
-documente les commandes, les options, les codes de sortie et le détail du
-transport.
+Les trois lisent leur confinement dans `/etc/bsng-rmtree.root` et **refusent de
+tourner sans lui** (code 4, message nommant le fichier) : sans racine déclarée,
+ils confineraient à un chemin qui appartient à une autre installation.
+
+Les transports `mountpoint` et `local` n'ont besoin d'aucun de ces scripts.
+`man backupsystem` documente les commandes, les options, les codes de sortie et
+le détail du transport.
 
 ```bash
 git clone https://github.com/jotenakis2/backupsystemNG.git backupsystemNG
@@ -128,7 +136,7 @@ données**.
 ```bash
 sudo mount /mnt/backup
 sudo backupsystem init --destination /mnt/backup
-sudo backupsystem config set SSH_HOST olivier@192.168.50.85
+sudo backupsystem config set SSH_HOST backup@nas.lan
 sudo backupsystem config set DEST_TRANSPORT ssh   # en dernier : la validation exige SSH_HOST
 sudo backupsystem doctor                          # montage, SSH et rsync distant
 ```
@@ -211,8 +219,8 @@ Points importants :
   famille de données.
 - `DATA_PATHS` : les arbres de la famille data, nommés **relativement** à
   `DATA_ROOT`, séparés par des espaces (défaut `.`, la racine elle-même — donc
-  tout `/home`). Le préfixe `./` et le `/` final sont facultatifs : `mbanjieu`,
-  `./mbanjieu` et `mbanjieu/` désignent le même arbre. Chaque entrée doit
+  tout `/home`). Le préfixe `./` et le `/` final sont facultatifs : `alice`,
+  `./alice` et `alice/` désignent le même arbre. Chaque entrée doit
   exister, rester sous `DATA_ROOT` (liens résolus), ne pas utiliser `..`, et
   aucune ne peut en contenir une autre. Un nom de dossier contenant une espace
   n'est pas exprimable : le refus le dit.
@@ -432,7 +440,7 @@ fichier**, là où `ssh` n'en paie aucun.
 
 ```ini
 DEST_TRANSPORT="ssh"
-SSH_HOST="olivier@192.168.50.85"
+SSH_HOST="backup@nas.lan"
 SSH_RSYNC_PATH="sudo rsync"    # root côté serveur : sans ça, pas de chown
 SSH_OPTS=""                     # ex. "-i /root/.ssh/backup"
 ```
@@ -444,15 +452,18 @@ Ce que le préflight vérifie, c'est que le serveur atteint cette racine et que
 `SSH_RSYNC_PATH` y fonctionne (la règle sudoers) ; sinon le run s'arrête (code 3)
 au lieu d'écrire ailleurs en silence.
 
-Côté serveur, **deux** règles `sudoers` sont nécessaires — `prepare-nas.sh` les
-installe et les valide :
+Côté serveur, **quatre** règles `sudoers` sont nécessaires — `prepare-nas.sh`
+les installe et les valide :
 
 ```
-olivier ALL=(root) NOPASSWD: /usr/bin/rsync
-olivier ALL=(root) NOPASSWD: /usr/local/sbin/bsng-rmtree
+backup ALL=(root) NOPASSWD: /usr/bin/rsync
+backup ALL=(root) NOPASSWD: /usr/local/sbin/bsng-verify
+backup ALL=(root) NOPASSWD: /usr/local/sbin/bsng-rmtree
+backup ALL=(root) NOPASSWD: /usr/local/sbin/bsng-lock
 ```
-La seconde sert à `prune`, `delete` et au nettoyage des snapshots interrompus :
-une suppression par NFS coûte deux allers-retours par entrée.
+Elles servent le transfert, les empreintes, les suppressions (`prune`, `delete`,
+nettoyage des snapshots interrompus) et le verrou : une suppression par NFS coûte
+deux allers-retours par entrée.
 
 `dest_check_transport` vérifie aussi que ce rsync distant répond à `--version`
 — en `BatchMode`, donc un mot de passe manquant échoue immédiatement.

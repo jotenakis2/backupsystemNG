@@ -13,23 +13,38 @@
 #         4 chemin refusé (hors de la racine autorisée) ou empreintes absentes.
 #
 # Racine autorisée : la même que l'assistant de suppression, lue dans
-# /etc/bsng-rmtree.root (défaut /media/diskusb/data/backup). Le confinement est
+# /etc/bsng-rmtree.root, sans valeur de repli. Le confinement est
 # fait sur les chemins RÉELS des deux côtés : un lien intermédiaire ne doit pas
 # permettre de sortir de l'arborescence.
 set -uo pipefail
-
-ROOT_FILE=/etc/bsng-rmtree.root
-ROOT=$(cat -- "${ROOT_FILE}" 2>/dev/null) || ROOT=""
-ROOT=${ROOT:-/media/diskusb/data/backup}
-# BSNG_VERIFY_ROOT permet de tester le confinement sans écrire dans /etc ; sudo
-# réinitialise l'environnement, donc la valeur ne peut pas venir de l'appelant
-# distant en production.
-ROOT=${BSNG_VERIFY_ROOT:-${ROOT}}
 
 usage() {
 	printf '[ERROR] usage\tbsng-verify record <dossier> [--sample N] | check <dossier>\n' >&2
 	exit 2
 }
+
+# L'usage AVANT la configuration : une invocation fautive (2) ne doit pas être
+# annoncée comme un défaut d'installation (4). Les trois actions connues sont
+# record (empreintes), check (vérification), et sample (listing pour le contrôle
+# de lisibilité) : oublier la troisième faisait tomber le client sur son repli
+# lent, qui relisait l'arbre et signalait les liens sortants comme illisibles.
+case ${1:-} in
+record | check | sample) ;;
+*) usage ;;
+esac
+
+ROOT_FILE=/etc/bsng-rmtree.root
+ROOT=$(cat -- "${ROOT_FILE}" 2>/dev/null) || ROOT=""
+# BSNG_VERIFY_ROOT permet de tester le confinement sans écrire dans /etc ; sudo
+# réinitialise l'environnement, donc la valeur ne peut pas venir de l'appelant
+# distant en production. Il est appliqué AVANT le contrôle d'absence : la suite
+# de tests s'en sert sans fichier /etc, et un refus placé avant rendrait
+# l'override inutilisable — c'est ce qui a cassé le cas 48.
+ROOT=${BSNG_VERIFY_ROOT:-${ROOT}}
+if [[ -z ${ROOT} ]]; then
+	printf '[ERROR] no allowed root\t%s is missing or empty (run "backupsystem server-setup --apply" from the machine that takes the backup)\n' "${ROOT_FILE}" >&2
+	exit 4
+fi
 
 refuse() {
 	printf '[ERROR] %s\n' "$*" >&2
