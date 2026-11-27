@@ -379,13 +379,29 @@ restore_selinux() {
 	local meta="${snap}/meta/selinux"
 	# En ssh, ${snap} est un chemin du SERVEUR : `[[ -d ]]` répondait non, et ce
 	# bloc sortait en silence — ni règles à réimporter, ni relabel, ni
-	# avertissement, sur une machine où SELinux est actif. On interroge le dépôt.
-	repo_dir_exists "$(repo_rel "${meta}")" || return 0
+	# avertissement, sur une machine où SELinux est actif. On interroge donc le
+	# dépôt — mais seulement si le chemin EST dans le dépôt : hors de lui,
+	# `repo_rel` refuse (code 2, à raison), et un appel direct sur un dossier
+	# fabriqué doit continuer de fonctionner.
+	if [[ -d ${meta} ]]; then
+		: # vue locale
+	elif [[ -n ${DEST_RAW:-} && ${meta} == "${DEST_RAW}"/* ]]; then
+		repo_dir_exists "$(repo_rel "${meta}")" || return 0
+	else
+		return 0
+	fi
 	if ! selinux_enabled; then
 		log_info "SELinux inactive on this machine: the snapshot's labels are not reapplied"
 		return 0
 	fi
-	if repo_file_exists "$(repo_rel "${meta}/semanage.txt")"; then
+	local has_semanage=0
+	if [[ -s ${meta}/semanage.txt ]]; then
+		has_semanage=1
+	elif [[ -n ${DEST_RAW:-} && ${meta} == "${DEST_RAW}"/* ]] &&
+		repo_file_exists "$(repo_rel "${meta}/semanage.txt")"; then
+		has_semanage=1
+	fi
+	if ((has_semanage != 0)); then
 		if have_cmd semanage; then
 			log_warn "local SELinux rules to re-import: semanage import -f ${meta}/semanage.txt (not run: the policy is global)"
 		else

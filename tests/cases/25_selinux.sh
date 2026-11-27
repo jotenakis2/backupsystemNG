@@ -25,8 +25,16 @@ source "${BSNG_ROOT}/lib/util.sh" 2>/dev/null || true
 source "${BSNG_ROOT}/lib/config.sh" 2>/dev/null || true
 # shellcheck source=../../lib/repo.sh
 source "${BSNG_ROOT}/lib/repo.sh" 2>/dev/null || true
+# shellcheck source=../../lib/dest.sh
+source "${BSNG_ROOT}/lib/dest.sh" 2>/dev/null || true
 # shellcheck source=../../lib/cmd_restore.sh
 source "${BSNG_ROOT}/lib/cmd_restore.sh" 2>/dev/null || true
+
+# `restore_selinux` lit le snapshot PAR LE DÉPÔT (indispensable en ssh, où
+# `${snap}` est un chemin du serveur). Un appel direct doit donc fournir ce que
+# `ctx_load` pose : sinon repo_rel/repo_dir_exists n'ont ni racine ni transport.
+DEST_RAW=${DEST}
+CFG[DEST_TRANSPORT]=local
 
 mkdir -p -- "${TS}/fakebin" "${TS}/snap/meta/selinux" "${TS}/restored"
 cat >"${TS}/fakebin/restorecon" <<EOS

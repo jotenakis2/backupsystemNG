@@ -880,10 +880,13 @@ dest_verify_fs() {
 # « dernier snapshot ».
 dest_assert_written() {
 	local dir=$1 fam=${2:-}
-	# Le montage peut disparaître PENDANT le transfert : le dossier du snapshot
-	# existe alors sur le disque sous-jacent, ou le serveur a basculé sur son
-	# système de fichiers. Reprouver l'empreinte coûte un findmnt, une fois.
-	dest_verify_fs
+	# Contrôle d'EXISTENCE seulement. Reprouver l'empreinte du disque demande le
+	# contexte chargé (DEST_RAW, transport) : c'est cmd_backup qui le fait, juste
+	# avant, là où il est garanti. Mélanger les deux rendait la fonction
+	# inutilisable en test unitaire (cas 21) et brouillait son contrat.
+	if [[ -n ${DEST_RAW:-} ]]; then
+		dest_verify_fs
+	fi
 	if dest_is_remote; then
 		# en ssh c'est le dépôt qui répond, pas le montage : la question est
 		# « le serveur voit-il le snapshot ? », et la réponse vient du transport.
