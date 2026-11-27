@@ -26,6 +26,10 @@ Le journal du run suit les archives, comme celui de `archive`
 (`<hôte>-push-<horodatage>.log`), et la sortie `-v` de rclone y va au lieu de
 percer la ligne d'attente.
 
+L'empreinte `…tar.zst.sha256` voyage avec son archive ; si son envoi échoue, un
+`[WARN] checksum not uploaded` le dit — le `|| true` l'avalait, et la copie
+distante cessait d'être vérifiable sans que rien ne le signale.
+
 ### `archive` ne rapatrie plus le snapshot dans `/tmp`
 
 En transport ssh, `archive` copiait le snapshot dans un `mktemp -d` avant de le
@@ -61,6 +65,10 @@ tmpfs vidé au redémarrage, donc la seule trace d'un run de 27 Gio disparaissai
 au moment précis où on la cherche. Il s'écrit maintenant à côté de l'archive
 (`<hôte>-archive-<horodatage>.log`) ; une simulation garde le sien dans le
 répertoire de run volatil et n'écrit rien dans le dossier de sortie.
+
+L'empreinte porte le NOM de l'archive, pas son chemin absolu : `sha256sum -c`
+marche depuis le dossier qui contient les deux fichiers, y compris après une
+copie ailleurs. Même règle que `checksums.sha256` du dépôt, relatif lui aussi.
 
 ### Un run minuté laisse une ligne dans journalctl
 

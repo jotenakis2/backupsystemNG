@@ -118,7 +118,12 @@ _archive_one() {
 		# colonne d'octets : cette étape ne transfère rien, et « 0 B written »
 		# pendant plusieurs minutes se lirait comme un gel.
 		ui_ticker_start "hashing archive (${SNAP_FAMILY})"
-		sha256sum -- "${file}" >"${file}.sha256"
+		# Nom SEUL dans le fichier, pas le chemin absolu : `sha256sum -c` doit
+		# marcher depuis le dossier qui porte l'archive — ici comme sur une
+		# copie téléchargée ou poussée ailleurs. Avec /mnt/archives écrit en
+		# dur, la vérification ne trouvait que ce disque-ci. Même règle que
+		# `checksums.sha256` du dépôt, qui est relatif lui aussi.
+		(cd -- "${out}" && sha256sum -- "$(basename -- "${file}")") >"${file}.sha256"
 		ui_ticker_stop
 		log_ok_row "archive created (${SNAP_FAMILY})" \
 			"$(fmt_bytes "${size}") · $(fmt_duration "$((SECONDS - tar_start))")"
@@ -249,8 +254,15 @@ _push_one() {
 	# L'empreinte suit l'archive : sans elle, un fichier altéré en transit ne se
 	# voit qu'au moment de le restaurer.
 	if ((rc == 0)) && [[ -f ${file}.sha256 ]]; then
+		local crc=0
 		run_cmd "${BSNG_LOG_FILE:-}" "rclone copy (checksum)" \
-			rclone copy --update -- "${file}.sha256" "${remote}" || true
+			rclone copy --update -- "${file}.sha256" "${remote}" || crc=$?
+		# Un envoi d'empreinte raté ne défait pas l'archive, mais il ne doit pas
+		# passer pour un succès : sans elle, la copie distante n'est plus
+		# vérifiable, et `|| true` le taisait.
+		if ((crc != 0)); then
+			log_warn_row "checksum not uploaded" "${file}.sha256 (code ${crc})"
+		fi
 	fi
 	ui_ticker_stop
 	if ((rc != 0)); then
