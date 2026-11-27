@@ -468,6 +468,43 @@ deux allers-retours par entrée.
 `dest_check_transport` vérifie aussi que ce rsync distant répond à `--version`
 — en `BatchMode`, donc un mot de passe manquant échoue immédiatement.
 
+### Pourquoi un partage CIFS/SMB ne peut pas héberger un dépôt
+
+SMB2/3 ne transporte aucune métadonnée POSIX : une ouverture ou une création ne
+dit rien de l'uid, du gid ni du mode. Le serveur ne peut attribuer un objet qu'à
+l'utilisateur de la **session**, et les modes qu'il stocke viennent des
+`force create mode` / `force directory mode` du partage. Mesuré sur un partage
+Samba 4.x monté avec `credentials=`, un fichier créé en `0640` par le client :
+
+| options de montage | mode relu par le client | mode stocké par le serveur |
+|---|---|---|
+| `noperm,file_mode=0666` | 640 | **0666** |
+| + `modefromsid` | 640 | **0766** |
+| + `modefromsid` + `vfs objects = acl_xattr` + `acl_xattr:ignore system acls` | 640 | **0666**, et aucun `security.NTACL` écrit |
+
+Deux conséquences, qu'aucun réglage côté client ne corrige :
+
+- le mode stocké n'est jamais celui que rsync a posé : un `~/.ssh/id_ed25519`
+  restauré revient lisible par tous. C'est pourquoi un arbre `data` est refusé
+  lui aussi, pas seulement `system` ;
+- le client **ne le voit pas** : avec `modefromsid` il relit exactement ce qu'il
+  a demandé pendant que le serveur stocke autre chose. Aucune sonde lancée sur
+  cette machine ne distingue un bon partage d'un mauvais, d'où un refus sans
+  condition (`init` avertit, le préflight refuse avant le premier octet,
+  `doctor` signale un échec).
+
+Les liens durs, eux, fonctionnent sur SMB (mesuré : même inode, 2 liens côté
+serveur) : l'objection ne porte pas sur la place occupée, mais sur ce qu'une
+restauration rend.
+
+Ce pour quoi un partage est bon : `archive --output` sur le montage — un
+`.tar.zst` et son `.sha256`, dont les métadonnées vivent dans l'archive et non
+dans le partage.
+
+Utiliser `--transport ssh` (rsync tourne alors sur le serveur, propriétaires et
+modes posés par ses propres appels système) ou un montage NFS quand c'est le NAS
+qui doit porter le dépôt.
+
 ### Éprouver un transport en quelques secondes
 
 `backup --sample N` écrit un snapshot de **test** au lieu d'une sauvegarde : au
@@ -902,8 +939,11 @@ lisible par d'autres, un avertissement le dit.
 
 - Les chemins **source** contenant des espaces ne sont pas exprimables dans
   `DATA_PATHS` (séparateur = espace). La destination, elle, peut en contenir.
-- Pas de démon rsync : monter le NAS (NFS/SMB/SSHFS) ou passer par `archive` +
-  `push`.
+- Ni démon rsync, ni dépôt CIFS : monter le NAS en NFS, ou passer par
+  `--transport ssh` (rsync tourne alors sur le NAS). Un partage SMB réécrit les
+  modes et ne stocke pas les propriétaires : il est refusé comme destination —
+  voir *Pourquoi un partage CIFS/SMB ne peut pas héberger un dépôt*. `archive
+  --output` sur le partage reste possible.
 - `--checksums` relit tout le snapshot à chaque sauvegarde : à réserver aux
   systèmes dont la taille le permet, ou à lancer ponctuellement.
 - Les **capacités de fichier** (`setcap`) ne survivent pas sur un dépôt NFS :

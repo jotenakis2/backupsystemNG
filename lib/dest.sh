@@ -663,6 +663,35 @@ dest_nfs_version() {
 # NFS : seulement en 4.2 (attributs nommés, RFC 8276), et le serveur doit les
 # implémenter — ce qui ne se découvre qu'à l'exécution (code 23, déjà toléré).
 # vfat/exfat et la plupart des FUSE : jamais.
+# CIFS/SMB n'est pas un dépôt de sauvegarde, et aucun réglage ne le rendra tel.
+#
+# SMB2/3 ne transporte ni uid, ni gid, ni mode POSIX (MS-SMB2 : un CREATE ne
+# porte ces valeurs que via un security descriptor, envoyé par le client avec
+# idsfromsid/modefromsid, ou par un chown après coup avec cifsacl). Sans ces
+# options, le noyau fait `attrs->ia_valid &= ~(ATTR_UID | ATTR_GID)` et renvoie
+# 0 : chown RÉUSSIT sans effet, rsync -a sort en 0, et le dépôt contient de faux
+# propriétaires. Avec elles, c'est le propriétaire du processus client (root)
+# qui voyage, et Samba autorise ensuite avec l'uid de la SESSION — d'où un
+# dossier root:root 755 inscriptible par personne. Dans les deux cas, restaurer
+# depuis ce dépôt rendrait un système aux droits faux sans que rien ne parle.
+# Le même disque en NFS, ou la même cible via ssh, n'a pas ce défaut.
+dest_fs_refuses_repository() {
+	case ${1:-} in
+	cifs | smb3 | smbfs) return 0 ;;
+	esac
+	return 1
+}
+
+# Type de système de fichiers d'un chemin quelconque (destination, cible de
+# restauration). dest_fs_type ne connaît que DEST_RAW.
+dest_fs_type_of() {
+	local p=${1:-} t=''
+	[[ -n ${p} ]] || return 1
+	t=$(findmnt -n -o FSTYPE -T "${p}" 2>/dev/null) || return 1
+	[[ -n ${t} ]] || return 1
+	printf '%s\n' "${t}"
+}
+
 dest_supports_xattrs() {
 	local fs vers
 	if dest_is_remote; then
@@ -681,7 +710,7 @@ dest_supports_xattrs() {
 		esac
 		return 1
 		;;
-	vfat | exfat | fuse.sshfs | fuse.rclone*) return 1 ;;
+	vfat | exfat | cifs | smb3 | smbfs | fuse.sshfs | fuse.rclone*) return 1 ;;
 	esac
 	return 0
 }
@@ -710,19 +739,14 @@ dest_identity_fs() {
 # système de fichiers, pas sur le chemin : un montage absent, un disque
 # remplacé ou un init fait hors montage sont détectés ici.
 dest_verify_fs() {
-	if dest_is_remote; then
-		# En transport ssh, l'empreinte du montage local n'est plus la référence :
-		# le dépôt est sur le disque du serveur, et c'est le contrôle de transport
-		# (inode identique, ou jeton de contenu en repli) qui prouve qu'on écrit au
-		# bon endroit. Comparer ici des faits locaux à des faits distants refuserait
-		# les dépôts initialisés avant ce changement, sans rien protéger de plus.
-		# On relève quand même l'empreinte — d'autres contrôles s'en servent — mais
-		# sans message : cette fonction est appelée deux fois par run, et le même
-		# fait sortait deux fois, dont une avant le titre. C'est le préflight qui
-		# le dit, une fois.
-		dest_fs_read "${DEST_RAW}" || true
-		return 0
-	fi
+	# En transport ssh, l'empreinte enregistrée a été relevée SUR LE SERVEUR à
+	# l'init (dest_fs_read interroge le serveur, pas le montage local) : la
+	# comparer est donc légitime, et c'est la seule chose qui détecte un montage
+	# disparu chez le serveur, un disque remplacé, ou un dépôt qui a basculé sur
+	# le système de fichiers du serveur. L'ancien `return 0` laissait ce cas
+	# passer : mesuré, identité OLD-UUID contre serveur qui répond NEW-UUID, et
+	# le run continuait en 0. Il n'existe aucun autre contrôle (dest_check_transport
+	# ne compare pas d'inode) — le commentaire qui l'affirmait était faux.
 	local rec_uuid=${ID_FS_UUID} rec_mount=${ID_FS_MOUNT} rec_dev=${ID_FS_DEVICE}
 	if ! dest_fs_read "${DEST_RAW}"; then
 		die "${EX_PREFLIGHT}" "destination unreachable: ${DEST_RAW} (mount missing?)."
@@ -757,16 +781,31 @@ dest_verify_fs() {
 # mieux vaut un échec net, qui n'écrit pas de manifeste et ne devient pas
 # « dernier snapshot ».
 dest_assert_written() {
-	local dir=$1
+	local dir=$1 fam=${2:-}
+	# Le montage peut disparaître PENDANT le transfert : le dossier du snapshot
+	# existe alors sur le disque sous-jacent, ou le serveur a basculé sur son
+	# système de fichiers. Reprouver l'empreinte coûte un findmnt, une fois.
+	dest_verify_fs
 	if dest_is_remote; then
 		# en ssh c'est le dépôt qui répond, pas le montage : la question est
 		# « le serveur voit-il le snapshot ? », et la réponse vient du transport.
 		repo_dir_exists "$(repo_rel "${dir}")" ||
 			die "${EX_BACKUP}" "the repository did not receive the snapshot: $(dest_path "${dir}") (server unreachable or permissions?)"
-		return 0
+	else
+		[[ -d ${dir} ]] ||
+			die "${EX_BACKUP}" "the repository disappeared during the backup: ${dir} (mount lost?)"
 	fi
-	if [[ ! -d ${dir} ]]; then
-		die "${EX_BACKUP}" "the repository disappeared during the backup: ${dir} (mount lost?)"
+	# Le dossier du snapshot ne suffit pas : un montage perdu puis recréé laisse
+	# un dossier VIDE, et le run signait « success · 0 file » avec les fichiers
+	# transférés à côté (mesuré : arbre remplacé par un dossier vide en cours de
+	# route). Le transfert doit avoir laissé l'arbre de CETTE famille.
+	[[ -n ${fam} ]] || return 0
+	if dest_is_remote; then
+		repo_dir_exists "$(repo_rel "${dir}/${fam}")" ||
+			die "${EX_BACKUP}" "the ${fam} tree is missing from the new snapshot: $(dest_path "${dir}/${fam}") — the transfer wrote elsewhere (mount lost, replaced disk?). The snapshot is not signed."
+	else
+		[[ -d ${dir}/${fam} ]] ||
+			die "${EX_BACKUP}" "the ${fam} tree is missing from the new snapshot: ${dir}/${fam} — the transfer wrote elsewhere (mount lost, replaced disk?). The snapshot is not signed."
 	fi
 	return 0
 }
@@ -1410,6 +1449,25 @@ dest_preflight() {
 	if dest_is_remote && dest_fs_read "${DEST_RAW}"; then
 		log_debug_row "server filesystem" "${DEST_FS_TYPE:-unknown type} on ${DEST_FS_DEVICE} (mounted on ${DEST_FS_MOUNT})"
 	fi
+	# Refus explicite plutôt que dépôt trompeur : voir dest_fs_refuses_repository.
+	# Contrôlé à CHAQUE run, pas seulement à l'init — un montage peut changer
+	# après coup (l'utilisateur remplace son NFS par un SMB).
+	local _fs=''
+	if dest_is_remote; then
+		_fs=$(dest_remote_fs_type 2>/dev/null) || _fs=""
+	else
+		_fs=$(dest_fs_type 2>/dev/null) || _fs=""
+	fi
+	if dest_fs_refuses_repository "${_fs}"; then
+		# Mesuré sur un partage Samba AVEC modefromsid : le client relit 670 (le
+		# mode qu'il a demandé, repris du security descriptor qu'il a envoyé) et
+		# le serveur stocke 766 (force create mode). Sans vfs objects = acl_xattr,
+		# Samba n'a nulle part où ranger ce SD et reconvertit à la création.
+		# C'est PIRE qu'un refus : aucune sonde côté client ne voit l'écart, donc
+		# un dépôt paraîtrait sain et rendrait des fichiers en 0766.
+		die "${EX_PREFLIGHT}" "destination refused: ${_fs} cannot store owners, and the server rewrites the modes (measured: the client reads 0670 where the server stores 0766). A system tree would lose /etc/shadow's 0600 root:root, setuid bits and ACLs; a data tree would give back world-readable keys. Use --transport ssh (rsync then runs on the server), a NFS mount, or 'archive --output' on the share."
+	fi
+
 	dest_check_space
 	for part in "${parts[@]}"; do
 		case ${part} in

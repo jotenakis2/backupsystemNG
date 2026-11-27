@@ -192,20 +192,34 @@ cmd_init() {
 		config_load "${conf_file}"
 	fi
 
-	if [[ -n ${OPT_DESTINATION:-} ]]; then
-		# Un système de fichiers virtuel (proc, sysfs, devtmpfs…) n'est pas un
-		# disque : y écrire des sauvegardes n'a aucun sens et pollue l'arbre
-		# système. Constaté en VM : `init --destination /dev` était accepté et
-		# réécrivait la configuration vers un dossier inutilisable.
-		if [[ -d ${OPT_DESTINATION} ]]; then
-			local fs_type=''
-			fs_type=$(findmnt -n -o FSTYPE -T "${OPT_DESTINATION}" 2>/dev/null) || fs_type=''
-			case ${fs_type} in
-				proc | sysfs | devtmpfs | devpts | cgroup | cgroup2 | tracefs | debugfs | securityfs | pstore | bpf | autofs | configfs | fusectl)
-					die "${EX_CONFIG}" "destination refused: ${OPT_DESTINATION} is on a virtual filesystem (${fs_type})"
-					;;
-			esac
+	# Le type du système de fichiers de la destination, qu'elle vienne de
+	# --destination ou de la configuration : les deux mènent au même dépôt.
+	#
+	# 1. Un système de fichiers virtuel (proc, sysfs, devtmpfs…) n'est pas un
+	#    disque : y écrire des sauvegardes n'a aucun sens et pollue l'arbre
+	#    système. Constaté en VM : `init --destination /dev` était accepté et
+	#    réécrivait la configuration vers un dossier inutilisable.
+	# 2. Un partage CIFS/SMB ne peut stocker ni propriétaires, ni modes, ni ACL :
+	#    mieux vaut le dire une fois ici que laisser un dépôt se remplir de faux
+	#    droits (voir dest_fs_refuses_repository).
+	local _dest_eff=${OPT_DESTINATION:-${CFG[DESTINATION]:-}}
+	if [[ -n ${_dest_eff} && -d ${_dest_eff} ]]; then
+		local fs_type=''
+		fs_type=$(findmnt -n -o FSTYPE -T "${_dest_eff}" 2>/dev/null) || fs_type=''
+		case ${fs_type} in
+			proc | sysfs | devtmpfs | devpts | cgroup | cgroup2 | tracefs | debugfs | securityfs | pstore | bpf | autofs | configfs | fusectl)
+				die "${EX_CONFIG}" "destination refused: ${_dest_eff} is on a virtual filesystem (${fs_type})"
+				;;
+		esac
+		# Un partage CIFS/SMB peut héberger un arbre DATA (les modes sont alors
+		# mesurés avant chaque run), jamais un arbre system. Ici on ne connaît pas
+		# l'arbre visé : on avertit, et le préflight tranche.
+		if dest_fs_refuses_repository "${fs_type}"; then
+			log_warn "${_dest_eff} is on ${fs_type}: owners are not storable and the server rewrites the modes (measured: 0670 stored as 0766). Every backup, verify and delete will be refused — use --transport ssh, a NFS mount, or 'archive --output'."
 		fi
+	fi
+
+	if [[ -n ${OPT_DESTINATION:-} ]]; then
 		if ((dry == 0)) && [[ -n ${preexisting_dest} ]] &&
 			[[ ${preexisting_dest%/} != "${OPT_DESTINATION%/}" ]]; then
 			ui_confirm "Replace destination ${preexisting_dest} with ${OPT_DESTINATION}?" no ||

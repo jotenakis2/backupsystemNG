@@ -473,6 +473,33 @@ local view there is no "same path" to fall back on. The preflight checks that
 the server reaches that root and that
 .B SSH_RSYNC_PATH
 runs there.
+.PP
+A
+.B CIFS/SMB
+share cannot host the repository, whatever its options say. SMB2 carries no
+POSIX metadata: the server attributes each object to the session user and stores
+the modes of its
+.B force create mode
+and
+.B force directory mode
+instead of the ones rsync set. Measured on Samba 4.x, a file created at 0640 is
+stored 0666 without
+.BR modefromsid ,
+0766 with it, and 0666 again with
+.BR "vfs objects = acl_xattr" ;
+in the last case no
+.B security.NTACL
+was written at all. The client reads back 0640 every time, so no check run on
+this machine can detect the difference, and a restored
+.B ~/.ssh/id_ed25519
+would be world-readable. The preflight therefore refuses it before any write,
+and
+.B init
+warns at configuration time. Use
+.B DEST_TRANSPORT=ssh
+(rsync then runs on the server) or a NFS mount; a share is still fine as the
+output of
+.BR "archive --output" .
 .SH EXIT STATUS
 .RS 4
 .nf

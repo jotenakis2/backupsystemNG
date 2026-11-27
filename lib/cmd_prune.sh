@@ -143,6 +143,7 @@ _prune_one_tree() {
 	# Chrono : cette phase ne dit rien pendant qu'elle travaille — une liste à
 	# demander au dépôt, puis un manifeste par snapshot — et l'élagage d'un gros
 	# dépôt laisse donc la console muette après le titre de début.
+	local -i bad=0
 	ui_ticker_start "reading (${SNAP_FAMILY} tree)"
 	snap_order_newest_first >"${listfile}"
 
@@ -276,7 +277,15 @@ _prune_one_tree() {
 		ui_ticker_start "deleting ${id}"
 		_safe_rm_tree "$(snap_dir "${id}")" "${SNAP_ROOT}" || rrc=$?
 		ui_ticker_stop
-		((rrc == 0)) || log_warn "incomplete deletion: ${id} (code ${rrc})"
+		if ((rrc != 0)); then
+			# Un snapshot qu'on n'a pas pu supprimer n'est pas un snapshot
+			# supprimé : il sort du compte et de l'espace « libéré », et le run
+			# finira en erreur (sinon le minuteur croit la rétention appliquée,
+			# le disque se remplit, et personne ne le sait).
+			bad=$((bad + 1))
+			freed=$((freed - size))
+			log_warn "incomplete deletion: ${id} (code ${rrc})"
+		fi
 	done
 
 	# hors simulation : une réparation est une écriture
@@ -299,12 +308,22 @@ _prune_one_tree() {
 		# L'écart peut être plus petit que la somme : les blocs partagés avec un
 		# snapshot conservé ne disparaissent pas avec celui qu'on supprime.
 		log_ok_row "prune finished (${SNAP_FAMILY} tree)" \
-			"$(plural "${#doomed[@]}" snapshot) · $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk · $(fmt_duration "$((SECONDS - tree_started))")"
-		log_conclusion "prune (${SNAP_FAMILY}): $(plural "${#doomed[@]}" snapshot) deleted · $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk · $(fmt_duration "$((SECONDS - tree_started))")"
+			"$(plural "$(( ${#doomed[@]} - bad ))" snapshot) · $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk · $(fmt_duration "$((SECONDS - tree_started))")"
+		log_conclusion "prune (${SNAP_FAMILY}): $(plural "$(( ${#doomed[@]} - bad ))" snapshot) deleted · $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk · $(fmt_duration "$((SECONDS - tree_started))")"
 	else
 		log_ok_row "prune finished (${SNAP_FAMILY} tree)" \
-			"$(plural "${#doomed[@]}" snapshot) · $(fmt_bytes "${freed}") recorded · $(fmt_duration "$((SECONDS - tree_started))")"
-		log_conclusion "prune (${SNAP_FAMILY}): $(plural "${#doomed[@]}" snapshot) deleted · $(fmt_bytes "${freed}") recorded · $(fmt_duration "$((SECONDS - tree_started))")"
+			"$(plural "$(( ${#doomed[@]} - bad ))" snapshot) · $(fmt_bytes "${freed}") recorded · $(fmt_duration "$((SECONDS - tree_started))")"
+		log_conclusion "prune (${SNAP_FAMILY}): $(plural "$(( ${#doomed[@]} - bad ))" snapshot) deleted · $(fmt_bytes "${freed}") recorded · $(fmt_duration "$((SECONDS - tree_started))")"
+	fi
+	# Une suppression ratée est un échec de la commande, pas un détail : c'est
+	# le seul signal qu'un minuteur peut voir.
+	if ((bad > 0)); then
+		log_error "${SNAP_FAMILY} tree: $(plural "${bad}" snapshot) could not be deleted (kept on disk, retention NOT satisfied)"
+		# Le piège ERR transformerait ce code DOCUMENTÉ en « unexpected failure
+		# (code 1) » : mesuré, `return 5` était rapporté comme 1 et le vrai code
+		# perdu. On le désarme avant de rendre la main.
+		core_untrap_err
+		return "${EX_BACKUP}"
 	fi
 	return "${EX_OK}"
 }

@@ -20,7 +20,9 @@ if [ -z "${target}" ]; then
 	exit 2
 fi
 
-root=""
+# BSNG_RMTREE_ROOT existe pour les tests, comme BSNG_LOCK_ROOT : sans lui, le
+# script ne peut pas être exercé sans écrire dans /etc.
+root=${BSNG_RMTREE_ROOT:-}
 if [ -r /etc/bsng-rmtree.root ]; then
 	# `|| :` : à EOF sans saut de ligne, read renvoie 1 mais affecte la ligne.
 	read -r root < /etc/bsng-rmtree.root || :
@@ -29,7 +31,15 @@ if [ -z "${root}" ]; then
 	printf '[ERROR] no allowed root\t/etc/bsng-rmtree.root is missing or empty (run "%s" from the machine that takes the backup)\n' "backupsystem server-setup --apply" >&2
 	exit 4
 fi
+# Le retrait du / final AVANT le contrôle : « / » devient la chaîne vide, et le
+# motif "${root}/*" devient "/*", qui accepte TOUT chemin absolu. Un fichier
+# hérité d'une installation antérieure, ou édité à la main, transformait donc
+# l'assistant en rm -rf arbitraire en root.
 root=${root%/}
+if [ -z "${root}" ]; then
+	printf '[ERROR] no allowed root\trefusing "/" as confinement: it would allow every path\n' >&2
+	exit 4
+fi
 
 case /${target}/ in
 */../*)

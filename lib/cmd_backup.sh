@@ -1146,6 +1146,13 @@ _sample_prepare() {
 		die "${EX_BACKUP}" "cannot create the sample list"
 	_sample_files_list "${src}" "${OPT_SAMPLE_ARG}" "${SAMPLE_LIST}"
 	SAMPLE_COUNT=$(tr -cd '\0' <"${SAMPLE_LIST}" | wc -c)
+	# Sans fichier éligible (tous au-dessus de 10 Mio, arbre de médias…), la
+	# liste vide ne borne RIEN : les deux appels rsync sautent le --files-from
+	# et le run devient une copie intégrale, tout en portant le tag « sample »
+	# et en annonçant un échantillon. Mesuré sur un arbre à un fichier de 11 Mio.
+	if ((SAMPLE_COUNT == 0)); then
+		die "${EX_BACKUP}" "--sample drew no eligible file under 10 MiB in ${src}: refusing a full transfer disguised as a sample snapshot."
+	fi
 	# Un instantané de dix fichiers ne doit jamais passer pour une sauvegarde :
 	# le dire au moment où il est écrit, et le dire dans son nom (tag « sample »).
 	log_warn_row "sample mode (${label})" \
@@ -2672,7 +2679,7 @@ cmd_backup() {
 		# laisse rsync sortir en 23, ce qui passerait pour un succès avec
 		# avertissements alors que le snapshot est creux. On vérifie avant de
 		# signer le manifeste.
-		dest_assert_written "$(snap_dir "${id}")"
+		dest_assert_written "$(snap_dir "${id}")" "${fam}"
 		size=${size_of[${fam}]:-0}
 		total_size=$((total_size + size))
 		# SYSTEM_EXCLUDES ne décrit que la partie system : il n'a de sens que

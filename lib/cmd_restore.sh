@@ -172,8 +172,15 @@ _restore_flags() {
 	local path=$1 flags="-aHAX" fs vers
 	fs=$(stat -f -c %T -- "${path}" 2>/dev/null) || fs=""
 	case ${fs} in
-	vfat | exfat | msdos | cifs | smb3 | smbfs | fuse.sshfs | fuse.rclone*)
+	vfat | exfat | msdos | fuse.sshfs | fuse.rclone*)
 		flags="-aH"
+		;;
+	cifs | smb3 | smbfs)
+		# rsync -a demande -o/-g ; sur CIFS le noyau les IGNORE en renvoyant
+		# 0 (chown réussit sans effet), donc rsync compterait des
+		# propriétaires restaurés qui ne le sont pas. On les retire : les
+		# fichiers appartiendront à la session SMB, et c'est dit.
+		flags="-aH --no-owner --no-group"
 		;;
 	nfs | nfs4)
 		# Attributs nommés seulement à partir de NFS 4.2. La version se lit sur
@@ -242,7 +249,11 @@ restore_tree() {
 	read -r -a args <<<"$(_restore_flags "${dest}")"
 	local -i reduce=0
 	[[ ${args[*]} == "-aHAX" ]] || reduce=1
-	((reduce)) && log_info "target ${dest}: options reduced to ${args[*]} (ACL/xattrs cannot be stored)"
+	if [[ ${args[*]} == *--no-owner* ]]; then
+		log_warn "target ${dest}: owners and groups are NOT restored — a CIFS/SMB target cannot store them, so every file will belong to the SMB session"
+	elif ((reduce)); then
+		log_info "target ${dest}: options reduced to ${args[*]} (ACL/xattrs cannot be stored)"
+	fi
 	args+=(--numeric-ids --stats)
 	# Toujours : le débit affiché vient de rsync, pas de /proc (aveugle sur les
 	# transferts par splice). --progress ne fait plus que le montrer en direct
@@ -509,7 +520,7 @@ restore_data_entries() {
 	fi
 	while IFS=$'\t' read -r type name; do
 		[[ ${type} == d && -n ${name} ]] && RESTORE_DATA_ENTRIES+=("${name}")
-	done < <(repo_list "$(snap_rel "${snap}")/data")
+	done < <(repo_list "$(repo_rel "${snap}/data")")
 	return 0
 }
 
@@ -865,6 +876,13 @@ cmd_restore() {
 					selected=("${RESTORE_DATA_ENTRIES[@]}")
 				fi
 				if ((${#selected[@]} == 0)); then
+					# --part data demandé explicitement : « rien restauré » n'est
+					# pas un succès. Un script ou un opérateur lirait rc=0 comme
+					# « les données sont revenues ». Avec --part all, l'absence de
+					# cet arbre dans ce snapshot est normale, d'où le WARN.
+					if [[ ${OPT_PART} == data ]]; then
+						die "${EX_PREFLIGHT}" "no data path recorded in this snapshot: nothing would be restored (meta/root.conf has no DATA_PATHS=). Restore the system part, or take a new data snapshot."
+					fi
 					log_warn "no data path recorded in this snapshot, part skipped"
 					continue
 				fi
@@ -919,6 +937,10 @@ cmd_restore() {
 						[[ ${rel} == "." ]] || dest="${dest}/${rel}"
 					fi
 					if ! repo_dir_exists "$(repo_rel "${snap}/${tree}")"; then
+						# Même règle : demandé nommément, l'absence est une erreur.
+						if [[ ${OPT_PART} == "${tree}" ]]; then
+							die "${EX_PREFLIGHT}" "part missing from the snapshot: ${tree} (${snap}) — nothing would be restored. List the snapshot to see what it holds."
+						fi
 						log_warn "part missing from the snapshot: ${tree}, skipped"
 						continue
 					fi

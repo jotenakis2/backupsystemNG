@@ -85,7 +85,10 @@ _cs_check() { # $1=nom ; 0 = à jour, 2 = présent mais dépassé, 1 = absent
 	local rroot
 	rroot=$(dest_rsh cat /etc/bsng-rmtree.root 2>/dev/null) || rroot=""
 	rroot=${rroot//$'\r'/}
-	[[ ${rroot%/} == "${CFG[SSH_PATH]%/}" ]] || return 2
+	# `-n` : sans lui, deux chaînes vides (SSH_PATH vide dans un fichier édité à
+	# la main, /etc/bsng-rmtree.root effacé) se comparent égales, et la commande
+	# de réparation répond « nothing to do » alors que tout échouera ensuite.
+	[[ -n ${rroot} && ${rroot%/} == "${CFG[SSH_PATH]%/}" ]] || return 2
 	return 0
 }
 
@@ -211,7 +214,7 @@ cmd_server_setup() {
 		log_info "files: ${_CS_FILES[*]} (from ${dir})"
 	fi
 	if ((${#outdated[@]} > 0)); then
-		log_info "outdated on ${CFG[SSH_HOST]}: ${outdated[*]} (the installed copy differs from ${dir})"
+		log_info "outdated on ${CFG[SSH_HOST]}: ${outdated[*]} (the installed copy or /etc/bsng-rmtree.root differs; SSH_PATH=${CFG[SSH_PATH]})"
 		log_info "files: ${_CS_FILES[*]} (from ${dir})"
 	fi
 	for name in "${group_work[@]}"; do
@@ -310,7 +313,7 @@ cmd_server_setup() {
 		if _cs_check "${name}"; then
 			log_info "${name}: installed and usable without a password"
 		else
-			log_warn "${name}: installed but not usable with sudo -n (check ${remote_dir}/prepare-nas.sh output)"
+			log_warn "${name}: still not usable — either sudo -n refuses it, or its copy / /etc/bsng-rmtree.root differs from SSH_PATH (${CFG[SSH_PATH]}); see ${remote_dir}/prepare-nas.sh output"
 			rc=1
 		fi
 	done

@@ -89,6 +89,28 @@ _doctor_mount_row() {
 	esac
 }
 
+# Un partage CIFS/SMB ne peut pas porter un dépôt, quels que soient les droits
+# apparents (voir dest_fs_refuses_repository) : doctor doit le dire AVANT la
+# première sauvegarde, pas après un restore aux droits faux. Tous transports
+# confondus — en ssh, c'est le système de fichiers du SERVEUR qui compte.
+_doc_dest_fs() {
+	local fs=''
+	if [[ $(dest_transport) == ssh ]]; then
+		fs=$(dest_remote_fs_type 2>/dev/null) || fs=""
+	else
+		fs=$(dest_fs_type 2>/dev/null) || fs=""
+	fi
+	[[ -n ${fs} ]] || return 0
+	if dest_fs_refuses_repository "${fs}"; then
+		# Ni FAIL ni OK : cela dépend de l'arbre, et le préflight le mesure à
+		# chaque run (modes sur la destination, arbre system refusé).
+		_doc_row FAIL "destination · filesystem" \
+			"${fs} stores no owners and the server rewrites the modes (measured 0670 → 0766): every backup will be refused. Use ssh, a NFS mount, or archive --output."
+	else
+		_doc_row OK "destination · filesystem" "${fs} · owners and ACLs storable"
+	fi
+}
+
 # Chaîne ssh complète, testée étape par étape. Un run qui échoue à
 # l'authentification, au sudo distant ou à la traduction de chemin ne doit pas
 # se découvrir au moment de la sauvegarde.
@@ -160,11 +182,14 @@ _doc_ssh_chain() {
 		rroot=$(dest_rsh cat /etc/bsng-rmtree.root 2>/dev/null) || rroot=""
 		rroot=${rroot//$'\r'/}
 		if [[ -z ${rroot} ]]; then
-			_doc_row WARN "ssh transport · allowed root" \
+			# FAIL et non WARN : le message dit lui-même que tout échouera.
+			# Un minuteur ou un contrôle automatique qui ne lit que le code
+			# de sortie doit voir un échec, pas un feu vert.
+			_doc_row FAIL "ssh transport · allowed root" \
 				"/etc/bsng-rmtree.root missing on the server: every backup, verify and delete will fail (run 'backupsystem server-setup --apply')"
 		elif [[ ${rroot%/} != "${CFG[SSH_PATH]%/}" ]]; then
-			_doc_row WARN "ssh transport · allowed root" \
-				"${rroot} on the server, SSH_PATH is ${CFG[SSH_PATH]}: the helpers confine elsewhere (run 'backupsystem server-setup')"
+			_doc_row FAIL "ssh transport · allowed root" \
+				"${rroot} on the server, SSH_PATH is ${CFG[SSH_PATH]}: the helpers confine elsewhere, so every backup will fail (run 'backupsystem server-setup')"
 		else
 			_doc_row OK "ssh transport · allowed root" "${rroot}"
 		fi
@@ -356,6 +381,7 @@ cmd_doctor() {
 		if [[ -d ${dest} ]]; then
 			_doc_row OK "${dlabel}" "${dest}"
 			[[ $(dest_transport) == mountpoint ]] && _doctor_mount_row "${dest}"
+			_doc_dest_fs
 		elif dest_is_remote; then
 			# Trois états, pas deux : le chemin existe, il n'existe pas, ou le
 			# serveur ne répond pas. « missing » pour un serveur injoignable

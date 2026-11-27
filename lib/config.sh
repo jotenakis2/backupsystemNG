@@ -730,6 +730,14 @@ config_validate() {
 			# (racine vide, motif « /* » qui accepte tout) et bsng-lock échoue sur
 			# un realpath vide. Refusé ici, donc jamais écrit sur le serveur.
 			errs+=("SSH_PATH cannot be the root /: it confines the server helpers (bsng-lock, bsng-verify, bsng-rmtree)")
+		elif [[ /${CFG[SSH_PATH]}/ == */./* || /${CFG[SSH_PATH]}/ == */../* ||
+			${CFG[SSH_PATH]} == *[[:space:]]* || ${CFG[SSH_PATH]} == *"'"* ]]; then
+			# Ces formes passent is_abs mais meurent plus loin, une fois par nuit :
+			# bsng-lock refuse tout composant « . » ou « .. » (code 4) et dest_rsh
+			# recolle les arguments par des espaces, sans quoting — une espace ou
+			# une apostrophe coupe donc l'argv distant. Mieux vaut refuser ici, où
+			# le message peut dire quoi mettre.
+			errs+=("SSH_PATH must be a plain absolute path (no '.' or '..' component, no space, no quote): ${CFG[SSH_PATH]}")
 		fi
 	elif [[ -z ${value} ]]; then
 		errs+=("${key} is empty (destination path required)")

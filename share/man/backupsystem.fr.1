@@ -498,6 +498,33 @@ par exemple). Il est obligatoire : sans vue locale, il n'y a aucun « même chem
 sur quoi retomber. Le préflight vérifie que le serveur atteint cette racine et que
 .B SSH_RSYNC_PATH
 y fonctionne.
+.PP
+Un partage
+.B CIFS/SMB
+ne peut pas héberger le dépôt, quelles que soient ses options. SMB2 ne transporte
+aucune métadonnée POSIX : le serveur attribue chaque objet à l'utilisateur de la
+session et stocke les modes de ses
+.B force create mode
+et
+.B force directory mode
+au lieu de ceux posés par rsync. Mesuré sur Samba 4.x, un fichier créé en 0640
+est stocké 0666 sans
+.BR modefromsid ,
+0766 avec, et 0666 de nouveau avec
+.BR "vfs objects = acl_xattr" ;
+dans ce dernier cas aucun
+.B security.NTACL
+n'a été écrit. Le client relit 0640 dans tous les cas : aucun contrôle lancé sur
+cette machine ne voit l'écart, et un
+.B ~/.ssh/id_ed25519
+restauré serait lisible par tous. Le préflight le refuse donc avant toute
+écriture, et
+.B init
+avertit dès la configuration. Utiliser
+.B DEST_TRANSPORT=ssh
+(rsync tourne alors sur le serveur) ou un montage NFS ; un partage reste adapté à
+la sortie de
+.BR "archive --output" .
 .SH CODES DE SORTIE
 .RS 4
 .nf

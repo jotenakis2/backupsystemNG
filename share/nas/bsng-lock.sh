@@ -39,6 +39,10 @@ if [ -z "${root}" ]; then
 	exit 4
 fi
 root=${root%/}
+if [ -z "${root}" ]; then
+	printf '[ERROR] no allowed root\trefusing "/" as confinement: it would allow every path\n' >&2
+	exit 4
+fi
 action=${1}
 repo=${2}
 

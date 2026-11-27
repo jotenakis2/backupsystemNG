@@ -2,6 +2,44 @@
 
 ## 2.0.99 — non publiée
 
+### Un partage CIFS/SMB n'est pas un dépôt
+
+SMB2/3 ne transporte aucune métadonnée POSIX : le serveur attribue chaque objet à
+l'utilisateur de la session et stocke les modes de son `force create mode`, pas
+ceux que rsync a posés. Mesuré sur un partage Samba 4.x, un fichier créé en 0640 :
+0666 sans option, 0766 avec `modefromsid`, 0666 de nouveau avec
+`vfs objects = acl_xattr` (et aucun `security.NTACL` écrit) — alors que le client
+relit 0640 dans les trois cas. Aucune sonde lancée sur cette machine ne distingue
+donc un bon partage d'un mauvais, et une restauration rendrait des clés privées
+lisibles par tous.
+
+- le préflight refuse CIFS/SMB avant le premier octet, pour les DEUX arbres ;
+- `init` avertit dès la configuration, `doctor` signale un échec ;
+- `dest_supports_xattrs` ne compte plus CIFS comme porteur d'attributs ;
+- restaurer vers CIFS retire `-o`/`-g` (`--no-owner --no-group`) et le dit, au
+  lieu de compter des propriétaires non restaurés ;
+- `archive --output` sur le partage reste la bonne façon d'y déposer quelque
+  chose : les métadonnées vivent dans l'archive.
+
+### Les échecs ne passent plus pour des succès
+
+- **ssh** : l'empreinte du système de fichiers est comparée à celle enregistrée
+  (la branche ssh rendait 0 sans rien comparer ; mesuré : identité OLD-UUID
+  contre un serveur qui répond NEW-UUID, run en 0) ;
+- **fin de transfert** : l'arbre de la famille doit exister dans le nouveau
+  snapshot. Mesuré, arbre remplacé par un dossier vide en cours de route :
+  « snapshot created · 0 file » et manifeste `success`, les fichiers transférés
+  atterrissant à côté. Le snapshot n'est plus signé, le run sort en 5 ;
+- **`backup --sample N`** : sans fichier éligible (tous au-dessus de 10 Mio), il
+  refuse au lieu de lancer une copie intégrale qui portait le tag `sample` ;
+- **`restore --part data`** : un arbre absent, ou un snapshot sans `DATA_PATHS=`,
+  sort en 4 (avant : rc 0 et « restore finished » sans avoir rien restauré). Le
+  repli qui relisait les entrées construisait `snapshots/data//chemin/absolu` ;
+- **`prune`** : une suppression ratée ne compte plus comme supprimée, sort du
+  total d'espace libéré, et fait échouer la commande en 5 (avant : bilan
+  « 1 snapshot deleted », rc 0, snapshot toujours là). `return 5` était en prime
+  converti en « unexpected failure (code 1) » par le piège ERR.
+
 ### La racine autorisée des aides serveur vient de la configuration
 
 Les trois aides du transport `ssh` (`bsng-lock`, `bsng-verify`, `bsng-rmtree`)

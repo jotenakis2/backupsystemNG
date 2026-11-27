@@ -183,7 +183,11 @@ install_helper "${HELPER}" bsng-rmtree.sh \
 	"${HOME_DIR:-/home/${USER_NAME}}/bsng-rmtree.sh"
 # La racine autorisée accompagne l'assistant, qu'il vienne d'être installé ou
 # non : sans ce fichier, l'assistant refuse tout chemin (et le dit).
-run sh -c "printf '%s\\n' '${RM_ROOT}' > /etc/bsng-rmtree.root"
+# Un seul niveau de shell : %q, et PAS d'apostrophes autour de ${RM_ROOT} —
+# les deux ensemble se referment sur une apostrophe du chemin (/srv/O'Brien),
+# et une valeur forgée exécuterait une substitution de commande en root.
+printf -v rm_q '%q' "${RM_ROOT}"
+run sh -c "printf '%s\\n' ${rm_q} > /etc/bsng-rmtree.root"
 run chmod 0644 /etc/bsng-rmtree.root
 
 say "2a. lock helper (bsng-lock)"

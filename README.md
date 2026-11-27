@@ -425,6 +425,40 @@ over NFS costs two round trips per entry.
 `dest_check_transport` also verifies that the remote rsync answers `--version`
 — in `BatchMode`, so a missing password fails immediately.
 
+### Why a CIFS/SMB share cannot host a repository
+
+SMB2/3 carries no POSIX metadata: an open or a create says nothing about uid,
+gid or mode. The server can only attribute an object to the **session** user,
+and the modes it stores come from the share's `force create mode` /
+`force directory mode`. Measured on a Samba 4.x share mounted with
+`credentials=`, one file created by the client at `0640`:
+
+| mount options | mode the client reads | mode the server stores |
+|---|---|---|
+| `noperm,file_mode=0666` | 640 | **0666** |
+| + `modefromsid` | 640 | **0766** |
+| + `modefromsid` + `vfs objects = acl_xattr` + `acl_xattr:ignore system acls` | 640 | **0666**, and no `security.NTACL` written |
+
+Two consequences, and neither can be worked around from the client:
+
+- the stored mode is never the one rsync set, so a restored
+  `~/.ssh/id_ed25519` comes back world-readable. That is why a `data` tree is
+  refused too, not just `system`;
+- the client **cannot see it**: with `modefromsid` it reads back exactly what it
+  asked for while the server stores something else. No probe run on this
+  machine can tell a good share from a bad one, so the refusal is unconditional
+  (`init` warns, the preflight refuses before the first byte, `doctor` reports a
+  failure).
+
+Hard links do work over SMB (measured: same inode, link count 2 on the server),
+so the objection is not about space. It is about what a restore gives back.
+
+What a share *is* good for: `archive --output` on the mount — a `.tar.zst` plus
+its `.sha256`, whose metadata lives inside the archive rather than in the share.
+
+Use `--transport ssh` (rsync then runs on the server, owners and modes are the
+server's own system calls) or a NFS mount when the NAS must hold the repository.
+
 ### Exercising a transport in seconds
 
 `backup --sample N` writes a **test** snapshot instead of a backup: at most `N`
@@ -842,8 +876,11 @@ file readable by others, a warning says so.
 
 - **Source** paths containing spaces are not expressible in `DATA_PATHS`
   (separator = space). The destination, however, can contain them.
-- No rsync daemon: mount the NAS (NFS/SMB/SSHFS) or go through `archive` +
-  `push`.
+- No rsync daemon and no CIFS repository: mount the NAS over NFS, or use
+  `--transport ssh` (rsync then runs on the NAS itself). A SMB share rewrites the
+  modes and cannot store owners, so it is refused as a destination — see
+  *Why a CIFS/SMB share cannot host a repository* above. `archive --output` on
+  the share remains fine.
 - `--checksums` rereads the whole snapshot on each backup: reserve it for
   systems whose size allows it, or run it occasionally.
 - File **capabilities** (`setcap`) do not survive on an NFS repository: NFS

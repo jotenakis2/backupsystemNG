@@ -96,4 +96,35 @@ assert_contains "must be an absolute path" "${OUTPUT}" "le refus dit pourquoi"
 run_capture bsng config set SSH_PATH /data/backup/ordi
 assert_eq 0 "${RC}" "un chemin absolu passe : ${OUTPUT}"
 
+# --- les formes qui passent is_abs mais meurent une fois par nuit ----------
+# « . » / « .. » : bsng-lock refuse tout composant non canonique (4).
+# Espace ou apostrophe : dest_rsh recolle les arguments par des espaces, sans
+# quoting — l'argv distant se coupe. Refusés à l'écriture, où le message peut
+# dire quoi mettre.
+for mauvais in '/srv/backups/.' '/srv/backups/../x' '/srv/back up' "/srv/O'Brien"; do
+	run_capture bsng config set SSH_PATH "${mauvais}"
+	assert_eq 2 "${RC}" "SSH_PATH='${mauvais}' refusé"
+	assert_contains "plain absolute path" "${OUTPUT}" "le refus dit la forme attendue"
+done
+run_capture bsng config set SSH_PATH /srv/backups
+assert_eq 0 "${RC}" "un chemin canonique repasse : ${OUTPUT}"
+
+# --- la racine « / » refusée par les aides elles-mêmes ---------------------
+# config_validate l'interdit, mais /etc/bsng-rmtree.root peut venir d'une
+# installation antérieure ou d'une édition à la main : les aides doivent
+# refuser, elles aussi, sans quoi le motif devient « /* » (tout chemin).
+run_capture env BSNG_LOCK_ROOT=/ bash "${BSNG_ROOT}/share/nas/bsng-lock.sh" acquire "${TS}/x"
+assert_eq 4 "${RC}" "bsng-lock refuse la racine /"
+assert_contains 'refusing "/" as confinement' "${OUTPUT}" "le refus dit pourquoi"
+run_capture env BSNG_RMTREE_ROOT=/ bash "${BSNG_ROOT}/share/nas/bsng-rmtree.sh" "${TS}/x"
+assert_eq 4 "${RC}" "bsng-rmtree refuse la racine /"
+
+# --- et une racine valide supprime toujours ce qu'on lui demande -----------
+mkdir -p "${TS}/rmtree/victime/sous"
+run_capture env BSNG_RMTREE_ROOT="${TS}/rmtree" bash "${BSNG_ROOT}/share/nas/bsng-rmtree.sh" "${TS}/rmtree/victime"
+assert_eq 0 "${RC}" "bsng-rmtree supprime sous une racine valide : ${OUTPUT}"
+assert_missing "${TS}/rmtree/victime"
+run_capture env BSNG_RMTREE_ROOT="${TS}/rmtree" bash "${BSNG_ROOT}/share/nas/bsng-rmtree.sh" /tmp/hors-racine
+assert_eq 2 "${RC}" "bsng-rmtree refuse un chemin hors racine"
+
 ok "racine des aides serveur : override honoré, absence refusée, arguments validés"
