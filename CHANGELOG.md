@@ -24,6 +24,19 @@ une ligne le dit (`timer not installed`), et le bilan compte ce qui a été reti
 (`4 timers · 8 unit files · …`) au lieu de ce qu'on a essayé de retirer. `show`
 reste sans titre : sa sortie **est** le texte des unités, comme `config show`.
 
+### `schedule` ne lit plus les défauts à la place d'une configuration illisible
+
+Le fichier de configuration est en 600 root. `schedule show` lancé sans `sudo`
+sur une configuration existante mais illisible ne la lisait pas : il retombait
+sur les calendriers **par défaut** (Sun 03:00, 02:00, Mon 04:00, 04:30…) et les
+présentait comme le plan de cette configuration — y compris
+« archive: not installed (ARCHIVE_CALENDAR is empty) » pour une clé qui valait
+`*-*-1,15 04:30`. Les défauts ne valent plus que pour une configuration
+**absente** (installer avant `init`, cas légitime) ; un fichier présent mais
+illisible est refusé, code 3, avec son chemin :
+
+    ERROR   configuration file unreadable: /etc/backupsystemNG/local.conf
+
 ### Deux configurations ne se volent plus leurs unités systemd
 
 `schedule install` écrivait `backupsystem-backup-system.service` quel que soit le

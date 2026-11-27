@@ -42,10 +42,17 @@ schedule_conf_path() {
 schedule_load_config() {
 	local file
 	file=$(schedule_conf_path)
-	if [[ -r ${file} ]]; then
+	if [[ -e ${file} ]]; then
+		# PRÉSENT mais illisible n'est pas « pas de configuration » : le fichier
+		# est en 600 root, et un `schedule show` lancé sans sudo lisait alors les
+		# calendriers PAR DÉFAUT (03:00, 02:00…) — un plan qui n'existe nulle
+		# part, présenté comme celui de la configuration. `config_load` refuse
+		# et nomme le fichier.
 		config_load "${file}"
 		config_validate
 	else
+		# Absent : les défauts suffisent (un `schedule install` avant `init`
+		# écrivait déjà des unités sans lire de configuration).
 		config_defaults
 	fi
 }
