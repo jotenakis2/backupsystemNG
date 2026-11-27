@@ -558,7 +558,7 @@ each choice calls the corresponding command):
 │   Restore                            │  snapshot, part, source, target
 │   Snapshots                          │  table: id, status, size, files, latest
 │   Verify                             │  structure, full checksums or sample
-│   Prune                              │  editable policy + preview before deletion
+│   Prune                              │  policy from the config, preview before deletion
 │   Archive                            │  tar.zst + SHA-256
 │   Upload to the cloud                │  rclone
 │   Scheduling                         │  status, preview, install, remove timers

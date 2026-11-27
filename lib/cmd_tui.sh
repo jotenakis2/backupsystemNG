@@ -146,6 +146,9 @@ _tui_run() {
 	shift
 	local -i rc=0
 	"${TUI_BIN}" "${TUI_ARGS[@]}" "$@" || rc=$?
+	# Publié pour les rares actions qui doivent réagir à un échec avant de
+	# proposer la suite (l'aperçu d'élagage, par exemple).
+	TUI_LAST_RC=${rc}
 	if ((rc == 0)); then
 		printf '\n'
 		_tui_ok "${description}: $(t_t run.done)"
@@ -166,6 +169,7 @@ _tui_paged() {
 	tmp=$(mktemp)
 	local -i rc=0
 	"${TUI_BIN}" "${TUI_ARGS[@]}" "$@" >"${tmp}" 2>&1 || rc=$?
+	TUI_LAST_RC=${rc}
 	gum pager <"${tmp}"
 	rm -f -- "${tmp}"
 	if ((rc != 0)); then
@@ -476,31 +480,23 @@ _tui_verify() {
 }
 
 _tui_prune() {
-	# Une politique par arbre : demander un seul jeu de compteurs reviendrait à
-	# appliquer au système la fréquence des données, ce que la v3 corrige.
-	local -a policy=()
-	local fam last daily weekly monthly famu fname
-	for fam in system data; do
-		famu=${fam^^}
-		fname=$(t_t "family.${fam}")
-		last=$(_tui_input "$(t_t prune.last "${fname}") " "${CFG[KEEP_${famu}_LAST]}") || return 0
-		daily=$(_tui_input "$(t_t prune.daily "${fname}") " "${CFG[KEEP_${famu}_DAILY]}") || return 0
-		weekly=$(_tui_input "$(t_t prune.weekly "${fname}") " "${CFG[KEEP_${famu}_WEEKLY]}") || return 0
-		monthly=$(_tui_input "$(t_t prune.monthly "${fname}") " "${CFG[KEEP_${famu}_MONTHLY]}") || return 0
-		policy+=(
-			"--keep-${fam}-last" "${last}"
-			"--keep-${fam}-daily" "${daily}"
-			"--keep-${fam}-weekly" "${weekly}"
-			"--keep-${fam}-monthly" "${monthly}"
-		)
-	done
-
+	# La politique de rétention vient du FICHIER de configuration : la TUI ne la
+	# redemande pas. Huit questions pour recopier des KEEP_* que `prune` lit déjà
+	# faisaient croire que le fichier ne s'appliquait pas — et un chiffre tapé là
+	# ne survivait pas au run suivant, alors que la configuration est l'état.
+	# L'aperçu, lui, reste : c'est le seul moment où l'on voit ce qui va partir.
 	_tui_say "$(t_t prune.preview)"
-	_tui_paged prune "${policy[@]}" --dry-run --yes
+	_tui_paged prune --dry-run --yes
+	if ((TUI_LAST_RC != 0)); then
+		# Politique absente ou illisible : l'aperçu a déjà dit pourquoi.
+		# Demander « appliquer ? » après un refus n'aurait aucun sens.
+		_tui_pause
+		return 0
+	fi
 	if ! _tui_confirm "$(t_t prune.apply)"; then
 		return 0
 	fi
-	_tui_run action.prune prune "${policy[@]}" --yes
+	_tui_run action.prune prune --yes
 	_tui_pause
 }
 

@@ -597,7 +597,7 @@ dupliquée : chaque choix appelle la commande correspondante) :
 │   Restaurer                          │  snapshot, partie, source, cible
 │   Snapshots                          │  tableau : id, statut, taille, fichiers, latest
 │   Vérifier                           │  structure, empreintes complètes ou échantillon
-│   Élaguer                            │  politique modifiable + aperçu avant suppression
+│   Élaguer                            │  politique du fichier, aperçu avant suppression
 │   Archiver                           │  tar.zst + SHA-256
 │   Envoyer vers le cloud              │  rclone
 │   Planification                      │  état, aperçu, installer, supprimer les timers

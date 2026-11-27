@@ -42,13 +42,21 @@ assert_eq "" "$(comm -23 "${TS}/used.keys" "${TS}/en.keys" | tr '\n' ' ')" \
 assert_eq "1" "$(( $(wc -l <"${TS}/used.keys") >= 40 ? 1 : 0 ))" \
 	"l'extraction a bien trouvé les clés (au moins 40)"
 
-# --- 3. plus aucun choix n'est reconnu par son libellé ---------------------
+# --- 3. la rétention se lit dans le fichier, pas au clavier ----------------
+# Huit questions pour recopier des KEEP_* que `prune` lit déjà faisaient croire
+# que la configuration ne s'appliquait pas.
+assert_eq "" "$(grep -n 'prune\.\(last\|daily\|weekly\|monthly\)' "${BSNG_ROOT}/lib/cmd_tui.sh" || true)" \
+	"la TUI ne redemande plus la politique de rétention"
+assert_contains 'prune --dry-run --yes' "$(grep -A12 '^_tui_prune() {' "${BSNG_ROOT}/lib/cmd_tui.sh")" \
+	"l'aperçu précède toujours la suppression"
+
+# --- 4. plus aucun choix n'est reconnu par son libellé ---------------------
 # `case ${x#*  } in "System")` marchait tant que le libellé était anglais.
 assert_eq "" "$(grep -nE 'case \$\{(choice|mode|action|ck|part_choice)#\*  \} in' \
 	"${BSNG_ROOT}/lib/cmd_tui.sh" || true)" \
 	"les choix sont décodés par position, pas par libellé"
 
-# --- 4. catalogue en mémoire : traduction, repli, clé inconnue -------------
+# --- 5. catalogue en mémoire : traduction, repli, clé inconnue -------------
 BSNG_LIB_DIR=${BSNG_ROOT}/lib
 # shellcheck source=/dev/null
 source "${BSNG_LIB_DIR}/util.sh"
@@ -79,14 +87,14 @@ tui_i18n_init
 assert_eq "Quit" "$(t_t menu.quit)" "clé absente du français : repli anglais"
 assert_eq "Restaurer" "$(t_t menu.restore)" "le reste du catalogue est bien traduit"
 
-# --- 5. « auto » suit la locale -------------------------------------------
+# --- 6. « auto » suit la locale -------------------------------------------
 CFG[TUI_LANGUAGE]=auto
 assert_eq "fr" "$(LC_ALL=fr_FR.UTF-8 tui_language)" "auto : locale française"
 assert_eq "en" "$(LC_ALL=C tui_language)" "auto : locale C = anglais"
 CFG[TUI_LANGUAGE]=fr
 assert_eq "fr" "$(LC_ALL=C tui_language)" "une langue explicite gagne sur la locale"
 
-# --- 6. la clé de configuration est tenue par le chargeur ------------------
+# --- 7. la clé de configuration est tenue par le chargeur ------------------
 run_capture bsng config get TUI_LANGUAGE
 assert_eq "0" "${RC}" "config get TUI_LANGUAGE"
 assert_eq "auto" "${OUTPUT}" "défaut : auto"

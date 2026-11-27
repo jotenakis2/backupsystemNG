@@ -2,6 +2,24 @@
 
 ## 2.0.99 — non publiée
 
+### La TUI n'élague plus avec une politique tapée au clavier
+
+L'entrée « Prune » demandait quatre nombres par arbre — huit questions pour
+recopier des `KEEP_*` que `prune` lit déjà dans le fichier de configuration. Un
+chiffre tapé là ne survivait pas au run suivant, alors que la configuration est
+l'état : la TUI applique donc le fichier, comme la CLI.
+
+    Aperçu des suppressions :     ← prune --dry-run --yes, la politique du fichier
+    Appliquer ces suppressions ?  ← si l'aperçu a réussi
+    prune --yes
+
+Deux conséquences voulues : l'aperçu affiche la politique réellement appliquée
+(ligne `policy (system)` du binaire), et un aperçu en échec — politique vide
+pour un arbre, dépôt illisible — n'est plus suivi de « appliquer ? » : le refus
+est déjà dit, la question n'aurait plus de sens. `_tui_run` et `_tui_paged`
+publient leur code de retour dans `TUI_LAST_RC` pour ce seul usage.
+
+
 ### `verify --sample` ne dit plus « all recorded files »
 
 Le mode affiché venait du seul manifeste (`CHECKSUMS=full`), pas du contrôle
