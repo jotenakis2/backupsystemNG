@@ -341,6 +341,18 @@ cmd_doctor() {
 	else
 		_doc_row OK "dependencies" "${#required[@]} commands present"
 	fi
+	# En mode verbeux, la liste de ce qui a RÉELLEMENT été cherché, et où il a
+	# été trouvé : « 23 commands present » ne dit ni lesquelles ni par quel
+	# binaire, et c'est justement ce qu'on veut voir quand une commande manque
+	# sur une autre machine (un `tar` BusyBox, un `find` sans -printf…).
+	# `log_debug_row` n'imprime QUE sous --verbose : la sortie normale ne bouge pas.
+	if ((${OPT_VERBOSE:-0} != 0)); then
+		local dep_path
+		for cmd in "${required[@]}"; do
+			dep_path=$(command -v -- "${cmd}" 2>/dev/null) || dep_path="MISSING"
+			log_debug_row "${cmd}" "${dep_path}"
+		done
+	fi
 
 	if ((BASH_VERSINFO[0] >= 5)); then
 		_doc_row OK "bash" "${BASH_VERSION}"

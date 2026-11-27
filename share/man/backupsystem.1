@@ -278,7 +278,10 @@ group on both machines. One sudo password, on the server, once.
 .TP
 .B doctor
 Checks the installation, the destination, the transport chain and btrfs
-subvolumes. Exits with code 4 when a check fails.
+subvolumes. Exits with code 4 when a check fails. With
+.BR \-\-verbose
+it also lists every external command it looked for, with the binary it found —
+what is missing, and which one, is the first question on another machine.
 .TP
 .B config
 Shows, validates or changes the configuration.

@@ -288,7 +288,10 @@ sur les deux machines. Un seul mot de passe sudo, sur le serveur, une fois.
 .TP
 .B doctor
 Contrôle l'installation, la destination, la chaîne de transport et les
-sous-volumes btrfs. Sort en code 4 quand un contrôle échoue.
+sous-volumes btrfs. Sort en code 4 quand un contrôle échoue. Avec
+.BR \-\-verbose ,
+il liste aussi chaque commande externe cherchée, avec le binaire trouvé — savoir
+laquelle manque, et laquelle, est la première question sur une autre machine.
 .TP
 .B config
 Affiche, valide ou modifie la configuration.
