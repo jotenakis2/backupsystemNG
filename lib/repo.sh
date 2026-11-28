@@ -144,7 +144,7 @@ repo_dir_exists() {
 	local rel=$1
 	if ! dest_is_remote; then
 		[[ -d $(repo_rel "${rel}") ]]
-		return
+		return $?
 	fi
 	rsync --list-only --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
 		-- "$(dest_target "$(repo_rel "${rel}")")/" >/dev/null 2>&1
