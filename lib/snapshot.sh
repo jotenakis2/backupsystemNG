@@ -229,7 +229,20 @@ snap_order_newest_first() {
 	while IFS= read -r id; do
 		[[ -n ${id} ]] || continue
 		utc=$(snap_manifest_get "${id}" STARTED_UTC 2>/dev/null) || utc=""
-		[[ -n ${utc} ]] || utc=${id}
+		if [[ -n ${utc} ]]; then
+			# Même gabarit pour tout le monde : « 2026-11-28T23:06:48 ».
+			utc=${utc:0:19}
+		else
+			# Manifeste illisible : l'identifiant est la seule date disponible, et
+			# il porte l'heure LOCALE (« 2026-11-28T23-06-48+0100 »). Le laisser
+			# tel quel le classait à côté des autres, pas avec eux : un snapshot
+			# illisible atterrissait en fin d'ordre, sortait de KEEP_LAST et
+			# partait à l'élagage. On le remet au même gabarit ; il reste décalé
+			# du fuseau (une heure au changement d'heure), ce qui ne peut déplacer
+			# que les snapshots de la même heure — jamais l'écarter du classement.
+			local _d=${id:0:10} _t=${id:11:8}
+			[[ -n ${_d} && -n ${_t} ]] && utc="${_d}T${_t//-/:}" || utc=${id}
+		fi
 		pairs+=("${utc}"$'\t'"${id}")
 	done <<<"${list}"
 	((${#pairs[@]})) || return 0
@@ -708,6 +721,14 @@ snap_keep_set() {
 			n_month=$((n_month + 1))
 		fi
 	done
+
+	# Un manifeste ILLISIBLE ne se date pas : le snapshot peut alors se retrouver
+	# en fin d'ordre, sortir de KEEP_LAST et être élagué — pendant que prune
+	# annonce « kept, never pruned ». Le protéger par position ne suffit pas : on
+	# l'ajoute nommément, quel que soit son rang.
+	if ((${#SNAP_UNKNOWN[@]} > 0)); then
+		keep+=("${SNAP_UNKNOWN[@]}")
+	fi
 
 	printf '%s\n' "${keep[@]}" | awk 'NF' | sort -u
 }

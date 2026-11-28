@@ -41,7 +41,11 @@ expected="${DEST}/${HOST_SAFE}/snapshots/system/${snap_id}"
 assert_contains "snapshot opened" "${out}" "la session est annoncée"
 assert_contains "${expected}" "${out}" "le chemin annoncé est celui du snapshot"
 # Le pwd du shell invité : la même ligne, mais elle vient du shell, pas de nous.
-n=$(printf '%s\n' "${out}" | grep -c -x -- "${expected}" || true)
+# L'écho du pseudo-terminal n'est pas le même partout : selon le système, `pwd`
+# sort seul sur sa ligne, ou collé derrière le prompt (« $ /chemin »). Ce qu'on
+# éprouve est la valeur rendue par le shell, pas la mise en page du prompt —
+# d'où le retrait d'un éventuel « $ » (ou « # » pour root) en tête de ligne.
+n=$(printf '%s\n' "${out}" | sed 's/^[$#] //' | grep -c -x -F -- "${expected}" || true)
 assert_eq "1" "${n}" "le shell s'ouvre DANS le snapshot (pwd)"
 
 # --- 3. la commande ssh tient en un seul argument -------------------------

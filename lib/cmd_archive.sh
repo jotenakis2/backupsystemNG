@@ -361,12 +361,6 @@ cmd_push() {
 	if [[ -z ${remote} ]]; then
 		die "${EX_CONFIG}" "no rclone remote: use --remote or RCLONE_REMOTE in the configuration."
 	fi
-	# une dépendance manquante pour l'envoi relève de la famille archive/cloud
-	# (code 7), pas de la configuration : l'aide le documente ainsi.
-	if ! command -v rclone >/dev/null 2>&1; then
-		die "${EX_CLOUD}" "missing command: rclone (push uploads to an rclone remote; the snapshot and archive commands are unaffected) — pacman -S rclone, apt install rclone, or https://rclone.org/install/"
-	fi
-
 	local out
 	out=$(archive_output_dir)
 
@@ -462,6 +456,15 @@ cmd_push() {
 			;;
 		esac
 	done
+
+	# rclone n'est requis qu'au moment d'ENVOYER : une politique qui refuse
+	# l'archive en clair doit pouvoir le dire sur une machine sans rclone, sinon
+	# le refus dépend d'un outil absent et le message parle de la mauvaise chose.
+	# une dépendance manquante pour l'envoi relève de la famille archive/cloud
+	# (code 7), pas de la configuration : l'aide le documente ainsi.
+	if ! command -v rclone >/dev/null 2>&1; then
+		die "${EX_CLOUD}" "missing command: rclone (push uploads to an rclone remote; the snapshot and archive commands are unaffected) — pacman -S rclone, apt install rclone, or https://rclone.org/install/"
+	fi
 
 	# Un arbre du snapshot qui n'a pas d'archive : le dire une fois, sans
 	# refuser — l'envoi de l'autre arbre reste légitime.
