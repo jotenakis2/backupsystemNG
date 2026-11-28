@@ -401,7 +401,7 @@ _doc_deps() {
 # $1 = nom du mailer. BSNG_ETC_MSMTPRC existe pour les tests (comme
 # BSNG_RMTREE_ROOT) : sans lui, un cas écrirait hors du bac à sable.
 _doc_mail_etc() {
-	local mailer=$1 etc=${BSNG_ETC_MSMTPRC:-/etc/msmtprc}
+	local mailer=$1 etc=${BSNG_ETC_MSMTPRC:-${BSNG_ETC_DIR:-/etc}/msmtprc}
 	case ${mailer} in
 	mail | mailx | s-nail | sendmail | msmtp | msmtp-mta | ssmtp) ;;
 	*) return 0 ;;
@@ -424,7 +424,13 @@ _doc_mail_etc() {
 	cfg=$(bsng-mail --config-path 2>/dev/null) || cfg=""
 	# Un fichier deja en place, ou une cible identique a la source, ne se lie pas.
 	[[ -n ${cfg} && ${cfg} != "${etc}" ]] || return 0
-	if ! ui_confirm "Publish ${cfg} as ${etc} so ${mailer} can read it as root? It becomes the account of every user on this machine." no; then
+	# Un lien ne change pas les droits de sa cible : « devient le compte de tous »
+	# était faux, le fichier est en 0600. Ce qui est vrai : root le lit toujours,
+	# son propriétaire aussi, les autres reçoivent « permission denied » — donc
+	# plus d'envoi pour eux, mais un message qui dit pourquoi.
+	local mode
+	mode=$(stat -c '%a' -- "${cfg}" 2>/dev/null) || mode="?"
+	if ! ui_confirm "Publish ${cfg} as ${etc} for ${mailer} run as root? Mode ${mode} is kept: root and its owner read it, other users get a permission error." no; then
 		_doc_row OK "email · ${etc}" "not linked (declined); ${mailer} will fail as root"
 		return 0
 	fi

@@ -914,9 +914,10 @@ When `MAIL_COMMAND` goes through `sendmail` (`mail`, `msmtp`, `sendmail`,
 `s-nail`), `doctor` also notices that `msmtp` looks for `/etc/msmtprc` when it
 runs as root — where a user's `~/.config/msmtp/config` is invisible. If such a
 file exists and `/etc/msmtprc` does not, it offers to publish it as
-`/etc/msmtprc`: **it asks first**, because this makes that account the account
-of every user on the machine. An existing `/etc/msmtprc` is never touched (a
-dangling link is reported instead).
+`/etc/msmtprc`: **it asks first**. A link does not change the target's
+permissions, so the file stays `0600` — root reads it (that is what the timer
+needs), its owner reads it, other users get a permission error. An existing
+`/etc/msmtprc` is never touched (a dangling link is reported instead).
 
 `doctor` offers to send a real test message when `EMAIL` is set: it asks first
 (`[yes/NO]`), never asks under `--json`/`--quiet`, and sends one without a

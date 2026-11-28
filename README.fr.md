@@ -979,9 +979,11 @@ Quand `MAIL_COMMAND` passe par `sendmail` (`mail`, `msmtp`, `sendmail`,
 `s-nail`), `doctor` voit aussi que `msmtp` cherche `/etc/msmtprc` quand il
 tourne en root — là où le `~/.config/msmtp/config` d'un utilisateur est
 invisible. Si ce fichier existe et que `/etc/msmtprc` n'existe pas, il propose
-de le publier sous `/etc/msmtprc` : **il demande d'abord**, parce que ce compte
-devient celui de tous les utilisateurs de la machine. Un `/etc/msmtprc` existant
-n'est jamais touché (un lien mort est signalé, lui).
+de le publier sous `/etc/msmtprc` : **il demande d'abord**. Un lien ne change
+pas les droits de sa cible, le fichier reste en `0600` — root le lit (c'est ce
+dont la minuterie a besoin), son propriétaire aussi, les autres reçoivent
+« permission denied ». Un `/etc/msmtprc` existant n'est jamais touché (un lien
+mort est signalé, lui).
 
 `doctor` propose d'envoyer un vrai message de test dès que `EMAIL` est
 renseigné : il demande d'abord (`[oui/NON]`), ne demande jamais sous

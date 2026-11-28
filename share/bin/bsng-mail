@@ -58,7 +58,11 @@ done
 
 config=${BSNG_MAIL_CONFIG:-}
 if [[ -z ${config} ]]; then
-	cands=(/etc/backupsystemNG/mail.conf /etc/msmtprc)
+	# BSNG_ETC_DIR (défaut /etc) existe pour les tests : un cas ne doit pas
+	# dépendre du /etc de la machine qui le lance — un /etc/msmtprc créé par
+	# l'administrateur faisait échouer la vérification de priorité.
+	etc_dir=${BSNG_ETC_DIR:-/etc}
+	cands=("${etc_dir}/backupsystemNG/mail.conf" "${etc_dir}/msmtprc")
 	# Le HOME de l'utilisateur qui a lancé sudo, AVANT celui de root : une alerte
 	# part d'une sauvegarde qu'IL a lancée, et son compte msmtp vit chez lui.
 	# Sans cette étape, `sudo backupsystem backup` cherchait dans /root, n'y

@@ -331,8 +331,11 @@ quand il tourne en root, là où le
 .B ~/.config/msmtp/config
 d'un utilisateur est invisible. Si ce fichier existe et que
 .B /etc/msmtprc
-n'existe pas, il propose de le publier là — il demande d'abord, puisque ce
-compte devient celui de tous les utilisateurs. Un
+n'existe pas, il propose de le publier là — il demande d'abord. Un lien garde
+les droits de sa cible : un fichier en
+.B 0600
+reste lisible par root et par son propriétaire seulement, les autres
+obtiennent une erreur de permission. Un
 .B /etc/msmtprc
 existant n'est jamais touché.
 .PP

@@ -318,8 +318,11 @@ when it runs as root, where a user's
 .B ~/.config/msmtp/config
 is invisible. If that file exists and
 .B /etc/msmtprc
-does not, it offers to publish it there — it asks first, since that account
-then becomes the one every user of the machine sends with. An existing
+does not, it offers to publish it there — it asks first. A link keeps the
+target's permissions, so a mode
+.B 0600
+file stays readable by root and by its owner only, and other users get a
+permission error. An existing
 .B /etc/msmtprc
 is never touched.
 .PP

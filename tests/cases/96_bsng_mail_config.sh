@@ -15,6 +15,12 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
 
+# Un /etc de référence DANS le bac à sable : sans ça, un /etc/msmtprc créé par
+# l'administrateur de la machine faisait échouer la vérification de priorité.
+mkdir -p -- "${TS}/etc/backupsystemNG"
+BSNG_ETC_DIR="${TS}/etc"
+export BSNG_ETC_DIR
+
 # Un faux script d'envoi : il n'envoie rien, il dit quel fichier on lui a passé.
 cat >"${TS}/stub.py" <<'EOF'
 import sys
@@ -69,6 +75,13 @@ if user_home=$(getent passwd "${USER:-$(id -un)}" | cut -d: -f6) && [[ -n ${user
 		fi
 	fi
 fi
+
+# 5. le fichier système passe AVANT le home de l'utilisateur
+printf 'account default\nhost system.example.invalid\nfrom s@b.c\n' >"${TS}/etc/msmtprc"
+if [[ $(mail "${TS}/home") != "CONFIG=${TS}/etc/msmtprc" ]]; then
+	fail "le fichier système n'est pas prioritaire : $(mail "${TS}/home")"
+fi
+rm -f -- "${TS}/etc/msmtprc"
 
 # --config-path : le fichier retenu, et rien d'autre, sans sujet ni destinataire
 if [[ $(HOME="${TS}/home" bash "${BSNG_ROOT}/share/bin/bsng-mail" --config-path) != "${TS}/home/.config/msmtp/config" ]]; then
