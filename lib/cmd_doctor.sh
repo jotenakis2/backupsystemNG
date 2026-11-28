@@ -507,7 +507,7 @@ cmd_doctor() {
 		ls tee sleep getent
 	# Puis une ligne par FONCTION : ce qu'elle perd si la commande manque.
 	_doc_deps "dependencies · archive" soft \
-		"archive refuses (tar + zstd build the tarball; snapshots are unaffected)" tar zstd
+		"archive refuses (tar + zstd build the tarball; age encrypts it when AGE_KEY is set; snapshots are unaffected)" tar zstd age
 	_doc_deps "dependencies · push" soft \
 		"push refuses (rclone uploads; backup and archive unaffected) — https://rclone.org/install/" rclone
 	_doc_deps "dependencies · sample" soft \
@@ -815,6 +815,20 @@ cmd_doctor() {
 				_doc_row OK "rclone" "${CFG[RCLONE_REMOTE]}"
 			else
 				_doc_row WARN "rclone" "configured but missing"
+			fi
+		fi
+		if [[ -n ${CFG[AGE_KEY]:-} ]]; then
+			# Nombre de destinataires = lignes utiles du fichier (commentaires et
+			# lignes vides écartés) : c'est la seule chose qui compte pour savoir
+			# si une archive reste lisible par quelqu'un d'autre.
+			local recipients=0
+			recipients=$(grep -cvE '^[[:space:]]*(#|$)' -- "${CFG[AGE_KEY]}" 2>/dev/null) || recipients=0
+			if have_cmd age; then
+				_doc_row OK "archive · encryption" \
+					"age, ${CFG[AGE_KEY]} ($(plural "${recipients}" recipient recipients))"
+			else
+				_doc_row WARN "archive · encryption" \
+					"AGE_KEY is set but age is missing: 'archive' will refuse"
 			fi
 		fi
 		if [[ -n ${CFG[EMAIL]:-} ]]; then

@@ -476,6 +476,39 @@ its `.sha256`, whose metadata lives inside the archive rather than in the share.
 Use `--transport ssh` (rsync then runs on the server, owners and modes are the
 server's own system calls) or a NFS mount when the NAS must hold the repository.
 
+### Encrypted archives (`age`)
+
+An archive is what leaves the machine — a share, a USB disk, a cloud remote —
+so it is the one artefact worth encrypting. `AGE_KEY` names a file of **public**
+keys, one per line: an age recipient (`age1…`) or an SSH public key. Empty means
+no encryption.
+
+    age-keygen -o ~/.config/bsng/backup.key                  # once, then keep it safe
+    age-keygen -y ~/.config/bsng/backup.key > ~/.config/bsng/backup.pub
+    backupsystem config set AGE_KEY "/home/you/.config/bsng/backup.pub"
+
+With `AGE_KEY` set, `archive` writes `<tree>-<id>.tar.zst.age` and its
+`.sha256`, and the plaintext never touches the disk: `tar` streams its zstd
+output into `age` in a single pass (`pipefail`, so a `tar` that fails halfway is
+not hidden by the last stage). The checksum covers the **encrypted** file, which
+is what travels.
+
+    tar -C /srv --acls --xattrs -I 'zstd -T0 -10' -cf - <snapshot> |
+        age -R <AGE_KEY> > <snapshot>.tar.zst.age
+
+`push` sends the encrypted form when it exists, and otherwise warns — one line,
+naming the archive and the remote — because the provider can read a `.tar.zst`.
+`UNENCRYPTED_PUSH` decides: `warn` (default), `refuse` (exit 7), `allow`.
+
+**Restoring an encrypted archive is manual, on purpose**: it needs the private
+key, which is by definition not on the machine that made the backup.
+
+    age -d -i ~/.config/bsng/backup.key -o /tmp/a.tar.zst a.tar.zst.age
+    tar -xf /tmp/a.tar.zst -C /mnt/restore-root
+
+`age` refuses `ecdsa` SSH keys (ed25519 and RSA work); a private key named in
+`AGE_KEY` is refused by the configuration check, which says where it belongs.
+
 ### Exercising a transport in seconds
 
 `backup --sample N` writes a **test** snapshot instead of a backup: at most `N`

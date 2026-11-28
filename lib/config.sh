@@ -41,6 +41,7 @@ KEEP_SYSTEM_DAILY
 KEEP_SYSTEM_LAST
 KEEP_SYSTEM_MONTHLY
 KEEP_SYSTEM_WEEKLY
+AGE_KEY
 LOG_EXCLUSIONS
 LOG_GROUP
 MAIL_COMMAND
@@ -63,6 +64,7 @@ SSH_PATH
 SSH_RSYNC_PATH
 TUI_LANGUAGE
 UI_TAG_STYLE
+UNENCRYPTED_PUSH
 UMASK
 WARN_UNCOVERED_HOME
 KEYS
@@ -290,11 +292,15 @@ config_defaults() {
 	# ni l'autre. « Deux fois par mois » s'écrit par exemple `*-*-1,15 04:30`.
 	CFG[ARCHIVE_CALENDAR]=""
 	CFG[ARCHIVE_DIR]=""
+	# Chemin d'un fichier de cles PUBLIQUES (age -R). Vide = pas de chiffrement.
+	CFG[AGE_KEY]=""
 	CFG[RCLONE_REMOTE]=""
 	CFG[RESTORE_DIR_SYSTEM]="/mnt/restore-root"
 	CFG[RESTORE_DIR_DATA]="/mnt/restore-home"
 	CFG[EMAIL]=""
 	CFG[MAIL_COMMAND]="mail"
+	# Ce que fait `push` d'une archive non chiffrée : allow | warn | refuse.
+	CFG[UNENCRYPTED_PUSH]="warn"
 	CFG[UMASK]="0077"
 	CFG[UI_TAG_STYLE]="plain"   # plain | bracket (polices à ligatures)
 	# Langue de la TUI SEULEMENT : la CLI, le journal et les pages de manuel
@@ -910,6 +916,28 @@ config_validate() {
 	value=${CFG[${key}]:-}
 	if [[ -n ${value} && ! ${value} =~ ^[A-Za-z0-9._-]+: ]]; then
 		errs+=("${key} must look like 'remote:path': ${value}")
+	fi
+
+	key=UNENCRYPTED_PUSH
+	value=${CFG[${key}]:-}
+	case ${value} in
+	allow | warn | refuse) ;;
+	*) errs+=("${key} must be allow, warn or refuse (got: ${value})") ;;
+	esac
+
+	key=AGE_KEY
+	value=${CFG[${key}]:-}
+	if [[ -n ${value} ]]; then
+		if [[ ${value} != /* ]]; then
+			errs+=("${key} must be an absolute path to a public key file: ${value}")
+		elif [[ ! -r ${value} ]]; then
+			errs+=("${key} is not readable: ${value}")
+		elif grep -qE 'PRIVATE KEY|AGE-SECRET-KEY' -- "${value}" 2>/dev/null; then
+			# Une cle privee dans la configuration d'un poste qui prend la
+			# sauvegarde est un secret a la portee de tout lecteur du fichier :
+			# age n'en veut pas la pour chiffrer, et le refus le dit.
+			errs+=("${key} names a PRIVATE key: give the PUBLIC one (age -R); the private key stays where you restore")
+		fi
 	fi
 
 	key=MAIL_COMMAND

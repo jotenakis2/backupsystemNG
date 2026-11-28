@@ -523,6 +523,40 @@ Utiliser `--transport ssh` (rsync tourne alors sur le serveur, propriétaires et
 modes posés par ses propres appels système) ou un montage NFS quand c'est le NAS
 qui doit porter le dépôt.
 
+### Archives chiffrées (`age`)
+
+Une archive est ce qui SORT de la machine — un partage, une clé USB, un remote
+cloud — donc le seul artefact qui vaille d'être chiffré. `AGE_KEY` nomme un
+fichier de clés **publiques**, une par ligne : un destinataire age (`age1…`) ou
+une clé publique SSH. Vide = pas de chiffrement.
+
+    age-keygen -o ~/.config/bsng/backup.key                  # une fois, puis à l'abri
+    age-keygen -y ~/.config/bsng/backup.key > ~/.config/bsng/backup.pub
+    backupsystem config set AGE_KEY "/home/you/.config/bsng/backup.pub"
+
+Avec `AGE_KEY`, `archive` écrit `<arbre>-<id>.tar.zst.age` et son `.sha256`, et
+le clair ne touche jamais le disque : `tar` envoie son flux zstd dans `age` en
+une seule passe (`pipefail`, donc un `tar` qui échoue au milieu n'est pas masqué
+par le dernier étage). L'empreinte porte sur le fichier **chiffré**, celui qui
+voyage.
+
+    tar -C /srv --acls --xattrs -I 'zstd -T0 -10' -cf - <snapshot> |
+        age -R <AGE_KEY> > <snapshot>.tar.zst.age
+
+`push` envoie la forme chiffrée quand elle existe, et sinon avertit — une ligne,
+avec l'archive et le remote — parce que le fournisseur peut lire un `.tar.zst`.
+`UNENCRYPTED_PUSH` décide : `warn` (défaut), `refuse` (code 7), `allow`.
+
+**Restaurer une archive chiffrée est manuel, volontairement** : il faut la clé
+privée, qui n'est par définition pas sur la machine qui a fait la sauvegarde.
+
+    age -d -i ~/.config/bsng/backup.key -o /tmp/a.tar.zst a.tar.zst.age
+    tar -xf /tmp/a.tar.zst -C /mnt/restore-root
+
+`age` refuse les clés SSH `ecdsa` (ed25519 et RSA passent) ; une clé privée
+nommée dans `AGE_KEY` est refusée par la vérification de configuration, qui dit
+où elle doit rester.
+
 ### Éprouver un transport en quelques secondes
 
 `backup --sample N` écrit un snapshot de **test** au lieu d'une sauvegarde : au

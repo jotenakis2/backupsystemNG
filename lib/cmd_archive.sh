@@ -45,13 +45,37 @@ _archive_stage_cleanup() {
 
 # _archive_one OUT -- archive l'arbre SNAP_FAMILY du snapshot SNAP_ID.
 # L'appelant a résolu l'identifiant ; cette fonction ne fait que le travail.
+# tar (zstd) | age, en UNE passe : tar écrit son flux compressé sur stdout et
+# age le chiffre. L'alternative — tar, puis age sur le fichier — doublerait le
+# disque le temps du chiffrement, et une archive data fait des dizaines de Gio.
+# `pipefail` : sans lui, un tar qui échoue au milieu du tuyau serait masqué par
+# le dernier étage. Les deux stderr vont au journal, pas à l'écran : les
+# avertissements « socket ignorée » ressemblaient à des erreurs sur une archive
+# complète.
+_archive_tar_age() {
+	local root=$1 id=$2 dest=$3 log=$4
+	(
+		set -o pipefail
+		tar -C "${root}" --acls --xattrs --xattrs-include='*' \
+			-I 'zstd -T0 -10' -cf - "${id}" 2>>"${log}" |
+			age -R "${CFG[AGE_KEY]}" -o "${dest}" 2>>"${log}"
+	)
+}
+
 _archive_one() {
 	local out=$1
 	local id=${SNAP_ID}
 
 	# Le nom porte l'ARBRE : un même identifiant peut exister dans system et dans
 	# data, et deux archives ne doivent pas s'écraser l'une l'autre.
-	local file=${out}/${HOST_SAFE}-${SNAP_FAMILY}-${id}.tar.zst
+	# Le nom dit ce qu'on sait de l'archive : `.tar.zst` se lit sans rien,
+	# `.tar.zst.age` demande la cle privee. C'est aussi ce que `push` regarde
+	# pour prévenir d'un envoi en clair, et ce qu'un humain voit dans le nuage.
+	local ext=".tar.zst"
+	if [[ -n ${CFG[AGE_KEY]:-} ]]; then
+		ext=".tar.zst.age"
+	fi
+	local file=${out}/${HOST_SAFE}-${SNAP_FAMILY}-${id}${ext}
 	if [[ -e ${file} ]] && ((${OPT_FORCE:-0} == 0)); then
 		# --skip-existing : l'unité planifiée « archive + push » ne doit pas
 		# échouer parce que l'archive de ce snapshot existe déjà (run manuel la
@@ -129,8 +153,13 @@ _archive_one() {
 	# Le chrono du bilan : ui_run_with_spinner rend à SECONDS la durée qu'il a
 	# mesurée, donc l'écart reste juste.
 	local tar_start=${SECONDS}
-	ui_run_with_spinner "archiving snapshot (${SNAP_FAMILY})" \
-		run_cmd "${BSNG_LOG_FILE:-}" "tar ${id}" tar -C "${tar_root}" --acls --xattrs --xattrs-include='*' -I 'zstd -T0 -10' -cf "${file}" "${id}" || rc=$?
+	if [[ -n ${CFG[AGE_KEY]:-} ]]; then
+		ui_run_with_spinner "archiving snapshot (${SNAP_FAMILY}, age)" \
+			_archive_tar_age "${tar_root}" "${id}" "${file}" "${BSNG_LOG_FILE:-/dev/null}" || rc=$?
+	else
+		ui_run_with_spinner "archiving snapshot (${SNAP_FAMILY})" \
+			run_cmd "${BSNG_LOG_FILE:-}" "tar ${id}" tar -C "${tar_root}" --acls --xattrs --xattrs-include='*' -I 'zstd -T0 -10' -cf "${file}" "${id}" || rc=$?
+	fi
 	_archive_stage_cleanup
 	if ((rc != 0)); then
 		die "${EX_CLOUD}" "archive creation failed."
@@ -170,6 +199,9 @@ cmd_archive() {
 	ctx_load
 	dest_verify_identity
 	need_cmd tar "archive needs it to build the tarball: pacman -S tar, apt install tar"
+	if [[ -n ${CFG[AGE_KEY]:-} ]]; then
+		need_cmd age "AGE_KEY is set, so archive encrypts: pacman -S age, apt install age, dnf install age"
+	fi
 	need_cmd sha256sum
 	need_cmd zstd "archive needs it to compress: pacman -S zstd, apt install zstd, dnf install zstd"
 
@@ -376,7 +408,13 @@ cmd_push() {
 			OPT_PART_SET=1
 			snap_resolve "${ref}"
 			candidate=${out}/${HOST_SAFE}-${SNAP_FAMILY}-${SNAP_ID}.tar.zst
-			if [[ -f ${candidate} ]]; then
+			# Le nom dit si l'archive est chiffrée : on accepte les deux, et
+			# `.age` d'abord — s'il existe une version chiffrée du même
+			# snapshot, c'est elle qu'on veut dans le nuage.
+			if [[ -f ${candidate}.age ]]; then
+				files+=("${candidate}.age")
+				labels+=("archive (${SNAP_FAMILY}, encrypted)")
+			elif [[ -f ${candidate} ]]; then
 				files+=("${candidate}")
 				labels+=("archive (${SNAP_FAMILY})")
 			else
@@ -398,6 +436,24 @@ cmd_push() {
 			die "${EX_PREFLIGHT}" "archive missing: ${f} (run 'backupsystem archive')."
 		fi
 	done
+	# Envoi en clair : l'archive part chez quelqu'un d'autre, et un `.tar.zst`
+	# se lit sans rien. On prévient (défaut), on peut refuser, ou se taire.
+	# Le `<chemin>.age` est la seule forme considérée comme chiffrée : c'est ce
+	# que `archive` écrit quand AGE_KEY est renseigné.
+	local policy=${CFG[UNENCRYPTED_PUSH]:-warn}
+	for f in "${files[@]}"; do
+		[[ ${f} == *.age ]] && continue
+		case ${policy} in
+		allow) ;;
+		refuse)
+			die "${EX_CLOUD}" "refusing to push an unencrypted archive to ${remote}: $(basename -- "${f}") — set AGE_KEY so 'archive' encrypts it, or UNENCRYPTED_PUSH=allow"
+			;;
+		*)
+			log_warn_row "unencrypted archive" "$(basename -- "${f}") → ${remote}: the provider can read it (set AGE_KEY, or UNENCRYPTED_PUSH=allow)"
+			;;
+		esac
+	done
+
 	# Un arbre du snapshot qui n'a pas d'archive : le dire une fois, sans
 	# refuser — l'envoi de l'autre arbre reste légitime.
 	for line in "${missing[@]}"; do

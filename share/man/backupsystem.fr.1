@@ -182,7 +182,19 @@ qui est la commande prévue pour eux.
 .B archive
 Crée une archive
 .B tar.zst
-d'un snapshot ; ACL et xattrs sont préservés. Une archive par arbre : sans
+d'un snapshot ; ACL et xattrs sont préservés. Avec
+.B AGE_KEY
+renseigné (un fichier de clés publiques, une par ligne : un destinataire
+.B age1…
+ou une clé publique SSH), l'archive est chiffrée dans la même passe et nommée
+.BR .tar.zst.age :
+.B tar
+envoie son flux zstd dans
+.BR age ,
+le clair ne touche donc jamais le disque, et le
+.B .sha256
+porte sur le fichier chiffré. La clé privée n'est pas lue ici — elle reste là
+où l'on restaure. Une archive par arbre : sans
 .BR \-\-part ,
 system et data sont tous deux archivés. En transport ssh, le snapshot est
 d'abord rapatrié dans le dossier de sortie — jamais dans
