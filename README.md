@@ -887,9 +887,18 @@ Sending needs a **working mailer**, and `EMAIL` alone does not provide one.
 - `mail` (the built-in default) is only a front-end. Without an MTA — no
   `/usr/sbin/sendmail` — it fails with `Cannot start /usr/sbin/sendmail`, which
   is the normal state of a laptop;
-- `msmtp` is the simple candidate: one binary plus an account in
-  `~/.config/msmtp/config` (`msmtp -a <account>`), and it handles TLS and
-  authentication itself;
+- `msmtp` does **not** fit as-is: the tool calls `$MAIL_COMMAND -s <subject>
+  <recipient>`, which is `mail(1)`'s interface, and msmtp has no `-s` option —
+  it wants a complete message on stdin. Pointing `MAIL_COMMAND` at msmtp gives
+  `msmtp: option invalide -- 's'` on the first send. Use `bsng-mail` instead
+  (same account file, same TLS handling), or wrap msmtp in a three-line script
+  that writes the `To:`/`Subject:` headers:
+
+        #!/bin/sh
+        subj=; rcpt=
+        while [ $# -gt 0 ]; do case $1 in -s) subj=$2; shift 2;; *) rcpt=$1; shift;; esac; done
+        { printf 'To: %s\nSubject: %s\n\n' "$rcpt" "$subj"; cat; } | msmtp -a mailjet "$rcpt"
+
 - `bsng-mail` (installed by `make install`) does the same job without the
   `msmtp` binary and without an MTA, but it needs **two** things: `python3`, and
   an SMTP account file in msmtprc format (`~/.config/msmtp/config` by default,

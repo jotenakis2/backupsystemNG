@@ -337,7 +337,17 @@ qui fonctionne : un
 nu exige un MTA
 .RB ( /usr/sbin/sendmail ),
 .B msmtp
-est le candidat simple, et
+ne convient pas tel quel :
+.B MAIL_COMMAND
+est appelée en
+.BR "$MAIL_COMMAND -s <sujet> <destinataire>" ,
+l'interface de
+.BR mail (1),
+et msmtp n'a pas d'option
+.B \-s
+— il attend un message complet sur stdin. Pointer
+.B bsng-mail
+à la place, ou l'envelopper. De même
 .B bsng-mail
 s'en passe avec
 .B python3

@@ -768,10 +768,24 @@ cmd_doctor() {
 			fi
 		fi
 		if [[ -n ${CFG[EMAIL]:-} ]]; then
-			if have_cmd "${CFG[MAIL_COMMAND]:-mail}"; then
+			# L'outil appelle TOUJOURS `$MAIL_COMMAND -s <sujet> <destinataire>`,
+			# c'est-à-dire l'interface de mail(1). msmtp, ssmtp et sendmail ne
+			# l'ont pas (le sujet va dans les en-têtes) : ils répondent « option
+			# invalide -- 's' » au premier envoi, donc on le dit AVANT le run.
+			case ${CFG[MAIL_COMMAND]:-mail} in
+			msmtp* | ssmtp* | sendmail*)
+				_doc_row WARN "email · interface" \
+					"'${CFG[MAIL_COMMAND]:-mail}' does not take '-s <subject> <recipient>' (mail(1) interface): it needs a wrapper — 'bsng-mail' sends through the same msmtprc file without one"
+				;;
+			esac
+			# La commande peut porter ses arguments (« msmtp -a mailjet ») : on teste
+			# le premier mot, sinon un outil present est annonce manquant.
+			local mailer=${CFG[MAIL_COMMAND]:-mail}
+			mailer=${mailer%% *}
+			if have_cmd "${mailer}"; then
 				_doc_row OK "email" "${CFG[EMAIL]}"
 			else
-				_doc_row WARN "email" "configured but ${CFG[MAIL_COMMAND]:-mail} missing"
+				_doc_row WARN "email" "configured but ${mailer} missing"
 			fi
 		fi
 	fi

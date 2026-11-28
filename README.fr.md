@@ -951,9 +951,18 @@ L'envoi demande un **mailer qui fonctionne**, et `EMAIL` seul ne le fournit pas.
 - `mail` (défaut du code) n'est qu'une façade : sans MTA — pas de
   `/usr/sbin/sendmail` — il échoue avec `Cannot start /usr/sbin/sendmail`, ce
   qui est l'état normal d'un portable ;
-- `msmtp` est le candidat simple : un binaire et un compte dans
-  `~/.config/msmtp/config` (`msmtp -a <compte>`), TLS et authentification
-  comprises ;
+- `msmtp` ne convient **pas** tel quel : l'outil appelle
+  `$MAIL_COMMAND -s <sujet> <destinataire>`, l'interface de `mail(1)`, et msmtp
+  n'a pas d'option `-s` — il attend un message complet sur stdin. Mettre msmtp
+  dans `MAIL_COMMAND` donne `msmtp : option invalide -- 's'` au premier envoi.
+  Utiliser `bsng-mail` (même fichier de compte, même gestion TLS), ou envelopper
+  msmtp dans un script de trois lignes qui écrit les en-têtes `To:`/`Subject:` :
+
+        #!/bin/sh
+        subj=; rcpt=
+        while [ $# -gt 0 ]; do case $1 in -s) subj=$2; shift 2;; *) rcpt=$1; shift;; esac; done
+        { printf 'To: %s\nSubject: %s\n\n' "$rcpt" "$subj"; cat; } | msmtp -a mailjet "$rcpt"
+
 - `bsng-mail` (installé par `make install`) fait le même travail sans le binaire
   `msmtp` et sans MTA, mais il lui faut **deux** choses : `python3`, et un
   fichier de compte SMTP au format msmtprc (`~/.config/msmtp/config` par défaut,

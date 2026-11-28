@@ -105,4 +105,20 @@ set -e
 [[ ${OUTPUT} == *"skipped (no terminal"* ]] ||
 	fail "l'essai sauté n'est pas annoncé : ${OUTPUT}"
 
+# 6. une commande qui n'a pas l'interface de mail(1) est signalée AVANT le run
+printf '#!/bin/sh\ncat >/dev/null\nexit 1\n' >"${TS}/bin/msmtp"
+chmod +x -- "${TS}/bin/msmtp"
+bsng config set MAIL_COMMAND "msmtp -a mailjet" >/dev/null
+set +e
+run_capture bash -c "\"${BSNG_BIN}\" --no-color --config \"${CONF}\" doctor </dev/null"
+set -e
+[[ ${OUTPUT} == *"email · interface"*"mail(1) interface"* ]] ||
+	fail "l'interface de mail(1) n'est pas rappelée pour msmtp : ${OUTPUT}"
+# …et le premier mot est testé, pas la chaîne entière : msmtp existe ici, donc
+# la ligne annonce l'adresse au lieu de le déclarer manquant.
+[[ ${OUTPUT} == *"INFO    email"*"test@example.invalid"* ]] ||
+	fail "la ligne email doit annoncer l'adresse quand le binaire existe : ${OUTPUT}"
+[[ ${OUTPUT} != *"msmtp -a mailjet missing"* ]] ||
+	fail "le binaire est annoncé manquant alors qu'il existe : ${OUTPUT}"
+
 ok "doctor : test de courriel sur demande, jamais sous --json, repli annoncé"

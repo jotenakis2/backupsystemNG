@@ -324,7 +324,17 @@ working mailer: a bare
 needs an MTA
 .RB ( /usr/sbin/sendmail ),
 .B msmtp
-is the simple candidate, and
+does not fit as-is:
+.B MAIL_COMMAND
+is called as
+.BR "$MAIL_COMMAND -s <subject> <recipient>" ,
+which is
+.BR mail (1)'s
+interface, and msmtp has no
+.B \-s
+option — it wants a complete message on stdin. Point it at
+.B bsng-mail
+instead, or wrap it. Likewise
 .B bsng-mail
 does it with
 .B python3
