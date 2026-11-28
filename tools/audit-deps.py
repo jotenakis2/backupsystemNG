@@ -101,7 +101,19 @@ def walk(paths):
             continue
         for name in sorted(os.listdir(path)):
             p = os.path.join(path, name)
-            if os.path.isfile(p) and (name.endswith(".sh") or name == "backupsystem"):
+            if not os.path.isfile(p):
+                continue
+            if name.endswith(".sh") or name == "backupsystem":
+                yield p
+                continue
+            # un script sans extension (`share/bin/bsng-mail`) : c'est son
+            # shebang qui le dit, pas son nom — il porte un usage de python3.
+            try:
+                with open(p, "rb") as fh:
+                    head = fh.readline(80)
+            except OSError:
+                continue
+            if head.startswith(b"#!") and b"sh" in head:
                 yield p
 
 

@@ -416,11 +416,14 @@ cmd_doctor() {
 	_doc_deps "dependencies · system metadata" soft \
 		"the system snapshot records fewer facts (process list)" ps
 	# python3 n'est pas un outil de développement : lib/dest.sh s'en sert pour
-	# reprendre le premier plan du terminal (session interactive) et bsng-mail
-	# pour envoyer un rapport. Les deux ont un repli, donc WARN et non FAIL — et
-	# toujours hors de la chaîne de sauvegarde elle-même.
-	_doc_deps "dependencies · session & mail" soft \
-		"the interactive session opens only on a terminal (no foreground reclaim), and bsng-mail refuses if used as MAIL_COMMAND" python3
+	# reprendre le premier plan du terminal, et bsng-mail pour envoyer un
+	# rapport. Deux fonctions distinctes, donc deux lignes qui nomment le VERBE
+	# (`backup --go-snapshot`), pas un mot générique — « session » ne disait rien.
+	# Les deux ont un repli : WARN, jamais FAIL, et hors de la sauvegarde.
+	_doc_deps "dependencies · backup --go-snapshot" soft \
+		"the session opens only when the descriptors are a terminal (no foreground reclaim); the backup itself ends normally" python3
+	_doc_deps "dependencies · bsng-mail" soft \
+		"a report cannot be sent with MAIL_COMMAND=bsng-mail (msmtp or mail are unaffected)" python3
 	_doc_deps "dependencies · filesystem probe" soft \
 		"a FAT/NTFS destination is refused: owners and modes cannot be probed" chown
 	# Les lignes conditionnelles : on ne signale une dépendance que si la
