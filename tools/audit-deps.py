@@ -32,7 +32,7 @@ age awk b2sum basename bash bc blkid blockdev btrfs cat chattr chgrp chmod
 chown chroot cksum cmp col comm cp cut date dd df diff dirname du find findmnt
 flock getcap getenforce getent grep gunzip gzip head hostname id install ionice
 ip jq journalctl kill ls lsblk mkdir mktemp mount mountpoint mv nice nproc od
-pgrep pkill ps rclone readlink realpath restorecon rm rmdir rpm rsync sed
+pgrep pkill ps python3 rclone readlink realpath restorecon rm rmdir rpm rsync sed
 semanage seq setcap sha256sum shuf sleep sort ssh stat sudo sync systemctl
 systemd-run tail tar tee test timedatectl touch tr tput udevadm umount uname
 wc xargs xz zcat zstd

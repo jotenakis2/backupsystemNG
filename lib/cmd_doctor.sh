@@ -415,6 +415,12 @@ cmd_doctor() {
 		"the chroot subcommand (and restore --chroot) refuses; every other verb is unaffected" chroot
 	_doc_deps "dependencies · system metadata" soft \
 		"the system snapshot records fewer facts (process list)" ps
+	# python3 n'est pas un outil de développement : lib/dest.sh s'en sert pour
+	# reprendre le premier plan du terminal (session interactive) et bsng-mail
+	# pour envoyer un rapport. Les deux ont un repli, donc WARN et non FAIL — et
+	# toujours hors de la chaîne de sauvegarde elle-même.
+	_doc_deps "dependencies · session & mail" soft \
+		"the interactive session opens only on a terminal (no foreground reclaim), and bsng-mail refuses if used as MAIL_COMMAND" python3
 	_doc_deps "dependencies · filesystem probe" soft \
 		"a FAT/NTFS destination is refused: owners and modes cannot be probed" chown
 	# Les lignes conditionnelles : on ne signale une dépendance que si la
