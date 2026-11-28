@@ -44,11 +44,19 @@ plain=${SNAPS}/data/$(latest_id data)/logs/backup.log
 assert_exists "${plain}"
 assert_eq "600" "$(stat -c %a "${plain}")" "journal sans LOG_GROUP : mode 600 attendu"
 
-# --- 2. groupe inconnu : configuration refusée --------------------------------
+# --- 2. groupe inconnu : refusé en root, toléré hors root ---------------------
+# Un compte ordinaire ne peut pas créer de groupe : refuser ne lui donne aucun
+# remède, et le refus frappait toute configuration minimale sur une machine où
+# `init` n'a pas tourné (c'était la cause des cas rouges en CI). En root, la
+# validation refuse toujours.
 conf_put LOG_GROUP "groupe-inexistant-xyz" >/dev/null
 run_capture "${BSNG_BIN}" --no-color --config "${CONF}" config check
-assert_eq "3" "${RC}" "groupe inconnu : code 3 attendu"
-assert_contains "unknown group" "${OUTPUT}" "groupe inconnu : message attendu"
+if ((EUID == 0)); then
+	assert_eq "3" "${RC}" "groupe inconnu : code 3 attendu en root"
+	assert_contains "unknown group" "${OUTPUT}" "groupe inconnu : message attendu"
+else
+	assert_eq "0" "${RC}" "hors root, un groupe inconnu ne rend pas la configuration invalide : ${OUTPUT}"
+fi
 
 # --- 3. groupe valide : journaux partagés ------------------------------------
 "${BSNG_BIN}" --no-color --config "${CONF}" config set LOG_GROUP "${group}" >/dev/null

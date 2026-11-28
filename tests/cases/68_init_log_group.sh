@@ -108,8 +108,16 @@ write_conf "${TS}/c4.conf" bsngfailgrp
 export GROUPADD_FAIL=1
 run_capture "${BSNG_BIN}" --no-color --config "${TS}/c4.conf" init --yes
 unset GROUPADD_FAIL
-assert_eq 3 "${RC}" "un groupadd refusé sort en configuration (3) : ${OUTPUT}"
-assert_contains "sudo groupadd bsngfailgrp" "${OUTPUT}" "le repli donne la commande à lancer"
+# En root, un groupadd refusé reste fatal et donne la commande à lancer. Hors
+# root il n'y a pas de remède : on l'annonce et on continue (c'est la règle qui
+# rend `init` utilisable — et la CI verte — sur une machine sans le groupe).
+if ((EUID == 0)); then
+	assert_eq 3 "${RC}" "un groupadd refusé sort en configuration (3) : ${OUTPUT}"
+	assert_contains "sudo groupadd bsngfailgrp" "${OUTPUT}" "le repli donne la commande à lancer"
+else
+	assert_eq 0 "${RC}" "hors root, un groupadd refusé n'est pas fatal : ${OUTPUT}"
+	assert_contains "log group not created" "${OUTPUT}" "hors root, l'échec est annoncé"
+fi
 
 # --- 5. le défaut livré : logbkp quand la clé manque ------------------------
 # Lu sur une configuration qui n'a pas la ligne du tout : c'est le défaut du

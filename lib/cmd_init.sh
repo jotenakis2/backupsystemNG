@@ -20,6 +20,23 @@ _init_do() {
 # mountpoint — `server-setup` ne couvre que le ssh. Sans cette création, la
 # configuration est refusée (3) et l'utilisateur se voit renvoyer à un
 # `groupadd` manuel qu'aucune sortie ne lui donne.
+# Création du groupe impossible. En root c'est fatal : le remède est actionnable
+# (« sudo groupadd … »). Hors root il n'y a AUCUN remède — la suite de tests, un
+# run non privilégié, la CI : on le dit en WARN et on continue, sinon `init`
+# échoue sur une machine où tout le reste fonctionne. La validation applique la
+# même règle (un groupe absent n'est refusé qu'en root), donc la configuration
+# reste utilisable ; les journaux restent en root:root 0600 en attendant.
+# Pose _INIT_GROUP_PENDING pour que la validation tolère ce seul motif.
+_init_group_giveup() {
+	local group=$1 message=$2
+	if ((EUID == 0)); then
+		die "${EX_CONFIG}" "${message}"
+	fi
+	log_warn_row "log group not created" "${group}: run 'sudo backupsystem init' as root to create it"
+	_INIT_GROUP_PENDING=1
+	return 1
+}
+
 # Pose _INIT_GROUP_PENDING=1 quand une SIMULATION ne peut pas le créer : la
 # validation doit alors tolérer ce seul refus, sinon le plan meurt avant d'être
 # affiché.
@@ -38,26 +55,16 @@ _init_ensure_log_group() {
 		_INIT_GROUP_PENDING=1
 		return 0
 	fi
-	# Hors root, la création est IMPOSSIBLE : le dire et continuer. Refuser ici
-	# faisait échouer `init` sur toute machine où le groupe n'existe pas encore et
-	# où le compte n'est pas root — la suite de tests, un premier run non
-	# privilégié, la CI. La validation ne refuse plus un groupe absent hors root
-	# (même règle), donc la configuration reste utilisable : les journaux seront
-	# en root:root 0600 tant que `sudo backupsystem init` n'a pas été lancé.
-	if ((EUID != 0)); then
-		log_warn_row "log group not created" "${group}: run 'sudo backupsystem init' as root to create it"
-		_INIT_GROUP_PENDING=1
-		return 0
-	fi
 	local hint="run 'sudo groupadd ${group}' and then 'backupsystem init' again"
 	if ! command -v groupadd >/dev/null 2>&1; then
-		die "${EX_CONFIG}" "no 'groupadd' to create the ${group} group: install it (Debian: passwd, Fedora: shadow-utils), or ${hint}"
+		_init_group_giveup "${group}" "no 'groupadd' to create the ${group} group: install it (Debian: passwd, Fedora: shadow-utils), or ${hint}" || return 0
 	fi
 	if ! groupadd "${group}" 2>/dev/null; then
-		die "${EX_CONFIG}" "cannot create the ${group} group: ${hint}"
+		_init_group_giveup "${group}" "cannot create the ${group} group: ${hint}" || return 0
 	fi
-	getent group "${group}" >/dev/null 2>&1 ||
-		die "${EX_CONFIG}" "the ${group} group is still unknown after 'groupadd': ${hint}"
+	if ! getent group "${group}" >/dev/null 2>&1; then
+		_init_group_giveup "${group}" "the ${group} group is still unknown after 'groupadd': ${hint}" || return 0
+	fi
 	log_info "group created: ${group} (LOG_GROUP; add its readers with: usermod -aG ${group} <user>)"
 	return 0
 }
