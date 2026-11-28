@@ -45,7 +45,19 @@ assert_contains "${expected}" "${out}" "le chemin annoncé est celui du snapshot
 # sort seul sur sa ligne, ou collé derrière le prompt (« $ /chemin »). Ce qu'on
 # éprouve est la valeur rendue par le shell, pas la mise en page du prompt —
 # d'où le retrait d'un éventuel « $ » (ou « # » pour root) en tête de ligne.
-n=$(printf '%s\n' "${out}" | sed 's/^[$#] //' | grep -c -x -F -- "${expected}" || true)
+# Le prompt dépend du shell ET du système (« $ », « bash-5.2$ », « # » en
+# root) : on retire tout préfixe qui se termine par « $ » ou « # » avant de
+# comparer. Ce qu'on éprouve est la valeur rendue par `pwd` dans le shell, pas
+# la mise en page du prompt.
+n=$(printf '%s\n' "${out}" | sed -E 's/^[^[:space:]]*[$#][[:space:]]+//' | grep -c -x -F -- "${expected}" || true)
+if ((n != 1)); then
+	# Dire ce que le shell a réellement rendu : sans cela, un échec ici ne
+	# laisse que « expected 1, got 0 » et oblige à deviner l'écho du terminal.
+	{
+		printf 'sortie du shell (8 dernières lignes) :\n'
+		printf '%s\n' "${out}" | tail -8 | sed 's/^/    | /'
+	} >&2
+fi
 assert_eq "1" "${n}" "le shell s'ouvre DANS le snapshot (pwd)"
 
 # --- 3. la commande ssh tient en un seul argument -------------------------
