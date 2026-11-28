@@ -38,6 +38,17 @@ _init_ensure_log_group() {
 		_INIT_GROUP_PENDING=1
 		return 0
 	fi
+	# Hors root, la création est IMPOSSIBLE : le dire et continuer. Refuser ici
+	# faisait échouer `init` sur toute machine où le groupe n'existe pas encore et
+	# où le compte n'est pas root — la suite de tests, un premier run non
+	# privilégié, la CI. La validation ne refuse plus un groupe absent hors root
+	# (même règle), donc la configuration reste utilisable : les journaux seront
+	# en root:root 0600 tant que `sudo backupsystem init` n'a pas été lancé.
+	if ((EUID != 0)); then
+		log_warn_row "log group not created" "${group}: run 'sudo backupsystem init' as root to create it"
+		_INIT_GROUP_PENDING=1
+		return 0
+	fi
 	local hint="run 'sudo groupadd ${group}' and then 'backupsystem init' again"
 	if ! command -v groupadd >/dev/null 2>&1; then
 		die "${EX_CONFIG}" "no 'groupadd' to create the ${group} group: install it (Debian: passwd, Fedora: shadow-utils), or ${hint}"
