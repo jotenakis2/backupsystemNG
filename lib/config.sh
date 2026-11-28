@@ -822,9 +822,13 @@ config_validate() {
 	key=LOG_GROUP
 	value=${CFG[${key}]:-}
 	if [[ -n ${value} ]]; then
-		# un groupe inexistant ferait un chgrp raté en silence : refuser la
-		# configuration plutôt que promettre un accès qui n'arrive pas
-		if ! getent group "${value}" >/dev/null 2>&1; then
+		# Un groupe inexistant ferait un chgrp raté en silence : on refuse la
+		# configuration plutôt que promettre un accès qui n'arrive pas. Mais
+		# SEULEMENT en root : un compte ordinaire ne peut pas créer de groupe,
+		# donc le refus ne lui donne aucun remède — et il frappait toute
+		# configuration minimale dès que `init` n'avait pas tourné (suite de
+		# tests et machine neuve comprises, le défaut valant « logbkp »).
+		if ((EUID == 0)) && ! getent group "${value}" >/dev/null 2>&1; then
 			errs+=("${key} names an unknown group: ${value} (as root, 'backupsystem init' creates it; otherwise: sudo groupadd ${value})")
 		fi
 	fi

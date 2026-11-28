@@ -12,6 +12,21 @@ mêmes fonctions (complet, spécifique, métadonnées, archive, cloud, restaurat
 mais avec un historique réel, des garde-fous et des tests, et avec la notion de
 sauvegarde par snapshots (hardlinks).
 
+## Captures
+
+| TUI | Snapshots |
+|---|---|
+| ![TUI](docs/screenshots/01-tui.png) | ![list](docs/screenshots/02-list.png) |
+
+| `doctor` — dépendances, transport, espace libre | Une sauvegarde en cours |
+|---|---|
+| ![doctor](docs/screenshots/03-doctor.png) | ![progression](docs/screenshots/04-progress.png) |
+
+La dernière est le fichier que le run annonce (`progress  tail -f …`) : octets
+écrits, débit instantané, fichiers traités, une ligne toutes les cinq secondes.
+C'est ce qu'affiche un `tail -f` pendant que rsync travaille — un transfert
+d'une heure ne ressemble donc jamais à un gel.
+
 ## Fonctionnalités
 
 - **Snapshots horodatés** avec `--link-dest` : chaque snapshot est complet et

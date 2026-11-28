@@ -12,6 +12,21 @@ same functions (system, data, archive, cloud, restore), but with
 real history, safeguards and tests, and with the notion of snapshot backups
 (hardlinks).
 
+## Screenshots
+
+| TUI | Snapshots |
+|---|---|
+| ![TUI](docs/screenshots/01-tui.png) | ![list](docs/screenshots/02-list.png) |
+
+| `doctor` — dependencies, transport, free space | A backup in progress |
+|---|---|
+| ![doctor](docs/screenshots/03-doctor.png) | ![progress](docs/screenshots/04-progress.png) |
+
+The last one is the file the run announces (`progress  tail -f …`): bytes
+written, instantaneous rate, files done, one line every five seconds. It is
+what a `tail -f` shows while rsync works, so a transfer that takes an hour
+never looks like it froze.
+
 ## Features
 
 - **Timestamped snapshots** with `--link-dest`: each snapshot is complete and
