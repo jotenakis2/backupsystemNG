@@ -58,8 +58,16 @@ fi
 # 3. mailer en échec : le WARN dit pourquoi, puis le repli bsng-mail réussit
 rm -f -- "${MAIL_TRACE}"
 bsng config set MAIL_COMMAND "mta-ko" >/dev/null
+# Ce faux bsng-mail répond aussi à --config-path : c'est ainsi que doctor
+# nomme le fichier de compte qu'un repli a réellement utilisé.
 cat >"${TS}/bin/bsng-mail" <<'EOF'
 #!/bin/sh
+case ${1:-} in
+--config-path)
+	printf '%s\n' "${MAIL_FAKE_CONFIG:-/home/u/.config/msmtp/config}"
+	exit 0
+	;;
+esac
 printf 'bsng-mail %s\n' "$*" >>"${MAIL_TRACE}"
 cat >/dev/null
 exit 0
@@ -73,6 +81,11 @@ set -e
 [[ ${OUTPUT} == *"email · fallback"*"bsng-mail sent the test message"* ]] ||
 	fail "le repli n'est pas annoncé : ${OUTPUT}"
 grep -q '^bsng-mail ' "${MAIL_TRACE}" || fail "bsng-mail n'a pas été appelé"
+# Le chemin du compte employé est nommé : sans lui, on ne sait pas quel fichier
+# a servi quand plusieurs comptes existent sur la machine.
+if [[ ${OUTPUT} != *"account /home/u/.config/msmtp/config"* ]]; then
+	fail "le fichier de compte du repli n'est pas nommé : ${OUTPUT}"
+fi
 
 # 4. --json : jamais de question, jamais d'envoi
 rm -f -- "${MAIL_TRACE}"

@@ -17,14 +17,25 @@
 #   4. <home de $SUDO_USER>/.config/msmtp/config
 #   5. $HOME/.config/msmtp/config
 #   6. <home>/.config/msmtp/config        (premier compte trouvé dans /etc/passwd)
+#
+# `bsng-mail --config-path` affiche le fichier retenu (et rien d'autre) : c'est
+# ce que doctor et la sauvegarde citent quand elles passent par un repli.
 set -u
 
 die() { printf 'bsng-mail : %s\n' "$*" >&2; exit 78; }
 
 subject=""
 recipients=()
+print_config=0
 while (($#)); do
 	case $1 in
+	--config-path)
+		# Dit quel fichier de compte a été retenu, puis s'arrête : c'est la
+		# seule façon pour l'appelant (doctor, la sauvegarde) de nommer le
+		# fichier qu'un repli a réellement utilisé.
+		print_config=1
+		shift
+		;;
 	-s)
 		[[ $# -ge 2 ]] || die "option -s sans valeur"
 		subject=$2
@@ -44,9 +55,6 @@ while (($#)); do
 		;;
 	esac
 done
-
-[[ -n ${subject} ]] || die "sujet manquant (-s)"
-((${#recipients[@]} > 0)) || die "destinataire manquant"
 
 config=${BSNG_MAIL_CONFIG:-}
 if [[ -z ${config} ]]; then
@@ -74,6 +82,14 @@ if [[ -z ${config} ]]; then
 	config=${local_home}
 fi
 [[ -n ${config} && -r ${config} ]] || die "aucun fichier de compte SMTP lisible"
+
+if ((print_config)); then
+	printf '%s\n' "${config}"
+	exit 0
+fi
+
+[[ -n ${subject} ]] || die "sujet manquant (-s)"
+((${#recipients[@]} > 0)) || die "destinataire manquant"
 
 python=${BSNG_MAIL_PYTHON:-python3}
 sender=${BSNG_MAIL_FROM:-}

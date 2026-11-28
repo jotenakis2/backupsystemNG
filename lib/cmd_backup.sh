@@ -3219,7 +3219,12 @@ _send_mail() {
 	if [[ ${mailcmd[0]} == bsng-mail ]] || ! have_cmd bsng-mail; then
 		return 1
 	fi
-	log_info_row "fallback" "bsng-mail (${first:-the configured mailer failed})"
+	# La raison est déjà dans le WARN au-dessus ; cette ligne dit QUI a envoyé,
+	# et depuis QUEL fichier de compte — c'est la question suivante quand un
+	# envoi part d'une machine où plusieurs comptes existent.
+	local cfg_path
+	cfg_path=$(bsng-mail --config-path 2>/dev/null) || cfg_path=""
+	log_info_row "fallback" "bsng-mail${cfg_path:+, account ${cfg_path}}"
 	if _mail_try "${subject}" "${body}" "${email}" bsng-mail; then
 		log_info "${done_label} to ${email}"
 		return 0

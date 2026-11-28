@@ -70,4 +70,9 @@ if user_home=$(getent passwd "${USER:-$(id -un)}" | cut -d: -f6) && [[ -n ${user
 	fi
 fi
 
+# --config-path : le fichier retenu, et rien d'autre, sans sujet ni destinataire
+if [[ $(HOME="${TS}/home" bash "${BSNG_ROOT}/share/bin/bsng-mail" --config-path) != "${TS}/home/.config/msmtp/config" ]]; then
+	fail "--config-path ne rend pas le fichier retenu"
+fi
+
 ok "compte SMTP : BSNG_MAIL_CONFIG, puis le home de SUDO_USER, puis \$HOME, puis /etc/passwd"

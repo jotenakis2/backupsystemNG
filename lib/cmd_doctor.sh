@@ -422,7 +422,10 @@ _doc_mail_test() {
 	_doc_row WARN "email · test send" "${email} via ${mailcmd[0]}: ${first:-failed}"
 	if [[ ${mailcmd[0]} != bsng-mail ]] && have_cmd bsng-mail; then
 		if _mail_try "backupsystemNG test message" "${body}" "${email}" bsng-mail; then
-			_doc_row OK "email · fallback" "bsng-mail sent the test message"
+			local cfg_path
+			cfg_path=$(bsng-mail --config-path 2>/dev/null) || cfg_path=""
+			_doc_row OK "email · fallback" \
+				"bsng-mail sent the test message${cfg_path:+, account ${cfg_path}}"
 			rm -f -- "${body}"
 			return 0
 		fi
