@@ -3157,11 +3157,47 @@ system_users() {
 	done <"${passwd}"
 }
 
+# Un essai d'envoi, avec la commande déjà résolue.
+# Renseigne MAIL_RC et MAIL_REASON (« command not found » ou la première ligne
+# d'erreur du MTA) : le repli doit pouvoir DIRE pourquoi le premier a échoué.
+_mail_try() {
+	local subject=$1 body=$2 email=$3
+	shift 3
+	MAIL_RC=0
+	MAIL_REASON=""
+	if ! have_cmd "$1"; then
+		MAIL_RC=127
+		MAIL_REASON="command not found: $1"
+		return 1
+	fi
+	local out err
+	err=$(mktemp) || err=""
+	out=$("$@" -s "${subject}" "${email}" <"${body}" 2>${err:+"${err}"}) || MAIL_RC=$?
+	if ((MAIL_RC != 0)); then
+		# La sortie du MTA (« mail: Cannot start /usr/sbin/sendmail… ») partait
+		# telle quelle à l'écran, sur trois lignes sans étiquette.
+		MAIL_REASON=$(head -1 -- "${err:-/dev/null}" 2>/dev/null) || MAIL_REASON=""
+		[[ -n ${MAIL_REASON} ]] || MAIL_REASON=${out%%$'\n'*}
+		[[ -n ${out} ]] && _log_file WARN "courriel : $(printf '%s' "${out}" | head -1)"
+		[[ -n ${err} ]] && rm -f -- "${err}"
+		return 1
+	fi
+	[[ -n ${err} ]] && rm -f -- "${err}"
+	return 0
+}
+
 # Envoi d'un fichier par courriel : ne meurt jamais, rend 0 ou 1.
 #   $1 sujet, $2 fichier, $3 groupe nominal au partitif (« du courriel »),
 #   $4 ce qui est annoncé une fois parti (« courriel envoyé »).
 # Deux formes parce que le genre diffère entre le journal (« alerte d'échec
 # envoyée ») et le courriel de routine.
+#
+# UN repli, et un seul : si la commande configurée manque ou échoue, on essaie
+# `bsng-mail`, qui parle SMTP lui-même à partir de ~/.config/msmtp/config. Sur
+# une machine sans MTA, `mail` (s-nail) n'a pas de sendmail et échoue toujours :
+# sans ce repli, aucune alerte ne partait, et le WARN d'échec finissait dans un
+# run minuté que personne ne relit. On ne rejoue pas la même commande : un mot
+# de passe refusé le resterait, et deux envois pour un serait pire que zéro.
 _send_mail() {
 	local subject=$1 body=$2 label=$3 done_label=$4
 	local -a mailcmd=()
@@ -3169,33 +3205,27 @@ _send_mail() {
 	read -r -a mailcmd <<<"${CFG[MAIL_COMMAND]:-mail}"
 	local email=${CFG[EMAIL]:-}
 	[[ -n ${email} ]] || return 0
-	if ! have_cmd "${mailcmd[0]}"; then
-		log_warn "mail command missing: ${mailcmd[0]}"
-		return 1
-	fi
 	[[ -f ${body} ]] || return 1
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		ui_dry "sending ${label} to ${email}"
 		return 0
 	fi
-	# La sortie du MTA (« mail: Cannot start /usr/sbin/sendmail… ») partait
-	# telle quelle à l'écran, sur trois lignes sans étiquette. On la capture :
-	# le détail va au journal, une seule ligne reste à l'écran.
-	local out err rc=0
-	err=$(mktemp) || err=""
-	out=$("${mailcmd[@]}" -s "${subject}" "${email}" <"${body}" 2>${err:+"${err}"}) || rc=$?
-	if ((rc != 0)); then
-		local reason
-		reason=$(head -1 -- "${err:-/dev/null}" 2>/dev/null) || reason=""
-		[[ -n ${reason} ]] && _log_file WARN "courriel : ${reason}"
-		[[ -n ${out} ]] && _log_file WARN "courriel : $(printf '%s' "${out}" | head -1)"
-		[[ -n ${err} ]] && rm -f -- "${err}"
-		log_warn "sending ${label} to ${email} failed${reason:+: ${reason}}"
+	if _mail_try "${subject}" "${body}" "${email}" "${mailcmd[@]}"; then
+		log_info "${done_label} to ${email}"
+		return 0
+	fi
+	local first=${MAIL_REASON}
+	log_warn "sending ${label} to ${email} failed${first:+: ${first}}"
+	if [[ ${mailcmd[0]} == bsng-mail ]] || ! have_cmd bsng-mail; then
 		return 1
 	fi
-	[[ -n ${err} ]] && rm -f -- "${err}"
-	log_info "${done_label} to ${email}"
-	return 0
+	log_info_row "fallback" "bsng-mail (${first:-the configured mailer failed})"
+	if _mail_try "${subject}" "${body}" "${email}" bsng-mail; then
+		log_info "${done_label} to ${email}"
+		return 0
+	fi
+	log_warn "bsng-mail also failed${MAIL_REASON:+: ${MAIL_REASON}}"
+	return 1
 }
 
 # Courriel de fin de run réussi : le journal complet (le fichier local, encore

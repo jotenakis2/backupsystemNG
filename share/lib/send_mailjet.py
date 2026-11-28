@@ -26,7 +26,15 @@ def read_account(path, wanted=None):
     accounts = {}
     current = None
     defaults = {}
-    with open(path, "r", encoding="utf-8") as fh:
+    try:
+        fh = open(path, "r", encoding="utf-8")
+    except OSError as exc:
+        raise SystemExit(
+            f"cannot read the SMTP account file {path}: {exc.strerror}. "
+            "It must be an msmtp configuration (msmtprc): "
+            "'account default' with host, from, user and password."
+        ) from None
+    with fh:
         for raw in fh:
             line = raw.strip()
             if not line or line.startswith("#"):
@@ -144,6 +152,14 @@ def main():
         raise SystemExit("empty body")
 
     cfg = read_account(args.config, args.account)
+    # Un compte incomplet doit nommer la clé qui manque : « KeyError: 'from' »
+    # dans une alerte de sauvegarde ne dit rien à personne.
+    for key in ("host", "from"):
+        if key not in cfg:
+            raise SystemExit(
+                f"account '{args.account}' in {args.config} has no "
+                f"'{key}' (msmtprc keys: host, port, from, user, password)"
+            )
     host = cfg["host"]
     port = int(cfg.get("port", 587))
     sender = args.from_addr or cfg["from"]
