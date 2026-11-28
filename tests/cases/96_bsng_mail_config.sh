@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# shellcheck enable=all
+# shellcheck shell=bash
+# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans des conditions
+# shellcheck source=../lib.sh
+#
+# Cas : quel fichier de compte SMTP bsng-mail retient.
+#
+# La question est arrivée d'un vrai `sudo backupsystem backup` : HOME vaut /root
+# quand on passe par sudo, donc $HOME/.config/msmtp/config ne désigne pas le
+# compte de l'utilisateur qui a lancé la sauvegarde. L'ordre est maintenant
+# explicite, et le HOME de SUDO_USER passe avant celui de root ; les deux
+# branches testables sans écrire hors du bac à sable sont vérifiées ici.
+source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
+
+sandbox_init
+
+# Un faux script d'envoi : il n'envoie rien, il dit quel fichier on lui a passé.
+cat >"${TS}/stub.py" <<'EOF'
+import sys
+args = sys.argv[1:]
+i = args.index("--config") if "--config" in args else -1
+print("CONFIG=" + (args[i + 1] if i >= 0 else "AUCUN"))
+EOF
+
+# Un compte factice, dans un home de bac à sable.
+mkdir -p -- "${TS}/home/.config/msmtp"
+printf 'account default\nhost smtp.example.invalid\nport 587\nfrom a@b.c\nuser u\npassword p\n' \
+	>"${TS}/home/.config/msmtp/config"
+
+mail() { # $1 = HOME, $2 = BSNG_MAIL_CONFIG éventuel
+	local home=$1 cfg=${2:-} out
+	out=$(printf 'corps\n' | env -u SUDO_USER HOME="${home}" \
+		BSNG_MAIL_SCRIPT="${TS}/stub.py" ${cfg:+BSNG_MAIL_CONFIG="${cfg}"} \
+		bash "${BSNG_ROOT}/share/bin/bsng-mail" -s test a@b.c 2>&1) || true
+	printf '%s\n' "${out}" | tail -1
+}
+
+# 1. le HOME courant l'emporte sur le balayage de /etc/passwd
+if [[ $(mail "${TS}/home") != "CONFIG=${TS}/home/.config/msmtp/config" ]]; then
+	fail "le HOME courant n'est pas retenu : $(mail "${TS}/home")"
+fi
+
+# 2. BSNG_MAIL_CONFIG l'emporte sur tout
+mkdir -p -- "${TS}/explicite"
+printf 'account default\nhost x\nfrom a@b.c\n' >"${TS}/explicite/mail.conf"
+if [[ $(mail "${TS}/home" "${TS}/explicite/mail.conf") != "CONFIG=${TS}/explicite/mail.conf" ]]; then
+	fail "BSNG_MAIL_CONFIG n'est pas prioritaire : $(mail "${TS}/home" "${TS}/explicite/mail.conf")"
+fi
+
+# 3. un fichier explicite illisible est une ERREUR, pas un repli silencieux
+if ! out=$(printf 'corps\n' | HOME="${TS}/home" BSNG_MAIL_CONFIG="${TS}/absent.conf" \
+	BSNG_MAIL_SCRIPT="${TS}/stub.py" bash "${BSNG_ROOT}/share/bin/bsng-mail" -s t a@b.c 2>&1); then
+	if [[ ${out} != *"aucun fichier de compte SMTP lisible"* ]]; then
+		fail "le refus ne dit pas pourquoi : ${out}"
+	fi
+else
+	fail "un BSNG_MAIL_CONFIG absent aurait dû être refusé : ${out}"
+fi
+
+# 4. SUDO_USER: le home de l'appelant, quand cette entrée existe vraiment
+if user_home=$(getent passwd "${USER:-$(id -un)}" | cut -d: -f6) && [[ -n ${user_home} ]]; then
+	mkdir -p -- "${user_home}/.config/msmtp" 2>/dev/null || true
+	if [[ -r ${user_home}/.config/msmtp/config ]]; then
+		out=$(printf 'corps\n' | SUDO_USER="$(id -un)" HOME=/nonexistent \
+			BSNG_MAIL_SCRIPT="${TS}/stub.py" bash "${BSNG_ROOT}/share/bin/bsng-mail" -s t a@b.c 2>&1) || true
+		if [[ ${out} != *"CONFIG=${user_home}/.config/msmtp/config"* ]]; then
+			fail "SUDO_USER n'est pas pris en compte : ${out}"
+		fi
+	fi
+fi
+
+ok "compte SMTP : BSNG_MAIL_CONFIG, puis le home de SUDO_USER, puis \$HOME, puis /etc/passwd"

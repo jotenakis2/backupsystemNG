@@ -14,7 +14,9 @@
 #   1. $BSNG_MAIL_CONFIG
 #   2. /etc/backupsystemNG/mail.conf      (compte dédié, si présent)
 #   3. /etc/msmtprc
-#   4. <home>/.config/msmtp/config        (premier compte trouvé)
+#   4. <home de $SUDO_USER>/.config/msmtp/config
+#   5. $HOME/.config/msmtp/config
+#   6. <home>/.config/msmtp/config        (premier compte trouvé dans /etc/passwd)
 set -u
 
 die() { printf 'bsng-mail : %s\n' "$*" >&2; exit 78; }
@@ -48,7 +50,17 @@ done
 
 config=${BSNG_MAIL_CONFIG:-}
 if [[ -z ${config} ]]; then
-	for cand in /etc/backupsystemNG/mail.conf /etc/msmtprc "${HOME:-/root}/.config/msmtp/config"; do
+	cands=(/etc/backupsystemNG/mail.conf /etc/msmtprc)
+	# Le HOME de l'utilisateur qui a lancé sudo, AVANT celui de root : une alerte
+	# part d'une sauvegarde qu'IL a lancée, et son compte msmtp vit chez lui.
+	# Sans cette étape, `sudo backupsystem backup` cherchait dans /root, n'y
+	# trouvait rien, et retombait sur un balayage de /etc/passwd — exact mais muet.
+	if [[ -n ${SUDO_USER:-} && ${SUDO_USER} != root ]]; then
+		sudo_home=$(awk -F: -v u="${SUDO_USER}" '$1 == u { print $6; exit }' /etc/passwd 2>/dev/null) || sudo_home=""
+		[[ -n ${sudo_home} ]] && cands+=("${sudo_home}/.config/msmtp/config")
+	fi
+	cands+=("${HOME:-/root}/.config/msmtp/config")
+	for cand in "${cands[@]}"; do
 		[[ -r ${cand} ]] && { config=${cand}; break; }
 	done
 fi
