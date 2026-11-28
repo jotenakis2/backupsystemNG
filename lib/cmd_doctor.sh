@@ -10,6 +10,14 @@ DOC_ROWS=()
 
 _doc_row() {
 	local level=$1 label=$2 detail=$3
+	# Un niveau hors vocabulaire ajoutait une ligne que _doc_print ne savait pas
+	# rendre : elle disparaissait sans un mot (un « email · test send skipped »
+	# n'a jamais été affiché). Le vocabulaire est OK, WARN, FAIL, DEBUG — OK
+	# s'écrit INFO à l'écran.
+	case ${level} in
+	OK | WARN | FAIL | DEBUG) ;;
+	*) die "${EX_UNEXPECTED}" "_doc_row: unknown level '${level}' (OK, WARN, FAIL, DEBUG)" ;;
+	esac
 	DOC_ROWS+=("${level}"$'\x1f'"${label}"$'\x1f'"${detail}")
 	case ${level} in
 	FAIL) DOC_FAILS=$((DOC_FAILS + 1)) ;;
@@ -375,6 +383,55 @@ _doc_deps() {
 	fi
 }
 
+# Envoi d'un message de test, sur demande : `EMAIL` renseigné ne veut pas dire
+# « ça marche ». Un MTA absent, un mot de passe refusé ou un `mail` sans
+# sendmail ne se voient qu'au premier échec de sauvegarde — c'est-à-dire au
+# moment où l'alerte compte. On propose donc UN envoi, jamais automatique :
+#   - rien à faire si EMAIL est vide ;
+#   - jamais de question sous --json / --quiet (une sortie machine ne s'arrête
+#     pas sur un oui/non) ;
+#   - hors terminal, `--yes` est la seule façon de déclencher l'essai, et sans
+#     lui on l'annonce « skipped » au lieu de faire semblant ;
+#   - même ordre que la sauvegarde : la commande configurée, puis bsng-mail.
+_doc_mail_test() {
+	local email=${CFG[EMAIL]:-}
+	[[ -n ${email} ]] || return 0
+	if ((${OPT_JSON:-0} != 0)) || ((${OPT_QUIET:-0} != 0)); then
+		return 0
+	fi
+	if [[ ! -t 0 ]] && ((${OPT_YES:-0} == 0)); then
+		_doc_row OK "email · test send" "skipped (no terminal; --yes sends one anyway)"
+		return 0
+	fi
+	if ! ui_confirm "Send a test email to ${email} now?" no; then
+		_doc_row OK "email · test send" "skipped (declined)"
+		return 0
+	fi
+	local -a mailcmd=()
+	read -r -a mailcmd <<<"${CFG[MAIL_COMMAND]:-mail}"
+	local body
+	body=$(mktemp) || return 0
+	printf '%s %s on %s: this is a test message sent by "doctor".\n\nNothing is wrong: it only proves the mailer works.\n' \
+		"${BSNG_APP}" "${BSNG_VERSION}" "$(uname -n)" >"${body}"
+	if _mail_try "backupsystemNG test message" "${body}" "${email}" "${mailcmd[@]}"; then
+		_doc_row OK "email · test send" "${email} (via ${mailcmd[0]})"
+		rm -f -- "${body}"
+		return 0
+	fi
+	local first=${MAIL_REASON}
+	_doc_row WARN "email · test send" "${email} via ${mailcmd[0]}: ${first:-failed}"
+	if [[ ${mailcmd[0]} != bsng-mail ]] && have_cmd bsng-mail; then
+		if _mail_try "backupsystemNG test message" "${body}" "${email}" bsng-mail; then
+			_doc_row OK "email · fallback" "bsng-mail sent the test message"
+			rm -f -- "${body}"
+			return 0
+		fi
+		_doc_row WARN "email · fallback" "bsng-mail also failed: ${MAIL_REASON:-no reason given}"
+	fi
+	rm -f -- "${body}"
+	return 0
+}
+
 cmd_doctor() {
 	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
 	ui_blank
@@ -717,6 +774,7 @@ cmd_doctor() {
 	fi
 
 	_doc_ssh_chain
+	_doc_mail_test
 	_doc_btrfs_snapshots
 
 	ui_ticker_stop

@@ -945,7 +945,30 @@ ne lit. Un courriel non parti n'invalide pas un run réussi ; une alerte non
 partie n'invalide pas l'échec — les deux sont signalés par un `WARN` et le code
 de sortie ne change pas.
 
-`bsng-mail` (installé par `make install`) lit le compte SMTP déclaré dans
+L'envoi demande un **mailer qui fonctionne**, et `EMAIL` seul ne le fournit pas.
+`MAIL_COMMAND` le nomme :
+
+- `mail` (défaut du code) n'est qu'une façade : sans MTA — pas de
+  `/usr/sbin/sendmail` — il échoue avec `Cannot start /usr/sbin/sendmail`, ce
+  qui est l'état normal d'un portable ;
+- `msmtp` est le candidat simple : un binaire et un compte dans
+  `~/.config/msmtp/config` (`msmtp -a <compte>`), TLS et authentification
+  comprises ;
+- `bsng-mail` (installé par `make install`) fait le même travail sans le binaire
+  `msmtp` et sans MTA, mais il lui faut `python3`. La configuration livrée s'en
+  sert par défaut.
+
+Quelle que soit la commande, un échec est un `WARN`, jamais une sauvegarde
+ratée — et le run essaie la commande configurée une fois, puis `bsng-mail`
+si elle existe, pour qu'une machine dont `mail` ne sait pas envoyer délivre
+quand même ses alertes.
+
+`doctor` propose d'envoyer un vrai message de test dès que `EMAIL` est
+renseigné : il demande d'abord (`[oui/NON]`), ne demande jamais sous
+`--json`/`--quiet`, et n'envoie sans question qu'avec `--yes`. Le résultat est
+une ligne à part, le repli compris.
+
+`bsng-mail` lit le compte SMTP déclaré dans
 `~/.config/msmtp/config`, sans avoir besoin du binaire `msmtp`. Il suit les
 conventions de msmtp sur les points qui comptent : **certificat vérifié**
 (`tls_trust_file` s'il est déclaré, CA système sinon), TLS implicite quand

@@ -314,6 +314,33 @@ demande
 .BR systemctl .
 Un
 .B zstd
+.PP
+Quand
+.B EMAIL
+est renseigné,
+.B doctor
+propose d'envoyer un vrai message de test : il demande d'abord
+.RB ( "[oui/NON]" ),
+ne demande jamais sous
+.B \-\-json
+ni
+.BR \-\-quiet ,
+et n'envoie sans question qu'avec
+.BR \-\-yes .
+La
+.B MAIL_COMMAND
+configurée est essayée d'abord, puis
+.B bsng-mail
+s'il est installé, et chaque issue a sa propre ligne. L'envoi demande un mailer
+qui fonctionne : un
+.B mail
+nu exige un MTA
+.RB ( /usr/sbin/sendmail ),
+.B msmtp
+est le candidat simple, et
+.B bsng-mail
+s'en passe avec un compte msmtprc et
+.BR python3 .
 absent arrête donc
 .BR archive ,
 pas la sauvegarde. Les lignes dont la fonction n'est pas atteignable depuis la

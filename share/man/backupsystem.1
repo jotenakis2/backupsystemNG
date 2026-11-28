@@ -301,6 +301,34 @@ needs
 .B "schedule install"
 needs
 .BR systemctl .
+.PP
+When
+.B EMAIL
+is set,
+.B doctor
+offers to send a real test message: it asks first
+.RB ( "[yes/NO]" ),
+never asks under
+.B \-\-json
+or
+.BR \-\-quiet ,
+and sends one without a question only with
+.BR \-\-yes .
+The configured
+.B MAIL_COMMAND
+is tried first, then
+.B bsng-mail
+if it is installed, and each outcome is a row of its own. Sending needs a
+working mailer: a bare
+.B mail
+needs an MTA
+.RB ( /usr/sbin/sendmail ),
+.B msmtp
+is the simple candidate, and
+.B bsng-mail
+does it with an msmtprc account and
+.BR python3 ,
+without either.
 A missing
 .B zstd
 therefore stops

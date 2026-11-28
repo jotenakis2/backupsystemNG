@@ -881,7 +881,29 @@ email not sent does not invalidate a successful run; an alert not sent does not
 invalidate the failure — both are reported by a `WARN` and the exit code does
 not change.
 
-`bsng-mail` (installed by `make install`) reads the SMTP account declared in
+Sending needs a **working mailer**, and `EMAIL` alone does not provide one.
+`MAIL_COMMAND` names it:
+
+- `mail` (the built-in default) is only a front-end. Without an MTA — no
+  `/usr/sbin/sendmail` — it fails with `Cannot start /usr/sbin/sendmail`, which
+  is the normal state of a laptop;
+- `msmtp` is the simple candidate: one binary plus an account in
+  `~/.config/msmtp/config` (`msmtp -a <account>`), and it handles TLS and
+  authentication itself;
+- `bsng-mail` (installed by `make install`) does the same job without the
+  `msmtp` binary and without an MTA, but it needs `python3`. The shipped
+  configuration uses it by default.
+
+Whatever the command, a failure is a `WARN`, never a failed backup — and the
+run tries the configured command once, then `bsng-mail` if it exists, so a
+machine whose `mail` cannot send still delivers its alerts.
+
+`doctor` offers to send a real test message when `EMAIL` is set: it asks first
+(`[yes/NO]`), never asks under `--json`/`--quiet`, and sends one without a
+question only with `--yes`. The result is a row of its own, with the fallback
+reported separately.
+
+`bsng-mail` reads the SMTP account declared in
 `~/.config/msmtp/config`, without needing the `msmtp` binary. It follows msmtp
 conventions on the points that matter: **certificate verified**
 (`tls_trust_file` if declared, system CA otherwise), implicit TLS when
