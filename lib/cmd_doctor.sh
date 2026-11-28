@@ -774,10 +774,16 @@ cmd_doctor() {
 	fi
 
 	_doc_ssh_chain
-	_doc_mail_test
 	_doc_btrfs_snapshots
 
+	# Le chrono « checking » tourne PENDANT les contrôles, et son dessinateur
+	# redessine la dernière ligne chaque seconde : une question posée là-dessus
+	# était effacée aussitôt, et le compteur continuait à tourner pendant que
+	# l'utilisateur cherchait où répondre. On l'arrête donc AVANT de demander,
+	# et l'essai vit tout à la fin — ses lignes se rangent en dernier dans le
+	# tableau, juste avant le verdict.
 	ui_ticker_stop
+	_doc_mail_test
 	if ((${OPT_JSON:-0} != 0)); then
 		printf '{"fails":%s,"warns":%s,"checks":[' "${DOC_FAILS}" "${DOC_WARNS}"
 		local first=1 row level label detail
