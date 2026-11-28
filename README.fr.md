@@ -20,12 +20,13 @@ sauvegarde par snapshots (hardlinks).
 
 | `doctor` — dépendances, transport, espace libre | Une sauvegarde en cours |
 |---|---|
-| ![doctor](docs/screenshots/03-doctor.png) | ![progression](docs/screenshots/04-progress.png) |
+| ![doctor](docs/screenshots/03-doctor.png) | ![sauvegarde](docs/screenshots/04-backup.png) |
 
-La dernière est le fichier que le run annonce (`progress  tail -f …`) : octets
-écrits, débit instantané, fichiers traités, une ligne toutes les cinq secondes.
-C'est ce qu'affiche un `tail -f` pendant que rsync travaille — un transfert
-d'une heure ne ressemble donc jamais à un gel.
+La dernière est une sauvegarde **en cours** : la ligne sous le journal à deux
+colonnes est redessinée chaque seconde — fichiers traités, octets écrits, débit
+instantané, temps écoulé — donc un transfert d'une heure ne ressemble jamais à
+un gel. Le run ajoute les mêmes chiffres au fichier de progression qu'il nomme,
+pour un `tail -f` dans une autre fenêtre ou depuis un téléphone.
 
 ## Fonctionnalités
 

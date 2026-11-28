@@ -20,12 +20,13 @@ real history, safeguards and tests, and with the notion of snapshot backups
 
 | `doctor` — dependencies, transport, free space | A backup in progress |
 |---|---|
-| ![doctor](docs/screenshots/03-doctor.png) | ![progress](docs/screenshots/04-progress.png) |
+| ![doctor](docs/screenshots/03-doctor.png) | ![backup](docs/screenshots/04-backup.png) |
 
-The last one is the file the run announces (`progress  tail -f …`): bytes
-written, instantaneous rate, files done, one line every five seconds. It is
-what a `tail -f` shows while rsync works, so a transfer that takes an hour
-never looks like it froze.
+The last one is a backup **in progress**: the line under the two-column log is
+redrawn every second — files done, bytes written, instantaneous rate, elapsed
+time — so a transfer that takes an hour never looks like it froze. The run also
+appends the same figures to the progress file it names, for `tail -f` in
+another window or a phone.
 
 ## Features
 
