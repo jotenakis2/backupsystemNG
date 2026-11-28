@@ -955,8 +955,11 @@ L'envoi demande un **mailer qui fonctionne**, et `EMAIL` seul ne le fournit pas.
   `~/.config/msmtp/config` (`msmtp -a <compte>`), TLS et authentification
   comprises ;
 - `bsng-mail` (installé par `make install`) fait le même travail sans le binaire
-  `msmtp` et sans MTA, mais il lui faut `python3`. La configuration livrée s'en
-  sert par défaut.
+  `msmtp` et sans MTA, mais il lui faut **deux** choses : `python3`, et un
+  fichier de compte SMTP au format msmtprc (`~/.config/msmtp/config` par défaut,
+  ou `BSNG_MAIL_CONFIG`, `/etc/backupsystemNG/mail.conf`, `/etc/msmtprc`) —
+  `account`, `host`, `from`, `user`, puis `password` ou `passwordeval`. La
+  configuration livrée s'en sert par défaut.
 
 Quelle que soit la commande, un échec est un `WARN`, jamais une sauvegarde
 ratée — et le run essaie la commande configurée une fois, puis `bsng-mail`

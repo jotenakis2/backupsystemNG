@@ -326,9 +326,13 @@ needs an MTA
 .B msmtp
 is the simple candidate, and
 .B bsng-mail
-does it with an msmtprc account and
-.BR python3 ,
-without either.
+does it with
+.B python3
+and an SMTP account file in msmtprc format
+.RB ( "~/.config/msmtp/config"
+by default), without either an MTA or the
+.B msmtp
+binary.
 A missing
 .B zstd
 therefore stops

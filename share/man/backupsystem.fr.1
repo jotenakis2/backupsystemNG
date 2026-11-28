@@ -339,8 +339,12 @@ nu exige un MTA
 .B msmtp
 est le candidat simple, et
 .B bsng-mail
-s'en passe avec un compte msmtprc et
-.BR python3 .
+s'en passe avec
+.B python3
+et un fichier de compte SMTP au format msmtprc
+.RB ( "~/.config/msmtp/config"
+par défaut), sans MTA ni binaire
+.BR msmtp .
 absent arrête donc
 .BR archive ,
 pas la sauvegarde. Les lignes dont la fonction n'est pas atteignable depuis la
