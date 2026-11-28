@@ -711,7 +711,7 @@ Menus Gum avec glyphes Nerd Font, mêmes actions que la CLI (aucune logique
 dupliquée : chaque choix appelle la commande correspondante) :
 
 ```
-󰒓  backupsystemNG 2.0.99 — machine
+󰒓  backupsystemNG 2.1.0 — machine
 ╭──────────────────────────────────────╮
 │   Sauvegarder                        │  choix des parties, tag, empreintes, dry-run
 │   Restaurer                          │  snapshot, partie, source, cible

@@ -1,6 +1,85 @@
 # Journal des modifications
 
-## 2.0.99 — non publiée
+## 2.1.0 — 2026-11-28
+
+### Archives chiffrées, et un envoi qui dit ce qu'il envoie
+
+`archive` savait produire un `tar.zst` que n'importe qui pouvait lire — y compris
+le fournisseur d'un nuage, dernier endroit où l'archive atterrit. `age` chiffre
+désormais en une seule passe : `tar` envoie son flux zstd dans `age`, donc le
+clair ne touche jamais le disque, et l'empreinte porte sur le fichier chiffré.
+
+- `AGE_KEY` nomme un fichier de clés **publiques** (destinataire `age1…` ou clé
+  SSH ed25519/RSA, une par ligne — plusieurs clés = plusieurs portes) ; la
+  validation refuse un chemin relatif, un fichier illisible et une clé PRIVÉE ;
+- `push` envoie `.age` quand il existe, et `UNENCRYPTED_PUSH` (allow|warn|refuse,
+  défaut warn) décide de ce qu'il fait d'une archive en clair ;
+- `archive --no-encrypt` laisse une archive en clair malgré `AGE_KEY`, pour un
+  run seulement, et le dit ;
+- `doctor` annonce le chiffrement et son nombre de destinataires ;
+- restaurer une archive chiffrée reste manuel (`age -d -i` puis `tar -xf`) : la
+  clé privée n'est pas sur la machine qui sauvegarde.
+
+### Les dépendances disent quelle FONCTION elles servent
+
+Une seule liste mêlait le socle et les outils d'une fonction : un `zstd` absent
+faisait échouer `doctor` alors que seule `archive` en dépend, et `rclone`
+n'y figurait pas du tout — `push` échouait seul, sans diagnostic.
+
+- `dependencies · core` est fatal (45 commandes) ; chaque autre ligne nomme une
+  fonction (`archive`, `push`, `tui`, `schedule`, `restore layout`, `chroot`,
+  `system metadata`, `filesystem probe`, `btrfs metadata`, `selinux restore`,
+  `ssh transport`, `throttling`, `backup --go-snapshot`, `bsng-mail`) et dit ce
+  qui est perdu ;
+- les lignes d'une fonction non atteignable depuis la configuration courante
+  sont omises plutôt qu'averties ;
+- `make audit-deps` (tools/audit-deps.py) confronte la liste au code : 0
+  déclarée sans appel, 0 appelée sans déclaration. Il a trouvé douze oublis
+  (`basename`, `cksum`, `comm`, `gzip`, `mountpoint`, `xargs`, `bash`, `mount`,
+  `umount`, `blkid`, `lsblk`, `chroot`) et une fausse dépendance (`nproc`).
+
+### Le courriel : un repli, un test, et la bonne interface
+
+- `mail` sans MTA échoue (« Cannot start /usr/sbin/sendmail ») ; `_send_mail`
+  essaie la commande configurée puis, une seule fois, `bsng-mail`, qui parle
+  SMTP depuis le compte msmtp de l'utilisateur (repli sous `sudo`, où `HOME`
+  vaut `/root`) ;
+- `doctor` propose un envoi de test dès que `EMAIL` est renseigné : il demande,
+  jamais sous `--json`/`--quiet`, et `--yes` en réponse non interactive ;
+- quand le mailer remet à `sendmail`, `doctor` propose de publier le compte
+  trouvé sous `/etc/msmtprc` (msmtp ne lit que ce fichier en root), avec accord
+  et sans jamais écraser ;
+- `MAIL_COMMAND` suit l'interface de `mail(1)` (`-s <sujet> <destinataire>`) :
+  `msmtp` seul ne convient pas, `doctor` le dit au lieu de laisser échouer un
+  envoi.
+
+### `doctor` : une seule grille, et des niveaux vérifiés
+
+- la colonne des libellés est calculée sur le contenu (plancher 28, plafond 40)
+  au lieu d'être figée ; les lignes DEBUG passent par la même grille que le
+  reste ; le verdict aussi ;
+- un niveau inconnu (`_doc_row INFO`) ajoutait une ligne que le rendu ne savait
+  pas afficher : elle disparaissait sans un mot. Les niveaux sont validés, et
+  un niveau inconnu sort en erreur ;
+- la question du test de courriel se pose APRÈS l'arrêt du chrono : posée
+  pendant, elle était effacée par le dessinateur, qui continuait à tourner.
+
+### ssh : ce qui échouait en silence
+
+- `delete logs`, `delete store` et la restauration des étiquettes SELinux
+  interrogeaient le montage local : en ssh, ils sortaient en 0 sans rien faire.
+  Ils interrogent le dépôt ;
+- `verify --quiet` et `prune` rapportaient « unexpected failure » sur un code
+  documenté (le piège ERR transformait 4/5/10 en 1) ;
+- une racine autorisée plus LARGE que `SSH_PATH` fonctionne : `doctor` le dit en
+  avertissement au lieu d'annoncer que chaque sauvegarde échouera.
+
+### Divers
+
+- `list` proposait `--files`/`--parts`, refusés en 2 : la complétion suit
+  maintenant les options réelles ;
+- la TUI nomme `gum` comme dépendance, et l'annonce quand elle manque.
+
 
 ### Un partage CIFS/SMB n'est pas un dépôt
 
