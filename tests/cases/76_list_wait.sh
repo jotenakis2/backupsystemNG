@@ -85,3 +85,18 @@ if command -v script >/dev/null 2>&1; then
 		ok "sur terminal : attentes annoncées, tableau intact"
 	fi
 fi
+
+# La colonne SNAPSHOT ID se dimensionne sur son contenu : un snapshot étiqueté
+# (`--sample`) porte un identifiant de 31 caractères et décalait FAMILY, STATUS
+# et les suivantes. Mesuré sur deux `backup --sample`.
+bsng backup --only system --sample 5 >/dev/null 2>&1
+bsng backup --only data --sample 5 >/dev/null 2>&1
+table=$(bsng list 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+cols_of() { printf '%s\n' "$1" | grep -m1 "$2" | awk -v w="$3" '{ print index($0, w) }'; }
+for word in FAMILY STATUS SIZE PARTS; do
+	h=$(printf '%s\n' "${table}" | awk -v w="${word}" '$0 ~ "^NUM " && index($0, w) { print index($0, w); exit }')
+	r=$(printf '%s\n' "${table}" | awk -v w="${word}" 'NR>2 && index($0, w) { print index($0, w); exit }')
+	[[ -n ${h} && ${h} == "${r}" ]] ||
+		fail "colonne ${word} décalée : en-tête ${h:-?}, ligne ${r:-?} — ${table}"
+done
+ok "list : les colonnes suivent un identifiant long (--sample)"

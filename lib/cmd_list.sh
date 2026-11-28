@@ -251,17 +251,25 @@ list_snapshots() { # $1=copie rapatriée (vide : dépôt local) $2=fichier des l
 	# prévus, décalant toutes les colonnes suivantes. Le plancher reste 22 pour
 	# que l'en-tête garde sa place sur un dépôt sans avertissement.
 	local -i w_status=22
+	# Même règle pour la colonne SNAPSHOT ID : 24 caractères pour un identifiant
+	# ordinaire, mais un snapshot étiqueté (`--sample`) en fait 31, et débordait
+	# sur FAMILY — mesuré sur `list` après deux `backup --sample`.
+	local -i w_id=28
 	local prow pstatus pcodes
 	for prow in "${rows[@]}"; do
 		IFS=$'\x1f' read -r idx fam id pstatus parts pcodes size started <<<"${prow}"
 		[[ ${pstatus} == "success_warnings" && -n ${pcodes} ]] && pstatus="success_warnings (${pcodes})"
 		((${#pstatus} > w_status)) && w_status=${#pstatus}
+		((${#id} > w_id)) && w_id=${#id}
 	done
 	((w_status > 40)) && w_status=40
+	((w_id > 48)) && w_id=48
 	# Une colonne NUM : elle sert à désigner une ligne sans recopier un
 	# identifiant de 24 caractères, et elle suit l'ordre d'affichage (system puis
 	# data, du plus récent au plus ancien dans chaque arbre).
-	printf '%3s %-28s %-7s %-*s %-12s %-20s %s\n' "NUM" "SNAPSHOT ID" "FAMILY" "${w_status}" "STATUS" "SIZE" "PARTS" "MARKER"
+	printf '%3s %s %s %s %s %s %s\n' "NUM" "$(ui_pad "SNAPSHOT ID" "${w_id}")" \
+		"$(ui_pad FAMILY 7)" "$(ui_pad STATUS "${w_status}")" "$(ui_pad SIZE 12)" \
+		"$(ui_pad PARTS 20)" "MARKER"
 	local -i num=0
 	for row in "${rows[@]}"; do
 		IFS=$'\x1f' read -r idx fam id status parts wcodes size started <<<"${row}"
@@ -281,7 +289,7 @@ list_snapshots() { # $1=copie rapatriée (vide : dépôt local) $2=fichier des l
 		# ui_pad mesure des caractères visibles : `printf '%-22s'` compterait des
 		# octets, et un statut accentué (« réussi ») décalerait la colonne.
 		printf '%3d %s %s %s %s %s %s\n' "${num}" \
-			"$(ui_pad "${id}" 28)" "$(ui_pad "${fam}" 7)" "$(ui_pad "${display_status}" "${w_status}")" \
+			"$(ui_pad "${id}" "${w_id}")" "$(ui_pad "${fam}" 7)" "$(ui_pad "${display_status}" "${w_status}")" \
 			"$(ui_pad "${size_txt}" 12)" "$(ui_pad "${parts}" 20)" "${mark}"
 	done
 	return "${EX_OK}"
