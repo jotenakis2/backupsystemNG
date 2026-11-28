@@ -20,7 +20,11 @@ jobs:
       - name: dépendances
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq rsync shellcheck zsh groff findutils
+          # La liste est celle que les cas EXERCENT, pas celle de l'image : sans
+          # `age`, le cas du chiffrement échoue ; sans `ssh`, le cas du transport
+          # distant parle d'autre chose (et un runner qui change d'image ne doit
+          # pas changer le verdict).
+          sudo apt-get install -y -qq rsync shellcheck zsh groff findutils age openssh-client python3
           # gum est la dépendance de la TUI ; le paquet n'existe pas dans toutes
           # les versions d'Ubuntu, le cas 10 accepte alors le refus documenté
           sudo apt-get install -y -qq gum || true

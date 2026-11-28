@@ -89,7 +89,12 @@ if [[ ${target} == "/" ]]; then
 	run_capture "${BSNG_BIN}" --no-color init --config-dir "${TS}/etc2" \
 		--destination "${TS}/pas-un-montage" --yes
 	assert_eq "4" "${RC}" "mountpoint sans montage => code 4"
-	assert_contains "is not a mount point" "${OUTPUT}" "message explicite"
+	# Le message a changé avec le contrôle d'empreinte (findmnt) : il nomme
+	# maintenant le chemin et la règle, au lieu de « is not a mount point ». Ce cas
+	# ne s'exécute que là où le bac à sable est sur le disque racine — jamais sur
+	# une machine dont /tmp est un tmpfs, d'où la dérive passée inaperçue.
+	assert_contains "no volume is mounted at ${TS}/pas-un-montage" "${OUTPUT}" "message explicite, chemin nommé"
+	assert_contains "DEST_TRANSPORT to local" "${OUTPUT}" "le remède est donné"
 	# Le même dossier, déclaré local, passe : c'est le choix explicite.
 	run_capture "${BSNG_BIN}" --no-color init --config-dir "${TS}/etc3" \
 		--destination "${TS}/pas-un-montage" --transport local --yes
