@@ -543,6 +543,10 @@ voyage.
     tar -C /srv --acls --xattrs -I 'zstd -T0 -10' -cf - <snapshot> |
         age -R <AGE_KEY> > <snapshot>.tar.zst.age
 
+`archive --no-encrypt` laisse une archive en clair même quand `AGE_KEY` est posé
+(le run le dit sur la console) ; ce n'est pas un changement de configuration —
+le run suivant rechiffre.
+
 `push` envoie la forme chiffrée quand elle existe, et sinon avertit — une ligne,
 avec l'archive et le remote — parce que le fournisseur peut lire un `.tar.zst`.
 `UNENCRYPTED_PUSH` décide : `warn` (défaut), `refuse` (code 7), `allow`.

@@ -71,8 +71,14 @@ _archive_one() {
 	# Le nom dit ce qu'on sait de l'archive : `.tar.zst` se lit sans rien,
 	# `.tar.zst.age` demande la cle privee. C'est aussi ce que `push` regarde
 	# pour prévenir d'un envoi en clair, et ce qu'un humain voit dans le nuage.
+	# --no-encrypt l'emporte sur AGE_KEY pour CETTE archive : archiver sur un
+	# disque qu'on porte soi-même est un cas légitime, et le run le dit.
+	local encrypt=0
+	if [[ -n ${CFG[AGE_KEY]:-} ]] && ((${OPT_NO_ENCRYPT:-0} == 0)); then
+		encrypt=1
+	fi
 	local ext=".tar.zst"
-	if [[ -n ${CFG[AGE_KEY]:-} ]]; then
+	if ((encrypt != 0)); then
 		ext=".tar.zst.age"
 	fi
 	local file=${out}/${HOST_SAFE}-${SNAP_FAMILY}-${id}${ext}
@@ -94,6 +100,9 @@ _archive_one() {
 
 	# Deux colonnes : le chemin est une valeur, pas la fin d'une phrase.
 	log_info_row "creating archive (${SNAP_FAMILY})" "${file}"
+	if ((${OPT_NO_ENCRYPT:-0} != 0)) && [[ -n ${CFG[AGE_KEY]:-} ]]; then
+		log_warn_row "not encrypted (--no-encrypt)" "AGE_KEY is set, but this archive is left in clear"
+	fi
 	local rc=0
 	# --acls/--xattrs : sans eux, capacités de fichier (security.capability) et
 	# attributs utilisateur disparaissent de l'archive — donc des copies cloud.
@@ -153,7 +162,7 @@ _archive_one() {
 	# Le chrono du bilan : ui_run_with_spinner rend à SECONDS la durée qu'il a
 	# mesurée, donc l'écart reste juste.
 	local tar_start=${SECONDS}
-	if [[ -n ${CFG[AGE_KEY]:-} ]]; then
+	if ((encrypt != 0)); then
 		ui_run_with_spinner "archiving snapshot (${SNAP_FAMILY}, age)" \
 			_archive_tar_age "${tar_root}" "${id}" "${file}" "${BSNG_LOG_FILE:-/dev/null}" || rc=$?
 	else

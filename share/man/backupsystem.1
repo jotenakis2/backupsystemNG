@@ -186,7 +186,11 @@ streams its zstd output into
 so the plaintext never touches the disk, and the
 .B .sha256
 covers the encrypted file. The private key is not read here — it belongs where
-you restore. One archive per tree:
+you restore.
+.B \-\-no\-encrypt
+leaves one archive in clear even when
+.B AGE_KEY
+is set, and says so; the next run is encrypted again. One archive per tree:
 without
 .BR \-\-part ,
 both system and data are archived. In the ssh transport the snapshot is first

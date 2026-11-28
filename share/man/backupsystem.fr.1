@@ -194,7 +194,11 @@ envoie son flux zstd dans
 le clair ne touche donc jamais le disque, et le
 .B .sha256
 porte sur le fichier chiffré. La clé privée n'est pas lue ici — elle reste là
-où l'on restaure. Une archive par arbre : sans
+où l'on restaure.
+.B \-\-no\-encrypt
+laisse une archive en clair même quand
+.B AGE_KEY
+est posé, et le dit ; le run suivant rechiffre. Une archive par arbre : sans
 .BR \-\-part ,
 system et data sont tous deux archivés. En transport ssh, le snapshot est
 d'abord rapatrié dans le dossier de sortie — jamais dans

@@ -496,6 +496,10 @@ is what travels.
     tar -C /srv --acls --xattrs -I 'zstd -T0 -10' -cf - <snapshot> |
         age -R <AGE_KEY> > <snapshot>.tar.zst.age
 
+`archive --no-encrypt` leaves one archive in clear even when `AGE_KEY` is set
+(it says so on the console); it is not a configuration change — the next run is
+encrypted again.
+
 `push` sends the encrypted form when it exists, and otherwise warns — one line,
 naming the archive and the remote — because the provider can read a `.tar.zst`.
 `UNENCRYPTED_PUSH` decides: `warn` (default), `refuse` (exit 7), `allow`.

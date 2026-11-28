@@ -72,6 +72,20 @@ set -e
 [[ ${OUTPUT} == *"archive · encryption"*"1 recipient"* ]] ||
 	fail "doctor n'annonce pas le destinataire : ${OUTPUT}"
 
+# --- 2b. --no-encrypt l'emporte sur AGE_KEY, pour UNE archive ---------------
+mkdir -p -- "${TS}/out2b"
+set +e
+run_capture bsng archive --part system --output "${TS}/out2b" --no-encrypt
+set -e
+if ! compgen -G "${TS}/out2b/*.tar.zst" >/dev/null; then
+	fail "une archive en clair était attendue avec --no-encrypt : $(ls -- "${TS}/out2b")"
+fi
+if compgen -G "${TS}/out2b/*.age" >/dev/null; then
+	fail "--no-encrypt a quand même chiffré : $(ls -- "${TS}/out2b")"
+fi
+[[ ${OUTPUT} == *"not encrypted (--no-encrypt)"* ]] ||
+	fail "le run ne dit pas qu'il a laissé l'archive en clair : ${OUTPUT}"
+
 # --- 3. une clé PRIVÉE est refusée, en nommant la bonne ----------------------
 set +e
 out=$(bsng config set AGE_KEY "${TS}/key.txt" 2>&1)

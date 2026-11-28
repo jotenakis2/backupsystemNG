@@ -30,6 +30,7 @@ parse_args() {
 	OPT_DELETE=0
 	OPT_FORCE=0
 	OPT_SKIP_EXISTING=0
+	OPT_NO_ENCRYPT=0
 	OPT_IN_PLACE=0
 	OPT_MKDIR=0
 	OPT_STRICT=0
@@ -158,6 +159,13 @@ parse_args() {
 			;;
 		--force)
 			OPT_FORCE=1
+			shift
+			;;
+		--no-encrypt)
+			# Drapeau, pas option de configuration : il contredit pour UNE
+			# archive la politique écrite dans AGE_KEY, donc il se voit et ne
+			# survit pas au run.
+			OPT_NO_ENCRYPT=1
 			shift
 			;;
 		--break-lock)
@@ -764,6 +772,7 @@ EOF
 	_help "${w}" prune "apply the retention policy"
 	_help "${w}" archive "create a tar.zst archive of a snapshot"
 	_help_cont "${w}" "without --part: one archive per tree"
+	_help_cont "${w}" "--no-encrypt leaves it in clear even when AGE_KEY is set"
 	_help "${w}" push "send an archive to an rclone remote"
 	_help_cont "${w}" "without --archive: that snapshot's archives, one per tree"
 	_help "${w}" delete "delete backups, store, logs or configuration"
