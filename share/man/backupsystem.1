@@ -303,6 +303,27 @@ needs
 .BR systemctl .
 .PP
 When
+.B MAIL_COMMAND
+hands the message to
+.BR sendmail (1)
+.RB ( mail ,
+.BR msmtp ,
+.BR sendmail ),
+.B doctor
+also notices that
+.B msmtp
+reads
+.B /etc/msmtprc
+when it runs as root, where a user's
+.B ~/.config/msmtp/config
+is invisible. If that file exists and
+.B /etc/msmtprc
+does not, it offers to publish it there — it asks first, since that account
+then becomes the one every user of the machine sends with. An existing
+.B /etc/msmtprc
+is never touched.
+.PP
+When
 .B EMAIL
 is set,
 .B doctor

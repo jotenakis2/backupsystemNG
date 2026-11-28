@@ -975,6 +975,14 @@ ratée — et le run essaie la commande configurée une fois, puis `bsng-mail`
 si elle existe, pour qu'une machine dont `mail` ne sait pas envoyer délivre
 quand même ses alertes.
 
+Quand `MAIL_COMMAND` passe par `sendmail` (`mail`, `msmtp`, `sendmail`,
+`s-nail`), `doctor` voit aussi que `msmtp` cherche `/etc/msmtprc` quand il
+tourne en root — là où le `~/.config/msmtp/config` d'un utilisateur est
+invisible. Si ce fichier existe et que `/etc/msmtprc` n'existe pas, il propose
+de le publier sous `/etc/msmtprc` : **il demande d'abord**, parce que ce compte
+devient celui de tous les utilisateurs de la machine. Un `/etc/msmtprc` existant
+n'est jamais touché (un lien mort est signalé, lui).
+
 `doctor` propose d'envoyer un vrai message de test dès que `EMAIL` est
 renseigné : il demande d'abord (`[oui/NON]`), ne demande jamais sous
 `--json`/`--quiet`, et n'envoie sans question qu'avec `--yes`. Le résultat est

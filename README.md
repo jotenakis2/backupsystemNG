@@ -910,6 +910,14 @@ Whatever the command, a failure is a `WARN`, never a failed backup — and the
 run tries the configured command once, then `bsng-mail` if it exists, so a
 machine whose `mail` cannot send still delivers its alerts.
 
+When `MAIL_COMMAND` goes through `sendmail` (`mail`, `msmtp`, `sendmail`,
+`s-nail`), `doctor` also notices that `msmtp` looks for `/etc/msmtprc` when it
+runs as root — where a user's `~/.config/msmtp/config` is invisible. If such a
+file exists and `/etc/msmtprc` does not, it offers to publish it as
+`/etc/msmtprc`: **it asks first**, because this makes that account the account
+of every user on the machine. An existing `/etc/msmtprc` is never touched (a
+dangling link is reported instead).
+
 `doctor` offers to send a real test message when `EMAIL` is set: it asks first
 (`[yes/NO]`), never asks under `--json`/`--quiet`, and sends one without a
 question only with `--yes`. The result is a row of its own, with the fallback

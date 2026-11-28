@@ -393,6 +393,48 @@ _doc_deps() {
 #   - hors terminal, `--yes` est la seule façon de déclencher l'essai, et sans
 #     lui on l'annonce « skipped » au lieu de faire semblant ;
 #   - même ordre que la sauvegarde : la commande configurée, puis bsng-mail.
+# Un mailer qui remet à `sendmail` (mail, msmtp, sendmail…) tourne sous sudo avec
+# HOME=/root : msmtp ne voit alors ni ~/.config/msmtp/config ni /etc/msmtprc, et
+# répond « account default not found: no configuration file available ». Le
+# remède tient en un lien, mais c'est un fichier SYSTÈME, et il rend le compte
+# de l'utilisateur visible de tous : on le propose, on ne le fait pas.
+# $1 = nom du mailer. BSNG_ETC_MSMTPRC existe pour les tests (comme
+# BSNG_RMTREE_ROOT) : sans lui, un cas écrirait hors du bac à sable.
+_doc_mail_etc() {
+	local mailer=$1 etc=${BSNG_ETC_MSMTPRC:-/etc/msmtprc}
+	case ${mailer} in
+	mail | mailx | s-nail | sendmail | msmtp | msmtp-mta | ssmtp) ;;
+	*) return 0 ;;
+	esac
+	# Hors root, un lien dans /etc est impossible ; BSNG_ETC_MSMTPRC (tests) leve
+	# la garde pour exercer le reste du chemin dans un bac à sable.
+	if ((EUID != 0)) && [[ -z ${BSNG_ETC_MSMTPRC:-} ]]; then
+		return 0
+	fi
+	# `-e` est FAUX sur un lien mort : un fichier déjà en place, même cassé, ne se
+	# recrée pas — mais un lien qui ne mène nulle part est une panne à dire.
+	if [[ -L ${etc} || -e ${etc} ]]; then
+		if [[ -L ${etc} && ! -e ${etc} ]]; then
+			_doc_row WARN "email · ${etc}" "points to a missing file: $(readlink -- "${etc}")"
+		fi
+		return 0
+	fi
+	have_cmd bsng-mail || return 0
+	local cfg
+	cfg=$(bsng-mail --config-path 2>/dev/null) || cfg=""
+	# Un fichier deja en place, ou une cible identique a la source, ne se lie pas.
+	[[ -n ${cfg} && ${cfg} != "${etc}" ]] || return 0
+	if ! ui_confirm "Publish ${cfg} as ${etc} so ${mailer} can read it as root? It becomes the account of every user on this machine." no; then
+		_doc_row OK "email · ${etc}" "not linked (declined); ${mailer} will fail as root"
+		return 0
+	fi
+	if ln -sfn -- "${cfg}" "${etc}" 2>/dev/null; then
+		_doc_row OK "email · ${etc}" "linked to ${cfg}"
+	else
+		_doc_row WARN "email · ${etc}" "could not create the link (root required, ${etc} writable?)"
+	fi
+}
+
 _doc_mail_test() {
 	local email=${CFG[EMAIL]:-}
 	[[ -n ${email} ]] || return 0
@@ -409,6 +451,8 @@ _doc_mail_test() {
 	fi
 	local -a mailcmd=()
 	read -r -a mailcmd <<<"${CFG[MAIL_COMMAND]:-mail}"
+	# Avant d'envoyer : le mailer saura-t-il seulement lire son compte en root ?
+	_doc_mail_etc "${mailcmd[0]##*/}"
 	local body
 	body=$(mktemp) || return 0
 	printf '%s %s on %s: this is a test message sent by "doctor".\n\nNothing is wrong: it only proves the mailer works.\n' \

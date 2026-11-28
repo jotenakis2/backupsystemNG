@@ -316,6 +316,27 @@ Un
 .B zstd
 .PP
 Quand
+.B MAIL_COMMAND
+remet le message à
+.BR sendmail (1)
+.RB ( mail ,
+.BR msmtp ,
+.BR sendmail ),
+.B doctor
+voit aussi que
+.B msmtp
+lit
+.B /etc/msmtprc
+quand il tourne en root, là où le
+.B ~/.config/msmtp/config
+d'un utilisateur est invisible. Si ce fichier existe et que
+.B /etc/msmtprc
+n'existe pas, il propose de le publier là — il demande d'abord, puisque ce
+compte devient celui de tous les utilisateurs. Un
+.B /etc/msmtprc
+existant n'est jamais touché.
+.PP
+Quand
 .B EMAIL
 est renseigné,
 .B doctor

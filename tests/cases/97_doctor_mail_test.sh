@@ -121,4 +121,27 @@ set -e
 [[ ${OUTPUT} != *"msmtp -a mailjet missing"* ]] ||
 	fail "le binaire est annoncé manquant alors qu'il existe : ${OUTPUT}"
 
+# 7. mailer qui remet à sendmail : doctor propose de publier le compte comme
+# /etc/msmtprc, avec accord, et ne recrée pas le lien au passage suivant.
+BSNG_ETC_MSMTPRC="${TS}/etc-msmtprc"
+export BSNG_ETC_MSMTPRC
+bsng config set MAIL_COMMAND "msmtp -a mailjet" >/dev/null
+set +e
+run_capture bsng doctor --yes
+set -e
+[[ -L ${BSNG_ETC_MSMTPRC} ]] || fail "le lien ${BSNG_ETC_MSMTPRC} n'a pas été créé : ${OUTPUT}"
+[[ $(readlink -- "${BSNG_ETC_MSMTPRC}") == /home/u/.config/msmtp/config ]] ||
+	fail "le lien ne pointe pas sur le compte trouvé : $(readlink -- "${BSNG_ETC_MSMTPRC}")"
+set +e
+run_capture bsng doctor --yes
+set -e
+[[ ${OUTPUT} != *"Publish"* ]] || fail "le lien existe déjà, doctor ne doit plus demander : ${OUTPUT}"
+
+# …et un refus ne laisse rien derrière lui
+rm -f -- "${BSNG_ETC_MSMTPRC}"
+set +e
+run_capture bash -c "\"${BSNG_BIN}\" --no-color --config \"${CONF}\" doctor </dev/null"
+set -e
+[[ ! -e ${BSNG_ETC_MSMTPRC} ]] || fail "sans --yes, aucun lien ne doit être créé"
+
 ok "doctor : test de courriel sur demande, jamais sous --json, repli annoncé"
