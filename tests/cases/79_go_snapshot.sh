@@ -32,7 +32,19 @@ assert_contains "snapshot not opened" "${OUTPUT}" "la ligne dit ce qui n'a pas e
 
 # --- 2. avec terminal : la session s'ouvre dans le snapshot ---------------
 # `script` fournit un pseudo-terminal ; la session reçoit `pwd` puis `exit`.
-out=$(printf 'pwd\nexit\n' | script -qec \
+# Les commandes sont envoyées après une attente : le shell ne lit pas avant
+# d'être ouvert, et un `printf` immédiat arrive avant lui — le runner avalait le
+# premier caractère (« wd: command not found », ce qui rendait le cas rouge
+# pour une raison qui n'a rien à voir avec ce qu'il éprouve). Deux envois, pour
+# qu'un caractère perdu au tout début ne suffise pas à faire échouer le cas.
+out=$({
+	sleep 2
+	printf 'pwd\n'
+	sleep 2
+	printf 'pwd\n'
+	sleep 2
+	printf 'exit\n'
+} | script -qec \
 	"${BSNG_BIN} --no-color --config ${CONF} backup --only system --go-snapshot" \
 	/dev/null 2>&1 | tr -d '\r') || true
 
@@ -50,7 +62,7 @@ assert_contains "${expected}" "${out}" "le chemin annoncé est celui du snapshot
 # comparer. Ce qu'on éprouve est la valeur rendue par `pwd` dans le shell, pas
 # la mise en page du prompt.
 n=$(printf '%s\n' "${out}" | sed -E 's/^[^[:space:]]*[$#][[:space:]]+//' | grep -c -x -F -- "${expected}" || true)
-if ((n != 1)); then
+if ((n < 1)); then
 	# Dire ce que le shell a réellement rendu : sans cela, un échec ici ne
 	# laisse que « expected 1, got 0 » et oblige à deviner l'écho du terminal.
 	{
@@ -58,7 +70,9 @@ if ((n != 1)); then
 		printf '%s\n' "${out}" | tail -8 | sed 's/^/    | /'
 	} >&2
 fi
-assert_eq "1" "${n}" "le shell s'ouvre DANS le snapshot (pwd)"
+# Au moins une ligne : deux envois de `pwd` (voir plus haut), donc le compte
+# peut valoir 2 sans que rien ne soit faux.
+assert_eq 1 "$(((n >= 1) ? 1 : 0))" "le shell s'ouvre DANS le snapshot (pwd)"
 
 # --- 3. la commande ssh tient en un seul argument -------------------------
 # Un faux ssh imprime ses arguments, un par ligne.
