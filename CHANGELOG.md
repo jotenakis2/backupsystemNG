@@ -1,5 +1,23 @@
 # Journal des modifications
 
+## 2.1.1 — 2026-11-29
+
+### La conclusion nomme l'arbre
+
+Un run minuté ne laisse qu'une ligne dans `journalctl` — l'argv de l'unité n'y
+est pas — et elle ne disait pas si le snapshot écrit était `system` ou `data` :
+deux runs de la même nuit se ressemblaient, et il fallait rouvrir l'unité
+systemd pour savoir lequel avait tourné.
+
+- `backup (data) <id> success: …`, et `backup (system, data) …` quand les deux
+  arbres du run ont été écrits ;
+- la mention est aussi sur le `dry run` et sur la conclusion d'**échec** : elle
+  est calculée dès la résolution des familles, donc un run qui meurt sur un
+  dossier du dépôt nomme encore ce qu'il devait écrire ;
+- `prune` la portait déjà (`prune (data): …`), `archive` aussi : la sortie
+  `--quiet` est maintenant homogène d'un bout à l'autre ;
+- les deux README et les pages de manuel reprennent la ligne réelle du binaire.
+
 ## 2.1.0 — 2026-11-28
 
 ### Archives chiffrées, et un envoi qui dit ce qu'il envoie

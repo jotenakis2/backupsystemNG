@@ -8,7 +8,7 @@
 set -Eeuo pipefail
 
 BSNG_APP="backupsystemNG"
-BSNG_VERSION="2.1.0"
+BSNG_VERSION="2.1.1"
 # Deux contrats distincts, deux numéros distincts. Le schéma de SNAPSHOT décrit
 # la disposition d'un snapshot ; celui de la DESTINATION décrit identity.json.
 # Les confondre ferait refuser un dépôt vivant au seul motif qu'on change la

@@ -339,7 +339,9 @@ the device and the mount point.
   instead of adding it up; `/` and the empty path are refused, and a missing
   `xargs` falls back to `rm -rf`.
 - `--quiet` prints **one line**: the conclusion of the run
-  (`backupsystemNG: backup 2026-11-26T18-08-37+0100 success: 6 files · 130.5 KiB · 5s`).
+  (`backupsystemNG: backup (data) 2026-11-26T18-08-37+0100 success: 6 files · 130.5 KiB · 5s`).
+  It names the families the run wrote — `(system, data)` when both trees ran — so a
+  journal line says which tree it belongs to without showing the unit's command line.
   That is the line journalctl keeps for a timer; without it, a finished run and a
   run that did nothing looked the same. An interactive run prints the summary
   block instead and does not repeat it.
@@ -677,7 +679,7 @@ Gum menus with Nerd Font glyphs, same actions as the CLI (no duplicated logic:
 each choice calls the corresponding command):
 
 ```
-󰒓  backupsystemNG 2.1.0 — machine
+󰒓  backupsystemNG 2.1.1 — machine
 ╭──────────────────────────────────────╮
 │   Backup                             │  part selection, tag, checksums, dry-run
 │   Restore                            │  snapshot, part, source, target

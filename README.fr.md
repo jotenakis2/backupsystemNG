@@ -359,7 +359,10 @@ contrôle d'identité porte sur le device et le point de montage.
   attaquent la latence au lieu de l'additionner ; `/` et le chemin vide sont
   refusés, et un `xargs` absent fait retomber sur `rm -rf`.
 - `--quiet` n'écrit **qu'une ligne** : la conclusion du run
-  (`backupsystemNG: backup 2026-11-26T18-08-37+0100 success: 6 files · 130.5 KiB · 5s`).
+  (`backupsystemNG: backup (data) 2026-11-26T18-08-37+0100 success: 6 files · 130.5 KiB · 5s`).
+  Elle nomme les familles écrites — `(system, data)` quand les deux arbres ont
+  tourné — pour qu'une ligne de journalctl dise à quel arbre elle appartient,
+  sans avoir à relire la ligne de commande de l'unité.
   C'est ce que journalctl conserve d'un run minuté ; sans elle, un run terminé et
   un run qui n'a rien fait se ressemblaient. Utilisable tel quel en cron ou dans
   une unité systemd ; un run interactif affiche le bloc de synthèse et ne la
@@ -727,7 +730,7 @@ Menus Gum avec glyphes Nerd Font, mêmes actions que la CLI (aucune logique
 dupliquée : chaque choix appelle la commande correspondante) :
 
 ```
-󰒓  backupsystemNG 2.1.0 — machine
+󰒓  backupsystemNG 2.1.1 — machine
 ╭──────────────────────────────────────╮
 │   Sauvegarder                        │  choix des parties, tag, empreintes, dry-run
 │   Restaurer                          │  snapshot, partie, source, cible

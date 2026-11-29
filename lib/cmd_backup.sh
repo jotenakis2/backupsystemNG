@@ -2200,6 +2200,19 @@ cmd_backup() {
 		OPT_PARTS=$(printf '%s\n' "${conf_fams[*]}")
 	fi
 
+	# Les familles de CE run, dites une fois pour toutes les conclusions. Un
+	# minuteur ne laisse que cette ligne dans journalctl — l'argv de l'unité
+	# n'y est pas — et « backup <id> success » ne disait pas si le run avait
+	# écrit system, data, ou les deux. Posée ici, avant les contrôles du
+	# dépôt : un run qui meurt sur un dossier refusé doit encore nommer ce
+	# qu'il devait écrire. Globale : la conclusion d'échec part d'un piège,
+	# hors de portée des locales de cette fonction.
+	local -a fam_words=()
+	read -r -a fam_words <<<"${OPT_PARTS}"
+	local fam_desc
+	printf -v fam_desc '%s, ' "${fam_words[@]}"
+	BSNG_RUN_PARTS=${fam_desc%, }
+
 	# Les entrées de DATA_PATHS sont des faits du DISQUE : on les contrôle
 	# maintenant, avant d'écrire quoi que ce soit, et seulement si la famille data
 	# est de ce run. Un volume débranché fait donc échouer LA sauvegarde, pas
@@ -2549,7 +2562,7 @@ cmd_backup() {
 		_run_ok "dry run finished" "no file written (snapshot ${id})"
 		# Même règle que pour un run réel : une ligne, même sous --quiet. Un
 		# mode simulation silencieux ne dit pas s'il a tourné.
-		log_conclusion "backup ${id}: dry run, nothing written"
+		log_conclusion "backup (${BSNG_RUN_PARTS}) ${id}: dry run, nothing written"
 		_run_end_title
 		return "${EX_OK}"
 	fi
@@ -2700,11 +2713,7 @@ cmd_backup() {
 
 	ui_blank
 	_run_ok "snapshot created" "${id}"
-	# Deux arbres = deux snapshots : le dire une fois, sans répéter les compteurs.
-	local trees_desc=""
-	for fam in "${fams[@]}"; do
-		trees_desc+="${trees_desc:+, }${fam}"
-	done
+	local trees_desc=${BSNG_RUN_PARTS}
 	ui_kv "trees" "${trees_desc}"
 	# Même écriture que partout ailleurs (« 21m52s »), pas des secondes nues :
 	# 1312s se convertit de tête, 21m52s se lit.
@@ -2780,7 +2789,7 @@ cmd_backup() {
 	# Compte rendu d'une ligne, APRÈS le bloc : c'est ce que journalctl montrera
 	# d'un run lancé par minuteur (`--quiet`), et ce qui reste lisible six mois
 	# plus tard. Placée au milieu du tableau, elle le coupait en deux.
-	log_conclusion "backup ${id} ${status}: $(plural "${files}" file) · $(fmt_bytes "${size}") · $(fmt_duration "${duration}")"
+	log_conclusion "backup (${BSNG_RUN_PARTS}) ${id} ${status}: $(plural "${files}" file) · $(fmt_bytes "${size}") · $(fmt_duration "${duration}")"
 	# Rappel du titre avec l'heure de FIN : la sortie est encadrée par deux
 	# horodatages, et la durée se lit sans calcul.
 	local finished_local
@@ -3338,7 +3347,7 @@ _backup_exit() {
 	# L'échec aussi, en une ligne : sous --quiet, le message d'erreur détaillé
 	# peut avoir été coupé, et journalctl ne garderait que le code de sortie.
 	if ((rc != 0 && ${BSNG_RUN_OK:-0} == 0)); then
-		log_conclusion "backup ${BSNG_RUN_ID:-?} FAILED (code ${rc})"
+		log_conclusion "backup (${BSNG_RUN_PARTS:-?}) ${BSNG_RUN_ID:-?} FAILED (code ${rc})"
 	fi
 	# Filet de sécurité : tout chemin de sortie non prévu (die au préflight,
 	# sortie inattendue) livre les journaux s'ils ne l'ont pas été. SAUF quand le
