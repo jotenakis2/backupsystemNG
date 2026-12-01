@@ -28,6 +28,11 @@ test:
 install: install-completion
 	install -d $(DESTDIR)$(BINDIR)
 	install -m 755 bin/backupsystem $(DESTDIR)$(BINDIR)/backupsystem
+# `bsng` est le nom qu'on tape — et celui que portent déjà les outils livrés
+# (bsng-mail, et les scripts du NAS). Un lien, pas une copie : une seule
+# version à tenir, rien de plus à installer. Lien RELATIF, pour que l'arbre
+# reste valide une fois déplacé (empaquetage, DESTDIR).
+	ln -sfn backupsystem $(DESTDIR)$(BINDIR)/bsng
 	install -m 755 share/bin/bsng-mail $(DESTDIR)$(BINDIR)/bsng-mail
 	install -d $(DESTDIR)$(LIBDIR)
 	install -m 644 lib/*.sh $(DESTDIR)$(LIBDIR)/
@@ -68,6 +73,7 @@ install-completion:
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/backupsystem
+	rm -f $(DESTDIR)$(BINDIR)/bsng
 	rm -f $(DESTDIR)$(BINDIR)/bsng-mail
 	rm -f $(DESTDIR)$(PREFIX)/share/zsh/site-functions/_backupsystem
 	rm -f $(DESTDIR)$(PREFIX)/share/bash-completion/completions/backupsystem

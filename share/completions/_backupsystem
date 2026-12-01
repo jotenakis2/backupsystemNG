@@ -1,4 +1,4 @@
-#compdef backupsystem
+#compdef backupsystem bsng
 #
 # Complétion zsh pour backupsystemNG.
 #

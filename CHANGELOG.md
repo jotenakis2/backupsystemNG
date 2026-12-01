@@ -16,6 +16,11 @@ English | [Français](CHANGELOG-fr.md)
   recreate a configuration that was already there: the message now names the
   directory and stops suggesting `init`. `config set` on a missing file gives
   the same hint instead of a bare path.
+- **`make install` also installs `bsng`**, a relative symlink to
+  `backupsystem`. The generated tools already carry that prefix
+  (`bsng-mail`, the NAS scripts) and the documentation writes `bsng`, so the
+  short name people actually type now works; a link rather than a second
+  binary, so there is one version to keep. Both completions answer to it.
 - **A timer can now speak up on the desktop.** `NOTIFY` takes three values:
   `failure` (default) says nothing when a run succeeds and announces it when it
   fails; `always` announces successful runs too; `off` says nothing. This is a

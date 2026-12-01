@@ -154,4 +154,4 @@ _backupsystem() {
 	return 0
 }
 
-complete -F _backupsystem backupsystem backupsystemNG
+complete -F _backupsystem backupsystem backupsystemNG bsng

@@ -17,6 +17,11 @@
   qui envoyait recréer une configuration déjà en place : le message nomme
   maintenant le répertoire et ne propose plus `init`. `config set` sur un
   fichier absent donne le même conseil, au lieu d'un chemin nu.
+- **`make install` installe aussi `bsng`**, un lien relatif vers
+  `backupsystem`. Les outils générés portent déjà ce préfixe (`bsng-mail`,
+  les scripts du NAS) et la documentation écrit `bsng` : le nom court qu'on
+  tape vraiment fonctionne. Un lien plutôt qu'un second binaire, donc une
+  seule version à tenir. Les deux complétions y répondent.
 - **Un minuteur peut désormais se faire entendre sur le bureau.** `NOTIFY` prend
   trois valeurs : `failure` (défaut) ne dit rien quand un run réussit et
   l'annonce quand il échoue, `always` annonce aussi les runs réussis, `off` se
