@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
-# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans des conditions
 # shellcheck source=../lib.sh
 #
 # Cas : chaque arbre garde SA tranche du journal rsync, pas le journal entier.

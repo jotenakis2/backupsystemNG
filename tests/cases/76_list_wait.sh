@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
-# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans les conditions
 #
 # Cas 76 — `list` annonce son attente, et se tait quand on le redirige.
 #

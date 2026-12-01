@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
-# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans des conditions
 # shellcheck disable=SC2310 # prédicats testés dans une condition : set -e n'a pas de prise sur leurs corps
 # shellcheck source=../lib.sh
 # shellcheck disable=SC2016 # les extraits sont écrits dans un fichier pour être lus

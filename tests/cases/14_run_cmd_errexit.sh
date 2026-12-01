@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
-# shellcheck disable=SC2310,SC2312,SC2178,SC2128 # assertions : fonctions et substitutions appelees dans les conditions ; variables scalaires
 # shellcheck disable=SC2178,SC2128
 # shellcheck source=../lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"

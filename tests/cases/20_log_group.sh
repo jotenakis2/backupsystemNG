@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
-# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans les conditions
 # shellcheck source=../lib.sh
 #
 # Cas : LOG_GROUP rend les journaux lisibles par un groupe.

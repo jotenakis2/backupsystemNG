@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
-# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans les conditions
 #
 # Cas 68 — `init` crée le groupe nommé par LOG_GROUP quand il manque.
 #

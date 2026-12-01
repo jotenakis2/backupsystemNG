@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
-# shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans des conditions
 # shellcheck source=../lib.sh
 #
 # Cas : le bilan d'une partie compte les fichiers ÉCRITS, pas les lignes du
