@@ -13,10 +13,25 @@ opération silencieuse et unique.
 
 English: [`RESTORE.md`](RESTORE.md).
 
+## Commence ici
+
+Trois questions, dans cet ordre — les réponses décident des sections à lire.
+
+1. **Je restaure quoi ?** Des fichiers seulement (un document, un compte, les
+   données d'un service) → section 2 avec `--part data`, ou section 1 avec
+   `./data/`. Une machine entière → dans l'ordre, et sans sauter la section 0.
+2. **Le stockage existe-t-il déjà ?** Si la machine tournait sur LVM, LUKS ou une
+   grappe RAID et que les disques sont neufs ou effacés, les volumes doivent
+   être recréés *avant* d'écrire quoi que ce soit : section 0.
+3. **Où est ce snapshot ?** Sur un disque local, rien à faire. Sur un hôte SSH ou
+   un NAS, monte-le (ou `sshfs`) pour la voie rsync nue ; `backupsystem
+   restore` parle le transport lui-même si la destination est configurée sur la
+   machine depuis laquelle tu travailles.
+
 ## Ce que contient ce dossier
 
     system/   ou data/   les fichiers eux-mêmes — un arbre ordinaire, aucun format à nous
-    meta/                ce qui a été relevé sur la machine (crontabs, paquets…)
+    meta/                ce qui a été relevé sur la machine, voir plus bas
     meta/lvm/            groupes de volumes, PV, LV et le fichier du VG — seulement si le système tournait sur LVM
     logs/                le journal du run qui a écrit ce snapshot
     manifest.env|json    statut, parties, taille, nombre de fichiers, empreintes
@@ -28,6 +43,74 @@ pour lire un fichier : `cat`, `rsync`, `diff` travaillent directement. Les
 snapshots d'une même famille partagent leurs fichiers inchangés par liens durs
 (`--link-dest`), donc copier un fichier depuis n'importe lequel suffit.
 
+Ce que porte `meta/`, et à quoi sert chaque partie :
+
+    os-release.txt          de quelle distribution il s'agissait
+    fstab.txt crypttab.txt  ce que la machine comptait monter
+    mounts.txt              ce qu'elle montait réellement, options en vigueur comprises
+    disks.txt storage.txt   lsblk : partitions, systèmes de fichiers, et si un point
+                            de montage reposait sur une partition, du LVM, du LUKS
+                            ou une grappe RAID
+    capabilities.txt        capacités de fichiers (celles dont la perte casse des binaires)
+    selinux/                mode, et les règles semanage locales
+    packages/               listes pacman/dpkg/rpm, plus le relevé des outils par compte
+    cron/                   le crontab système et ceux des utilisateurs
+    systemd/                services activés, services en cours, unités de minuterie
+    shell/                  PATH et fpath tels que chaque compte les voit
+    root-files.list         ce qui se trouvait à la racine de /
+    processes.list          ce qui tournait
+    summary.env             comptes, tailles, avertissements levés pendant le run
+
+## 0. Recrée le stockage d'abord, si la machine n'était pas sur partitions simples
+
+Une sauvegarde par fichiers ne voit jamais les volumes : le groupe, les volumes
+physiques et les volumes logiques sont le stockage *sous* les fichiers. Rien ne
+peut être restauré dessus tant qu'ils n'existent pas à nouveau — d'où cette
+section en premier, et pour les deux voies.
+
+### LVM
+
+Le snapshot porte de quoi recréer le groupe, à condition que la machine ait eu
+LVM et les outils installés au moment du run :
+
+    meta/lvm/vgs.txt   nom, uuid, taille, libre, taille d'extension, comptes PV et LV
+    meta/lvm/pvs.txt   périphérique, uuid, groupe, taille, libre, pe_start
+    meta/lvm/lvs.txt   chaque LV : nom, uuid, taille, attributs, type de segment
+    meta/lvm/backup/   le fichier de métadonnées du VG, au format que vgcfgrestore lit
+                       (le même fichier est aussi dans system/etc/lvm/backup/)
+
+C'est l'**UUID du PV** qui décide : `vgcfgrestore` refuse un groupe dont les
+volumes physiques ne portent pas les UUID enregistrés dans ce fichier. Sur des
+disques qui ne sont pas les anciens, on reprend l'UUID dans `meta/lvm/pvs.txt` et
+on rend à LVM le fichier qu'il relira ensuite :
+
+    pvcreate --uuid <uuid_pv de pvs.txt> --restorefile meta/lvm/backup/<vg>.conf /dev/sdX
+    vgcfgrestore <vg>            # prend par défaut la copie de /etc/lvm/backup/
+    vgchange -ay
+
+Le groupe, sa taille d'extension et chaque LV reviennent avec les mêmes noms **et
+les mêmes UUID** : les lignes `UUID=` déjà présentes dans `/etc/fstab` et dans
+`root=` restent valides. Recréer les volumes à la main (`vgcreate`/`lvcreate`)
+marche aussi, mais attribue de nouveaux UUID — l'étape 1 d'*Avant de démarrer*
+devient alors obligatoire, et les tailles se lisent dans `lvs.txt`.
+
+### LUKS
+
+L'en-tête n'est pas dans la sauvegarde. `cryptsetup luksFormat` fabrique un
+nouvel UUID ; `--uuid <celui de meta/crypttab.txt>` impose l'ancien, ce qui garde
+`etc/crypttab` et `root=` valides sans les éditer. Les slots de clé, eux, ont
+disparu : la phrase de passe ou le fichier de clé est la seule entrée, et il n'a
+jamais été dans le snapshot.
+
+### RAID
+
+Le manque, dit franchement : l'UUID de la grappe et l'ordre des membres se lisent
+avec `mdadm --detail --scan` sur le système en marche, et ce n'est pas relevé. Si
+les membres ont survécu (un disque en panne, pas un disque remplacé),
+`mdadm --assemble --scan` retrouve souvent la grappe tout seul. Sinon, on la
+recrée d'après les tailles et les niveaux de `meta/storage.txt`, puis on restaure
+normalement — les fichiers ne savent pas quel membre est lequel.
+
 ## 1. Sans backupsystemNG — rsync nu
 
 En root, depuis un dossier qui contient ce snapshot. C'est la voie à utiliser sur
@@ -35,7 +118,8 @@ un système de secours, où l'outil n'est pas installé.
 
 ### L'arbre système
 
-    rsync -aHAX --numeric-ids ./system/ /mnt/restore-system/
+    rsync -aHAX --numeric-ids -n ./system/ /mnt/restore-system/   # -n d'abord : il dit ce qu'il ferait
+    rsync -aHAX --numeric-ids    ./system/ /mnt/restore-system/
 
 `-H` conserve les liens durs (le partage avec les autres snapshots de la
 famille), `-A` et `-X` transportent les ACL POSIX et les attributs étendus —
@@ -43,6 +127,9 @@ sans eux, les capacités de fichiers et les étiquettes SELinux de la source son
 perdues, et quelques binaires cessent de fonctionner sur un système durci.
 `--numeric-ids` compte quand la base des comptes de la cible diffère de celle de
 la source.
+
+Ne le pointe jamais sur le `/` d'un système en marche : monte la cible ailleurs
+et écris là.
 
 ### L'arbre de données
 
@@ -104,38 +191,6 @@ destination quand une partition a été recréée (l'original est gardé en
 chargeur, l'initramfs et `lvm.conf` ne sont pas de son ressort. Fais la section
 *Avant de démarrer* ci-dessous avant le premier démarrage.
 
-## Reconstruire un groupe de volumes LVM
-
-Une sauvegarde par fichiers ne voit jamais les volumes : le groupe, les volumes
-physiques et les volumes logiques sont le stockage sous les fichiers. Ce que le
-snapshot porte, en revanche, est de quoi les recréer — à condition que la machine
-ait eu LVM et les outils installés au moment du run :
-
-    meta/lvm/vgs.txt   nom, uuid, taille, libre, taille d'extension, comptes PV et LV
-    meta/lvm/pvs.txt   périphérique, uuid, groupe, taille, libre, pe_start
-    meta/lvm/lvs.txt   chaque LV : nom, uuid, taille, attributs, type de segment
-    meta/lvm/backup/   le fichier de métadonnées du VG, au format que vgcfgrestore lit
-                       (le même fichier est aussi dans system/etc/lvm/backup/)
-
-C'est l'**UUID du PV** qui décide : `vgcfgrestore` refuse un groupe dont les
-volumes physiques ne portent pas les UUID enregistrés dans ce fichier. Sur des
-disques qui ne sont pas les anciens, on reprend l'UUID dans `meta/lvm/pvs.txt` et
-on rend à LVM le fichier qu'il relira ensuite :
-
-    pvcreate --uuid <uuid_pv de pvs.txt> --restorefile meta/lvm/backup/<vg>.conf /dev/sdX
-    vgcfgrestore <vg>            # prend par défaut la copie de /etc/lvm/backup/
-    vgchange -ay
-
-Le groupe, sa taille d'extension et chaque LV reviennent avec les mêmes noms **et
-les mêmes UUID** : les lignes `UUID=` déjà présentes dans `/etc/fstab` et dans
-`root=` restent valides. Recréer les volumes à la main (`vgcreate`/`lvcreate`)
-marche aussi, mais attribue de nouveaux UUID — l'étape 1 ci-dessous devient alors
-obligatoire, et les tailles se lisent dans `lvs.txt`.
-
-Quelle que soit la voie, l'initramfs doit savoir activer le groupe : si la
-disposition a changé (LVM → partition simple, un PV de plus), on le reconstruit
-comme à l'étape 3.
-
 ## Avant de démarrer — les deux voies
 
 C'est la partie qui transforme un arbre en machine, et aucune des deux voies ne
@@ -175,6 +230,20 @@ démarrer un système de secours, de ne restaurer que les données
 (`/mnt/restore-data`), et de réinstaller le système depuis sa liste de paquets
 (`meta/packages/`) — le même snapshot la porte.
 
+## Liste de contrôle
+
+À cocher avant de dire que c'est fini — chacune de ces lignes a déjà cassé une
+restauration quelque part.
+
+    [ ] volumes recréés et actifs (LVM/LUKS/RAID) — section 0
+    [ ] arbre système écrit, puis les données, dans cet ordre
+    [ ] fstab : chaque UUID/LABEL existe ici (blkid), aucune ligne pour une partition sautée
+    [ ] chargeur réinstallé, sa configuration régénérée, root= nomme la nouvelle racine
+    [ ] initramfs reconstruit si la racine a changé de support
+    [ ] crypttab mis à jour si un conteneur a été recréé
+    [ ] propriété et droits : `ls -l /etc/shadow`, `getcap -r /usr/bin 2>/dev/null`
+    [ ] la machine a démarré deux fois avant de retirer l'ancien fstab et les anciennes entrées
+
 ## Ce qu'aucune des deux voies ne fait
 
 - **Aucun système de fichiers n'est créé, formaté ni redimensionné** — les
@@ -184,6 +253,8 @@ démarrer un système de secours, de ne restaurer que les données
   (dans l'arbre) dit ce qui a survécu.
 - **Rien n'est rendu amorçable** — voir *Avant de démarrer* plus haut : fstab,
   UUID, chargeur et initramfs sont des décisions propres à *cette* machine.
+- **Ni en-tête LUKS, ni clé, ni superbloc RAID** — ils vivent sous les fichiers
+  et n'ont jamais été copiés.
 
 Un snapshot d'une autre génération de schéma (voir `manifest.env`) est refusé par
 `restore`, `verify` et `archive` — volontairement : un arbre ancien se lit avec

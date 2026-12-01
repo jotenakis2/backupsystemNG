@@ -45,6 +45,14 @@ English | [Français](CHANGELOG-fr.md)
   D-Bus clients. The READMEs open on the logo rather than a bare `#`, and the
   two `notify-send`/`busctl`/`gdbus` paths are asserted in case 109 so the hint
   cannot quietly disappear.
+- **RESTORE.md now starts with the three questions that decide the restore** —
+  what am I restoring, does the storage exist yet, where is the snapshot — and
+  puts the volume work first, because nothing can be written onto an LVM group
+  that has not been recreated. LUKS and RAID get their own honest paragraphs
+  (the array's UUID is *not* recorded; `mdadm --assemble --scan` or a manual
+  rebuild from `meta/storage.txt`), `meta/` is described part by part, and the
+  whole thing ends on a checklist of eight lines, each of which has already
+  broken somebody's restore.
 - **A timer can now speak up on the desktop.** `NOTIFY` takes three values:
   `failure` (default) says nothing when a run succeeds and announces it when it
   fails; `always` announces successful runs too; `off` says nothing. This is a

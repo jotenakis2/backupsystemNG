@@ -46,6 +46,15 @@
   même pour les deux autres clients D-Bus. Les README s'ouvrent sur le logo au
   lieu d'un `#` nu, et les trois chemins (`notify-send`, `busctl`, `gdbus`) sont
   vérifiés par le cas 109 pour que l'indication ne disparaisse pas en silence.
+- **RESTORE.md commence par les trois questions qui décident de la
+  restauration** — je restaure quoi, le stockage existe-t-il, où est le
+  snapshot — et place le travail sur les volumes en premier, parce que rien ne
+  peut s'écrire sur un groupe LVM qui n'existe pas encore. LUKS et RAID ont
+  droit à leur paragraphe honnête (l'UUID de la grappe n'est *pas* relevé :
+  `mdadm --assemble --scan`, ou reconstruction à la main depuis
+  `meta/storage.txt`), `meta/` est décrit partie par partie, et le document
+  finit sur une liste de contrôle de huit lignes, dont chacune a déjà cassé une
+  restauration quelque part.
 - **Un minuteur peut désormais se faire entendre sur le bureau.** `NOTIFY` prend
   trois valeurs : `failure` (défaut) ne dit rien quand un run réussit et
   l'annonce quand il échoue, `always` annonce aussi les runs réussis, `off` se

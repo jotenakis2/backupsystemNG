@@ -12,10 +12,25 @@ allowed to fail loudly: a restore is never a one-shot, invisible operation.
 
 Français : [`RESTORE-fr.md`](RESTORE-fr.md).
 
+## Start here
+
+Three questions, in this order — the answers decide which sections you read.
+
+1. **What am I restoring?** Files only (a document, an account, a service's
+   data) → section 2 with `--part data`, or section 1 with `./data/`. A whole
+   machine → read in order, and do not skip section 0.
+2. **Does the storage exist yet?** If the machine ran on LVM, LUKS or a RAID
+   array and the disks are new or wiped, the volumes must be recreated *before*
+   anything is written: section 0.
+3. **Where is this snapshot?** On a local disk, nothing to do. On an SSH host or
+   a NAS, mount it (or `sshfs`) for the plain-rsync route; `backupsystem
+   restore` speaks the transport itself if the destination is configured on the
+   machine you are working from.
+
 ## What is in this directory
 
     system/   or data/   the files themselves — an ordinary tree, no format of ours
-    meta/                what was collected about the machine (crontabs, packages…)
+    meta/                what was collected about the machine, see below
     meta/lvm/            volume groups, PVs, LVs and the VG file — only when the system ran on LVM
     logs/                the journal of the run that wrote this snapshot
     manifest.env|json    status, parts, size, file count, checksums
@@ -27,6 +42,72 @@ file: `cat`, `rsync`, `diff` work directly. The snapshots of one family share
 their unchanged files through hard links (`--link-dest`), so copying a file out
 of any one of them is enough.
 
+What `meta/` carries, and what each part is for:
+
+    os-release.txt        which distribution this was
+    fstab.txt crypttab.txt  what the machine intended to mount
+    mounts.txt            what it actually mounted, with the options in force
+    disks.txt storage.txt   lsblk: partitions, filesystems, and whether a
+                          mountpoint sat on a partition, LVM, LUKS or a RAID set
+    capabilities.txt      file capabilities (the ones that break binaries when lost)
+    selinux/              mode, and the local semanage rules
+    packages/             pacman/dpkg/rpm lists, plus per-account tool surveys
+    cron/                 the system crontab and the users' own
+    systemd/              enabled services, running services, timer units
+    shell/                PATH and fpath as each account sees them
+    root-files.list       what sat at the top of /
+    processes.list        what was running
+    summary.env           counts, sizes, warnings raised during the run
+
+## 0. Rebuild the storage first, if the machine did not use plain partitions
+
+A file-level backup never sees the volumes: the group, the physical volumes and
+the logical volumes are the storage *underneath* the files. Nothing can be
+restored onto them until they exist again — which is why this section comes
+first, and applies to both routes.
+
+### LVM
+
+The snapshot carries what is needed to recreate the group, provided the machine
+had LVM and the tools were installed when it was taken:
+
+    meta/lvm/vgs.txt   name, uuid, size, free, extent size, PV and LV counts
+    meta/lvm/pvs.txt   device, uuid, group, size, free, pe_start
+    meta/lvm/lvs.txt   every LV: name, uuid, size, attributes, segment type
+    meta/lvm/backup/   the VG metadata file, in the format vgcfgrestore reads
+                       (the same file also sits in system/etc/lvm/backup/)
+
+The **PV UUID** is the part that decides success: `vgcfgrestore` refuses a group
+whose physical volumes do not carry the UUIDs recorded in that file. On disks
+that are not the old ones, take the UUID from `meta/lvm/pvs.txt` and hand LVM the
+same metadata file it will read afterwards:
+
+    pvcreate --uuid <pv_uuid from pvs.txt> --restorefile meta/lvm/backup/<vg>.conf /dev/sdX
+    vgcfgrestore <vg>            # defaults to the copy in /etc/lvm/backup/
+    vgchange -ay
+
+The group, its extent size and every LV come back with the same names **and the
+same UUIDs**, so the `UUID=` lines already in `/etc/fstab` and `root=` stay valid.
+Recreating the volumes by hand (`vgcreate`/`lvcreate`) works too, but allocates
+new UUIDs: then step 1 of *Before you boot* is mandatory, and the sizes have to be
+read from `lvs.txt`.
+
+### LUKS
+
+The header is not in the backup. `cryptsetup luksFormat` generates a new UUID;
+`--uuid <the one in meta/crypttab.txt>` imposes the old one, which keeps
+`etc/crypttab` and `root=` valid without editing them. Keyslots are gone: the
+passphrase or key file is the only way in, and it was never in the snapshot.
+
+### RAID
+
+Honest gap: the array's UUID and member order come from `mdadm --detail --scan`
+on the running system, and that is not recorded. If the members survived (a disk
+failing, not a disk replaced) `mdadm --assemble --scan` usually finds the array
+again by itself. If they did not, recreate it from the sizes and levels in
+`meta/storage.txt`, then restore as usual — the files do not care which member
+is which.
+
 ## 1. Without backupsystemNG — plain rsync
 
 Run as root, from a directory holding this snapshot. This is the path to use on
@@ -34,13 +115,17 @@ a rescue system, where the tool is not installed.
 
 ### The system tree
 
-    rsync -aHAX --numeric-ids ./system/ /mnt/restore-system/
+    rsync -aHAX --numeric-ids -n ./system/ /mnt/restore-system/   # -n first: it prints what it would do
+    rsync -aHAX --numeric-ids    ./system/ /mnt/restore-system/
 
 `-H` keeps hard links (the sharing with the other snapshots of this family),
 `-A` and `-X` carry POSIX ACLs and extended attributes — without them, file
 capabilities and SELinux labels of the source are lost, and a few binaries stop
 working on a hardened system. `--numeric-ids` matters when the target's user
 database differs from the source's.
+
+Never point it at the `/` of a system you are running: mount the target
+somewhere else and write there.
 
 ### The data tree
 
@@ -101,37 +186,6 @@ the result. A restore into `/` itself is possible and destructive: use
 the bootloader, the initramfs and `lvm.conf` are not its business. Do *Before
 you boot* below before the first start.
 
-## Rebuilding an LVM volume group
-
-A file-level backup never sees the volumes: the group, the physical volumes and
-the logical volumes are storage underneath the files. What the snapshot does
-carry is everything needed to recreate them — provided the machine had LVM and
-the tools were installed when it was taken:
-
-    meta/lvm/vgs.txt   name, uuid, size, free, extent size, PV and LV counts
-    meta/lvm/pvs.txt   device, uuid, group, size, free, pe_start
-    meta/lvm/lvs.txt   every LV: name, uuid, size, attributes, segment type
-    meta/lvm/backup/   the VG metadata file, in the format vgcfgrestore reads
-                       (the same file also sits in system/etc/lvm/backup/)
-
-The **PV UUID** is the part that decides success: `vgcfgrestore` refuses a group
-whose physical volumes do not carry the UUIDs recorded in that file. On disks
-that are not the old ones, take the UUID from `meta/lvm/pvs.txt` and hand LVM the
-same metadata file it will read afterwards:
-
-    pvcreate --uuid <pv_uuid from pvs.txt> --restorefile meta/lvm/backup/<vg>.conf /dev/sdX
-    vgcfgrestore <vg>            # defaults to the copy in /etc/lvm/backup/
-    vgchange -ay
-
-The group, its extent size and every LV come back with the same names **and the
-same UUIDs**, so the `UUID=` lines already in `/etc/fstab` and `root=` stay valid.
-Recreating the volumes by hand (`vgcreate`/`lvcreate`) works too, but allocates
-new UUIDs: then step 1 below is mandatory, and the sizes have to be read from
-`lvs.txt`.
-
-Whatever the route, the initramfs must know how to activate the group — if the
-layout changed (LVM → plain partition, an extra PV), rebuild it as in step 3.
-
 ## Before you boot — both ways
 
 This is the part that turns a tree into a machine, and neither route does it for
@@ -168,6 +222,20 @@ fallback is to boot a live system, restore nothing but the data
 (`/mnt/restore-data`), and reinstall the system from its package list
 (`meta/packages/`) — the same snapshot carries it.
 
+## Checklist
+
+Tick these before you call it done — each one has already broken a restore
+somewhere.
+
+    [ ] volumes recreated and active (LVM/LUKS/RAID) — section 0
+    [ ] system tree written, then data, in that order
+    [ ] fstab: every UUID/LABEL exists here (blkid), no line for a partition you skipped
+    [ ] bootloader reinstalled, its config regenerated, root= names the new root
+    [ ] initramfs rebuilt if the root moved
+    [ ] crypttab updated if a container was recreated
+    [ ] ownership and permissions: `ls -l /etc/shadow`, `getcap -r /usr/bin 2>/dev/null`
+    [ ] the machine booted twice before the old fstab and loader entries were removed
+
 ## What neither way does
 
 - **No filesystem is created, formatted or resized** — the partitions and their
@@ -177,6 +245,8 @@ fallback is to boot a live system, restore nothing but the data
   `sha256sum -c checksums.sha256` (inside the tree) tells you what survived.
 - **Nothing is made bootable** — see *Before you boot* above: fstab, UUIDs, the
   bootloader and the initramfs are decisions about *this* machine.
+- **No LUKS header, no key, no RAID superblock** — those live below the files
+  and were never copied.
 
 A snapshot of another schema generation (see `manifest.env`) is refused by
 `restore`, `verify` and `archive` — deliberately: an older tree is read by the
