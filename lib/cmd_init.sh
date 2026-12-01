@@ -242,7 +242,7 @@ cmd_init() {
 		# chaque run (le montage peut changer d'options). À l'init, on ne peut pas
 		# garantir le résultat : on le dit.
 		if dest_fs_needs_probe "${fs_type}"; then
-			log_warn "${_dest_eff} is on ${fs_type}: owners and modes are kept only if the mount really applies them (ntfs-3g with 'permissions'). Each run measures it and refuses otherwise; extended attributes and ACLs are never stored."
+			log_warn_row "filesystem" "${_dest_eff} is on ${fs_type}: owners and modes are kept only if the mount really applies them (ntfs-3g with 'permissions'). Each run measures it and refuses otherwise; extended attributes and ACLs are never stored."
 		fi
 	fi
 
@@ -366,7 +366,7 @@ cmd_init() {
 	local)
 		kind="local"
 		if [[ ${fs_mount} == "/" ]]; then
-			log_warn "destination on the root filesystem (${DEST_RAW} → /): a system disk failure takes the backup with it"
+			log_warn_row "destination" "destination on the root filesystem (${DEST_RAW} → /): a system disk failure takes the backup with it"
 		fi
 		;;
 	mountpoint)

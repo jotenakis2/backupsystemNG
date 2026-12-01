@@ -55,7 +55,9 @@ assert_contains "--prune-calendar-data invalid for systemd" "${OUTPUT}" \
 # faire — mais aussi pour ne PAS sauter un plan vide qui retirerait des unités.
 run_capture bsng schedule install --dry-run --json --unit-dir "${units}"
 assert_eq "0" "${RC}" "plan JSON"
-assert_contains '"timers":4' "${OUTPUT}" "quatre minuteries dans le plan"
+# Quatre minuteries de sauvegarde/élagage + la veille des releases, qui n'est
+# pas un calendrier : elle est posée tant que UPDATE_CHECK n'est pas « off ».
+assert_contains '"timers":5' "${OUTPUT}" "cinq minuteries dans le plan (dont la veille des releases)"
 assert_contains '"removals":0' "${OUTPUT}" "rien à retirer sur un dossier vierge"
 assert_eq "1" "$(printf '%s\n' "${OUTPUT}" | grep -c '^{')" "une seule ligne, et c'est l'objet"
 
@@ -67,10 +69,28 @@ assert_contains "--json describes a plan" "${OUTPUT}" "le refus dit quoi ajouter
 run_capture bsng schedule install --dry-run --json --unit-dir "${units}" \
 	--backup-calendar-system "" --backup-calendar-data "" \
 	--prune-calendar-system "" --prune-calendar-data ""
-assert_contains '"timers":0' "${OUTPUT}" "aucune minuterie à poser"
+# Les calendriers vidés ne laissent QUE la veille des releases : elle ne dépend
+# d'aucune sauvegarde, et un dépôt sans run planifié reste à surveiller.
+assert_contains '"timers":1' "${OUTPUT}" "aucune minuterie de sauvegarde à poser, la veille reste"
 removals=$(printf '%s\n' "${OUTPUT}" | sed -n 's/.*"removals":\([0-9]*\).*/\1/p')
 assert_eq "1" "$(( ${removals:-0} > 0 ? 1 : 0 ))" \
 	"des fichiers à retirer : ce n'est pas « rien à faire »"
+
+# --- 6. UPDATE_CHECK=off : la veille sort du plan, et du disque ------------
+conf_put UPDATE_CHECK "off"
+run_capture bsng schedule install --dry-run --json --unit-dir "${units}"
+assert_eq "0" "${RC}" "plan JSON avec UPDATE_CHECK=off"
+assert_contains '"timers":4' "${OUTPUT}" "la veille n'est plus dans le plan"
+# Elle n'est pas POSÉE, mais elle est à RETIRER (les unités ont été installées
+# plus haut) : c'est exactement ce que le plan doit dire.
+planned_units=$(printf '%s\n' "${OUTPUT}" | sed -n 's/.*"units":\(\[[^]]*\]\).*/\1/p')
+if [[ ${planned_units} == *"update-check"* ]]; then
+	fail "UPDATE_CHECK=off : la veille ne doit pas être dans les unités posées"
+fi
+if [[ ${OUTPUT} != *"update-check"* ]]; then
+	fail "UPDATE_CHECK=off : la veille installée doit figurer dans les retraits"
+fi
+conf_put UPDATE_CHECK "notice"
 
 ok "calendriers nommés, vide = pas de minuterie, simulation sans effet"
 

@@ -1,6 +1,6 @@
 .\" Man page for backupsystemNG
 .\" Written by hand: keep it in sync with `backupsystem --help`.
-.TH BACKUPSYSTEM 1 "2026-11-29" "backupsystemNG 2.1.1" "User commands"
+.TH BACKUPSYSTEM 1 "2026-11-29" "backupsystemNG 2.1.2" "User commands"
 .SH NAME
 backupsystem \- system backups through rsync snapshots
 .SH SYNOPSIS
@@ -60,7 +60,17 @@ describing the run (parts, status, warnings, checksums).
 .TP
 .B init
 Initialises the configuration and the destination, and records the filesystem
-fingerprint so that a missing mount or a different disk is refused later.
+fingerprint so that a missing mount or a different disk is refused later. Its
+.B \-\-destination
+and
+.B \-\-transport
+flags write
+.B DESTINATION
+and
+.B DEST_TRANSPORT
+respectively, and write nothing when omitted;
+.B \-\-reinit
+re-records the fingerprint and writes no key.
 .TP
 .B backup
 Creates a snapshot. Options:
@@ -91,7 +101,14 @@ answers "Operation not permitted" — the backup would be incomplete without
 saying so.
 .TP
 .B restore
-Restores a snapshot into a directory.
+Restores a snapshot into a directory. With
+.B \-\-part data
+it restores every data entry the snapshot recorded;
+.B \-\-source DIR
+restricts that to ONE entry, given absolute
+.RB ( /home/alice )
+or relative to
+.BR DATA_ROOT " (" alice ).
 .SS Options of restore
 A backup is a file-level image, so a plain restore into a directory flattens
 .IR /boot/efi ,
@@ -100,9 +117,9 @@ and
 .IR /var .
 .TP
 .BR \-\-layout= MODE
-Filesystem layout at restore time. A backup is a file-level image (no
-.BR \-x ):
-restoring into a directory writes
+Filesystem layout at restore time. A backup is a file-level image — files
+copied as files, not a filesystem snapshot, and the copy does not stop at
+mountpoints: restoring into a directory writes
 .I /boot/efi
 on the root filesystem and folds
 .I /home
@@ -118,6 +135,14 @@ requires it and refuses (exit code 4) when a device is missing;
 .B flat
 accepts the flattened tree, explicitly. Partitions mounted for the restore are
 unmounted on exit, Ctrl-C included.
+.PP
+When the snapshot's fstab names a UUID that no longer exists (partition
+recreated, disk replaced) and several partitions would fit, the layout is
+ambiguous and nothing is mounted.
+.BR \-\-layout-map= /boot=/dev/sdb1,/home=/dev/sdc1
+sets the device of one or more mountpoints by hand: each device must exist at
+that moment, and it fixes what the layout report says and what is mounted —
+never the data written.
 .PP
 A partition is accepted when it has the same filesystem type and enough room
 for the data to write — not when it matches the original size: restoring 10 GiB
@@ -227,12 +252,27 @@ the rclone configuration of the user who invoked it is used when the default
 one does not define the remote.
 .TP
 .B delete
-Deletes backups, a whole store, logs, restores or the configuration.
+Deletes snapshots, a whole store, logs, restores or the configuration; each
+target states what it removes, and nothing else is touched.
+.B backups
+.I REF
+removes one snapshot (both trees), while
+.B "backups all"
+removes every snapshot of this host.
 .B store
 erases the repository this configuration designates (snapshots, logs, identity,
 lock) and keeps the configuration file;
 .B config
-does the opposite.
+removes the configuration file of this run only, leaving the files shared with
+the other configurations in the same directory (exclude lists, mail.conf).
+.B logs
+removes the journals kept under
+.IR <destination>/.backupsystem/logs ,
+which only appear after a failed run or a restore (a successful run writes its
+journal inside its own snapshot, and this target leaves those alone).
+.BR "\-\-keep" " N"
+keeps the N most recent of them and deletes the rest (0 or no option: all of
+them).
 .TP
 .B verify
 Checks a snapshot's integrity against its recorded checksums. Without
@@ -292,6 +332,37 @@ Installs the server-side helpers over ssh and the sudoers rule they need, and
 creates the
 .B LOG_GROUP
 group on both machines. One sudo password, on the server, once.
+.TP
+.B "<command> help"
+Prints that command's options only —
+.B "backup help"
+shows
+.BR \-\-only ,
+.B \-\-sample
+and the data-family rules, and so on.
+.B "help <command>"
+and
+.B "<command> \-\-help"
+are the same thing. Asking for help never runs the command.
+.TP
+.B update
+Compares the installed version with the latest release and, with confirmation,
+installs it.
+.B update \-\-check
+only compares and records the answer in
+.BR /var/lib/backupsystemNG/ ;
+that is what the daily timer installed by
+.B schedule
+runs. Every command then prints one line after its title when a newer version
+exists — no run goes to the network for it. The installation downloads the
+official release, refuses an archive that does not carry the version it claims,
+builds it in a staging tree and only then copies it under
+.BR PREFIX .
+It never writes under
+.BR /etc :
+the configuration is yours. With
+.B UPDATE_CHECK=off
+both the line and the timer are removed.
 .TP
 .B doctor
 Checks the installation, the destination, the transport chain and btrfs
@@ -398,6 +469,15 @@ Shows, validates or changes the configuration.
 .I KEY
 gives the type, the accepted values, the current value and the documentation of
 that key.
+.TP
+.B config edit
+opens the configuration file in
+.IR $EDITOR .
+When it does not exist yet, it is first copied from the template shipped in
+.IR share/backupsystemNG/templates ,
+so a machine that was never initialised has something to edit: installation
+writes nothing in
+.IR /etc .
 .TP
 .B tui
 Interactive interface.

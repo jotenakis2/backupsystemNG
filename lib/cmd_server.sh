@@ -313,7 +313,7 @@ cmd_server_setup() {
 		if _cs_check "${name}"; then
 			log_info "${name}: installed and usable without a password"
 		else
-			log_warn "${name}: still not usable — either sudo -n refuses it, or its copy / /etc/bsng-rmtree.root differs from SSH_PATH (${CFG[SSH_PATH]}); see ${remote_dir}/prepare-nas.sh output"
+			log_warn_row "helper ${name}" "still not usable — either sudo -n refuses it, or its copy / /etc/bsng-rmtree.root differs from SSH_PATH (${CFG[SSH_PATH]}); see ${remote_dir}/prepare-nas.sh output"
 			rc=1
 		fi
 	done
@@ -322,7 +322,7 @@ cmd_server_setup() {
 		if _cs_group_remote "${log_group}"; then
 			log_info "group ${log_group}: present on ${CFG[SSH_HOST]}"
 		else
-			log_warn "group ${log_group} still unknown on ${CFG[SSH_HOST]}: its rsync will keep the original group on the repository files"
+			log_warn_row "group ${log_group}" "group ${log_group} still unknown on ${CFG[SSH_HOST]}: its rsync will keep the original group on the repository files"
 			die "${EX_PREFLIGHT}" "log group missing on ${CFG[SSH_HOST]}: fix it before the first backup."
 		fi
 	fi

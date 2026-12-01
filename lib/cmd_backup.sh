@@ -87,7 +87,10 @@ _run_ok() {
 	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
 		ui_row "${C_GREEN}" "[INFO]" "$1" "$2"
 	fi
-	_log_file OK "$(printf '%s %s' "$1" "$2")"
+	# Le journal suit l'écran, pas l'inverse : la ligne s'affiche [INFO], elle
+	# s'écrit [INFO]. Un journal qui disait [OK] là où l'écran disait [INFO]
+	# obligeait à connaître deux vocabulaires pour relire le même run.
+	_log_file INFO "$(printf '%s %s' "$1" "$2")"
 }
 
 # Titre de fin : le pendant du titre de début, y compris en simulation. Un run
@@ -454,9 +457,9 @@ _backup_exclusions_report() {
 			# annoncer « interrompu après 120 s » pour un échec instantané est un
 			# mensonge de journal.
 			if ((drc == 124)); then
-				log_warn "size survey interrupted after ${dut}s: entries listed without size"
+				log_warn_row "size survey" "interrupted after ${dut}s: entries listed without size"
 			else
-				log_warn "size survey failed (code ${drc}): entries listed without size"
+				log_warn_row "size survey" "failed (code ${drc}): entries listed without size"
 			fi
 		fi
 	fi
@@ -1051,9 +1054,9 @@ _coverage_warnings() {
 			[[ ${e} == "${acct}/"* ]] && covered+="${covered:+, }${e}"
 		done
 		if [[ -n ${covered} ]]; then
-			log_warn "account ${acct##*/}: only ${covered} is covered by the data family; the rest of ${acct} is in no backup."
+			log_warn_row "account ${acct##*/}" "only ${covered} is covered by the data family; the rest of ${acct} is in no backup."
 		else
-			log_warn "account ${acct##*/}: ${acct} is in no backup (no DATA_PATHS entry covers it)."
+			log_warn_row "account ${acct##*/}" "${acct} is in no backup (no DATA_PATHS entry covers it)."
 		fi
 		_backup_add_warning "coverage" "coverage of ${acct}" \
 			"account ${acct##*/} is not fully covered by the data family."
@@ -1182,9 +1185,21 @@ backup_system() {
 	# démarrer (« does not work without --recursive ») et la sauvegarde meurt en
 	# une seconde. Le laisser à l'utilisateur, c'était garantir le piège.
 	local -a args=(-a --delete --numeric-ids --stats)
+	local self_excl=""
 	local -a extra=()
 	read -r -a extra <<<"$(_rsync_flags "${CFG[RSYNC_ARGS_SYSTEM]}")"
 	args+=("${extra[@]}")
+	# Verrou de la destination, POSÉ AVANT la liste utilisateur : rsync retient la
+	# première règle qui correspond, donc une liste qui ré-inclut la destination
+	# (« + /media/backup/ ») ne peut pas la faire rentrer. Le motif est ancré sur
+	# la racine de CE transfert (voir dest_self_exclusion).
+	if ! dest_is_remote; then
+		self_excl=$(dest_self_exclusion "${src}")
+		if [[ -n ${self_excl} ]]; then
+			args+=("--exclude=${self_excl}")
+			_run_ctx "destination excluded (forced)" "${self_excl}"
+		fi
+	fi
 	args+=("--exclude-from=${CFG[EXCLUDE_SYSTEM]}")
 	if ((${#SYSTEM_OVERLAP[@]} > 0)); then
 		args+=("${SYSTEM_OVERLAP[@]}")
@@ -1203,12 +1218,13 @@ backup_system() {
 		# qu'une seule (mesuré : 10 fichiers tirés, 1 copié).
 		args+=(--from0 "--files-from=${SAMPLE_LIST}")
 	fi
-	# La destination ne doit jamais être incluse dans son propre snapshot. En
-	# transport ssh, c'est le rsync DU SERVEUR qui applique les filtres : il faut
-	# lui donner le chemin tel qu'il le voit, pas celui du montage.
-	args+=("--exclude=${DEST_RAW}")
+	# Transport ssh : c'est le rsync du client qui filtre, mais la destination
+	# vit sur le serveur et il faut lui donner le chemin tel qu'il le voit, pas
+	# celui du montage. Les transports locaux, eux, sont déjà couverts par le
+	# motif ancré posé plus haut — qui, lui, passe AVANT les listes utilisateur.
 	if dest_is_remote; then
 		local dest_srv
+		args+=("--exclude=${DEST_RAW}")
 		dest_srv=$(dest_path "${DEST_RAW}")
 		[[ ${dest_srv} == "${DEST_RAW}" ]] || args+=("--exclude=${dest_srv}")
 	fi
@@ -1298,6 +1314,7 @@ backup_data() {
 		_log_file INFO "data part destination: ${dest}"
 
 		local -a args=(-a --delete --numeric-ids --stats)
+		local self_excl=""
 		local -a extra=()
 		read -r -a extra <<<"$(_rsync_flags "${CFG[RSYNC_ARGS_DATA]}")"
 		args+=("${extra[@]}")
@@ -1306,6 +1323,17 @@ backup_data() {
 		if ((SAMPLE_COUNT > 0)); then
 			# --from0 : liste séparée par des NUL (voir la partie system).
 			args+=(--from0 "--files-from=${SAMPLE_LIST}")
+		fi
+		# Même verrou côté données, ancré sur la racine de CE transfert : c'est
+		# le seul cas où la destination peut être sous une source sans que
+		# `dest_check_overlap` n'ait refusé (entrée ajoutée après coup, lien
+		# symbolique, montage qui change de place).
+		if ! dest_is_remote; then
+			self_excl=$(dest_self_exclusion "${src}")
+			if [[ -n ${self_excl} ]]; then
+				args+=("--exclude=${self_excl}")
+				_run_ctx "destination excluded (forced)" "${self_excl}"
+			fi
 		fi
 		if [[ -f ${CFG[EXCLUDE_DATA]} ]]; then
 			args+=("--exclude-from=${CFG[EXCLUDE_DATA]}")
@@ -1354,11 +1382,33 @@ backup_data() {
 				# aux droits différents pour la même sauvegarde.
 				repo_mkdir "$(snap_rel "${id}")" 700 ||
 					die "${EX_BACKUP}" "cannot create snapshot on the server: $(dest_path "$(snap_dir "${id}")")"
-				# « closed » : l'arbre d'une partie est une donnée, le groupe des
-				# journaux n'a rien à y faire (en local, snap_fix_modes le met en 2700).
+				# La racine de la famille data n'est la cible d'AUCUN transfert
+				# (ce sont les entrées de DATA_PATHS qui le sont), donc rien ne
+				# lui donne le mode d'une source. Sans cet appel,
+				# `rsync --mkpath` la créait comme parent intermédiaire — où
+				# `--chmod` ne s'applique pas : umask du serveur (755) plus le
+				# setgid et le groupe hérités de `<id>`. Mesuré sur le NAS :
+				# `data/<id>/data` en 2755 root:logbkp quand
+				# `system/<id>/system` était en 555 root:root (lui EST la cible
+				# du transfert, donc il reçoit les droits de `/`).
+				if [[ ${rel} == */* ]]; then
+					repo_mkdir "$(snap_rel "${id}")/${rel%/*}" 700 closed ||
+						die "${EX_BACKUP}" "cannot create the tree root on the server: $(dest_path "$(snap_dir "${id}")/${rel%/*}")"
+				fi
+				# « closed » : le dossier du snapshot est une donnée, le groupe des
+				# journaux n'a rien à y faire. C'est LUI la porte (700 sans
+				# LOG_GROUP, 2750 avec) ; la racine du contenu, elle, portera le
+				# mode de la source — c'est ce qu'une restauration doit rendre.
 				repo_mkdir "$(snap_rel "${id}")/${rel}" 700 closed ||
 					die "${EX_BACKUP}" "cannot create part on the server: $(dest_path "${dest}")"
 			else
+				# Même règle qu'en ssh : la racine de la famille est créée
+				# explicitement (700), sinon `mkdir -p` la faisait naître de
+				# l'umask ambiant, avec le setgid hérité de `<id>`.
+				if [[ ${rel} == */* ]]; then
+					mkdir -p -- "${dir}/${rel%/*}"
+					chmod_exact 700 "${dir}/${rel%/*}"
+				fi
 				mkdir -p -- "${dest}"
 				snap_fix_modes "${dir}"
 			fi
@@ -1544,6 +1594,9 @@ backup_meta() {
 			return 1
 		}
 	fi
+	# Après la livraison : le dossier existe (les deux transports), et il se
+	# ferme — 700 root:root, sans le groupe des journaux.
+	snap_close_meta "${id}"
 	return 0
 }
 
@@ -1572,13 +1625,13 @@ _meta_system_do() {
 	fi
 
 	if have_cmd lsblk; then
-		_meta_write "${meta}/disks.txt" lsblk -f || log_warn "lsblk unavailable, disk list skipped"
+		_meta_write "${meta}/disks.txt" lsblk -f || log_warn_row "disks" "lsblk unavailable, disk list skipped"
 		# La PILE de stockage, pas seulement les partitions : TYPE dit si le point
 		# de montage repose sur une partition simple, un volume LVM, un conteneur
 		# LUKS ou une grappe RAID. C'est ce qui permet à la restauration de dire
 		# « il faudra recréer les volumes » au lieu de le laisser découvrir.
 		_meta_write "${meta}/storage.txt" lsblk -bno NAME,TYPE,FSTYPE,SIZE,MOUNTPOINT ||
-			log_warn "storage stack not surveyed: the restore will not know whether the system ran on LVM or LUKS"
+			log_warn_row "storage stack" "not surveyed: the restore will not know whether the system ran on LVM or LUKS"
 	fi
 	# La RÉALITÉ des montages, pas l'intention de l'fstab : c'est elle qui porte
 	# les options qui décident du sous-volume btrfs (subvol=) et de la compression.
@@ -1656,7 +1709,7 @@ _meta_system_do() {
 		fi
 		;;
 	*)
-		log_warn "unrecognized distribution (${distro:-?}): package list skipped"
+		log_warn_row "packages" "unrecognized distribution (${distro:-?}): package list skipped"
 		;;
 	esac
 	# flatpak est relevé par compte dans _pkg_inventory_user (installation
@@ -1744,7 +1797,7 @@ _meta_system_do() {
 	local broken
 	broken=$(find "${meta}" -xtype l -printf '%P ' 2>/dev/null | head -c 200) || broken=""
 	if [[ -n ${broken} ]]; then
-		log_warn "broken links in meta/ (copied as is): ${broken}"
+		log_warn_row "broken links" "in meta/ (copied as is): ${broken}"
 	fi
 
 	# empreinte du run
@@ -1836,6 +1889,12 @@ backup_meta_data() {
 		return 1
 	fi
 	rm -rf -- "${stage}"
+	# Même règle que pour la partie system : les relevés de la partie data
+	# (root.conf, summary.env, cron, packages) ne se listent pas par le groupe
+	# des journaux. Sans cet appel, ce dossier héritait du 2750 de repo_put_tree
+	# pendant que celui de la partie system était déjà fermé : deux traitements
+	# pour la même chose.
+	snap_close_meta "${id}"
 	_run_ok "data metadata backup" \
 		"$(plural "${trees}" tree trees) (${tree_list}) · $(plural "${mfiles}" file files) · $(fmt_bytes "${mbytes}") · $(fmt_duration "$((SECONDS - started))")"
 	# Une collecte partielle n'est pas un détail de forme : un arbre déclaré
@@ -1962,7 +2021,7 @@ backup_checksums() {
 		_ui_capture_to "${tmp}" _checksums_compute "${dir}" "${mode}" "${budget}"; then
 		UI_SPIN_BYTES=1
 		rm -f -- "${tmp}"
-		log_warn "checksum computation failed"
+		log_warn_row "checksums" "checksum computation failed"
 		return 1
 	fi
 	UI_SPIN_BYTES=1
@@ -2707,6 +2766,10 @@ cmd_backup() {
 		fi
 		snap_write_manifest "${id}" "${status}" "${parts_str}" "${started}" "${duration}" "${size}" \
 			"${files_of[${fam}]:-0}" "${checksums}" "${warnings_flag}" "${warning_codes}" "${excludes_flag}"
+		# Le snapshot emporte son mode d'emploi et la configuration qui l'a
+		# produit : un arbre de sauvegarde doit se remonter sans la machine qui
+		# l'a écrit, et sans cette documentation sous la main.
+		snap_write_docs "${id}" "${fam}" "${status}" "${size}" "${files_of[${fam}]:-0}" "${checksums}" "${started}"
 		snap_set_latest "${id}"
 	done
 	size=${total_size}
@@ -2867,10 +2930,12 @@ cmd_backup() {
 # Livraison proprement dite (appelée sous le suivi d'activité : quelques Mo sur
 # un réseau lent, comme un petit transfert).
 # Liste des fichiers d'un arbre, vue du dépôt.
-# En ssh, on ne peut PAS parcourir l'arbre sous l'identité ssh : les arbres sont
-# en 2700 root (un `cd` y répond « Permission non accordée »). La seule lecture
-# root que le sudoers du serveur autorise est `sudo rsync` — on liste donc avec
-# lui, exactement comme dest_size_bytes.
+# En ssh, on ne peut PAS parcourir l'arbre sous l'identité ssh : le dossier du
+# snapshot est en 700 root (2750 root:<groupe des journaux> quand LOG_GROUP est
+# déclaré), donc un `cd` y répond « Permission non accordée » — la racine du
+# contenu, elle, porte le mode de la source. La seule lecture root que le
+# sudoers du serveur autorise est `sudo rsync` — on liste donc avec lui,
+# exactement comme dest_size_bytes.
 # Les noms d'un arbre sont demandés deux fois par run : une fois pour compter
 # les fichiers (phase de conclusion), une fois pour comparer aux suppressions.
 # Le second appel relit la liste mise en cache ici — un parcours de 300 000
@@ -3224,7 +3289,7 @@ _send_mail() {
 		return 0
 	fi
 	local first=${MAIL_REASON}
-	log_warn "sending ${label} to ${email} failed${first:+: ${first}}"
+	log_warn_row "mail" "sending ${label} to ${email} failed${first:+: ${first}}"
 	if [[ ${mailcmd[0]} == bsng-mail ]] || ! have_cmd bsng-mail; then
 		return 1
 	fi
@@ -3238,7 +3303,7 @@ _send_mail() {
 		log_info "${done_label} to ${email}"
 		return 0
 	fi
-	log_warn "bsng-mail also failed${MAIL_REASON:+: ${MAIL_REASON}}"
+	log_warn_row "mail" "bsng-mail also failed${MAIL_REASON:+: ${MAIL_REASON}}"
 	return 1
 }
 

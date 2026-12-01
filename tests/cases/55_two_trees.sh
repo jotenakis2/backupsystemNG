@@ -80,7 +80,7 @@ assert_contains "data restore" "${OUTPUT}" "l'arbre data est restauré"
 trees_row=$(printf '%s\n' "${OUTPUT}" | sed -n 's/^INFO    trees  *//p' | head -1)
 assert_eq "system, data" "${trees_row}" "l'en-tête nomme les deux arbres"
 target_row=$(printf '%s\n' "${OUTPUT}" | sed -n 's/^INFO    target  *//p' | head -1)
-assert_eq "/mnt/restore-root, /mnt/restore-home" "${target_row}" "l'en-tête nomme les deux cibles"
+assert_eq "/mnt/restore-system, /mnt/restore-data" "${target_row}" "l'en-tête nomme les deux cibles"
 
 # ... et --to, lui, n'a pas de sens avec deux cibles.
 run_capture bsng restore --snapshot "${id_sys}" --to "${TS}/ambigu" --mkdir

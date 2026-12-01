@@ -62,7 +62,147 @@ _delete_entries() {
 	return 0
 }
 
+# Supprime des entrées NOMMÉES d'un répertoire du dépôt (rotation des
+# journaux). Même chemin qu'une suppression complète — distante ou locale : un
+# `find` local sur un chemin de SERVEUR ne trouvait rien et annonçait
+# « deleted » sans avoir rien supprimé.
+_delete_named() {
+	local dir=$1
+	shift
+	local entry rrc
+	local -i bad=0
+	if dest_is_remote; then
+		for entry in "$@"; do
+			rrc=0
+			ui_ticker_start "deleting ${entry}"
+			_safe_rm_tree "$(dest_path "${dir}")/${entry}" "${dir}" || rrc=$?
+			ui_ticker_stop
+			if ((rrc != 0)); then
+				bad=$((bad + 1))
+				log_warn_row "incomplete deletion" "${entry} (code ${rrc})"
+			fi
+		done
+		((bad == 0)) || return 1
+		return 0
+	fi
+	for entry in "$@"; do
+		rrc=0
+		ui_ticker_start "deleting ${entry}"
+		_safe_rm_tree "${dir}/${entry}" "${dir}" || rrc=$?
+		ui_ticker_stop
+		if ((rrc != 0)); then
+			bad=$((bad + 1))
+			log_warn_row "incomplete deletion" "${entry} (code ${rrc})"
+		fi
+	done
+	((bad == 0)) || return 1
+	return 0
+}
+
+# --- delete backups --older-than -------------------------------------------
+# L'âge se lit dans l'IDENTIFIANT du snapshot (« 2026-11-18T18-07-54+0100 »),
+# jamais dans la date des fichiers : l'identifiant dit quand le run a eu lieu,
+# et il survit à une copie du dépôt. Les identifiants antérieurs portent « Z ».
+_delete_snap_epoch() {
+	local id=$1 day rest tz hms
+	day=${id%%T*}
+	rest=${id#*T}
+	if [[ ${rest} == *Z ]]; then
+		tz="+0000"
+		rest=${rest%Z}
+	elif ((${#rest} > 8)); then
+		tz=${rest:8}
+		rest=${rest:0:8}
+	else
+		tz="+0000"
+	fi
+	hms=${rest//-/:}
+	date -d "${day} ${hms} ${tz}" +%s 2>/dev/null
+}
+
+# « 3d », « 12h », « 4w » ; un nombre seul vaut des jours. Le calcul vit dans
+# l'appelant : un `die` lancé depuis une substitution de commande meurt dans le
+# sous-shell, et l'ERR trap rend 1 au lieu du code d'usage.
+delete_backups_older_than() {
+	local DEST_REPO_NAME=${DEST_REPO##*/}
+	local age=${OPT_OLDER_THAN} n unit
+	[[ ${age} =~ ^([0-9]{1,6})([hdw]?)$ ]] ||
+		die "${EX_USAGE}" "bad age: '${age}' (expected 3d, 12h or 4w)"
+	n=${BASH_REMATCH[1]}
+	unit=${BASH_REMATCH[2]:-d}
+	local -i cutoff seconds
+	case ${unit} in
+	h) seconds=$((n * 3600)) ;;
+	d) seconds=$((n * 86400)) ;;
+	w) seconds=$((n * 604800)) ;;
+	esac
+	cutoff=$(( $(date +%s) - seconds ))
+	local -a fams=() ids=() dirs=()
+	local fam id epoch
+	for fam in "${SNAP_FAMILIES[@]}"; do
+		SNAP_FAMILY=${fam}
+		local -a all=() picked=()
+		mapfile -t all < <(snap_list)
+		for id in "${all[@]}"; do
+			epoch=$(_delete_snap_epoch "${id}") || continue
+			((epoch < cutoff)) || continue
+			picked+=("${id}")
+			fams+=("${fam}")
+			ids+=("${id}")
+		done
+		# Ne JAMAIS vider un arbre par surprise : un âge qui emporte tout
+		# ressemble à une faute de frappe (3d pour 3w), et « tout » a déjà son
+		# mot, explicite et barré par le nom du dépôt.
+		if ((${#picked[@]} > 0 && ${#picked[@]} == ${#all[@]})); then
+			die "${EX_PREFLIGHT}" "refusing to empty the ${fam} tree: all ${#all[@]} snapshots are older than ${age}. Use 'delete backups all' for that, explicitly."
+		fi
+	done
+	if ((${#ids[@]} == 0)); then
+		ui_info "no snapshot older than ${age}"
+		return 0
+	fi
+	local -i i
+	for ((i = 0; i < ${#ids[@]}; i++)); do
+		SNAP_FAMILY=${fams[i]}
+		dirs+=("$(snap_dir "${ids[i]}")")
+	done
+	# Une ligne d'en-tête COURTE, puis une ligne par snapshot sur la grille :
+	# tout mettre dans l'en-tête la faisait dépasser la largeur du terminal, et
+	# sa fin restait collée à côté du chrono du compteur, réécrite à chaque
+	# seconde — le fragment « (system) » qui clignote.
+	ui_info "deleting $(plural "${#dirs[@]}" "snapshot") older than ${age}"
+	for ((i = 0; i < ${#ids[@]}; i++)); do
+		log_info_row "snapshot (${fams[i]})" "${ids[i]}"
+	done
+	ui_confirm "Delete these $(plural "${#dirs[@]}" "snapshot")?" no || die "${EX_CANCELLED}" "deletion cancelled."
+	# Même barrière que « all » : une suppression en masse ne se franchit pas
+	# avec --yes. Le mot est celui du dépôt, pas « yes ».
+	ui_type_confirm "This erases every snapshot older than ${age}" "${DEST_REPO_NAME}" ||
+		die "${EX_CANCELLED}" "deletion cancelled."
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		for ((i = 0; i < ${#dirs[@]}; i++)); do
+			ui_dry "$(dest_rm_preview "${dirs[i]}")"
+		done
+		return 0
+	fi
+	local rrc=0
+	for ((i = 0; i < ${#fams[@]}; i++)); do
+		SNAP_FAMILY=${fams[i]}
+		ui_ticker_start "deleting ${ids[i]} (${fams[i]})"
+		_safe_rm_tree "${dirs[i]}" "${SNAP_ROOT}" || rrc=$?
+		ui_ticker_stop
+		((rrc == 0)) || die "${EX_BACKUP}" "deletion failed: ${dirs[i]} (code ${rrc})"
+		_prune_repair_latest
+		log_ok "snapshot ${ids[i]} deleted (${fams[i]} tree)"
+	done
+	return 0
+}
+
 delete_backups() {
+	if ((${OPT_OLDER_THAN_SET:-0} != 0)); then
+		delete_backups_older_than
+		return 0
+	fi
 	# Le mot à recopier pour emporter tout le dépôt : son nom, pas « yes ».
 	local DEST_REPO_NAME=${DEST_REPO##*/}
 	# « delete backups --snapshot REF » : un identifiant appartient à un RUN, et
@@ -242,6 +382,33 @@ delete_logs() {
 		ui_info "no log at the repository level (journals live in each snapshot tree)"
 		return 0
 	fi
+	# --keep N : rotation. Les journaux sont nommés d'après l'identifiant du
+	# run, qui porte sa date — l'ordre décroissant du nom est donc l'ordre du
+	# plus récent au plus ancien, sans lire les dates des fichiers.
+	local -i keep=0
+	if ((${OPT_KEEP_SET:-0} != 0)); then
+		keep=${OPT_KEEP}
+	fi
+	if ((keep > 0)); then
+		local -a names=() victims=()
+		mapfile -t names < <(repo_list "${rel}" 2>/dev/null | cut -f2 | sed '/^$/d' | sort -r)
+		if ((${#names[@]} <= keep)); then
+			ui_info "nothing to rotate: $(plural "${#names[@]}" log logs), --keep ${keep}"
+			return 0
+		fi
+		victims=("${names[@]:keep}")
+		ui_info "rotating logs: keeping the ${keep} most recent of ${#names[@]}"
+		ui_confirm "Delete the ${#victims[@]} oldest?" no || die "${EX_CANCELLED}" "deletion cancelled."
+		if ((${OPT_DRY_RUN:-0} != 0)); then
+			ui_dry "delete ${#victims[@]} logs in ${LOG_DIR}, keep the ${keep} most recent"
+			return 0
+		fi
+		if ! _delete_named "${LOG_DIR}" "${victims[@]}"; then
+			die "${EX_BACKUP}" "logs could not all be rotated: some entries are still in ${LOG_DIR} (see the warnings above)."
+		fi
+		log_ok "logs rotated: ${#victims[@]} deleted, ${keep} kept"
+		return 0
+	fi
 	ui_info "deleting $(plural "${nlog}" log logs) in ${LOG_DIR}"
 	ui_confirm "Delete all logs?" no || die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
@@ -397,13 +564,30 @@ cmd_delete() {
 
 	((${#ARGS[@]} <= 2)) ||
 		die "${EX_USAGE}" "unexpected argument: ${ARGS[2]}"
+	if ((${OPT_OLDER_THAN_SET:-0} != 0)) && [[ ${what} != backups ]]; then
+		die "${EX_USAGE}" "--older-than only applies to 'delete backups'."
+	fi
+	# --keep est une ROTATION : elle ne parle que des journaux du dépôt. Le
+	# recevoir ailleurs en silence ferait croire à une rétention appliquée.
+	if ((${OPT_KEEP_SET:-0} != 0)); then
+		[[ ${what} == logs ]] ||
+			die "${EX_USAGE}" "--keep only applies to 'delete logs' (it keeps the N most recent); to thin a tree, use 'prune --keep-<tree>-…'."
+		[[ ${OPT_KEEP} =~ ^[0-9]+$ ]] ||
+			die "${EX_USAGE}" "--keep wants a number of logs to keep (0 deletes them all), got: '${OPT_KEEP}'."
+	fi
 	case ${what} in
 	backups)
-		if [[ -z ${ref} ]] && ((${OPT_SNAPSHOT_SET:-0} == 0)); then
+		if [[ -z ${ref} ]] && ((${OPT_SNAPSHOT_SET:-0} == 0)) && ((${OPT_OLDER_THAN_SET:-0} == 0)); then
 			# Sans référence, la commande visait « tout le dépôt ». Deux noms
 			# explicites valent mieux qu'un défaut qui emporte tout : le snapshot,
 			# ou `delete all` pour le dépôt entier.
 			die "${EX_USAGE}" "missing snapshot: 'delete backups REF' removes one snapshot (both trees); 'delete all' removes the whole repository, logs and configuration included."
+		fi
+		if ((${OPT_OLDER_THAN_SET:-0} != 0)); then
+			[[ -z ${ref} ]] ||
+				die "${EX_USAGE}" "'delete backups ${ref}' and --older-than exclude each other: name one snapshot, or an age."
+			((${OPT_SNAPSHOT_SET:-0} == 0)) ||
+				die "${EX_USAGE}" "--older-than and --snapshot exclude each other."
 		fi
 		if [[ -n ${ref} ]]; then
 			((${OPT_SNAPSHOT_SET:-0} == 0)) ||

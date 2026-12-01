@@ -74,9 +74,15 @@ ctx_load() {
 	[[ -n ${SNAP_FAMILY:-} ]] || SNAP_FAMILY=system
 	LOG_DIR=${DEST_META}/logs
 
-	if [[ -n ${CFG[UMASK]:-} ]]; then
-		umask "${CFG[UMASK]}"
-	fi
+	# Invariant, pas un réglage : tout ce que l'outil crée naît fermé. Un run de
+	# minuteur part d'un umask 0022 (celui de systemd), et un dépôt de sauvegarde
+	# contient ce qu'il faut pour tout reconstruire — manifestes, crontabs,
+	# environnements de shell, archives. `ctx_load` est le seul point d'entrée :
+	# l'appliquer ici couvre toutes les commandes, et une valeur permissive en
+	# configuration ne peut donc plus l'affaiblir. Partager en lecture reste
+	# possible, mais par LOG_GROUP, qui pose ses droits explicitement (2750/640)
+	# par-dessus le masque, et jamais sur l'arbre de contenu.
+	umask 0077
 	return 0
 }
 
@@ -236,9 +242,10 @@ dest_shell_in() {
 		return $?
 	fi
 
-	# On s'élève D'ABORD, on change de répertoire ensuite : les arbres sont en
-	# 2700 root, donc le compte ssh n'a pas le droit de les traverser — un `cd`
-	# placé avant l'élévation échoue, `&&` court-circuite, aucune session.
+	# On s'élève D'ABORD, on change de répertoire ensuite : le dossier d'un
+	# snapshot est en 700 root (2750 root:<groupe> avec LOG_GROUP), donc le
+	# compte ssh n'a pas le droit de le traverser — un `cd` placé avant
+	# l'élévation échoue, `&&` court-circuite, aucune session.
 	#
 	# Deux temps dans UNE session (donc un seul pseudo-terminal, et un cache de
 	# mot de passe valable pour les deux) : `sudo -v` valide le mot de passe —
@@ -415,7 +422,8 @@ dest_size_bytes() {
 	# « apparente » ; le coût réel du run est ailleurs (données écrites par
 	# rsync), et le volume total du dépôt ne se lit pas snapshot par snapshot.
 	if dest_is_remote; then
-		# `du` sous l'identité SSH ne lit pas les arbres en 2700 : il rendait la
+		# `du` sous l'identité SSH ne lit pas les arbres fermés (700/2700) : il
+		# rendait la
 		# taille des seuls journaux (216 KiB pour un snapshot de 200 Go). Le rsync
 		# du serveur, lui, tourne en root et donne « total size is », qui est la
 		# somme des tailles de fichiers (apparente).
@@ -1048,7 +1056,7 @@ dest_verify_identity() {
 		die "${EX_PREFLIGHT}" "destination identity unreadable (${DEST_META}/identity.json)."
 	fi
 	if [[ -n ${host} && ${host} != "${HOST_RAW}" ]]; then
-		log_warn "the destination was initialized by '${host}', current host '${HOST_RAW}'."
+		log_warn_row "host" "the destination was initialized by '${host}', current host '${HOST_RAW}'."
 	fi
 	# L'étiquette nomme le dépôt : si elle a changé, l'outil ne travaille plus dans
 	# le même répertoire, et le dire est la seule façon d'éviter un dépôt neuf créé
@@ -1060,7 +1068,7 @@ dest_verify_identity() {
 	# donc l'écart sans refuser — sinon la seconde configuration serait impossible,
 	# et un refus ferait chercher une panne là où il n'y a qu'un choix.
 	if [[ -n ${label} && ${label} != "${HOST_SAFE}" ]]; then
-		log_warn "this destination was initialized under the label '${label}'; this run uses '${HOST_SAFE}', so it works in ${DEST_RAW}/${HOST_SAFE}. Set HOST_LABEL=\"${label}\" to reach the other repository."
+		log_warn_row "host label" "this destination was initialized under the label '${label}'; this run uses '${HOST_SAFE}', so it works in ${DEST_RAW}/${HOST_SAFE}. Set HOST_LABEL=\"${label}\" to reach the other repository."
 	fi
 	# Une racine de données différente, c'est une AUTRE famille data : deux racines
 	# dans un même dépôt rendraient 'latest' ambigu.
@@ -1343,7 +1351,7 @@ _dest_lock_local() {
 	elif ((held_live)) && ((${OPT_BREAK_LOCK:-0} < 2)); then
 		die "${EX_LOCKED}" "the lockholder (pid ${LIC_PID}) is STILL RUNNING on this machine: a second writer would corrupt the repository. Pass --break-lock twice to force it, and only if you know that process is not writing."
 	else
-		log_warn "lock force-released (--break-lock${held_live:+ ×2 on a LIVE holder}): ${holder:-unknown holder}"
+		log_warn_row "lock" "lock force-released (--break-lock${held_live:+ ×2 on a LIVE holder}): ${holder:-unknown holder}"
 	fi
 
 	exec 9>&-
@@ -1370,7 +1378,7 @@ _dest_lock_remote() {
 	local rc=0 holder=''
 	repo_lock_take || rc=$?
 	if ((rc == 0)); then
-		_dest_lock_remote_owner || log_warn "lock acquired, holder record not written"
+		_dest_lock_remote_owner || log_warn_row "lock" "lock acquired, holder record not written"
 		return 0
 	fi
 	if ((rc != 3)); then
@@ -1394,13 +1402,13 @@ _dest_lock_remote() {
 		fi
 		_dest_lock_refuse "${details}"
 	else
-		log_warn "lock force-released (--break-lock): ${holder:-unknown holder}"
+		log_warn_row "lock" "lock force-released (--break-lock): ${holder:-unknown holder}"
 		_DEST_LOCK_RECLAIMED=1
 	fi
 
 	repo_lock_drop || die "${EX_LOCKED}" "cannot release the lock: $(dest_path "${DEST_META}/lock")"
 	repo_lock_take || die "${EX_LOCKED}" "lock taken over in the meantime by another run: $(dest_path "${DEST_META}/lock")"
-	_dest_lock_remote_owner || log_warn "lock acquired, holder record not written"
+	_dest_lock_remote_owner || log_warn_row "lock" "lock acquired, holder record not written"
 }
 
 dest_lock() {
@@ -1554,6 +1562,32 @@ dest_check_overlap() {
 	return 0
 }
 
+# Motif qui écarte la destination d'un transfert dont la racine est $1.
+#
+# C'est le verrou, pas la politesse : `dest_check_overlap` refuse une
+# configuration qui se copie elle-même, mais il laisse passer la racine « / »
+# (une sauvegarde système EST censée voir la destination, et l'écarter). Ce
+# motif est ANCRÉ sur la racine du transfert — `/rel/` pour une racine
+# ordinaire, le chemin absolu quand la racine est « / » — parce qu'un motif qui
+# contient une barre oblique se juge depuis la racine du transfert, jamais depuis
+# le système de fichiers : `--exclude=/home/alice/backup` ne correspond à rien
+# quand la racine est `/home/alice`.
+#
+# Rien n'est imprimé quand la destination est hors de la racine.
+dest_self_exclusion() {
+	local src=${1%/} rel
+	[[ -n ${src} ]] || src=/
+	[[ -n ${DEST_RAW} ]] || return 0
+	if [[ ${src} == "/" ]]; then
+		printf '%s\n' "${DEST_RAW%/}"
+		return 0
+	fi
+	[[ ${DEST_RAW} == "${src}/"* ]] || return 0
+	rel=${DEST_RAW#"${src}"/}
+	[[ -n ${rel} ]] || return 0
+	printf '/%s/\n' "${rel%/}"
+}
+
 # Vérifie qu'une source existe et est un dossier.
 source_validate() {
 	local src=$1
@@ -1610,7 +1644,7 @@ dest_preflight() {
 		if ! dest_metadata_roundtrip "${DEST_RAW}/.bsng-meta-probe.$$"; then
 			die "${EX_PREFLIGHT}" "destination refused: ${_fs} does not keep owners and modes here (measured: a file set to 0670 and chowned to 1234:1234 does not read back that way). A restored tree would belong to whoever mounts the disk, with wrong permissions. Mount it with 'permissions' (ntfs-3g), or use a POSIX filesystem (ext4, xfs, btrfs, zfs), or 'archive --output'."
 		fi
-		log_warn "repository on ${_fs}: owners and modes survive (measured), but extended attributes, capabilities and ACLs do not — no -X, no setcap on restore."
+		log_warn_row "filesystem" "repository on ${_fs}: owners and modes survive (measured), but extended attributes, capabilities and ACLs do not — no -X, no setcap on restore."
 	fi
 
 	dest_check_space
@@ -1634,7 +1668,7 @@ dest_preflight() {
 				dest_warn_same_device "${src}"
 				for other in "${srcs[@]}"; do
 					if [[ ${src} != "${other}" && ${other} == "${src}/"* ]]; then
-						log_warn "nested sources: '${src}' contains '${other}' (redundant storage)."
+						log_warn_row "sources" "nested sources: '${src}' contains '${other}' (redundant storage)."
 					fi
 				done
 			done

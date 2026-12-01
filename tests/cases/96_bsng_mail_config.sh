@@ -43,14 +43,16 @@ mail() { # $1 = HOME, $2 = BSNG_MAIL_CONFIG éventuel
 }
 
 # 1. le HOME courant l'emporte sur le balayage de /etc/passwd
-if [[ $(mail "${TS}/home") != "CONFIG=${TS}/home/.config/msmtp/config" ]]; then
+conf_lu=$(mail "${TS}/home")
+if [[ ${conf_lu} != "CONFIG=${TS}/home/.config/msmtp/config" ]]; then
 	fail "le HOME courant n'est pas retenu : $(mail "${TS}/home")"
 fi
 
 # 2. BSNG_MAIL_CONFIG l'emporte sur tout
 mkdir -p -- "${TS}/explicite"
 printf 'account default\nhost x\nfrom a@b.c\n' >"${TS}/explicite/mail.conf"
-if [[ $(mail "${TS}/home" "${TS}/explicite/mail.conf") != "CONFIG=${TS}/explicite/mail.conf" ]]; then
+conf_lu=$(mail "${TS}/home" "${TS}/explicite/mail.conf")
+if [[ ${conf_lu} != "CONFIG=${TS}/explicite/mail.conf" ]]; then
 	fail "BSNG_MAIL_CONFIG n'est pas prioritaire : $(mail "${TS}/home" "${TS}/explicite/mail.conf")"
 fi
 
@@ -78,7 +80,8 @@ fi
 
 # 5. le fichier système passe AVANT le home de l'utilisateur
 printf 'account default\nhost system.example.invalid\nfrom s@b.c\n' >"${TS}/etc/msmtprc"
-if [[ $(mail "${TS}/home") != "CONFIG=${TS}/etc/msmtprc" ]]; then
+conf_lu=$(mail "${TS}/home")
+if [[ ${conf_lu} != "CONFIG=${TS}/etc/msmtprc" ]]; then
 	fail "le fichier système n'est pas prioritaire : $(mail "${TS}/home")"
 fi
 rm -f -- "${TS}/etc/msmtprc"

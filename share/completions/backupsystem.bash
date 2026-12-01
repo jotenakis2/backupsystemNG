@@ -72,41 +72,41 @@ _backupsystem() {
 
 	# Options globales reconnues partout.
 	local -a global=(-c --config --config-dir -n --dry-run -y --yes -q --quiet
-		-v --verbose --json --no-color --ascii --progress --help --version)
+		-v --verbose --json --no-color --ascii --progress --apply --help --version)
 
 	if [[ -z ${cmd} ]]; then
 		COMPREPLY=($(compgen -W "init backup restore list prune archive push delete
-			verify chroot schedule doctor config tui version help
+			verify chroot schedule server-setup doctor config tui update version help
 			${global[*]}" -- "${cur}"))
 		return 0
 	fi
 
 	case ${cmd} in
 	init)
-		COMPREPLY=($(compgen -W "--destination --transport --reinit ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--destination --transport --reinit help ${global[*]}" -- "${cur}"))
 		;;
 	backup)
-		COMPREPLY=($(compgen -W "--only --tag --checksums --sample --break-lock --go-snapshot ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--only --tag --checksums --sample --break-lock --go-snapshot help ${global[*]}" -- "${cur}"))
 		;;
 	restore)
 		COMPREPLY=($(compgen -W "--snapshot --part --source --to --only --mkdir
 			--in-place --no-capabilities --chroot --layout --layout-map --shell
-			--force ${global[*]}" -- "${cur}"))
+			--force help ${global[*]}" -- "${cur}"))
 		;;
 	list)
 		# `list` prend `--snapshot` et trois mots positionnels : snapshots, parts,
 		# files. `--files` et `--parts` n'existent pas (la CLI les refuse en 2) —
 		# les proposer envoyait l'utilisateur droit dans une erreur.
-		COMPREPLY=($(compgen -W "--snapshot snapshots parts files ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--snapshot snapshots parts files help ${global[*]}" -- "${cur}"))
 		;;
 	prune)
-		COMPREPLY=($(compgen -W "--keep-system-last --keep-system-daily --keep-system-weekly --keep-system-monthly --keep-data-last --keep-data-daily --keep-data-weekly --keep-data-monthly ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--keep-system-last --keep-system-daily --keep-system-weekly --keep-system-monthly --keep-data-last --keep-data-daily --keep-data-weekly --keep-data-monthly help ${global[*]}" -- "${cur}"))
 		;;
 	archive)
-		COMPREPLY=($(compgen -W "--snapshot --part --output --force --skip-existing ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--snapshot --part --output --force --skip-existing --no-encrypt help ${global[*]}" -- "${cur}"))
 		;;
 	push)
-		COMPREPLY=($(compgen -W "--snapshot --part --archive --remote ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--snapshot --part --archive --remote help ${global[*]}" -- "${cur}"))
 		;;
 	delete)
 		# Les cibles positionnelles de `delete` : sans elles, seule la première
@@ -116,26 +116,31 @@ _backupsystem() {
 		else
 			# --logs et --config n'existent pas ici : les cibles sont
 			# positionnelles (logs, store, config…) et --config est global.
-			COMPREPLY=($(compgen -W "--snapshot --part ${global[*]}" -- "${cur}"))
+			# --older-than complète l'âge par défaut, comme le veut son usage ;
+			# --keep est la rotation des journaux (`delete logs --keep N`).
+			COMPREPLY=($(compgen -W "--snapshot --part --older-than --keep help ${global[*]}" -- "${cur}"))
 		fi
 		;;
 	verify)
-		COMPREPLY=($(compgen -W "--snapshot --health --sample ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--snapshot --health --sample help ${global[*]}" -- "${cur}"))
 		;;
 	chroot)
-		COMPREPLY=($(compgen -W "--to --shell --force ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--to --shell --force help ${global[*]}" -- "${cur}"))
 		;;
 	schedule)
 		COMPREPLY=($(compgen -W "--daily --calendar --prune-calendar --archive-calendar
 			--backup-calendar-system --backup-calendar-data --prune-calendar-system --prune-calendar-data
 			--random-delay --no-prune --no-archive --no-enable --no-systemctl
-			--unit-dir ${global[*]}" -- "${cur}"))
+			--unit-dir help ${global[*]}" -- "${cur}"))
+		;;
+	server-setup)
+		COMPREPLY=($(compgen -W "--apply --destination --transport help ${global[*]}" -- "${cur}"))
 		;;
 	doctor)
-		COMPREPLY=($(compgen -W "--json ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--json help ${global[*]}" -- "${cur}"))
 		;;
 	config)
-		COMPREPLY=($(compgen -W "show check set help ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "show check set help help ${global[*]}" -- "${cur}"))
 		;;
 	*)
 		COMPREPLY=($(compgen -W "${global[*]}" -- "${cur}"))

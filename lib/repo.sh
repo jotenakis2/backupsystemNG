@@ -63,7 +63,8 @@ repo_list() {
 		return 0
 	fi
 	# rsync --list-only traverse le canal rsync root : rien à monter, et les
-	# dossiers 2700 du dépôt restent lisibles même pour un utilisateur non root.
+	# dossiers fermés du dépôt restent listables même pour un utilisateur non
+	# root — le listing est fait par le rsync du serveur, qui tourne en root.
 	local out rc=0
 	out=$(rsync --list-only --rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
 		-- "$(dest_target "$(repo_rel "${rel}")")/" 2>/dev/null) || rc=$?
@@ -320,14 +321,29 @@ repo_put_tree() {
 # sudo — rsync crée les parents manquants (--mkpath) et pose le mode demandé,
 # exactement comme pour un fichier.
 # $3 = politique de groupe : « share » (défaut) applique LOG_GROUP au dossier —
-# c'est ce que fait log_share en local ; « closed » n'y touche pas (les arbres
-# par famille : le groupe n'a rien à faire dans les données).
+# c'est ce que fait log_share en local ; « closed » le ferme pour de bon :
+# 700 root:root, setgid retiré, IDENTIQUE en local et en ssh.
+#
+# Pourquoi root:root et pas le groupe des journaux : sous un `closed`, le groupe
+# n'a aucun droit (700), donc le setgid ne servirait qu'à donner un groupe aux
+# fichiers créés ensuite — des fichiers que personne d'autre que root ne lira.
+# Et le laisser implicite produisait deux propriétaires selon le transport : en
+# local `mkdir -p` sous un parent setgid héritait du groupe ; en ssh le rsync
+# recopiait celui du répertoire temporaire (`root`). Mesuré sur le NAS : le
+# `meta/` d'un snapshot sortait en `root:root` et ses enfants en `root:logbkp`.
 repo_mkdir() {
 	local rel=$1 mode=${2:-700} policy=${3:-share}
 	local target
 	target=$(repo_rel "${rel}") || return 1
 	local -a share=()
-	if [[ ${policy} == share && -n ${CFG[LOG_GROUP]:-} ]]; then
+	if [[ ${policy} == closed ]]; then
+		mode=700
+		# root:root n'est demandé QUE si l'on est root : en ssh, `--chown`
+		# échouerait sous un autre compte et ferait sortir le rsync en erreur
+		# (les cas de test tournent en utilisateur). Hors root, le dépôt
+		# appartient de toute façon à qui l'écrit.
+		((EUID == 0)) && share=(--chown=root:root)
+	elif [[ ${policy} == share && -n ${CFG[LOG_GROUP]:-} ]]; then
 		# 2750 et pas 2700 : sans r-x le groupe ne peut pas TRAVERSER le
 		# dossier, et un journal livré en 640 root:<groupe> reste hors
 		# d'atteinte. Le setgid fait hériter le groupe aux fichiers créés
@@ -338,8 +354,13 @@ repo_mkdir() {
 	fi
 	if ! dest_is_remote; then
 		mkdir -p -- "${target}" || return 1
-		chmod "${mode}" -- "${target}" 2>/dev/null || true
-		if ((${#share[@]})); then
+		chmod_exact "${mode}" "${target}" || true
+		if [[ ${policy} == closed ]]; then
+			# Le pendant du --chown du transport ssh : root:root, si l'on est
+			# root. Sans root (cas de test lancé en utilisateur), on garde au
+			# moins le mode.
+			((EUID == 0)) && chown root:root -- "${target}" 2>/dev/null || true
+		elif ((${#share[@]})); then
 			log_share "${target}"
 		fi
 		return 0
@@ -377,7 +398,11 @@ repo_mkdir_many() {
 		return 0
 	fi
 	local -a extra=(--chmod="D${mode}")
-	if [[ ${policy} == share && -n ${CFG[LOG_GROUP]:-} ]]; then
+	if [[ ${policy} == closed ]]; then
+		# Même règle que repo_mkdir : fermé = 700, root:root si l'on est root.
+		extra=(--chmod=D700)
+		((EUID == 0)) && extra+=(--chown=root:root)
+	elif [[ ${policy} == share && -n ${CFG[LOG_GROUP]:-} ]]; then
 		extra=(--chmod=D2750 --chown=":${CFG[LOG_GROUP]}")
 	fi
 	local base=${DEST_RAW%/} tmp rel

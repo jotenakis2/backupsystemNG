@@ -1,573 +1,834 @@
-# Journal des modifications
+# Changelog
+
+English | [Français](CHANGELOG-fr.md)
+
+## 2.1.2 — 2026-11-29
+
+### The repository is created closed, and that is no longer a setting
+
+`UMASK` was a configuration key, hence a promise: "backups may contain secrets".
+Measured, it held only half — copied content keeps the modes of its source
+(`rsync -p`), the ssh transport writes from the server, and 38 of 87 paths were
+pinned by an explicit mode anyway. What it really governed — 49 paths — was the
+worst place for doubt: the files of `meta/` (crontabs, shell environments,
+package lists, `root-files.list`), `changes.txt.gz`, `exclusions.txt`, the lock,
+the `snapshots/{system,data}` roots and the archive — a `tar` of the whole
+system in 644 with `UMASK="0022"`.
+
+- the mask becomes an invariant: `ctx_load` sets `umask 0077` unconditionally,
+  for all commands; no configuration can weaken it any more;
+- the key disappears from the template, both READMEs and the completion;
+  `config get UMASK` answers "unknown key";
+- a pre-2.1.2 configuration that still carries the line is **read**, the value
+  ignored, and the warning says what replaces it ("the repository is always
+  created with umask 0077"): a timer that dies on its configuration no longer
+  backs up, so the line is not refused. Like any warning it is silent under
+  `--quiet` — it is `config check` or `doctor` that shows it;
+- case 99: a run started under `umask 0000` produces a repository in 700/600
+  anyway, the archive in 600, and an old `UMASK="0022"` line opens nothing.
+
+### Restore roots carry the name of their part
+
+The defaults had stayed on the old vocabulary: `RESTORE_DIR_SYSTEM` pointed at
+`/mnt/restore-root` and `RESTORE_DIR_DATA` at `/mnt/restore-home`, whereas the
+parts are called `system` and `data` everywhere else — paths, manifests,
+messages, completions.
+
+- defaults: `/mnt/restore-system` and `/mnt/restore-data`; the template now
+  names them with a comment (the help of `config show` derives from it);
+- a value written explicitly in a configuration is **not** touched: only the
+  defaults change, and an already configured machine keeps its paths;
+- both READMEs, `docs/design-v3.md` and cases 03, 12, 55, 56 follow.
+
+### What the code believed about a snapshot's permissions
+
+Two false beliefs, measured on a real repository:
+
+- `snap_fix_modes` set `2700` on `<id>/system` and `<id>/data`. The `rsync -a`
+  that follows rewrites the root of the transfer with the mode of the **source**
+  (`/` in 555, `/home` in 755): the chmod served no purpose, and it would have
+  been harmful had it taken effect — a `/` restored in 2700 instead of 555 is
+  not usable. Removed, with the comment that announced it. The door of a
+  snapshot is the `<id>` directory: 700, 2750 with `LOG_GROUP`.
+- `meta/`: the system part came out in 2700 by accident (setgid inherited from
+  a parent at 2750, ordinary `mkdir`) while the data part came out in 2750
+  (delivered by `repo_put_tree`) — so the log group could **list** the names of
+  `root.conf`, `summary.env`, `cron`, `packages` on one side and not on the
+  other. `snap_close_meta`, called after delivery, closes both: 700, 2700 as
+  soon as a group is declared.
+- four comments that attributed the lock to the content ("the trees are in
+  2700 root") now name `<id>`, which is the real lock.
+- case 99: the content keeps the mode of its source, `<id>` and `logs/` move to
+  2750 with `LOG_GROUP`, and both `meta/` to 2700.
+
+### A snapshot carries its how-to and its configuration
+
+A backup tree that says neither how to recover itself nor with which settings it
+was taken is usable only by the machine that wrote it — that is, by the one that
+has just died. Two files therefore arrive at the root of each snapshot, next to
+the manifest:
+
+- `RESTORE.md`, **rendered from the shipped template**
+  (`share/templates/RESTORE.md`, installed by the Makefile): the path without
+  the tool (`rsync -aHAX`, that of a rescue system) and the path with `restore`,
+  the two sets of commands for the two trees, the order system → data, and a
+  **Before you boot** section that insists on what remains to be done before the
+  first boot — fstab and UUID (`blkid`), bootloader (reinstall, regenerate,
+  `root=`), initramfs if the medium changes, LUKS header absent from the backup,
+  SELinux relabelling. The template is the single source: the document cannot
+  tell anything other than what `restore` does without the template changing
+  too;
+- `run-config.env`, the **resolved** configuration (defaults included) in a
+  whitelist: `DATA_ROOT`, `DATA_PATHS`, exclusion patterns, `RSYNC_ARGS_*`,
+  fingerprints, retentions, calendars are copied; `DESTINATION`, `SSH_*`,
+  `EMAIL`, `RCLONE_REMOTE`, `AGE_KEY` go out as `<set>` — a record, not a
+  configuration leak into every archive pushed to a cloud;
+- the how-to exists **in both languages**, like the READMEs: `RESTORE.md` and
+  `RESTORE-fr.md`, each pointing to the other, rendered from
+  `share/templates/RESTORE.md` and `RESTORE-fr.md`;
+- a write failure is a warning, never the failure of a snapshot;
+- case 101: the three files are present in both trees, both templates are fully
+  filled, and no sensitive value appears.
+
+### All warnings move to the grid
+
+A warning was written as a full-width sentence, without the label column that
+aligns the rest of the block — "WARN setcap missing: file capabilities not
+reapplied (…)" next to "WARN flattened restore …". The 51 `log_warn` calls of
+the code became `log_warn_row`: a short subject in column 1, the fact in column
+2 (`WARN capabilities · setcap missing: not reapplied`). No behaviour change, no
+exit code touched, and the sentences that the test cases exercise are kept word
+for word in the value.
+
+### `--only` also restores from the data tree
+
+`--only` (one file, one directory) existed only for the system part: the guard
+answered "the path is relative to the root of the system snapshot" and
+`--part data` was refused — whereas recovering a file from a home is the most
+common case, and the comment of `restore_target` already announced that a
+partial restore in data was legitimate. The named path is now relative to the
+root of the tree being read (`/` for system, `DATA_ROOT` for data), the tree
+structure is recreated under `--to`, and `--in-place` writes to the original
+path (the root recorded in the snapshot, never that of today's configuration).
+
+- case 100: file and directory in both trees, permissions kept, path absent =
+  code 4, `..` refused, `--only` without `--part` refused naming the two trees,
+  and a deleted file returns to its place through `--in-place`.
+
+### The changelog exists in two languages
+
+The repository's documentation already followed the rule "English by default,
+French next to it" for the READMEs; the changelog existed in French only —
+and it is the document an English reader opens to learn what changed.
+
+- `CHANGELOG.md` is now **the English one**, `CHANGELOG-fr.md` the French one;
+  each points at the other at the top, like `README.md`/`README.fr.md`;
+- the **whole** history is translated, not just the recent versions: both files
+  carry the same 122 headings in the same order, and the same number of bullets
+  (checked before publication);
+- identifiers, commands, paths, configuration keys and file names are left
+  untouched in the English version; only the placeholders between angle brackets
+  and the locale-dependent messages are translated;
+- `make install` drops both into `share/doc/backupsystemNG/`.
+
+### `meta/` is closed the same way everywhere
+
+`meta/` holds the records that describe an attackable machine (crontabs, shell
+environments, package lists, `root.conf`). It was meant to be closed — "2700,
+the setgid keeps the group coherent" — but the owner depended on the transport:
+locally, `mkdir -p` under a setgid parent inherited the log group; over ssh, the
+directory is created by an `rsync` from a temporary directory owned by root, and
+that ownership is what the server received. Measured on the NAS: the 29/11 12:02
+snapshot came out with `meta/` in `root:root` and its children in `root:logbkp`,
+the only ones in the whole repository in that case.
+
+- the repository's "closed" policy now sets **700 `root:root`**, in both
+  transports, and the setgid is gone: under a directory where the group has no
+  right at all, it would only label files that root alone will read;
+- the data part gains by it: its `meta/` used to be `700 root:logbkp` (the group
+  could list the names inside), it is now closed like the system one;
+- outside root (a test case running as a user) the `--chown` is not requested: it
+  would make rsync exit with an error, and the repository belongs to whoever
+  writes it anyway;
+- cases 99 and 48: both `meta/` are checked at 700, and the README states
+  explicitly that `meta/` is left out of `LOG_GROUP`.
+
+### A release watch that never acts on its own
+
+Updating a tool that runs as root from a timer asks two separate questions:
+"is there something newer?" and "do I install it?". The first can be automated,
+the second cannot.
+
+- `schedule` installs a daily timer running `backupsystem update --check`: the
+  latest release is compared with the installed modules and the answer is
+  recorded in `/var/lib/backupsystemNG/update-check.env` (644 — an alert has to
+  show up even for a non-root user);
+- **every** command then prints one line right after its title when a newer
+  version exists — `WARN update · 2.1.3 is available …`. No ordinary command goes
+  to the network: the check is dated once, and a backup run never depends on
+  GitHub;
+- `sudo backupsystem update` states the version, asks for confirmation (default
+  **no**), downloads the official release, refuses an archive that does not carry
+  the version it claims, builds the staging tree, checks that the staged binary
+  answers that version, then copies it under `PREFIX`. No downgrade, no
+  installation while a run is active, no installation without root (the refusal
+  names the exact command);
+- **nothing under `/etc`**: neither the configuration nor the templates. New keys
+  arrive in `share/templates/`, where `config check` names them;
+- `UPDATE_CHECK="off"` removes the warning line *and* the timer;
+- case 102: the comparison is numeric (`9.9.9` > `2.1.1`), the warning follows the
+  title once and stays quiet under `--quiet`, `--json` and `UPDATE_CHECK=off`, an
+  older release is reported as such, and a refused installation downloads nothing.
+
+### The destination never enters its own snapshot
+
+`dest_check_overlap` already refuses a configuration that would copy itself, but
+the root "/" is exempt: a system backup inevitably sees the disk holding the
+destination, and the exclusion is what keeps it out.
+
+- on the `mountpoint` and `local` transports the destination is now excluded by a
+  pattern **anchored on the transfer root** (`/backup/` under `/srv`, the absolute
+  path when the root is `/`) — `--exclude=/srv/backup` matches nothing when the
+  root is `/srv`;
+- that pattern is placed **before** the `EXCLUDE_SYSTEM`/`EXCLUDE_DATA` list: rsync
+  keeps the first rule that matches, so a user list that re-includes the
+  destination cannot bring it back;
+- when it applies, the run says so in two columns: `INFO destination excluded
+  (forced) · /backup/`;
+- case 103: anchored pattern, trailing slash on the root, misleading prefix
+  (`/srvx`), full relative path, and silence when the destination is outside the
+  root.
+
+### The journal speaks the same language as the screen
+
+Three writers coexisted: `log_ok` and `log_ok_row` filed their lines as `[OK]`,
+and so did `_run_ok` — while all three print `[INFO]`. Re-reading a run after the
+fact therefore meant translating "INFO on screen, OK in the file".
+
+- the journal tag is now **the screen's tag**: `[INFO]` wherever the line prints
+  `[INFO]` — `preparation`, `system/data metadata backup`, `snapshot created`, the
+  prune and delete summaries;
+- green still says "success" on screen, and the `OK` level is gone from the journal
+  (nothing read it: no test, no summary, no `doctor`);
+- what stays distinct is what should be: `[WARN]`, `[ERROR]`, `[DEBUG]`.
+
+### A run's volatile files can be read by the group
+
+Progress counters, raw rsync output and archive logs live in `${TMPDIR}/backupsystem`
+(tmpfs, so nothing survives a reboot) — but the directory was set to **2710**: the
+group could traverse it, not list it. Those file names carry the run identifier,
+which nobody guesses from outside, so `logbkp` held rights on unfindable files.
+
+- the directory moves to **2750**, like the repository's `.backupsystem`: the group
+  lists it and reads the 640 files;
+- without `LOG_GROUP` it falls back to **exactly 700** (`chmod_exact`) — a numeric
+  `chmod 700` let a previous run's setgid survive, leaving 2700 with no group to
+  talk to;
+- case 20: volatile directory mode and group, plus one run file's mode and group.
+
+### One command's help, not the help of everything
+
+`backupsystem --help` scrolled through every section to find one option: `restore`'s
+`--layout`, `verify`'s `--health`. Every command now has its own.
+
+- `backupsystem <command> help` — and `help <command>`, and `<command> --help`, which
+  say exactly the same thing;
+- `backup help` shows `BACKUP`, the data family and the lock; `restore help` shows
+  `RESTORE`; `verify help` shows `VERIFICATION`; `archive` and `push` share
+  `ARCHIVE / CLOUD`; `prune` and `schedule` get their own sections;
+- a command without a section of its own (`list`, `delete`, `doctor`, `config`, `tui`,
+  `update`, `version`, `server-setup`) shows its entry and what it does, never another
+  command's options;
+- **asking for help runs nothing**: the branch sits before the command dispatch
+  (`backup help` used to start a backup), and before `version`;
+- one source only: `usage_main` lays down invisible markers, `usage_command` slices on
+  them. No text recognition, so no bet on a title's casing;
+- `backupsystem help` with no argument is still the full page, unchanged to the
+  character (checked with `diff` before and after);
+- an unknown command (`help nope`) stays a usage error (code 2);
+- `init`'s help names the keys its options write: `--destination` →
+  `DESTINATION`, `--transport` → `DEST_TRANSPORT` (nothing when the option is
+  omitted), `--reinit` writes no key;
+- `config help` finally separates the two needs: the **list** of keys and their
+  **type** read no file (it is 600 root, and finding out that a key exists should
+  not be a privilege); only the **current value** requires it, and its absence is
+  stated (`not read: … is not readable — sudo for the value`) instead of failing
+  the command;
+- `restore help` explains `--source`: the single data entry to restore, given
+  absolute (`/home/alice`) or relative to `DATA_ROOT` (`alice`), and what happens
+  without it (every recorded entry);
+- `restore help` explains `--layout-map`: the device imposed per mountpoint, for
+  when the snapshot's fstab names a vanished UUID and several partitions would fit
+  — it fixes the report and what is mounted, never the data written;
+- `restore help` closes on a `LAYOUT` paragraph that sums the layout up at a
+  glance (flattened tree, `auto`/`smart`/`flat`, what makes a partition acceptable,
+  the ambiguity, unmounting on exit) instead of leaving the reader to stitch five
+  options together.
 
 ## 2.1.1 — 2026-11-29
 
-### La conclusion nomme l'arbre
+### The conclusion names the tree
 
-Un run minuté ne laisse qu'une ligne dans `journalctl` — l'argv de l'unité n'y
-est pas — et elle ne disait pas si le snapshot écrit était `system` ou `data` :
-deux runs de la même nuit se ressemblaient, et il fallait rouvrir l'unité
-systemd pour savoir lequel avait tourné.
+A timer run leaves only one line in `journalctl` — the argv of the unit is not
+there — and it did not say whether the snapshot written was `system` or `data`:
+two runs of the same night looked alike, and the systemd unit had to be reopened
+to know which one had run.
 
-- `backup (data) <id> success: …`, et `backup (system, data) …` quand les deux
-  arbres du run ont été écrits ;
-- la mention est aussi sur le `dry run` et sur la conclusion d'**échec** : elle
-  est calculée dès la résolution des familles, donc un run qui meurt sur un
-  dossier du dépôt nomme encore ce qu'il devait écrire ;
-- `prune` la portait déjà (`prune (data): …`), `archive` aussi : la sortie
-  `--quiet` est maintenant homogène d'un bout à l'autre ;
-- les deux README et les pages de manuel reprennent la ligne réelle du binaire.
+- `backup (data) <id> success: …`, and `backup (system, data) …` when both
+  trees of the run were written;
+- the mention is also on the `dry run` and on the **failure** conclusion: it is
+  computed from the resolution of the families, so a run that dies on a
+  repository directory still names what it was to write;
+- `prune` already carried it (`prune (data): …`), `archive` too: the `--quiet`
+  output is now homogeneous from one end to the other;
+- both READMEs and the man pages take up the real line of the binary.
 
 ## 2.1.0 — 2026-11-28
 
-### Archives chiffrées, et un envoi qui dit ce qu'il envoie
+### Encrypted archives, and a push that says what it sends
 
-`archive` savait produire un `tar.zst` que n'importe qui pouvait lire — y compris
-le fournisseur d'un nuage, dernier endroit où l'archive atterrit. `age` chiffre
-désormais en une seule passe : `tar` envoie son flux zstd dans `age`, donc le
-clair ne touche jamais le disque, et l'empreinte porte sur le fichier chiffré.
+`archive` could produce a `tar.zst` that anyone could read — including a cloud
+provider, the last place where the archive lands. `age` now encrypts in a single
+pass: `tar` sends its zstd stream into `age`, so the plaintext never touches the
+disk, and the fingerprint covers the encrypted file.
 
-- `AGE_KEY` nomme un fichier de clés **publiques** (destinataire `age1…` ou clé
-  SSH ed25519/RSA, une par ligne — plusieurs clés = plusieurs portes) ; la
-  validation refuse un chemin relatif, un fichier illisible et une clé PRIVÉE ;
-- `push` envoie `.age` quand il existe, et `UNENCRYPTED_PUSH` (allow|warn|refuse,
-  défaut warn) décide de ce qu'il fait d'une archive en clair ;
-- `archive --no-encrypt` laisse une archive en clair malgré `AGE_KEY`, pour un
-  run seulement, et le dit ;
-- `doctor` annonce le chiffrement et son nombre de destinataires ;
-- restaurer une archive chiffrée reste manuel (`age -d -i` puis `tar -xf`) : la
-  clé privée n'est pas sur la machine qui sauvegarde.
+- `AGE_KEY` names a file of **public** keys (`age1…` recipient or SSH
+  ed25519/RSA key, one per line — several keys = several doors); the validation
+  refuses a relative path, an unreadable file and a PRIVATE key;
+- `push` sends `.age` when it exists, and `UNENCRYPTED_PUSH` (allow|warn|refuse,
+  default warn) decides what it does with a plaintext archive;
+- `archive --no-encrypt` leaves a plaintext archive despite `AGE_KEY`, for one
+  run only, and says so;
+- `doctor` announces the encryption and its number of recipients;
+- restoring an encrypted archive remains manual (`age -d -i` then `tar -xf`):
+  the private key is not on the machine that backs up.
 
-### Les dépendances disent quelle FONCTION elles servent
+### Dependencies say which FUNCTION they serve
 
-Une seule liste mêlait le socle et les outils d'une fonction : un `zstd` absent
-faisait échouer `doctor` alors que seule `archive` en dépend, et `rclone`
-n'y figurait pas du tout — `push` échouait seul, sans diagnostic.
+A single list mixed the foundation and the tools of a feature: a missing `zstd`
+made `doctor` fail whereas only `archive` depends on it, and `rclone` did not
+appear there at all — `push` failed alone, without diagnostics.
 
-- `dependencies · core` est fatal (45 commandes) ; chaque autre ligne nomme une
-  fonction (`archive`, `push`, `tui`, `schedule`, `restore layout`, `chroot`,
+- `dependencies · core` is fatal (45 commands); each other line names a
+  feature (`archive`, `push`, `tui`, `schedule`, `restore layout`, `chroot`,
   `system metadata`, `filesystem probe`, `btrfs metadata`, `selinux restore`,
-  `ssh transport`, `throttling`, `backup --go-snapshot`, `bsng-mail`) et dit ce
-  qui est perdu ;
-- les lignes d'une fonction non atteignable depuis la configuration courante
-  sont omises plutôt qu'averties ;
-- `make audit-deps` (tools/audit-deps.py) confronte la liste au code : 0
-  déclarée sans appel, 0 appelée sans déclaration. Il a trouvé douze oublis
+  `ssh transport`, `throttling`, `backup --go-snapshot`, `bsng-mail`) and says
+  what is lost;
+- the lines of a feature not reachable from the current configuration are
+  omitted rather than warned;
+- `make audit-deps` (tools/audit-deps.py) confronts the list with the code: 0
+  declared without call, 0 called without declaration. It found twelve omissions
   (`basename`, `cksum`, `comm`, `gzip`, `mountpoint`, `xargs`, `bash`, `mount`,
-  `umount`, `blkid`, `lsblk`, `chroot`) et une fausse dépendance (`nproc`).
+  `umount`, `blkid`, `lsblk`, `chroot`) and a false dependency (`nproc`).
 
-### Le courriel : un repli, un test, et la bonne interface
+### Email: a fallback, a test, and the right interface
 
-- `mail` sans MTA échoue (« Cannot start /usr/sbin/sendmail ») ; `_send_mail`
-  essaie la commande configurée puis, une seule fois, `bsng-mail`, qui parle
-  SMTP depuis le compte msmtp de l'utilisateur (repli sous `sudo`, où `HOME`
-  vaut `/root`) ;
-- `doctor` propose un envoi de test dès que `EMAIL` est renseigné : il demande,
-  jamais sous `--json`/`--quiet`, et `--yes` en réponse non interactive ;
-- quand le mailer remet à `sendmail`, `doctor` propose de publier le compte
-  trouvé sous `/etc/msmtprc` (msmtp ne lit que ce fichier en root), avec accord
-  et sans jamais écraser ;
-- `MAIL_COMMAND` suit l'interface de `mail(1)` (`-s <sujet> <destinataire>`) :
-  `msmtp` seul ne convient pas, `doctor` le dit au lieu de laisser échouer un
-  envoi.
+- `mail` without an MTA fails ("Cannot start /usr/sbin/sendmail"); `_send_mail`
+  tries the configured command then, once only, `bsng-mail`, which speaks SMTP
+  from the user's msmtp account (fallback under `sudo`, where `HOME` is
+  `/root`);
+- `doctor` offers a test send as soon as `EMAIL` is filled in: it asks, never
+  under `--json`/`--quiet`, and `--yes` in a non-interactive answer;
+- when the mailer hands over to `sendmail`, `doctor` offers to publish the
+  account found under `/etc/msmtprc` (msmtp reads only that file as root), with
+  consent and without ever overwriting;
+- `MAIL_COMMAND` follows the interface of `mail(1)` (`-s <subject> <recipient>`):
+  `msmtp` alone does not fit, `doctor` says so instead of letting a send fail.
 
-### `doctor` : une seule grille, et des niveaux vérifiés
+### `doctor`: a single grid, and verified levels
 
-- la colonne des libellés est calculée sur le contenu (plancher 28, plafond 40)
-  au lieu d'être figée ; les lignes DEBUG passent par la même grille que le
-  reste ; le verdict aussi ;
-- un niveau inconnu (`_doc_row INFO`) ajoutait une ligne que le rendu ne savait
-  pas afficher : elle disparaissait sans un mot. Les niveaux sont validés, et
-  un niveau inconnu sort en erreur ;
-- la question du test de courriel se pose APRÈS l'arrêt du chrono : posée
-  pendant, elle était effacée par le dessinateur, qui continuait à tourner.
+- the label column is computed from the content (floor 28, ceiling 40) instead
+  of being fixed; the DEBUG lines go through the same grid as the rest; so does
+  the verdict;
+- an unknown level (`_doc_row INFO`) added a line that the rendering did not
+  know how to display: it vanished without a word. The levels are validated, and
+  an unknown level exits with an error;
+- the email test question is asked AFTER the timer stops: asked during, it was
+  erased by the drawer, which kept running.
 
-### ssh : ce qui échouait en silence
+### ssh: what failed silently
 
-- `delete logs`, `delete store` et la restauration des étiquettes SELinux
-  interrogeaient le montage local : en ssh, ils sortaient en 0 sans rien faire.
-  Ils interrogent le dépôt ;
-- `verify --quiet` et `prune` rapportaient « unexpected failure » sur un code
-  documenté (le piège ERR transformait 4/5/10 en 1) ;
-- une racine autorisée plus LARGE que `SSH_PATH` fonctionne : `doctor` le dit en
-  avertissement au lieu d'annoncer que chaque sauvegarde échouera.
+- `delete logs`, `delete store` and the restoration of SELinux labels queried
+  the local mount: over ssh, they exited 0 doing nothing. They now query the
+  repository;
+- `verify --quiet` and `prune` reported "unexpected failure" on a documented
+  code (the ERR trap turned 4/5/10 into 1);
+- an allowed root LARGER than `SSH_PATH` works: `doctor` says so as a warning
+  instead of announcing that every backup will fail.
 
-### Divers
+### Miscellaneous
 
-- `list` proposait `--files`/`--parts`, refusés en 2 : la complétion suit
-  maintenant les options réelles ;
-- la TUI nomme `gum` comme dépendance, et l'annonce quand elle manque.
-
-
-### Un partage CIFS/SMB n'est pas un dépôt
-
-SMB2/3 ne transporte aucune métadonnée POSIX : le serveur attribue chaque objet à
-l'utilisateur de la session et stocke les modes de son `force create mode`, pas
-ceux que rsync a posés. Mesuré sur un partage Samba 4.x, un fichier créé en 0640 :
-0666 sans option, 0766 avec `modefromsid`, 0666 de nouveau avec
-`vfs objects = acl_xattr` (et aucun `security.NTACL` écrit) — alors que le client
-relit 0640 dans les trois cas. Aucune sonde lancée sur cette machine ne distingue
-donc un bon partage d'un mauvais, et une restauration rendrait des clés privées
-lisibles par tous.
-
-- `init` REFUSE la configuration sur CIFS/SMB, et le préflight refuse de
-  nouveau avant le premier octet (un montage peut changer après l'init) ;
-- `doctor` signale un échec, il ne se contente plus d'un avertissement ;
-- `dest_supports_xattrs` ne compte plus CIFS comme porteur d'attributs ;
-- restaurer vers CIFS retire `-o`/`-g` (`--no-owner --no-group`) et le dit, au
-  lieu de compter des propriétaires non restaurés ;
-- `archive --output` sur le partage reste la bonne façon d'y déposer quelque
-  chose : les métadonnées vivent dans l'archive.
-
-### Les échecs ne passent plus pour des succès
-
-- **ssh** : l'empreinte du système de fichiers est comparée à celle enregistrée
-  (la branche ssh rendait 0 sans rien comparer ; mesuré : identité OLD-UUID
-  contre un serveur qui répond NEW-UUID, run en 0) ;
-- **fin de transfert** : l'arbre de la famille doit exister dans le nouveau
-  snapshot. Mesuré, arbre remplacé par un dossier vide en cours de route :
-  « snapshot created · 0 file » et manifeste `success`, les fichiers transférés
-  atterrissant à côté. Le snapshot n'est plus signé, le run sort en 5 ;
-- **`backup --sample N`** : sans fichier éligible (tous au-dessus de 10 Mio), il
-  refuse au lieu de lancer une copie intégrale qui portait le tag `sample` ;
-- **`restore --part data`** : un arbre absent, ou un snapshot sans `DATA_PATHS=`,
-  sort en 4 (avant : rc 0 et « restore finished » sans avoir rien restauré). Le
-  repli qui relisait les entrées construisait `snapshots/data//chemin/absolu` ;
-- **`prune`** : une suppression ratée ne compte plus comme supprimée, sort du
-  total d'espace libéré, et fait échouer la commande en 5 (avant : bilan
-  « 1 snapshot deleted », rc 0, snapshot toujours là). `return 5` était en prime
-  converti en « unexpected failure (code 1) » par le piège ERR.
-
-### La racine autorisée des aides serveur vient de la configuration
-
-Les trois aides du transport `ssh` (`bsng-lock`, `bsng-verify`, `bsng-rmtree`)
-avaient `/media/diskusb/data/backup` comme valeur de repli **codée en dur**, et
-`prepare-nas.sh` un compte par défaut (`${SUDO_USER:-olivier}`) : c'était le
-chemin d'une installation particulière, pas une valeur neutre. Chez quelqu'un
-d'autre, les aides confinaient à un dossier inexistant — soit tout était refusé
-avec un message parlant d'un chemin inconnu, soit l'écriture était autorisée
-sous une arborescence qui n'était pas la sienne.
-
-- `prepare-nas.sh` exige `--root` (ou `BSNG_RM_ROOT`) et `--user` (ou
-  `SUDO_USER`), valide que la racine est **absolue et différente de `/`**, et
-  `server-setup` lui transmet `SSH_PATH` et le compte de `SSH_HOST`.
-- Les trois aides **refusent de tourner** sans racine déclarée : code 4 avec un
-  message qui nomme `/etc/bsng-rmtree.root` et la commande de réparation. Un
-  chemin de repli, même « raisonnable », ne peut pas être correct pour tout le
-  monde.
-- L'usage reste prioritaire sur la configuration : un appel fautif rend 2, pas 4.
-- `config_validate` refuse `SSH_PATH=/` — qui vidait le confinement de
-  `bsng-rmtree` (racine vide, motif `/*` acceptant tout) — et les chemins
-  relatifs.
-- `server-setup` compare désormais `/etc/bsng-rmtree.root` à `SSH_PATH` : un
-  dépôt déplacé, ou le fichier effacé, réinstalle au lieu de répondre
-  « nothing to do » alors que chaque verrou échoue ensuite en 4.
-- `doctor` sonde le même fichier et avertit au lieu de donner un feu vert.
-- La commande d'installation distante n'est plus protégée deux fois : `%q` par
-  mot **puis** une paire d'apostrophes se refermait sur une apostrophe du chemin
-  (`/srv/a'b`) et le serveur répondait « unexpected EOF ».
+- `list` offered `--files`/`--parts`, refused in 2: the completion now follows
+  the real options;
+- the TUI names `gum` as a dependency, and announces it when missing.
 
 
-### `backup --sample N` : un instantané de test en quelques secondes
+### A CIFS/SMB share is not a repository
 
-Éprouver les transports (local, nfs, ssh), `verify`, `list`, `restore`,
-`prune`, `archive` ou `push` demandait un run complet — des heures sur un poste
-de bureau. `backup --sample N` n'écrit qu'un **instantané de test** : au plus N
-fichiers ordinaires par arbre, tirés au hasard, chacun de moins de 10 Mio.
+SMB2/3 transports no POSIX metadata: the server attributes each object to the
+session user and stores the modes of its `force create mode`, not those rsync
+set. Measured on a Samba 4.x share, a file created in 0640: 0666 without an
+option, 0766 with `modefromsid`, 0666 again with `vfs objects = acl_xattr` (and
+no `security.NTACL` written) — whereas the client reads back 0640 in all three
+cases. No probe run on this machine therefore distinguishes a good share from a
+bad one, and a restore would render private keys readable by all.
 
-C'est un vrai snapshot — manifeste, métadonnées, arbre dense par `--link-dest` —
-donc tout ce qui le lit ensuite fonctionne sans aménagement. Trois choses le
-distinguent d'une sauvegarde, et aucune n'est silencieuse :
+- `init` REFUSES the configuration on CIFS/SMB, and the preflight refuses again
+  before the first byte (a mount can change after init);
+- `doctor` reports a failure, it no longer settles for a warning;
+- `dest_supports_xattrs` no longer counts CIFS as carrying attributes;
+- restoring to CIFS removes `-o`/`-g` (`--no-owner --no-group`) and says so,
+  instead of counting un-restored owners;
+- `archive --output` on the share remains the right way to drop something
+  there: the metadata lives in the archive.
 
-- l'identifiant porte le tag `sample` (`2026-11-27T19-17-55+0100-sample`, ou
-  `…-essai-sample` avec `--tag essai`) ;
-- la console écrit `WARN sample mode (data tree) 10 files drawn at random, each
-  under 10 MiB — TEST snapshot, not a backup` ;
-- le drapeau force les empreintes complètes (`--checksums`), sans quoi `verify`
-  refuserait l'instantané (« has no checksums »).
+### Failures no longer pass for successes
 
-Le tirage écarte les fichiers de plus de 10 Mio, ne traverse pas un montage
-(`-xdev`) et remet les chemins relatifs à leur source, ce qu'attend
-`rsync --files-from` — avec `--from0`, la liste étant séparée par des NUL : sans
-lui, rsync lit des lignes et n'en copie qu'une (mesuré : 10 tirés, 1 copié).
+- **ssh**: the fingerprint of the filesystem is compared with the recorded one
+  (the ssh branch returned 0 without comparing anything; measured: identity
+  OLD-UUID against a server answering NEW-UUID, run in 0);
+- **end of transfer**: the tree of the family must exist in the new snapshot.
+  Measured, tree replaced by an empty directory along the way: "snapshot created
+  · 0 file" and a `success` manifest, the transferred files landing next to it.
+  The snapshot is no longer signed, the run exits in 5;
+- **`backup --sample N`**: with no eligible file (all above 10 MiB), it refuses
+  instead of launching a full copy that carried the `sample` tag;
+- **`restore --part data`**: an absent tree, or a snapshot without `DATA_PATHS=`,
+  exits in 4 (before: rc 0 and "restore finished" without having restored
+  anything). The fallback that re-read the entries built
+  `snapshots/data//absolute/path`;
+- **`prune`**: a failed deletion no longer counts as deleted, is excluded from
+  the total space freed, and makes the command fail in 5 (before: "1 snapshot
+  deleted" report, rc 0, snapshot still there). `return 5` was in addition
+  converted into "unexpected failure (code 1)" by the ERR trap.
 
-CLI seulement : la TUI ne le propose pas. `--sample 0` ou `--sample abc` sont
-refusés (rc 2), et le drapeau l'est aussi sur les commandes qui ne l'emploient
-pas.
+### The allowed root of the server helpers comes from the configuration
 
+The three helpers of the `ssh` transport (`bsng-lock`, `bsng-verify`,
+`bsng-rmtree`) had `/media/diskusb/data/backup` as a **hard-coded** fallback
+value, and `prepare-nas.sh` a default account (`${SUDO_USER:-olivier}`): that
+was the path of a particular installation, not a neutral value. At someone
+else's, the helpers confined to a non-existent directory — either everything was
+refused with a message about an unknown path, or writing was allowed under a
+tree that was not theirs.
 
-### La saisie d'un calendrier est guidée et vérifiée
-
-Le champ s'appelait « type something » : `vdfklfdkldsd` était accepté, la
-commande composée avec, et le refus n'arrivait qu'après « Installer la
-planification ? ». Trois changements :
-
-- une ligne de syntaxe, une seule fois, avant les cinq questions :
-  « syntaxe systemd, par ex. « Mon..Fri *-*-* 03:00:00 » ou « *-*-1,15 04:30 »
-  — vide = pas de minuterie » ;
-- chaque valeur est validée à la frappe, avec le **même juge que la CLI**
-  (`systemd-analyze calendar`) : le refus arrive là où l'erreur se corrige, avec
-  l'expression citée et le renvoi à `systemd.time(7)` ;
-- la valeur fautive reste dans le champ, donc on la corrige au lieu de la
-  retaper de zéro. Vide passe sans reproche : c'est « pas de minuterie ».
-
-
-### Un plan vide proposait de sortir, pas de faire
-
-Deux fois le même manque, après le retrait des questions inutiles : quand le
-plan était vide, la TUI rendait la main sans rien proposer, alors qu'un menu
-interactif est justement là pour éviter d'aller éditer un fichier à la main.
-
-- **Planification** : un fichier sans aucun calendrier affiche son plan (tout
-  « not installed ») puis demande **« Aucun calendrier dans le fichier : en
-  saisir à la main ? »** — et la saisie des cinq calendriers suit, valeurs vides
-  par défaut. Un plan non vide garde sa question « Utiliser ces calendriers ? ».
-- **Élagage** : quand la politique garde tout, la TUI le dit (« rien à élaguer :
-  la politique du fichier garde tous les instantanés ») et propose d'ouvrir la
-  configuration pour la changer, au lieu de rendre la main sur une pause muette.
-
-
-### La planification ne demande plus d'installer un plan vide
-
-Même défaut que l'élagage, un cran plus loin : après avoir montré les
-calendriers, « Installer la planification ? » était posée même quand le plan
-n'installait **aucune** minuterie.
-
-`schedule install --dry-run --json` rend le plan en une ligne —
-`{"unit_dir":"…","timers":4,"removals":0,"units":[…],"remove":[…]}` — et la TUI
-lit ces deux chiffres. `timers` nul **et** `removals` nul : rien à poser, rien à
-retirer, retour au menu. Les deux, parce qu'un plan vide n'est pas toujours sans
-effet : sur un dossier qui porte déjà des unités, il en retire — et là la
-question reste légitime. Comme pour `prune`, `--json` exige `--dry-run`.
-
-Deux corrections au passage : `ui_kv` respecte maintenant `--json` (le bloc en
-deux colonnes de `schedule install --json` sortait avant l'objet, ce qui rendait
-la sortie imparable) ; et la TUI ne coupe plus la sortie du binaire avec
-`head -1` — le SIGPIPE qui en résultait, joint à `pipefail`, terminait la TUI.
+- `prepare-nas.sh` requires `--root` (or `BSNG_RM_ROOT`) and `--user` (or
+  `SUDO_USER`), validates that the root is **absolute and different from `/`**,
+  and `server-setup` passes it `SSH_PATH` and the `SSH_HOST` account.
+- The three helpers **refuse to run** without a declared root: code 4 with a
+  message that names `/etc/bsng-rmtree.root` and the repair command. A fallback
+  path, even a "reasonable" one, cannot be correct for everyone.
+- Usage still takes precedence over the configuration: a faulty call returns 2,
+  not 4.
+- `config_validate` refuses `SSH_PATH=/` — which emptied the confinement of
+  `bsng-rmtree` (empty root, pattern `/*` accepting everything) — and relative
+  paths.
+- `server-setup` now compares `/etc/bsng-rmtree.root` with `SSH_PATH`: a moved
+  repository, or the deleted file, reinstalls instead of answering "nothing to
+  do" whereas every lock then fails in 4.
+- `doctor` probes the same file and warns instead of giving a green light.
+- The remote installation command is no longer protected twice: `%q` per word
+  **then** a pair of apostrophes closed on an apostrophe in the path
+  (`/srv/a'b`) and the server answered "unexpected EOF".
 
 
-### La TUI n'élague pas quand il n'y a rien à élaguer
+### `backup --sample N`: a test snapshot in a few seconds
 
-Après l'aperçu, la TUI demandait **« Appliquer ces suppressions ? »** même quand
-le plan était vide — une question à laquelle il n'y avait rien à répondre, et un
-« oui » qui lançait un élagage sans objet.
+Exercising the transports (local, nfs, ssh), `verify`, `list`, `restore`,
+`prune`, `archive` or `push` required a full run — hours on a desktop machine.
+`backup --sample N` writes only a **test snapshot**: at most N ordinary files
+per tree, drawn at random, each under 10 MiB.
 
-`prune --dry-run --json` rend désormais le plan en une ligne par arbre —
+It is a real snapshot — manifest, metadata, tree dense by `--link-dest` — so
+everything that reads it afterwards works without adjustment. Three things
+distinguish it from a backup, and none of them is silent:
+
+- the identifier carries the `sample` tag (`2026-11-27T19-17-55+0100-sample`, or
+  `…-essai-sample` with `--tag essai`);
+- the console writes `WARN sample mode (data tree) 10 files drawn at random, each
+  under 10 MiB — TEST snapshot, not a backup`;
+- the flag forces the full fingerprints (`--checksums`), without which `verify`
+  would refuse the snapshot ("has no checksums").
+
+The draw discards files larger than 10 MiB, does not cross a mount (`-xdev`)
+and returns the paths relative to their source, which `rsync --files-from`
+expects — with `--from0`, the list being separated by NULs: without it, rsync
+reads lines and copies only one (measured: 10 drawn, 1 copied).
+
+CLI only: the TUI does not offer it. `--sample 0` or `--sample abc` are refused
+(rc 2), and the flag is too on the commands that do not use it.
+
+
+### Calendar entry is guided and verified
+
+The field was called "type something": `vdfklfdkldsd` was accepted, the command
+composed with it, and the refusal only arrived after "Install the schedule?".
+Three changes:
+
+- a syntax line, once only, before the five questions: "systemd syntax, e.g.
+  'Mon..Fri *-*-* 03:00:00' or '*-*-1,15 04:30' — empty = no timer";
+- each value is validated on typing, with the **same judge as the CLI**
+  (`systemd-analyze calendar`): the refusal arrives where the error is
+  corrected, with the expression quoted and the reference to `systemd.time(7)`;
+- the faulty value remains in the field, so it is corrected instead of retyped
+  from scratch. Empty passes without reproach: it is "no timer".
+
+
+### An empty plan offered to exit, not to act
+
+Twice the same shortfall, after the removal of the pointless questions: when the
+plan was empty, the TUI handed back control without offering anything, whereas an
+interactive menu is precisely there to avoid going to edit a file by hand.
+
+- **Scheduling**: a file without any calendar displays its plan (all
+  "not installed") then asks **"No calendar in the file: enter one
+  manually?"** — and entry of the five calendars follows, empty values
+  by default. A non-empty plan keeps its "Use these calendars?" question.
+- **Pruning**: when the policy keeps everything, the TUI says so ("nothing to prune:
+  the file's policy keeps all snapshots") and offers to open the
+  configuration to change it, instead of handing back control on a silent pause.
+
+
+### Scheduling no longer asks to install an empty plan
+
+Same defect as pruning, one step further: after showing the
+calendars, "Install the schedule?" was asked even when the plan installed
+**no** timer.
+
+`schedule install --dry-run --json` renders the plan on one line —
+`{"unit_dir":"…","timers":4,"removals":0,"units":[…],"remove":[…]}` — and the TUI
+reads these two figures. `timers` zero **and** `removals` zero: nothing to set, nothing to
+remove, back to the menu. Both, because an empty plan is not always without
+effect: on a directory that already carries units, it removes some — and there the
+question remains legitimate. As with `prune`, `--json` requires `--dry-run`.
+
+Two fixes along the way: `ui_kv` now honours `--json` (the two-column block
+of `schedule install --json` was printed before the object, which made the
+output unparseable); and the TUI no longer truncates the binary's output with
+`head -1` — the resulting SIGPIPE, combined with `pipefail`, terminated the TUI.
+
+
+### The TUI does not prune when there is nothing to prune
+
+After the preview, the TUI asked **"Apply these deletions?"** even when
+the plan was empty — a question with nothing to answer, and a
+"yes" that launched a pointless pruning.
+
+`prune --dry-run --json` now renders the plan on one line per tree —
 `{"family":"data","policy":{…},"snapshots":3,"kept":1,"to_delete":2,
-"to_delete_ids":[…]}` — et la TUI lit ce chiffre : `to_delete` nul sur tous les
-arbres, pas de question, retour au menu (l'aperçu vient d'expliquer pourquoi,
-arbre par arbre). Le chiffre plutôt que la phrase : reconnaître « nothing to
-prune » dans une grille casse au premier changement de libellé, ce que ce
-chantier vient justement de faire.
+"to_delete_ids":[…]}` — and the TUI reads that figure: `to_delete` zero on all
+trees, no question, back to the menu (the preview has just explained why,
+tree by tree). The figure rather than the sentence: recognising "nothing to
+prune" in a grid breaks at the first label change, which this piece of work has
+just made.
 
-`--json` décrit un plan : sans `--dry-run`, la commande refuse et le dit.
+`--json` describes a plan: without `--dry-run`, the command refuses and says so.
 
 
-### Planning : on montre les calendriers du fichier, puis on choisit
+### Scheduling: the file's calendars are shown, then you choose
 
-L'entrée « Planification → Installer » demandait trois valeurs tapées au clavier
-avec des défauts codés en dur (`02:00`, `Sun *-*-* 04:00:00`) — donc sans jamais
-montrer les calendriers du fichier, et en proposant des horaires que la
-configuration ne contenait pas. La TUI affiche maintenant le plan du fichier
-(`schedule install --dry-run` : une ligne par travail et par famille), puis
-demande **« Utiliser ces calendriers ? »**. Sur non, elle reprend les cinq
-calendriers un par un, avec la valeur du fichier comme défaut, et un champ laissé
-**vide** veut dire « pas de minuterie pour ce travail ».
+The "Scheduling → Install" entry asked for three values typed at the keyboard
+with hard-coded defaults (`02:00`, `Sun *-*-* 04:00:00`) — therefore without ever
+showing the file's calendars, and offering times the configuration did not
+contain. The TUI now displays the file's plan
+(`schedule install --dry-run`: one line per job and per family), then
+asks **"Use these calendars?"**. On no, it takes the five
+calendars one by one, with the file's value as default, and a field left
+**empty** means "no timer for this job".
 
-Le préalable était que la CLI sache le dire : `--prune-calendar` écrasait les
-deux familles, `--no-prune` les deux aussi, et rien ne retirait la seule
-sauvegarde d'une famille. Quatre drapeaux nommés entrent donc —
+The prerequisite was that the CLI know how to say it: `--prune-calendar` overwrote
+both families, `--no-prune` both as well, and nothing removed a family's only
+backup. Four named flags therefore come in —
 `--backup-calendar-system`, `--backup-calendar-data`,
-`--prune-calendar-system`, `--prune-calendar-data` — où une valeur vide retire
-cette minuterie-là. Le bloc d'installation nomme la vraie source (« not
-installed (--prune-calendar-system is empty) », et non la clé du fichier quand
-la réponse vient d'un drapeau), et une expression refusée est citée sous le nom
-du drapeau qui l'a portée.
+`--prune-calendar-system`, `--prune-calendar-data` — where an empty value removes
+that timer. The install block names the real source ("not
+installed (--prune-calendar-system is empty)", and not the file's key when
+the answer comes from a flag), and a rejected expression is quoted under the name
+of the flag that carried it.
 
-Deux corrections trouvées en chemin : `schedule install --dry-run` écrivait bien
-aucune unité mais **activait les minuteries** (daemon-reload puis
-`enable --now`) — la simulation ne touche plus à systemd et le dit ; et le bilan
-d'une simulation ne dit plus « schedule installed » mais « schedule (dry run) ».
+Two fixes found on the way: `schedule install --dry-run` indeed wrote
+no unit but **enabled the timers** (daemon-reload then
+`enable --now`) — the simulation no longer touches systemd and says so; and the summary
+of a simulation no longer says "schedule installed" but "schedule (dry run)".
 
-La ligne `Command:` de la TUI cite désormais les arguments tels qu'on pourrait
-les retaper : un argument vide s'écrit `''`, les valeurs à espaces sont entre
-guillemets.
+The TUI's `Command:` line now quotes the arguments as one could
+retype them: an empty argument is written `''`, values with spaces are in
+quotes.
 
 
-### Les lignes de `prune` dans la grille, et la confirmation de `--yes`
+### The `prune` lines in the grid, and the `--yes` confirmation
 
-Trois lignes restaient en prose au milieu d'un bloc en deux colonnes :
+Three lines remained in prose in the middle of a two-column block:
 
     INFO    nothing to prune in the system tree (no snapshot)
     INFO    2 orphan logs deleted in /media/NAS/backup/.backupsystem/logs
-    INFO    Delete 1 snapshot from /media/NAS/backup/nfs/<hôte>/snapshots/data? → yes (--yes)
+    INFO    Delete 1 snapshot from /media/NAS/backup/nfs/<host>/snapshots/data? → yes (--yes)
 
-Les deux premières sont devenues des lignes de la grille — `nothing to prune
-(system)` / `no snapshot` (ou `retention satisfied`), et `orphan logs deleted` /
-`2 · <dossier>`. La troisième était le plus gênant : elle se lit comme une
-question posée et laissée sans réponse, alors que c'est l'enregistrement d'une
-réponse venue du drapeau. `ui_confirm` écrit désormais
+The first two became grid lines — `nothing to prune
+(system)` / `no snapshot` (or `retention satisfied`), and `orphan logs deleted` /
+`2 · <dossier>`. The third was the most awkward: it reads like a
+question asked and left unanswered, whereas it is the record of an
+answer coming from the flag. `ui_confirm` now writes
 
     INFO    confirmed (--yes)     Delete 1 snapshot (data tree)
 
-— la décision en libellé, la question sans son `?` en valeur, et sans le chemin
-complet qui remplissait la colonne pour redire la destination déjà annoncée en
-tête de bloc.
+— the decision as a label, the question without its `?` as the value, and without the full
+path that filled the column to restate the destination already announced at the
+top of the block.
 
 
-### `prune` sans `--only` n'élague que les familles actives
+### `prune` without `--only` prunes only active families
 
-Une configuration qui ne sauvegarde plus le système (`BACKUP_SYSTEM=false`)
-entendait quand même, à chaque `prune` sans `--only` :
+A configuration that no longer backs up the system (`BACKUP_SYSTEM=false`)
+still heard, on every `prune` without `--only`:
 
     INFO    nothing to prune in the system tree (no snapshot)
 
-Deux choses fausses d'un coup : la ligne parle d'un arbre que cette
-configuration n'écrit plus, et elle décrit comme un simple constat une passe qui,
-si des snapshots système existaient, les aurait supprimés — une suppression que
-personne n'a demandée en passant le drapeau à `false`.
+Two things wrong at once: the line talks about a tree this
+configuration no longer writes, and it describes as a mere observation a pass which,
+if system snapshots existed, would have deleted them — a deletion that
+nobody asked for by setting the flag to `false`.
 
-`prune` sans `--only` ne parcourt donc plus que les familles actives, comme
-`backup`, la TUI et `schedule install`. `--only system` reste la façon explicite
-de faire le ménage dans une famille éteinte, et le dit alors franchement. Les
-deux familles éteintes ensemble : refus d'usage nommé (`BACKUP_SYSTEM and
-BACKUP_DATA are both false`), pas un run à vide. L'aide, les deux pages de
-manuel et les deux README le disent.
+`prune` without `--only` therefore now walks only the active families, like
+`backup`, the TUI and `schedule install`. `--only system` remains the explicit
+way to clean up a disabled family, and then says so plainly. Both families
+disabled together: named usage error (`BACKUP_SYSTEM and
+BACKUP_DATA are both false`), not an empty run. The help, the two man
+pages and the two READMEs say so.
 
 
-### La TUI n'élague plus avec une politique tapée au clavier
+### The TUI no longer prunes with a policy typed at the keyboard
 
-L'entrée « Prune » demandait quatre nombres par arbre — huit questions pour
-recopier des `KEEP_*` que `prune` lit déjà dans le fichier de configuration. Un
-chiffre tapé là ne survivait pas au run suivant, alors que la configuration est
-l'état : la TUI applique donc le fichier, comme la CLI.
+The "Prune" entry asked for four numbers per tree — eight questions to
+recopy `KEEP_*` values that `prune` already reads from the configuration file. A
+figure typed there did not survive the next run, whereas the configuration is
+the state: the TUI therefore applies the file, like the CLI.
 
-    Aperçu des suppressions :     ← prune --dry-run --yes, la politique du fichier
-    Appliquer ces suppressions ?  ← si l'aperçu a réussi
+    Preview of deletions:         ← prune --dry-run --yes, the file's policy
+    Apply these deletions?        ← if the preview succeeded
     prune --yes
 
-Deux conséquences voulues : l'aperçu affiche la politique réellement appliquée
-(ligne `policy (system)` du binaire), et un aperçu en échec — politique vide
-pour un arbre, dépôt illisible — n'est plus suivi de « appliquer ? » : le refus
-est déjà dit, la question n'aurait plus de sens. `_tui_run` et `_tui_paged`
-publient leur code de retour dans `TUI_LAST_RC` pour ce seul usage.
+Two intended consequences: the preview shows the policy actually applied
+(`policy (system)` line of the binary), and a failed preview — empty policy
+for a tree, unreadable repository — is no longer followed by "apply?": the refusal
+has already been stated, the question would no longer make sense. `_tui_run` and `_tui_paged`
+publish their return code in `TUI_LAST_RC` for this sole use.
 
 
-### `verify --sample` ne dit plus « all recorded files »
+### `verify --sample` no longer says "all recorded files"
 
-Le mode affiché venait du seul manifeste (`CHECKSUMS=full`), pas du contrôle
-réellement fait : un `verify --sample 200` sur un instantané aux empreintes
-complètes annonçait
+The displayed mode came from the manifest alone (`CHECKSUMS=full`), not from the check
+actually performed: a `verify --sample 200` on a snapshot with full
+checksums announced
 
     check    SHA-256 checksums: 200 (all recorded files)
 
-trois cents empreintes en moins. Le rapport lit maintenant ce qui a été fait :
+three hundred checksums short. The report now reads what was done:
 
     SHA-256 checksums: 200 of 454 (sample)      # --sample 200
-    SHA-256 checksums: 454 (all recorded files) # sans --sample
+    SHA-256 checksums: 454 (all recorded files) # without --sample
 
-Le total est celui de `checksums.sha256` (454), pas le nombre de fichiers du
-manifeste (446) : c'est la liste qu'on a tirée au sort. Un `--sample` plus grand
-que la liste lit tout, et s'annonce donc comme complet — c'est la lecture qui
-décide, pas le drapeau. Le JSON suit (`"mode":"checksums-sample"`).
-
-
-### TUI en français, CLI inchangée
-
-La TUI parle désormais la langue de `TUI_LANGUAGE` (`auto` suit `LANG`, `fr` et
-`en` forcent) : menus, questions, confirmations et messages sont traduits. La
-CLI, le journal du run et les pages de manuel restent anglais — un run lancé
-depuis le menu se lit donc exactement comme un run lancé depuis un terminal, au
-lieu de mélanger deux vocabulaires dans le même écran.
-
-Les textes sont des données, pas du code : `share/backupsystemNG/tui/en.conf` et
-`fr.conf`, une paire `CLÉ=texte` par ligne, lues **sans eval**. Une clé absente
-d'une traduction retombe sur l'anglais (et non sur le nom de la clé), donc une
-traduction incomplète reste utilisable.
-
-Le préalable était de découpler les choix de leurs libellés : la TUI reconnaissait
-un choix en comparant le texte rendu par gum (`case ${choice#*  } in "System")`),
-ce qui tombait en silence dès que le libellé changeait. `_tui_choice_index` rend
-maintenant la **position** de la ligne choisie, et les huit menus décident sur ce
-nombre — le cas 85 refuse le retour d'une comparaison de texte.
-
-Mesuré sur le binaire, faux `gum` en travers du chemin : `TUI_LANGUAGE=fr` →
-« Sauvegarder … Quitter », `TUI_LANGUAGE=en` → « Backup … Quit », `auto` +
-`LANG=fr_FR.UTF-8` → français, `auto` + `LANG=C` → anglais. Une traduction
-amputée d'une clé rend l'anglais pour cette clé et garde le reste traduit.
+The total is that of `checksums.sha256` (454), not the number of files in the
+manifest (446): it is the list that was drawn at random. A `--sample` larger
+than the list reads everything, and therefore announces itself as complete — it is the read that
+decides, not the flag. The JSON follows (`"mode":"checksums-sample"`).
 
 
-### Le compteur d'attente s'arrête avec son processus
+### TUI in French, CLI unchanged
 
-`ui_ticker_start` surveillait `$PPID` : dans un sous-shell bash, `$$` garde la
-valeur du shell principal et `$PPID` celle du **grand-parent**. Le compteur
-observait donc le processus qui a lancé le CLI — le shell, ou la TUI — et non le
-CLI lui-même : une commande terminée (ou tuée) laissait son compteur dessiner
-toutes les secondes tant que ce parent vivait. Constaté dans la TUI :
-`INFO reading (data tree) 31s`, 32s, 33s… pendant des minutes après la fin de
-la commande.
+The TUI now speaks the language of `TUI_LANGUAGE` (`auto` follows `LANG`, `fr` and
+`en` force it): menus, questions, confirmations and messages are translated. The
+CLI, the run log and the man pages remain English — a run launched
+from the menu therefore reads exactly like a run launched from a terminal, instead
+of mixing two vocabularies on the same screen.
 
-Le garde est désormais `$$`, le PID du CLI : il disparaît avec lui. Mesuré avec
-un CLI qui meurt à 2 s et un parent qui vit 6 s — deux trames (0s, 1s) et rien
-ensuite, au lieu d'une boucle jusqu'à la mort du parent.
+The texts are data, not code: `share/backupsystemNG/tui/en.conf` and
+`fr.conf`, one `CLÉ=texte` pair per line, read **without eval**. A key missing
+from a translation falls back to English (and not to the key name), so an
+incomplete translation remains usable.
 
-Reste la course d'une seconde : le compteur dessine APRÈS son `sleep`, donc si
-le CLI meurt pendant ce sommeil, la trame suivante arrivait après le verdict et
-y restait collée. Il revérifie maintenant la vie du CLI avant chaque trame, et
-n'efface sa trame en sortant que si le CLI vit encore — sinon l'effacement tardif
-emportait la ligne que le père venait d'écrire. C'est ce qui faisait disparaître
-l'invite « Press Enter to return to the menu… » de la TUI après `verify` : elle
-était posée, puis effacée par la trame du compteur, et la TUI attendait une
-touche sans rien demander. Mesuré : CLI mort à 2,5 s, invite écrite juste après,
-parent vivant 6 s → trames 0s/1s/2s, aucune après le verdict, invite intacte.
+The prerequisite was to decouple the choices from their labels: the TUI recognised
+a choice by comparing the text rendered by gum (`case ${choice#*  } in "System")`),
+which fell silent as soon as the label changed. `_tui_choice_index` now returns
+the **position** of the chosen line, and the eight menus decide on that
+number — case 85 rejects the return of a text comparison.
+
+Measured on the binary, with a fake `gum` across the path: `TUI_LANGUAGE=fr` →
+"Sauvegarder … Quitter", `TUI_LANGUAGE=en` → "Backup … Quit", `auto` +
+`LANG=fr_FR.UTF-8` → French, `auto` + `LANG=C` → English. A translation
+missing one key returns English for that key and keeps the rest translated.
 
 
-### TUI : une action qui échoue ne ferme plus la TUI
+### The wait ticker stops with its process
 
-`backup --only system` sur une configuration où `BACKUP_SYSTEM=false` est un
-refus d'usage (code 2) : la TUI composait la commande, le refus s'affichait…
-puis la TUI **se terminait** sur
+`ui_ticker_start` watched `$PPID`: in a bash subshell, `$$` keeps the
+value of the main shell and `$PPID` that of the **grandparent**. The ticker
+therefore observed the process that launched the CLI — the shell, or the TUI — and not the
+CLI itself: a finished (or killed) command left its ticker drawing
+every second for as long as that parent lived. Observed in the TUI:
+`INFO reading (data tree) 31s`, 32s, 33s… for minutes after the end of
+the command.
+
+The guard is now `$$`, the CLI's PID: it disappears with it. Measured with
+a CLI that dies at 2 s and a parent that lives 6 s — two frames (0s, 1s) and nothing
+afterwards, instead of a loop until the parent's death.
+
+One-second race remains: the ticker draws AFTER its `sleep`, so if
+the CLI dies during that sleep, the next frame arrived after the verdict and
+stayed stuck there. It now rechecks the CLI's life before each frame, and
+only erases its frame on exit if the CLI is still alive — otherwise the late erase
+took away the line the parent had just written. That is what made
+the TUI's "Press Enter to return to the menu…" prompt disappear after `verify`: it
+was posted, then erased by the ticker frame, and the TUI waited for a
+key without asking anything. Measured: CLI dead at 2.5 s, prompt written just after,
+parent alive 6 s → frames 0s/1s/2s, none after the verdict, prompt intact.
+
+
+### TUI: a failing action no longer closes the TUI
+
+`backup --only system` on a configuration where `BACKUP_SYSTEM=false` is a
+usage error (code 2): the TUI composed the command, the refusal was displayed…
+then the TUI **terminated** on
 
     ERROR   unexpected failure (code 2, line …): return "${rc}"
 
-`_tui_run` et `_tui_paged` rendaient le code de la commande à `main`, qui porte
-le piège ERR : un code non nul y passait pour un défaut imprévu et sortait. Ils
-rendent maintenant 0 — l'échec est déjà dit par `backup: failed (code 2)` — et
-le menu revient.
+`_tui_run` and `_tui_paged` returned the command's code to `main`, which carries
+the ERR trap: a non-zero code there passed for an unexpected fault and exited. They
+now return 0 — the failure has already been stated by `backup: failed (code 2)` — and
+the menu returns.
 
-Et la question « What should be backed up? » ne propose plus une famille
-désactivée : les choix sont construits depuis `BACKUP_SYSTEM` / `BACKUP_DATA`,
-une seule famille active est annoncée et utilisée directement, aucune ne fait
-refuser la commande avec un message. La ligne `Command:` n'a plus de double
-espace quand aucun `-c` n'est passé.
-
-
-### TUI : la liste s'affiche, les commandes montrées sont complètes, verify ne ment plus
-
-Trois constats de la passe de validation.
-
-`gum table` servait à **afficher** la liste des snapshots : c'est un sélecteur
-interactif (flèches, ENTER) qui redessine en boucle et ne rend la ligne choisie
-qu'à la touche — l'en-tête s'affichait seul, puis les lignes sortaient en CSV
-après ENTER. La liste est maintenant un tableau en texte aligné, dans le pager,
-sans rien à choisir.
-
-La ligne `Command:` annonçait `backupsystem backup --tag test`, sans le
-`-c /etc/…` réellement utilisé : elle montre désormais la ligne complète
-(`backupsystem ${TUI_ARGS[*]} …`), backup, restore et schedule.
-
-`verify` proposait « Integrity: SHA-256 checksums » sur un snapshot antérieur
-aux empreintes : la commande refusait (code 4) et la TUI affichait en plus
-« unexpected failure … return "${rc}" ». Deux corrections : le menu lit la
-présence de `checksums.sha256` (même critère que `verify`) et ne propose que le
-contrôle de lisibilité quand il manque ; et `cmd_verify` sort par `exit` avec
-son code documenté (4, 10) au lieu de `return`, qui réveillait le piège ERR du
-point d'entrée.
-
-Enfin, un compteur d'attente en cours est arrêté par `die` / `_on_err` : sa
-dernière trame ne survit plus au verdict.
+And the question "What should be backed up?" no longer offers a disabled
+family: the choices are built from `BACKUP_SYSTEM` / `BACKUP_DATA`,
+a single active family is announced and used directly, none makes the command
+refuse with a message. The `Command:` line no longer has a double
+space when no `-c` is passed.
 
 
-### `BACKUP_<famille>=false` supprime aussi l'unité d'élagage
+### TUI: the list displays, the commands shown are complete, verify no longer lies
 
-`schedule install` n'installait pas la sauvegarde d'une famille désactivée, mais
-laissait son **élagage** en place : « les snapshots existants gardent une
-politique ». Faux dans le cas qui compte : une configuration secondaire comme
-`nfs.conf` (`BACKUP_SYSTEM=false`) n'écrit jamais l'arbre system de SON dépôt —
-il n'y a donc aucun snapshot à y faire vieillir, et l'unité tournait pour rien.
-Pire, la ligne de résumé accusait le calendrier :
+Three findings from the validation pass.
+
+`gum table` was used to **display** the snapshot list: it is an interactive
+selector (arrows, ENTER) that redraws in a loop and only returns the chosen
+line on the keypress — the header displayed alone, then the lines came out as CSV
+after ENTER. The list is now an aligned text table, in the pager,
+with nothing to choose.
+
+The `Command:` line announced `backupsystem backup --tag test`, without the
+`-c /etc/…` actually used: it now shows the full line
+(`backupsystem ${TUI_ARGS[*]} …`), backup, restore and schedule.
+
+`verify` offered "Integrity: SHA-256 checksums" on a snapshot older
+than the checksums: the command refused (code 4) and the TUI additionally displayed
+"unexpected failure … return "${rc}"". Two fixes: the menu reads the
+presence of `checksums.sha256` (same criterion as `verify`) and offers only the
+readability check when it is missing; and `cmd_verify` exits with `exit` with
+its documented code (4, 10) instead of `return`, which woke the entry point's
+ERR trap.
+
+Finally, a running wait ticker is stopped by `die` / `_on_err`: its
+last frame no longer survives the verdict.
+
+
+### `BACKUP_<famille>=false` also removes the pruning unit
+
+`schedule install` did not install the backup of a disabled family, but
+left its **pruning** in place: "existing snapshots keep a
+policy". Wrong in the case that matters: a secondary configuration such as
+`nfs.conf` (`BACKUP_SYSTEM=false`) never writes the system tree of ITS repository —
+there is therefore no snapshot there to age, and the unit ran for nothing.
+Worse, the summary line blamed the calendar:
 
     prune system    not installed (PRUNE_SYSTEM_CALENDAR is empty)
 
-alors que la raison est la famille elle-même. Désormais :
+whereas the reason is the family itself. Henceforth:
 
     backup system   not installed (BACKUP_SYSTEM=false)
     prune system    not installed (BACKUP_SYSTEM=false)
 
-et une paire précédemment installée est retirée. Le calendrier d'élagage devient
-sans effet pour une famille désactivée, quel qu'il soit.
+and a previously installed pair is removed. The pruning calendar becomes
+without effect for a disabled family, whatever it is.
 
-Conséquence à connaître : si une famille a été sauvegardée puis désactivée dans
-le même dépôt, ses anciens snapshots ne sont plus élagués automatiquement —
-`delete backups` les retire à la main, ou une configuration dédiée avec
-`BACKUP_<famille>=true` garde la politique.
-
-
-### `archive --skip-existing` : une archive déjà écrite n'arrête plus l'unité
-
-L'unité planifiée lance `archive --quiet` puis `push --quiet`. Si l'archive du
-snapshot existait déjà — run manuel la veille, reprise après un échec —,
-`archive` s'arrêtait sur « archive already present (use --force) » : l'unité
-échouait, et la seconde `ExecStart` n'étant pas atteinte, **rien n'était
-envoyé**.
-
-`--skip-existing` garde l'archive en place (information en deux colonnes, aucune
-réécriture) et rend 0, donc l'envoi a lieu. C'est ce que porte désormais l'unité
-`backupsystem-archive` ; en interactif, le refus reste le comportement par
-défaut, et `--force` réécrit comme avant.
+A consequence to know: if a family was backed up then disabled in
+the same repository, its old snapshots are no longer pruned automatically —
+`delete backups` removes them by hand, or a dedicated configuration with
+`BACKUP_<famille>=true` keeps the policy.
 
 
-### `schedule` dans le même cadre que les autres commandes
+### `archive --skip-existing`: an already-written archive no longer stops the unit
 
-`install`, `remove` et `status` ouvrent et ferment sur les titres horodatés, et
-leurs faits passent en deux colonnes :
+The scheduled unit runs `archive --quiet` then `push --quiet`. If the snapshot's
+archive already existed — manual run the day before, resumption after a failure —,
+`archive` stopped on "archive already present (use --force)": the unit
+failed, and since the second `ExecStart` was not reached, **nothing was
+sent**.
+
+`--skip-existing` keeps the archive in place (two-column information, no
+rewrite) and returns 0, so the send takes place. That is what the
+`backupsystem-archive` unit now carries; interactively, the refusal remains the default
+behaviour, and `--force` rewrites as before.
+
+
+### `schedule` in the same frame as the other commands
+
+`install`, `remove` and `status` open and close on the timestamped titles, and
+their facts pass in two columns:
 
     INFO    unit written          /etc/systemd/system/backupsystem-backup-system.service
     INFO    timer enabled         backupsystem-backup-system.timer
     INFO    schedule installed    4 timers · /etc/systemd/system
 
-L'ancienne ligne d'étape `>>> installing the systemd schedule` devient un
-`INFO`: plus rien dans la sortie ne porte l'étiquette `>>>`, et `ui_step` a
-disparu avec elle.
+The old step line `>>> installing the systemd schedule` becomes an
+`INFO`: nothing in the output carries the `>>>` label any more, and `ui_step` has disappeared
+with it.
 
-Aucun timer installé (`0 timers` — tout est vide ou désactivé dans cette
-configuration) : les deux lignes de conseil `Check:` et `Next runs:`
-disparaissent, il n'y a ni état ni prochaine exécution à regarder.
+No timer installed (`0 timers` — everything is empty or disabled in this
+configuration): the two advice lines `Check:` and `Next runs:`
+disappear, there is neither state nor next execution to look at.
 
-La sortie de `systemctl` n'apparaît plus au milieu du bloc (« Created symlink
-… » quatre fois) : elle est capturée, rendue par `--verbose`, et montrée
-intégralement en cas d'échec — c'est alors le seul texte qui compte. Et
-`schedule remove` n'essaie plus de désarmer un timer qui n'a jamais été
-installé : au lieu du « Failed to disable unit: … does not exist » de systemctl,
-une ligne le dit (`timer not installed`), et le bilan compte ce qui a été retiré
-(`4 timers · 8 unit files · …`) au lieu de ce qu'on a essayé de retirer. `show`
-reste sans titre : sa sortie **est** le texte des unités, comme `config show`.
+The `systemctl` output no longer appears in the middle of the block ("Created symlink
+… " four times): it is captured, rendered by `--verbose`, and shown
+in full on failure — it is then the only text that matters. And
+`schedule remove` no longer tries to disable a timer that was never
+installed: instead of systemctl's "Failed to disable unit: … does not exist",
+a line says it (`timer not installed`), and the summary counts what was removed
+(`4 timers · 8 unit files · …`) instead of what one tried to remove. `show`
+remains untitled: its output **is** the text of the units, like `config show`.
+### `schedule` no longer reads defaults in place of an unreadable configuration
 
-### `schedule` ne lit plus les défauts à la place d'une configuration illisible
-
-Le fichier de configuration est en 600 root. `schedule show` lancé sans `sudo`
-sur une configuration existante mais illisible ne la lisait pas : il retombait
-sur les calendriers **par défaut** (Sun 03:00, 02:00, Mon 04:00, 04:30…) et les
-présentait comme le plan de cette configuration — y compris
-« archive: not installed (ARCHIVE_CALENDAR is empty) » pour une clé qui valait
-`*-*-1,15 04:30`. Les défauts ne valent plus que pour une configuration
-**absente** (installer avant `init`, cas légitime) ; un fichier présent mais
-illisible est refusé, code 3, avec son chemin :
+The configuration file is 600 root. `schedule show` run without `sudo` on an
+existing but unreadable configuration did not read it: it fell back on the
+**default** calendars (Sun 03:00, 02:00, Mon 04:00, 04:30…) and presented them
+as this configuration's plan — including
+« archive: not installed (ARCHIVE_CALENDAR is empty) » for a key that held
+`*-*-1,15 04:30`. Defaults now apply only to a **missing** configuration
+(installer before `init`, a legitimate case); a file that exists but is
+unreadable is refused, code 3, with its path:
 
     ERROR   configuration file unreadable: /etc/backupsystemNG/local.conf
 
-### Deux configurations ne se volent plus leurs unités systemd
+### Two configurations no longer steal each other's systemd units
 
-`schedule install` écrivait `backupsystem-backup-system.service` quel que soit le
-fichier de configuration. Installer le planning d'une seconde configuration
-réécrivait donc celui de la première — le service pointe le fichier reçu à
-l'installation — et les snapshots d'une destination cessaient d'être pris
-pendant que l'autre passait deux fois.
+`schedule install` wrote `backupsystem-backup-system.service` whatever the
+configuration file. Installing the schedule of a second configuration therefore
+rewrote the first one's — the service points at the file it received at
+install time — and snapshots of one destination stopped being taken while the
+other ran twice.
 
-Le nom du fichier donne désormais le suffixe : `local.conf` →
+The file name now provides the suffix: `local.conf` →
 `backupsystem-backup-system-local.service`, `backupsystem-archive-local.timer`.
-La configuration par défaut (`backupsystemNG.conf`) garde les noms nus, donc une
-installation existante n'est pas réécrite. `schedule show`, `status` et `remove`
-appliquent la même règle — retirer le planning de `local.conf` ne touche pas
-celui de la conf par défaut — et l'installation affiche le suffixe retenu.
+The default configuration (`backupsystemNG.conf`) keeps the bare names, so an
+existing installation is not rewritten. `schedule show`, `status` and `remove`
+apply the same rule — removing the schedule of `local.conf` does not touch the
+default conf's — and the install prints the suffix used.
 
-### `schedule install` n'applique que les calendriers renseignés
+### `schedule install` applies only the calendars that are set
 
-Un calendrier vide n'est plus une configuration refusée : c'est « pas de timer
-pour ce travail ». `config set SCHEDULE_DATA_CALENDAR ""` est accepté, et
-`schedule install` n'écrit que les unités dont le calendrier est posé — en
-retirant celles qui ne le sont plus. Une configuration qui ne déclare que
-l'archive n'installe donc que la paire archive :
+An empty calendar is no longer a refused configuration: it means "no timer for
+this job". `config set SCHEDULE_DATA_CALENDAR ""` is accepted, and
+`schedule install` writes only the units whose calendar is set — while removing
+those that no longer are. A configuration that declares only the archive
+therefore installs only the archive pair:
 
     sudo backupsystem config set SCHEDULE_SYSTEM_CALENDAR ""
     sudo backupsystem config set SCHEDULE_DATA_CALENDAR ""
@@ -576,1826 +837,1786 @@ l'archive n'installe donc que la paire archive :
     sudo backupsystem config set ARCHIVE_CALENDAR "*-*-1,15 04:30"
     sudo backupsystem schedule install
 
-`schedule show` dit, pour chaque unité absente, pourquoi elle l'est
-(`not installed (SCHEDULE_DATA_CALENDAR is empty)`), et `config check` reste
-`valid`. Les expressions non vides sont toujours vérifiées par `systemd-analyze`
-avant d'être écrites. `BACKUP_SYSTEM=false` garde le pas sur le calendrier, et
-`--daily` / `--calendar` / `--prune-calendar` / `--archive-calendar` restent des
-drapeaux explicites qui, eux, s'appliquent même si la conf est vide.
+`schedule show` says, for each missing unit, why it is missing
+(`not installed (SCHEDULE_DATA_CALENDAR is empty)`), and `config check` remains
+`valid`. Non-empty expressions are still checked by `systemd-analyze` before
+being written. `BACKUP_SYSTEM=false` still takes precedence over the calendar,
+and `--daily` / `--calendar` / `--prune-calendar` / `--archive-calendar` remain
+explicit flags that do apply even when the conf is empty.
 
-Cas 08 : le refus « calendrier vide » devient le retrait de l'unité, l'autre
-famille restant intacte.
+Case 08: the "empty calendar" refusal becomes removal of the unit, the other
+family left intact.
 
-### `schedule` : un couple « archive + push », deux fois par mois
+### `schedule`: an "archive + push" pair, twice a month
 
-Une cinquième paire d'unités, `backupsystem-archive.{service,timer}`, archive le
-dernier snapshot des **deux** arbres puis envoie les deux archives (avec leurs
-empreintes) sur le remote rclone :
+A fifth pair of units, `backupsystem-archive.{service,timer}`, archives the
+latest snapshot of **both** trees then sends both archives (with their
+checksums) to the rclone remote:
 
     sudo backupsystem schedule install --archive-calendar "*-*-1,15 04:30"
 
-`ARCHIVE_CALENDAR` porte le calendrier dans la configuration ; vide, la paire
-n'est pas installée — elle suppose `ARCHIVE_DIR`, `RCLONE_REMOTE` et `rclone`,
-qu'une machine peut n'avoir ni l'un ni l'autre. `schedule install` refuse de
-l'écrire si l'un des trois manque, ou si le remote est inconnu : un échec à
-l'installation, pas à 4 h 30 du matin. `--no-archive` retire une paire déjà
-installée, comme `--no-prune` pour l'élagage.
+`ARCHIVE_CALENDAR` carries the calendar in the configuration; when empty, the
+pair is not installed — it assumes `ARCHIVE_DIR`, `RCLONE_REMOTE` and `rclone`,
+any of which a machine may lack. `schedule install` refuses to write it if any
+of the three is missing, or if the remote is unknown: a failure at install
+time, not at 4:30 in the morning. `--no-archive` removes a pair already
+installed, like `--no-prune` for pruning.
 
-Le service porte deux `ExecStart` (`archive --quiet`, puis `push --quiet`) : en
-`Type=oneshot`, systemd s'arrête au premier échec, donc `push` ne part jamais
-sur une archive qui n'a pas été écrite (mesuré, pas supposé). Et il inscrit la
-configuration rclone de l'utilisateur qui a lancé `sudo` quand celle de root ne
-connaît pas le remote :
+The service carries two `ExecStart` (`archive --quiet`, then `push --quiet`):
+under `Type=oneshot`, systemd stops at the first failure, so `push` never goes
+out on an archive that was not written (measured, not assumed). And it records
+the rclone configuration of the user who ran `sudo` when root's does not know
+the remote:
 
     Environment=RCLONE_CONFIG=/home/<user>/.config/rclone/rclone.conf
 
-puisque l'unité, elle, tourne sans `SUDO_USER`. `archive` et `push` écrivent
-enfin chacun une ligne de conclusion : un run minuté laisse donc une trace par
-arbre dans `journalctl`.
+since the unit itself runs without `SUDO_USER`. `archive` and `push` finally
+each write a closing line: a timer run therefore leaves one trace per tree in
+`journalctl`.
 
-### En ssh, `archive` ne prend plus le chemin du serveur pour un dossier local
+### Over ssh, `archive` no longer takes the server path for a local directory
 
-Sans `ARCHIVE_DIR` ni `--output`, `archive` retombait sur `DESTINATION` — qui, en
-transport ssh, nomme un chemin **du serveur**. Le refus annonçait donc
-« output directory missing: /data/backup/ordi », un chemin distant présenté comme
-local, et `push` cherchait ses archives au même endroit.
+Without `ARCHIVE_DIR` or `--output`, `archive` fell back on `DESTINATION` —
+which, in the ssh transport, names a path **on the server**. The refusal
+therefore announced
+"output directory missing: /data/backup/ordi", a remote path presented as
+local, and `push` looked for its archives in the same place.
 
-Les deux commandes refusent maintenant, avec les deux clés à poser :
+Both commands now refuse, with the two keys to set:
 
     no archive directory: set ARCHIVE_DIR in the configuration or pass --output DIR
     — the archive is a local file, and in the ssh transport DESTINATION names a
     path on the server.
 
-L'archive n'est jamais écrite sur le serveur : `tar` et `zstd` tournent ici, et
-c'est ce fichier local que `push` envoie ensuite par rclone. `push --archive
-FILE` reste utilisable sans dossier de sortie — il n'a rien à y chercher. Le
-repli sur la destination reste en place en transport `local`, où elle est un
-vrai chemin de cette machine.
+The archive is never written on the server: `tar` and `zstd` run here, and it is
+this local file that `push` then sends via rclone. `push --archive FILE` remains
+usable without an output directory — it has nothing to look for there. The
+fallback to the destination remains in place in the `local` transport, where it
+is a real path on this machine.
 
-### `push` envoie les deux arbres, et trouve le remote de l'appelant
+### `push` sends both trees, and finds the caller's remote
 
-Deux refus pour une seule commande. Sans `--part`, `push` s'arrêtait sur
-« snapshot latest exists in both trees » : une commande de LECTURE demandait
-l'arbitrage que `archive`, `verify` et « delete backups » savent rendre seuls.
-Il envoie désormais une archive par arbre (l'arbre qui n'a pas d'archive est
-nommé, sans que l'envoi de l'autre soit refusé), et `--part` reste le filtre.
+Two refusals for a single command. Without `--part`, `push` stopped on
+"snapshot latest exists in both trees": a READ command was asking for the
+arbitration that `archive`, `verify` and "delete backups" know how to make on
+their own. It now sends one archive per tree (the tree without an archive is
+named, without the other's upload being refused), and `--part` remains the
+filter.
 
     INFO    uploading archive (system)    laptop-system-<id>.tar.zst → cloud:
     INFO    uploaded archive (system)     4.6 GiB · 38s
     INFO    uploading archive (data)      laptop-data-<id>.tar.zst → cloud:
     INFO    uploaded archive (data)       27.3 GiB · 3m12s
 
-Et sous `sudo`, rclone lisait `/root/.config/rclone/rclone.conf` : le remote de
-l'utilisateur qui a lancé la commande était invisible, d'où « unknown rclone
-remote: cloud: (configured: ) » pour un remote qui existe. Le fichier de cet
-utilisateur (`getent passwd "$SUDO_USER"`) n'est adopté que si le fichier par
-défaut ne connaît pas le remote demandé, et jamais quand `RCLONE_CONFIG` est
-déjà posé : une variable explicite gagne.
+And under `sudo`, rclone read `/root/.config/rclone/rclone.conf`: the remote of
+the user who ran the command was invisible, hence
+"unknown rclone remote: cloud: (configured: )" for a remote that exists. That
+user's file (`getent passwd "$SUDO_USER"`) is adopted only if the default file
+does not know the requested remote, and never when `RCLONE_CONFIG` is already
+set: an explicit variable wins.
 
-Le journal du run suit les archives, comme celui de `archive`
-(`<hôte>-push-<horodatage>.log`), et la sortie `-v` de rclone y va au lieu de
-percer la ligne d'attente.
+The run log follows the archives, like `archive`'s
+(`<host>-push-<timestamp>.log`), and rclone's `-v` output goes there instead
+of breaking through the waiting line.
 
-L'empreinte `…tar.zst.sha256` voyage avec son archive ; si son envoi échoue, un
-`[WARN] checksum not uploaded` le dit — le `|| true` l'avalait, et la copie
-distante cessait d'être vérifiable sans que rien ne le signale.
+The `…tar.zst.sha256` checksum travels with its archive; if its upload fails, a
+`[WARN] checksum not uploaded` says so — the `|| true` swallowed it, and the
+remote copy ceased to be verifiable without anything signalling it.
 
-### `archive` ne rapatrie plus le snapshot dans `/tmp`
+### `archive` no longer fetches the snapshot back into `/tmp`
 
-En transport ssh, `archive` copiait le snapshot dans un `mktemp -d` avant de le
-passer à `tar`. Sur une machine dont `/tmp` est un tmpfs, cette copie tient dans
-la mémoire : un arbre système de plusieurs gigaoctets saturait la RAM, et le run
-mourait au milieu du transfert.
+In the ssh transport, `archive` copied the snapshot into an `mktemp -d` before
+passing it to `tar`. On a machine whose `/tmp` is a tmpfs, that copy lives in
+memory: a system tree of several gigabytes saturated RAM, and the run died in
+the middle of the transfer.
 
     rsync: [receiver] write failed on "/tmp/tmp.tFqVJ6sAhB/.../usr/lib/libnss_files.so.2":
     No space left on device (28)
 
-Le transit vit désormais **dans le dossier de sortie**, à côté de l'archive
-(`.backupsystem-stage-<arbre>-<id>`) : il est effacé en fin de course, et aussi
-sur un `die` ou un Ctrl-C. Avant le premier octet copié, l'espace libre y est
-comparé à la taille du snapshot (plus 10 % pour l'arrondi aux blocs) ; un refus
-nomme les deux nombres :
+The transit now lives **in the output directory**, next to the archive
+(`.backupsystem-stage-<arbre>-<id>`): it is deleted at the end of the run, and
+also on a `die` or a Ctrl-C. Before the first byte is copied, the free space
+there is compared with the snapshot size (plus 10 % for block rounding); a
+refusal names both numbers:
 
     not enough space in /mnt/archives to stage the system snapshot: 16.4 GiB needed, 4.9 GiB free.
 
-Quand l'espace suffit au transit mais pas aux deux copies à la fois (le transit
-disparaît après le `tar`, donc seulement au pic), une ligne `[WARN] tight space
-for the archive` le dit sans refuser. Et une simulation ne rapatrie plus rien du
-tout : elle transférait le snapshot pour rien.
+When space suffices for the transit but not for both copies at once (the
+transit disappears after `tar`, so only at the peak), a
+`[WARN] tight space for the archive` line says so without refusing. And a dry
+run no longer fetches anything at all: it used to transfer the snapshot for
+nothing.
 
-Le bloc est en deux colonnes, avec un chrono sur les trois étapes muettes —
-rapatriement, `tar`, empreinte :
+The block is in two columns, with a timer on the three silent steps — fetch,
+`tar`, checksum:
 
-    INFO    creating archive (system)              /mnt/archives/<hôte>-system-<id>.tar.zst
+    INFO    creating archive (system)              /mnt/archives/<host>-system-<id>.tar.zst
     INFO    snapshot fetched (system)              14.6 GiB · 03m12s
     INFO    archive created (system)               4.9 GiB · 05m41s
 
-Le journal du run suit les archives : il vivait dans `/tmp/backupsystem`, un
-tmpfs vidé au redémarrage, donc la seule trace d'un run de 27 Gio disparaissait
-au moment précis où on la cherche. Il s'écrit maintenant à côté de l'archive
-(`<hôte>-archive-<horodatage>.log`) ; une simulation garde le sien dans le
-répertoire de run volatil et n'écrit rien dans le dossier de sortie.
+The run log follows the archives: it lived in `/tmp/backupsystem`, a tmpfs
+cleared on reboot, so the only trace of a 27 GiB run disappeared at the very
+moment one looks for it. It is now written next to the archive
+(`<host>-archive-<timestamp>.log`); a dry run keeps its own in the volatile run
+directory and writes nothing in the output directory.
 
-L'empreinte porte le NOM de l'archive, pas son chemin absolu : `sha256sum -c`
-marche depuis le dossier qui contient les deux fichiers, y compris après une
-copie ailleurs. Même règle que `checksums.sha256` du dépôt, relatif lui aussi.
+The checksum carries the archive's NAME, not its absolute path: `sha256sum -c`
+works from the directory containing both files, including after a copy
+elsewhere. Same rule as the repository's `checksums.sha256`, itself relative.
 
-### Un run minuté laisse une ligne dans journalctl
+### A timer run leaves a line in journalctl
 
-`backup --quiet` et `prune --quiet` étaient silencieux **à l'écran comme au
-journal** : sous `journalctl -u …`, un run réussi et un run qui n'a rien fait se
-ressemblaient, et seul le code de sortie distinguait une panne. Chaque run
-silencieux finit donc par une ligne — la seule que `--quiet` ne coupe pas ; un
-run interactif, lui, affiche déjà le bloc de synthèse et ne la répète pas :
+`backup --quiet` and `prune --quiet` were silent **on screen and in the log**:
+under `journalctl -u …`, a successful run and a run that did nothing looked
+alike, and only the exit code distinguished a failure. Each silent run
+therefore ends with a line — the only one `--quiet` does not cut; an
+interactive run, for its part, already prints the summary block and does not
+repeat it:
 
     backupsystemNG: backup 2026-11-26T18-08-37+0100 success: 676 478 files · 52.1 GiB · 03m04s
     backupsystemNG: prune (system): 2 snapshot deleted · 18.2 GiB recorded · 00m41s
 
-L'échec et la simulation en ont une aussi (`FAILED (code 4)`, `dry run, nothing
-written`), et `prune` conclut même quand la rétention ne supprime rien.
+Failure and the dry run have one too (`FAILED (code 4)`, `dry run, nothing
+written`), and `prune` concludes even when retention deletes nothing.
 
-### En transport ssh, `SSH_PATH` est la seule racine
+### In the ssh transport, `SSH_PATH` is the only root
 
-Deux modèles coexistaient : `DESTINATION` = montage local et `SSH_PATH` = chemin
-serveur, avec un `SSH_PATH` vide qui signifiait « les deux chemins sont
-identiques ». Ce mode supposait un montage local que le transport ssh n'a plus.
+Two models coexisted: `DESTINATION` = local mount and `SSH_PATH` = server path,
+with an empty `SSH_PATH` meaning "both paths are identical". That mode assumed a
+local mount that the ssh transport no longer has.
 
-Désormais, en ssh, `SSH_PATH` est la seule racine et `DESTINATION` est ignoré
-(ni lu, ni validé) ; un `SSH_PATH` vide est refusé :
+From now on, in ssh, `SSH_PATH` is the only root and `DESTINATION` is ignored
+(neither read nor validated); an empty `SSH_PATH` is refused:
 
     SSH_PATH is empty: with the ssh transport it names the destination
     (DESTINATION is ignored)
 
-Ce qui reste vérifié au préflight : le serveur atteint cette racine et
-`SSH_RSYNC_PATH` y fonctionne. L'ancien contrôle comparait l'inode des deux vues
-puis écrivait un jeton d'un côté pour le relire de l'autre — il n'y a plus deux
-vues, donc plus rien à comparer.
+What is still checked at preflight: the server reaches that root and
+`SSH_RSYNC_PATH` works there. The old check compared the inode of the two views
+then wrote a token on one side to read it back from the other — there are no
+longer two views, hence nothing left to compare.
 
-`SSH_OPTS="-i /chemin/clé"` suffit : `IdentitiesOnly`, `StrictHostKeyChecking` et
-`UserKnownHostsFile` (déduit du dossier de la clé) sont ajoutés par le code,
-sans jamais écraser une option écrite à la main.
+`SSH_OPTS="-i /path/key"` is enough: `IdentitiesOnly`, `StrictHostKeyChecking`
+and `UserKnownHostsFile` (deduced from the key's directory) are added by the
+code, without ever overriding an option written by hand.
 
-### `mountpoint` : un volume au-dessus suffit
+### `mountpoint`: a volume above is enough
 
-`DESTINATION="/media/NAS/backup"` était refusé quand le volume est
-`/media/NAS` : la règle exigeait que la destination **soit** le point de
-montage, et un dépôt dans un sous-dossier du volume n'avait d'autre issue que
-`DEST_TRANSPORT=local` — c'est-à-dire renoncer à la garantie.
+`DESTINATION="/media/NAS/backup"` was refused when the volume is
+`/media/NAS`: the rule required the destination **to be** the mount point, and a
+repository in a subdirectory of the volume had no other way out than
+`DEST_TRANSPORT=local` — that is, giving up the guarantee.
 
-Ce qui est exigé maintenant : un volume monté à la destination ou au-dessus, et
-un système de fichiers **autre** que celui du système (c'est l'UUID qui tranche,
-un sous-volume btrfs étant un point de montage sur le même disque). `doctor`
-applique la même règle et nomme le volume trouvé.
+What is required now: a volume mounted at the destination or above it, and a
+filesystem **other** than the system's (the UUID decides, a btrfs subvolume
+being a mount point on the same disk). `doctor` applies the same rule and names
+the volume found.
 
-### `delete store` : le dépôt, sans la configuration
+### `delete store`: the repository, without the configuration
 
     backupsystem delete store -c /etc/backupsystemNG/nfs.conf
 
-efface l'arbre de cet hôte et `.backupsystem/` (identité, verrou, journaux), après
-recopie du nom du dépôt. Le fichier de configuration reste ; `delete all` reste
-le geste qui emporte les deux. Et `delete all` — ou `delete config` — n'efface
-plus que **son** fichier : `exclude-system.txt`, `exclude-data.txt` et
-`mail.conf` sont partagés par toutes les configurations du répertoire.
+deletes this host's tree and `.backupsystem/` (identity, lock, logs), after the
+repository name has been retyped. The configuration file remains; `delete all`
+remains the gesture that takes both. And `delete all` — or `delete config` —
+now deletes only **its own** file: `exclude-system.txt`, `exclude-data.txt` and
+`mail.conf` are shared by all the configurations in the directory.
 
-### Journal, arbres et droits
+### Log, trees and permissions
 
-- les journaux d'un run restent dans l'arbre de leur partie ; `delete logs` ne
-  demande plus confirmation pour un dossier vide, et le relevé d'exclusions est
-  écrit **par arbre** (`system` n'annonce plus les entrées de `data`) ;
-- `snapshots/{system,data}` sont en `2750 root:<groupe des journaux>` : en 0700,
-  aucun membre du groupe ne pouvait atteindre `<id>/logs/backup.log`. Le contenu
-  d'un snapshot reste fermé, et la passe rsync corrige les dossiers existants ;
-- `identity.json` est écrit en 640 (groupe des journaux) : un `chmod 600` local
-  le dégradait, et ne s'exécutait pas en ssh — d'où deux modes pour le même
-  fichier selon le transport.
+- a run's logs remain in the tree of their part; `delete logs` no longer asks
+  for confirmation for an empty directory, and the exclusion record is written
+  **per tree** (`system` no longer announces `data`'s entries);
+- `snapshots/{system,data}` are in `2750 root:<log group>`: in 0700,
+  no member of the group could reach `<id>/logs/backup.log`. A snapshot's
+  contents remain closed, and the rsync pass corrects existing directories;
+- `identity.json` is written in 640 (log group): a local `chmod 600` degraded
+  it, and did not run over ssh — hence two modes for the same file depending on
+  the transport.
 
-### `delete` ne se trompe plus de cible
+### `delete` no longer picks the wrong target
 
-`delete backups latest --part data` effaçait le dépôt **entier** : la référence
-positionnelle était ignorée, et « sans `--snapshot` » signifie « tout le
-dépôt ». Trois garde-fous, maintenant :
+`delete backups latest --part data` wiped the **entire** repository: the
+positional reference was ignored, and "without `--snapshot`" means "the whole
+repository". Three safeguards, now:
 
-- `delete backups REF` lit la référence écrite à la suite de la commande ;
-- un argument en trop est une erreur d'usage ;
-- la suppression de **tous** les snapshots se demande par son nom —
-  `delete backups all`, ou `delete all` qui emporte aussi les journaux et la
-  configuration — et exige que le nom du dépôt soit recopié. `--yes` ne
-  franchit pas cette barrière : c'est le seul geste du programme qui ne se
-  rattrape pas.
+- `delete backups REF` reads the reference written after the command;
+- an extra argument is a usage error;
+- deletion of **all** snapshots is requested by its name —
+  `delete backups all`, or `delete all` which also takes the logs and the
+  configuration — and requires the repository name to be retyped. `--yes` does
+  not cross that barrier: it is the only gesture in the program that cannot be
+  undone.
 
-### Les assistants du serveur étiquettent leurs erreurs
+### The server assistants label their errors
 
 `lock already held: …`, `suspicious path: …`, `no file could be hashed …`
-arrivaient nus au milieu d'une console où chaque autre ligne porte son étiquette :
-rien ne disait si c'était une erreur du run, un avertissement, ou une remarque.
-Les trois assistants (`bsng-lock`, `bsng-rmtree`, `bsng-verify`) préfixent
-désormais leurs messages d'échec par `[ERROR]`, et perdent leur préfixe de
-programme — l'étiquette dit la gravité, le texte dit ce qui s'est passé.
+arrived bare in the middle of a console where every other line carries its
+label: nothing said whether it was a run error, a warning, or a remark.
+The three assistants (`bsng-lock`, `bsng-rmtree`, `bsng-verify`) now prefix
+their failure messages with `[ERROR]`, and lose their program prefix — the
+label says the severity, the text says what happened.
 
-Les messages qui portent une valeur séparent libellé et valeur par une
-TABULATION : le poste les rend dans la même grille à deux colonnes que ses
-propres lignes, au lieu de recopier une phrase brute au milieu de colonnes
-alignées. Une ligne sans tabulation (texte de sudo, message libre) passe
-telle quelle.
+Messages that carry a value separate label and value with a TAB: the caller
+renders them in the same two-column grid as its own lines, instead of copying a
+raw sentence into the middle of aligned columns. A line without a tab (sudo
+text, free-form message) passes through as is.
 
-### Complétion zsh : les options d'un verbe se complètent APRÈS le verbe
+### zsh completion: a verb's options complete AFTER the verb
 
-`backupsystem backup --go<TAB>` ne proposait rien, alors que
-`backupsystem --go<TAB>` complétait : le fichier lisait le verbe dans `words[2]`
-**après** `_arguments`, qui retire de `words` le mot qu'il a consommé. Le
-sous-parseur recevait donc `--go` comme nom de verbe, ne trouvait aucun bloc, et
-zsh retombait sur les fichiers. Aucun verbe n'était concerné — `verify --he` et
-`restore --lay` non plus. Le verbe est désormais lu avant l'appel, et le cas 80
-vérifie la complétion en tapant vraiment les touches.
+`backupsystem backup --go<TAB>` offered nothing, whereas
+`backupsystem --go<TAB>` completed: the file read the verb in `words[2]`
+**after** `_arguments`, which removes from `words` the word it has consumed.
+The subparser therefore received `--go` as the verb name, found no block, and
+zsh fell back on files. No verb was concerned — `verify --he` and
+`restore --lay` neither. The verb is now read before the call, and case 80
+checks completion by actually typing the keys.
 
 ### `backup --go-snapshot`
 
-La sauvegarde peut s'ouvrir sur elle-même : le shell démarre dans le snapshot
-qui vient d'être écrit, après le titre de fin et seulement si le run a réussi.
-En transport ssh la session est ouverte sur le serveur (même clé, mêmes options
-que le run), en local c'est un `cd`. Sans terminal — un minuteur — la ligne dit
-que rien ne s'ouvre, sans changer le code de sortie.
+The backup can open onto itself: the shell starts in the snapshot that has just
+been written, after the closing title and only if the run succeeded.
+In the ssh transport the session is opened on the server (same key, same options
+as the run), locally it is a `cd`. Without a terminal — a timer — the line says
+that nothing opens, without changing the exit code.
 
-La commande distante part en UN argument : ssh recolle les siens avec des
-espaces, et un `&&` livré nu était interprété par le shell du serveur hors de
-l'élévation. La forme retenue garde en plus le répertoire courant, ce que la
-variante « login » ne fait pas.
+The remote command goes out as ONE argument: ssh re-joins its own with spaces,
+and a bare `&&` was interpreted by the server's shell outside the elevation.
+The form retained also keeps the current directory, which the "login" variant
+does not.
 
-La session prend le **terminal de contrôle** (`/dev/tty`), pas nos descripteurs :
-sans lui, l'élévation n'a pas de quoi demander son mot de passe et la console
-reste sur la bannière du serveur, sans main. Le verrou, lui, est relâché avant
-l'ouverture : une exploration peut durer, le minuteur suivant ne doit pas la
-trouver tenue.
+The session takes the **controlling terminal** (`/dev/tty`), not our file
+descriptors: without it, the elevation has nothing to ask its password with and
+the console stays on the server banner, with no hands. The lock, for its part,
+is released before the opening: an exploration can last, the next timer must not
+find it held.
 
-### Deux erreurs bash sur un run réel
+### Two bash errors on a real run
 
-Un run de sauvegarde des deux familles écrivait sur la sortie d'erreur, sans
-échouer pour autant :
+A backup run of both families wrote to stderr, without failing for all that:
 
-    cmd_backup.sh: ligne 205: 082 : valeur trop grande pour la base
-    cmd_backup.sh: ligne 2840: system : variable sans liaison
+    cmd_backup.sh: line 205: 082 : value too great for base
+    cmd_backup.sh: line 2840: system : unbound variable
     [WARN]  logs not copied to the repository
 
-Le compte de fichiers écrits se lisait au premier séparateur de milliers
-(« 1.082 » en français, « 1 082 » avec une espace) : le motif ne retenait que
-chiffres et virgules et rendait « 082 », que bash relisait ensuite en octal. Le
-compte ne garde plus que les chiffres, et le zéro de tête est retiré à la
-source : tous les appelants manipulent un entier décimal.
-
-La seconde venait d'une table `local -A` (les snapshots de référence) lue
-depuis une AUTRE fonction : un tableau absent redevient indexé, et le crochet
-devient une expression arithmétique où la famille — `system` — est un nom de
-variable. La ligne était morte (le classement des écritures lit les indicateurs
-de rsync) ; elle est supprimée et la table est globale, comme `DEL_FILE`.
-
-Le journal d'un run écrit désormais `[INFO]` partout où il disait `[OK]` : à
-l'écran la couleur suffit à distinguer une réussite, mais un journal qui mélange
-deux vocabulaires oblige à les connaître tous les deux pour le relire.
-
-Le cas 78 tient les deux : lecture du compte dans trois notations, et stderr
-vide sur une sauvegarde des deux familles.
-
-### Les scripts du serveur parlent anglais
-
-`prepare-nas.sh` et les trois assistants (`bsng-verify`, `bsng-rmtree`,
-`bsng-lock`) affichaient leurs messages en français au milieu d'une console
-anglaise — « à jour, inchangé », « mis à jour », « chemin hors de la racine
-autorisée », « verrou déjà tenu ». Leurs erreurs remontent pourtant sur la même
-console que le reste des runs. Tous les messages visibles passent en anglais ;
-les commentaires restent en français, comme dans `lib/`.
-
-Les cas 47 et 49 suivent (deux assertions portaient sur le texte français).
-
-### `server-setup` ne cache plus la demande de mot de passe
-
-L'installation des assistants passe par `ssh -t` : sudo demande son mot de passe
-sur le terminal distant. La sortie traversait un filtre qui jetait les lignes de
-bannière du serveur (`/^#/d`) — et ce filtre gardait l'invite
-« [sudo] password for alice: » dans son tampon, parce qu'elle n'a **pas de
-retour à la ligne** : rien ne s'affichait, et la commande restait figée à
-attendre une saisie que personne ne voyait. Reproduit hors de l'outil : un
-producteur qui écrit une invite sans fin de ligne puis attend, passé dans
-`sed -u`, ne rend rien tant qu'il est vivant.
-
-Le filtre est retiré : la bannière du serveur s'affiche, et l'invite avec elle.
-Une ligne prévient avant la session (« the server may print its banner, then
-asks for the sudo password: type it here »).
-
-### `server-setup` compare le CONTENU des assistants, pas leur présence
-
-Les assistants du serveur (`bsng-verify`, `bsng-rmtree`, `bsng-lock`) évoluent
-avec l'outil, et `server-setup` ne regardait que la règle sudo : un assistant
-installé des mois plus tôt répondait comme le neuf, et la commande annonçait
-« nothing to do » — version dépassée comprise. Constaté en vrai : l'assistant
-d'empreintes ne savait pas rendre le volume couvert, et rien ne le signalait.
-
-La règle ne dit rien du fichier : `server-setup` compare maintenant les
-empreintes SHA-256 de la copie locale et de la copie installée (rapatriée par
-`sudo rsync`, seul privilège autorisé — les assistants sont en `0700 root`, et
-un `sha256sum` sous l'identité ssh répond « permission non accordée », ce qui
-laisserait croire que tout va bien). Il annonce
-`outdated on <hôte>: verify rmtree lock (the installed copy differs from …)`
-avant de réinstaller. `--force` garde son rôle : réinstaller sans discuter.
-Quand le serveur ne sait pas répondre (pas de `sha256sum`, vieux ssh), on ne
-bloque pas : la présence suffit, comme avant.
-
-### `verify` : un seul rapatriement, et le volume couvert calculé sur le serveur
-
-Même maladie que `list`, mesurée : `verify` ouvrait **17 sessions ssh pour un
-seul snapshot** — le manifeste était relu quatre fois (une par clé : statut,
-parties, fichiers, taille), les empreintes deux fois, et le volume couvert
-demandait un listing complet de l'arbre (600 000 entrées) pour n'en mesurer que
-deux mille.
-
-- un **rapatriement unique** (identité + un manifeste par snapshot) alimente un
-  cache de manifestes ; plus aucune clé n'ouvre sa propre session. Le cache est
-  en FICHIERS, pas en variables : une affectation faite dans une substitution de
-  commande (`text=$(…)`) ne revient jamais au parent, et le cache texte existant
-  ne servait donc à rien pour les lectures de `verify` ;
-- le volume couvert est **rendu par l'assistant du serveur** (`COVERED=`), qui
-  lit déjà les fichiers pour les hacher : deux sessions de moins par snapshot.
-  Un assistant plus ancien n'a pas cette ligne, et `verify` retombe alors sur le
-  calcul local, borné aux chemins empreints (`rsync --list-only --files-from`)
-  au lieu de l'arbre entier ;
-- un fichier d'empreintes **vide** n'est plus confondu avec un fichier
-  d'empreintes : il vaut « aucune empreinte », et `verify` refuse avec les deux
-  remèdes au lieu d'échouer sur `sha256sum -c`.
-
-La résolution de `latest` ne coûte plus rien : en transport ssh,
-`repo_get_latest` rend toujours 1 (pas de lien lisible), et le repli relisait
-**un manifeste par snapshot** — sept sessions, cinq secondes, avant le moindre
-contrôle. Le lien de la copie rapatriée (ou le plus récent `STARTED_UTC`) est
-mis en cache par arbre, et `snap_latest` le consulte d'abord. Mesuré : 17 → 8
-sessions pour un snapshot, 40 → 24 pour un parcours de quatre.
-
-Le mode `--health` ne rapatrie plus l'arbre avant d'en lire un échantillon : le
-tirage se fait **dans l'assistant du serveur** (action `sample`, qui tourne en
-root) et seuls les noms retenus traversent le réseau. Lister 600 000 entrées
-pour en garder cent transférait des mégaoctets et laissait la commande muette
-plusieurs secondes après l'en-tête d'arbre — les cinq à huit secondes
-constatées. Conséquence : l'échantillon ne contient plus de liens symboliques du
-tout, et la mention « symlink(s) not read » disparaît.
-
-Deux fautes corrigées dans la foulée, constatées en vrai : un `find` lancé sous
-l'identité ssh ne lit pas les arbres en `2700 root` (« permission non
-accordée »), d'où `cannot read the repository` et des `unreadable:` vides ; et
-la liste était tirée **même en contrôle d'intégrité**, qui n'en a aucun besoin.
-L'assistant tire l'échantillon dans `checksums.sha256` quand ce fichier existe :
-cent `stat` au lieu d'un parcours des six cent mille entrées de l'arbre sur un
-disque USB (trente secondes d'attente constatées, pour cent fichiers lus). Il ne
-parcourt l'arbre que pour un snapshot sans empreintes. Sa sortie est
-« <taille><TAB><chemin> » ligne par ligne — jamais de NUL : le client la lit par
-substitution de commande, qui supprime les NUL, et toutes les lignes se collaient
-en une seule (rsync cherchait alors un fichier nommé « manifest.env418 titre… »).
-
-Deux constats de terrain valent d'être notés : `rsync 3.5.1-g04355d27` refuse
-`--list-only` accompagné de `--files-from` (erreur d'usage), ce qui interdit de
-demander au serveur la seule liste des fichiers retenus — d'où le tirage confié
-à l'assistant ; et un assistant plus ancien ne connaît pas l'action `sample`, il
-répond son mode d'emploi, et ces lignes partaient telles quelles dans `--files-from` — rsync
-cherchait alors un fichier nommé « manifest.env418 titre… ». La liste est
-désormais VÉRIFIÉE (`<taille><TAB><chemin>`) avant d'être utilisée ; si elle ne
-l'est pas, `verify` retombe sur le listing complet, lent mais correct.
-
-`list`, `verify`, `doctor`, `prune` et `delete` s'encadrent désormais d'un titre de début et de fin,
-comme `backup` et `restore` : la version, l'horodatage de départ, puis celui
-d'arrivée après une ligne vide. Ces commandes n'annonçaient aucun cadre, et un
-run enchaîné dans un terminal ne se distinguait plus du précédent. `--json` et
-`--quiet` restent inchangés : `log_title` les filtre déjà.
-
-Les journaux rsync des snapshots sont écrits **compressés** (`logs/rsync.log.gz`)
-et compressés sur le poste avant l'envoi : mesuré sur un run réel de 600 000
-fichiers, 4,1 Mio deviennent 190 Kio, et le réseau ne porte plus que le dixième.
-`gzip -n` laisse le tampon reproductible — sans lui, l'horodatage et le nom
-donnent deux archives différentes pour un contenu identique. Le chemin annoncé
-dans le récapitulatif suit (`.gz`), et la lecture se fait par `zcat`/`zgrep`.
-
-Les comptes affichés portent leur séparateur de milliers partout : `plural()`
-formate le nombre (« 675 748 files written », « 2 529 entries excluded ») et la
-ligne `check` de `verify` suit (« SHA-256 checksums: 2 529 »). Le formateur vit
-désormais dans `util.sh`, la couche basse, puisque `plural` en dépend.
-
-La colonne STATUS de `list` se dimensionne sur le contenu : un statut
-`success_warnings (linkdest)` faisait 28 caractères et débordait les 22 prévus,
-décalant SIZE, PARTS et MARKER. Le plancher reste 22, pour que l'en-tête garde sa
-place sur un dépôt sans avertissement.
-
-Une entrée de `DATA_PATHS` absente du snapshot de référence n'ajoute plus
-`--link-dest` : rsync n'avait rien à lier, signalait « link-dest arg does not
-exist », recopiait l'arbre et le run finissait en `success_warnings` pour un cas
-parfaitement normal — la première sauvegarde d'une nouvelle entrée. La ligne dit
-maintenant `no reference for <entrée> in <snapshot>: first backup of this entry`.
-
-Les sauvegardes système capturent désormais le RÉPERTOIRE `/home` (vide, avec
-ses droits et son propriétaire) au lieu de l'exclure entièrement : le motif est
-`/home/*`, pas `/home`. Un système restauré sans `/home` n'est pas conforme au
-FHS, et la première commande qui en a besoin — `useradd -m`, `systemd-tmpfiles`,
-un service qui écrit son état — échoue pour une raison étrangère à la
-restauration. Le contenu de `/home` reste dans la famille data.
-
-Sortir de `chroot` ne produit plus « unexpected failure (code 2) » : le code
-était celui de la session qu'on venait de quitter (un `exit 2` tapé dedans), et
-un `return` non nul au niveau du dispatch déclenchait le piège ERR. La session
-est désormais close par un avertissement quand son code n'est pas zéro, et seuls
-125, 126 et 127 — les codes de `chroot(1)` lui-même — sont traités comme une
-panne de l'outil.
-
-Les confirmations destructrices affichent `[yes/NO]` : le défaut était déjà
-« non » sur une simple Entrée, mais le libellé `[yes/no]` laissait croire
-l'inverse — sur une suppression de dépôt, la question mérite d'être lue.
-
-Le volume « data written » du bilan ne se lit plus au premier séparateur de
-milliers : rsync sépare selon la LOCALE (virgule en anglais, point en français),
-et le motif d'extraction ne retenait que les virgules — `6.000.000` se lisait
-« 6 », d'où un bilan à 6 B pour six mégaoctets transférés.
-
-`delete backups --snapshot REF` sans `--part` supprime désormais le snapshot des
-**deux** arbres au lieu de refuser : un identifiant appartient à un RUN, et le
-même run écrit `system` et `data` sous cet identifiant — réclamer `--part`
-obligeait à deux commandes pour défaire un seul run. Une seule confirmation
-nomme les deux chemins, le `--dry-run` affiche les deux suppressions, et `latest`
-désigne le dernier snapshot de chaque arbre (le même identifiant sur un dépôt
-normal). `--part` restreint toujours à un arbre.
-
-La simulation de `delete` dit ce qui sera VRAIMENT lancé : sur un dépôt ssh, le
-chemin distant n'existe pas sur le poste et ce n'est pas un `rm` local qui
-efface, mais l'assistant du serveur en root. Elle affiche donc
-« on backup@hôte: sudo /usr/local/sbin/bsng-rmtree /srv/backups/… » au lieu
-d'un « rm -rf » sur un chemin absent ; en transport local, rien ne change.
-
-Le bilan de `prune` distingue deux chiffres : la **somme des tailles
-enregistrées** des snapshots supprimés et l'**écart d'espace libre** du disque de
-destination. Les liens durs de `--link-dest` font que les blocs partagés avec un
-snapshot conservé ne disparaissent pas avec celui qu'on supprime : « 145 GiB
-reclaimed » sur une somme d'apparences annonçait un gain que le disque n'a jamais
-vu. Quand l'espace libre n'est pas lisible, seul le chiffre enregistré reste.
-
-Une ligne vide sépare désormais les deux arbres (politique, liste, suppressions,
-bilan de chacun), comme `verify` sépare ses familles.
-
-La suppression d'un snapshot par `prune` n'affiche plus de colonne de débit :
-`rm` n'écrit rien, et « 0 B written · 0 B/s » à côté d'un chrono qui tourne se
-lit comme une progression bloquée à zéro. Le chrono seul dit que ça avance.
-
-`doctor` gagne un chrono pendant le relevé : ses lignes ne partent qu'à la fin
-(largeur alignée) et le relevé ouvre plusieurs sessions ssh, d'où plusieurs
-secondes muettes puis tout d'un coup. Le travail reste au premier plan — il
-remplit des variables du shell courant — seul un dessinateur d'arrière-plan
-compte les secondes ; il s'arrête de lui-même si le parent disparaît, pour qu'un
-`die` ne laisse pas un compteur tourner sur le terminal.
-
-Une ligne blanche parasite est supprimée au passage : la bannière de `pam_motd`
-(des lignes `#`) était filtrée, mais la ligne VIDE qui la suit était rejouée
-telle quelle après la ligne d'avancement — elle apparaissait entre
-`family: system` et le bloc, en mode `--health` seulement (là où le
-rapatriement de l'échantillon passe par la ligne d'avancement, donc par ce
-filtrage).
-
-En affichage, l'attente est ANNONCÉE : le contrôle des empreintes côté serveur
-(hachage de centaines de mégaoctets sur le disque du NAS) et le rapatriement de
-l'échantillon en mode `--health` passent sous une ligne d'avancement
-(`checksums (system)`, `readability sample (system)`). Sans elle, la commande
-restait muette plusieurs secondes entre l'en-tête d'arbre et son bloc.
-
-Une ligne vide sépare les blocs d'arbres (`family: system` puis
-`family: data`) et précède le bilan — le passage d'un arbre à l'autre ne se
-devine plus à un simple en-tête.
-
-Mesuré au banc, avec 1 s de latence par session : 17 → 11 sessions pour un
-snapshot, 40 → 28 pour un parcours `all` de quatre snapshots (et 2 de moins par
-snapshot dès que l'assistant est réinstallé).
-
-Au passage, une faute que le banc a attrapée avant toi : le cache de manifestes
-prérempli depuis les chemins du DÉPÔT (transport local) était nettoyé en fin de
-run — il supprimait les manifestes du dépôt. Le cache ne préremplit plus que
-depuis la copie rapatriée, et seuls les fichiers qu'il a créés sont effacés.
-
-### `list` : une seule session, et la taille vient du manifeste
-
-Sur un dépôt distant, afficher un seul snapshot demandait plusieurs secondes :
-la taille de chaque ligne était **remesurée** par un `rsync --list-only --stats`
-sur tout l'arbre (2,7 s mesurées sur 209 000 fichiers, donc bien davantage sur un
-arbre système), et les autres colonnes coûtaient trois sessions ssh de plus par
-ligne — une par champ lu au manifeste, plus une par snapshot pour le classement
-par date.
-
-`list` rapatrie maintenant **une fois** ce qu'il affiche : un `rsync` aux filtres
-bornés en profondeur rapporte l'identité du dépôt, le lien `latest` de chaque
-arbre et un `manifest.env` par snapshot, dans un répertoire volatil. Tout le
-reste se lit sur disque, et l'identité se vérifie sur cette copie — sans session
-supplémentaire. Les filtres sont bornés (`/*/`, `/*/snapshots/*/*/manifest.env`) :
-un `--include='*/'` descendrait dans les 600 000 répertoires des snapshots, une
-minute par appel.
-
-La colonne `SIZE` affiche `SIZE_BYTES`, la taille mesurée par la sauvegarde et
-déjà écrite au manifeste : plus aucune exploration d'arbre pour afficher une
-liste, et le chiffre est celui du bilan du run. Il exclut le bordereau du
-snapshot (`manifest.env`, `checksums.sha256`, `meta/`), ce qui est la définition
-utile — et il s'accorde avec le total de `verify`. Un manifeste ancien sans la
-clé affiche `-` au lieu d'une taille fausse.
-
-Une seule étape d'attente, aussi : le rapatriement, la vérification d'identité
-et la lecture des manifestes se font sous le même chrono (`reading the
-repository`). Séparés, ils laissaient un silence de plusieurs secondes entre
-deux lignes d'avancement. Et les quatre champs de montage qui identifient le
-volume (`TARGET`, `UUID`, `SOURCE`, `FSTYPE`) arrivent d'une seule session au
-lieu de quatre : ils viennent de la même table, et quatre `findmnt` séparés
-coûtaient la moitié de l'attente sur un NAS. Un `list` distant ouvre donc deux
-sessions : celle-là, et le `rsync` de rapatriement — plus aucune ligne du
-tableau n'interroge le serveur.
-
-### `--health` dit pourquoi il a lu moins que demandé
-
-`verify --health --sample 300` répondait `files read: 254`. Le compte était
-juste mais muet : deux choses réduisent l'échantillon, et aucune n'était dite.
-Depuis que les liens symboliques ne sont plus lus comme des fichiers (ils
-n'ont pas de contenu propre, et `cat` en suivait la cible), ils sont comptés
-dans la sélection mais pas dans les lectures. Et le rapatriement ssh est borné à
-8 Mio par fichier et 32 Mio au total : un échantillon de gros fichiers est coupé
-avant le compte demandé.
-
-Le rapport le dit désormais sur la même ligne :
-`files read: 254 of 300 asked · 46 symlink(s) not read`, avec
-`32 MiB budget reached` quand c'est le plafond qui a coupé. Aide et README
-portent la même précision.
-
-### La part couverte par les empreintes s'affichait « 0 B »
-
-En mode échantillon, `verify` additionne les tailles des fichiers réellement
-empreints pour annoncer la part contrôlée. La jointure croisait
-`checksums.sha256` — chemins écrits `./x` — avec la liste du dépôt — chemins
-`x` : aucune ligne ne correspondait, et la ligne annonçait
-`0 B of 36.3 GiB (0.0 %)`, ce qui se lit comme un dépôt cassé. Les deux côtés
-sont normalisés ; la ligne dit maintenant `covering 512.0 MiB of 36.3 GiB
-(1.4 %)`. Une couverture réelle mais infime s'écrit `<0.1 %` plutôt que
-`0.0 %`, et un zéro authentique annonce `covered volume not measurable` au lieu
-d'un `0 B` sec.
-
-### `verify --snapshot all` : le dépôt entier, d'un coup
-
-`verify` ne répondait que sur un snapshot nommé (`latest`, un identifiant, un
-préfixe). La question qu'on se pose après une alerte disque, ou avant de faire
-confiance à une restauration, est l'inverse : « l'ensemble tient-il debout ? ».
-
-`--snapshot all` parcourt donc tous les snapshots — les deux arbres, ou celui que
-nomme `--part` —, du plus récent au plus ancien, et se ferme sur un bilan
-chiffré : `verify all 12 snapshots · 11 verified, 1 failed · 3m12s`. Trois
-décisions à l'appui :
-
-- un snapshot sans empreintes est **nommé et sauté** au lieu d'arrêter le
-  parcours (code 4 réservé au cas d'un snapshot unique) : sinon le premier
-  snapshot antérieur à `--checksums` rendrait la commande inutilisable sur un
-  dépôt qui a de l'histoire ;
-- un snapshot réellement en échec **n'arrête pas** les suivants — le parcours va
-  au bout, le bilan les sépare, et le code reste 10 ;
-- `--json` rend **un seul document** (une entrée par snapshot, plus `count`,
-  `verified`, `failed`, `skipped`, `errors`), au lieu d'une suite d'objets que
-  rien ne peut relire.
-
-Une seule étape d'attente, aussi : le rapatriement, la vérification d'identité
-et la lecture des manifestes se font sous le MÊME chrono (`reading the
-repository`). Séparés, ils laissaient un silence de plusieurs secondes entre
-deux lignes d'avancement. Et les quatre champs de montage qui identifient le
-volume (`TARGET`, `UUID`, `SOURCE`, `FSTYPE`) arrivent d'une seule session au
-lieu de quatre : ils viennent de la même table, et quatre `findmnt` séparés
-coûtaient la moitié de l'attente sur un NAS. Un `list` distant ouvre donc deux
-sessions : celle-là, et le `rsync` de rapatriement.
-
-Le code de sortie du parcours passe par `exit`, pas par `return` : un retour
-non nul depuis une fonction déclenche le trap ERR du point d'entrée, qui
-annonçait « unexpected failure (code 10) » et sortait en 1 — le code 10 était
-masqué par son propre rapport.
-
-### `verify --health` ne prenait pas les liens pour des fichiers illisibles
-
-Sur un arbre système réel, `verify --health` annonçait dix fichiers illisibles
-sur cent échantillonnés : `usr/lib/libmm-glib.so`,
-`etc/ssl/certs/vTrus_ECC_Root_CA.pem`, des icônes, `git-fetch-pack`… Tous étaient
-des **liens symboliques**. En transport ssh l'échantillon est rapatrié puis lu
-avec `cat`, qui suit le lien : dès que la cible n'est pas dans l'échantillon
-(ou vit hors du snapshot, comme un lien absolu), le lien sain passait pour
-illisible. La branche locale ne les voyait pas (`find -type f`) — les deux
-chemins échantillonnent maintenant la même chose : des fichiers à lire.
-Vérifié sur cinq liens du système vivant, puis au banc (cas 48) : un lien
-absolu, un lien sortant et un lien relatif dans l'arbre sauvegardé, zéro échec.
-
-### L'intégrité ne dépend plus de la locale du serveur
-
-`checksums.sha256` était contrôlé sans `LC_ALL=C`, dans l'assistant du serveur
-comme dans la branche locale. Sous une locale française, `sha256sum` écrit
-`motd : ÉCHEC` au lieu de `motd: FAILED` : le filtre ne retenait plus la ligne,
-et le diagnostic se réduisait à un code de sortie — le fichier fautif n'était
-plus nommé. Les deux chemins forcent maintenant `LC_ALL=C`, et la branche locale
-capture aussi la sortie d'erreur de `sha256sum` (un `2>&1` posé **après** la
-substitution de commande ne capturait rien : les lignes partaient à la console).
-Le cas 49 éprouve l'assistant sous `fr_FR.UTF-8` quand la machine en a une.
-
-### `list` dit ce qu'il attend
-
-Sur un dépôt distant, `list` vérifie l'identité du dépôt puis lit un manifeste
-par snapshot pour les classer : un aller-retour par identifiant (0,17 s mesuré
-vers le NAS), donc plusieurs secondes sans la moindre ligne avant l'en-tête du
-tableau. L'attente passe désormais sous une seule ligne d'avancement
-(`reading the repository`), avec le seul chrono — rien ne
-circule, une colonne de débit n'aurait rien à dire. La ligne n'existe que sur un
-terminal : une sortie redirigée ou `--json` reste le tableau seul, sans un octet
-d'échappement.
-
-Ce que la lecture a trouvé s'affiche ensuite, avant le tableau : nombre de
-snapshots, répartition par arbre et durée de la lecture —
-`2 (system 1, data 1) · 3s`. Le total n'était nulle part : il fallait compter
-les lignes du tableau pour savoir combien de snapshots le dépôt contenait.
-
-Le tableau gagne une première colonne `NUM` (1 à N, dans l'ordre affiché) :
-désigner une ligne ne demande plus de recopier un identifiant de 24 caractères.
-La colonne des identifiants s'annonce `SNAPSHOT ID`, ce qu'elle contient.
-
-### L'échantillon d'empreintes ne hachait rien du tout
-
-En mode `random` (le défaut de la configuration), le bilan annonçait
-`0 files (sample, computed on the server)` : l'échantillon sortait **vide**.
-La cause est une ligne d'apparence inoffensive :
+The written-file count was read at the first thousands separator
+("1.082" in French, "1 082" with a space): the pattern kept only digits and
+commas and returned "082", which bash then re-read as octal. The count now keeps
+only digits, and the leading zero is stripped at the source: all callers handle
+a decimal integer.
+
+The second came from a `local -A` table (the reference snapshots) read from
+ANOTHER function: a missing array becomes indexed again, and the bracket becomes
+an arithmetic expression where the family — `system` — is a variable name. The
+line was dead (the write classification reads rsync's indicators); it is removed
+and the table is global, like `DEL_FILE`.
+
+A run's log now writes `[INFO]` everywhere it said `[OK]`: on screen the colour
+suffices to distinguish a success, but a log that mixes two vocabularies forces
+you to know both to read it back.
+
+Case 78 holds both: reading the count in three notations, and empty stderr on a
+backup of both families.
+### The server scripts speak English
+
+`prepare-nas.sh` and the three helpers (`bsng-verify`, `bsng-rmtree`,
+`bsng-lock`) printed their messages in French in the middle of an English
+console — "up to date, unchanged", "updated", "path outside the allowed
+root", "lock already held". Yet their errors surface on the same console as
+the rest of the runs. All visible messages switch to English; comments stay in
+French, as in `lib/`.
+
+Test cases 47 and 49 follow (two assertions relied on the French text).
+
+### `server-setup` no longer hides the password prompt
+
+Installing the helpers goes through `ssh -t`: sudo asks for its password on the
+remote terminal. The output passed through a filter that dropped the server's
+banner lines (`/^#/d`) — and that filter kept the prompt
+"[sudo] password for alice: " in its buffer, because it has **no newline**:
+nothing was displayed, and the command hung waiting for input nobody could see.
+Reproduced outside the tool: a producer that writes a prompt without a trailing
+newline then waits, piped through `sed -u`, yields nothing while it is alive.
+
+The filter is removed: the server banner is displayed, and the prompt with it.
+A line warns before the session ("the server may print its banner, then asks
+for the sudo password: type it here").
+
+### `server-setup` compares the CONTENT of the helpers, not their presence
+
+The server helpers (`bsng-verify`, `bsng-rmtree`, `bsng-lock`) evolve with the
+tool, and `server-setup` only looked at the sudo rule: a helper installed months
+earlier answered like a new one, and the command announced "nothing to do" —
+outdated version included. Observed for real: the checksum helper did not know
+how to report the covered volume, and nothing flagged it.
+
+The rule says nothing about the file: `server-setup` now compares the SHA-256
+checksums of the local copy and the installed copy (fetched back with
+`sudo rsync`, the only privilege allowed — the helpers are `0700 root`, and a
+`sha256sum` under the ssh identity answers "permission denied", which would
+suggest everything is fine). It announces
+`outdated on <host>: verify rmtree lock (the installed copy differs from …)`
+before reinstalling. `--force` keeps its role: reinstall without arguing.
+When the server cannot answer (no `sha256sum`, old ssh), it does not block:
+presence is enough, as before.
+
+### `verify`: one fetch-back, and the covered volume computed on the server
+
+Same disease as `list`, measured: `verify` opened **17 ssh sessions for a single
+snapshot** — the manifest was re-read four times (once per key: status, parts,
+files, size), the checksums twice, and the covered volume required a full
+listing of the tree (600,000 entries) to measure only two thousand of them.
+
+- a **single fetch-back** (identity + one manifest per snapshot) feeds a
+  manifest cache; no key opens its own session any more. The cache lives in
+  FILES, not variables: an assignment made inside a command substitution
+  (`text=$(…)`) never returns to the parent, and the existing text cache was
+  therefore useless for `verify`'s reads;
+- the covered volume is **reported by the server helper** (`COVERED=`), which
+  already reads the files to hash them: two fewer sessions per snapshot. An
+  older helper lacks that line, and `verify` then falls back to the local
+  computation, bounded to the checksummed paths (`rsync --list-only --files-from`)
+  instead of the whole tree;
+- an **empty** checksum file is no longer confused with a checksum file: it
+  means "no checksums", and `verify` refuses with both remedies instead of
+  failing on `sha256sum -c`.
+
+Resolving `latest` no longer costs anything: over ssh transport,
+`repo_get_latest` always returns 1 (no readable link), and the fallback re-read
+**one manifest per snapshot** — seven sessions, five seconds, before the
+slightest check. The link of the fetched-back copy (or the most recent
+`STARTED_UTC`) is cached per tree, and `snap_latest` consults it first.
+Measured: 17 → 8 sessions for one snapshot, 40 → 24 for a walk over four.
+
+`--health` mode no longer fetches the tree back before reading a sample from
+it: the draw happens **inside the server helper** (action `sample`, which runs
+as root) and only the retained names cross the network. Listing 600,000 entries
+to keep a hundred transferred megabytes and left the command silent for several
+seconds after the tree header — the five to eight seconds observed. Consequence:
+the sample no longer contains symbolic links at all, and the "symlink(s) not
+read" mention disappears.
+
+Two bugs fixed in the process, observed for real: a `find` launched under the
+ssh identity cannot read trees in `2700 root` ("permission denied"), hence
+`cannot read the repository` and empty `unreadable:` lines; and the list was
+drawn **even during integrity checking**, which has no need of it. The helper
+draws the sample from `checksums.sha256` when that file exists: a hundred `stat`
+calls instead of a walk over the tree's six hundred thousand entries on a USB
+disk (thirty seconds of wait observed, for a hundred files read). It only walks
+the tree for a snapshot without checksums. Its output is
+"<size><TAB><path>" line by line — never a NUL: the client reads it through
+a command substitution, which strips NULs, and all the lines stuck together
+into one (rsync then looked for a file named "manifest.env418 titre…").
+
+Two field observations are worth noting: `rsync 3.5.1-g04355d27` rejects
+`--list-only` together with `--files-from` (usage error), which rules out asking
+the server for just the list of retained files — hence the draw entrusted to
+the helper; and an older helper does not know the `sample` action, it answers
+with its usage text, and those lines went through as-is into `--files-from` —
+rsync then looked for a file named "manifest.env418 titre…". The list is now
+CHECKED (`<size><TAB><path>`) before use; if it does not pass, `verify`
+falls back to the full listing, slow but correct.
+
+`list`, `verify`, `doctor`, `prune` and `delete` are now framed by a start and
+end title, like `backup` and `restore`: the version, the start timestamp, then
+the arrival one after a blank line. These commands announced no frame at all,
+and a run chained in a terminal could no longer be told apart from the previous
+one. `--json` and `--quiet` are unchanged: `log_title` already filters them.
+
+The rsync logs of snapshots are written **compressed** (`logs/rsync.log.gz`)
+and compressed on the host before sending: measured on a real run of 600,000
+files, 4.1 MiB become 190 KiB, and the network carries only a tenth.
+`gzip -n` keeps the buffer reproducible — without it, the timestamp and the name
+yield two different archives for identical content. The path announced in the
+summary follows (`.gz`), and reading is done with `zcat`/`zgrep`.
+
+The counts displayed carry their thousands separator everywhere: `plural()`
+formats the number ("675,748 files written", "2,529 entries excluded") and
+`verify`'s `check` line follows ("SHA-256 checksums: 2,529"). The formatter now
+lives in `util.sh`, the low layer, since `plural` depends on it.
+
+`list`'s STATUS column is now sized on content: a
+`success_warnings (linkdest)` status was 28 characters and overflowed the 22
+planned, shifting SIZE, PARTS and MARKER. The floor stays 22, so the header
+keeps its place on a repository without warnings.
+
+An entry of `DATA_PATHS` missing from the reference snapshot no longer adds
+`--link-dest`: rsync had nothing to link, reported "link-dest arg does not
+exist", recopied the tree and the run ended in `success_warnings` for a
+perfectly normal case — the first backup of a new entry. The line now reads
+`no reference for <entry> in <snapshot>: first backup of this entry`.
+
+System backups now capture the `/home` DIRECTORY (empty, with its permissions
+and owner) instead of excluding it entirely: the pattern is `/home/*`, not
+`/home`. A system restored without `/home` is not FHS-compliant, and the first
+command that needs it — `useradd -m`, `systemd-tmpfiles`, a service writing its
+state — fails for a reason unrelated to the restore. The contents of `/home`
+stay in the data family.
+
+Leaving `chroot` no longer produces "unexpected failure (code 2)": the code was
+that of the session just left (an `exit 2` typed inside it), and a non-zero
+`return` at the dispatch level triggered the ERR trap. The session is now
+closed with a warning when its code is not zero, and only 125, 126 and 127 —
+the codes of `chroot(1)` itself — are treated as a tool failure.
+
+Destructive confirmations display `[yes/NO]`: the default was already "no" on a
+plain Enter, but the `[yes/no]` label suggested the opposite — on a repository
+deletion, the question deserves to be read.
+
+The "data written" volume of the summary is no longer read at the first
+thousands separator: rsync separates according to the LOCALE (comma in English,
+dot in French), and the extraction pattern only kept commas — `6.000.000` read
+as "6", hence a summary at 6 B for six megabytes transferred.
+
+`delete backups --snapshot REF` without `--part` now deletes the snapshot from
+**both** trees instead of refusing: an identifier belongs to a RUN, and the
+same run writes `system` and `data` under that identifier — demanding `--part`
+forced two commands to undo a single run. A single confirmation names both
+paths, `--dry-run` shows both deletions, and `latest` designates the last
+snapshot of each tree (the same identifier on a normal repository). `--part`
+still restricts to one tree.
+
+`delete`'s dry run says what will REALLY be launched: on an ssh repository, the
+remote path does not exist on the host and it is not a local `rm` that erases,
+but the server helper running as root. It therefore displays
+"on backup@host: sudo /usr/local/sbin/bsng-rmtree /srv/backups/…" instead of an
+"rm -rf" on an absent path; over local transport, nothing changes.
+
+`prune`'s summary distinguishes two figures: the **sum of recorded sizes** of
+the deleted snapshots and the **free-space delta** of the destination disk.
+`--link-dest` hard links mean blocks shared with a retained snapshot do not
+disappear with the one being deleted: "145 GiB reclaimed" on a sum of
+appearances announced a gain the disk never saw. When free space is not
+readable, only the recorded figure remains.
+
+A blank line now separates the two trees (policy, list, deletions, summary for
+each), as `verify` separates its families.
+
+Deleting a snapshot with `prune` no longer shows a throughput column: `rm`
+writes nothing, and "0 B written · 0 B/s" next to a running timer reads like
+progress stuck at zero. The timer alone says it is moving.
+
+`doctor` gains a timer during the survey: its lines only go out at the end
+(aligned width) and the survey opens several ssh sessions, hence several silent
+seconds then everything at once. The work stays in the foreground — it fills
+variables of the current shell — only a background drawer counts the seconds;
+it stops by itself if the parent disappears, so that a `die` does not leave a
+counter running on the terminal.
+
+A stray blank line is removed in passing: the `pam_motd` banner (lines of `#`)
+was filtered, but the EMPTY line following it was replayed as-is after the
+progress line — it appeared between `family: system` and the block, in
+`--health` mode only (where the sample fetch-back goes through the progress
+line, hence through that filtering).
+
+On screen, the wait is ANNOUNCED: the server-side checksum check (hashing
+hundreds of megabytes on the NAS disk) and the sample fetch-back in `--health`
+mode now run under a progress line (`checksums (system)`,
+`readability sample (system)`). Without it, the command stayed silent for
+several seconds between the tree header and its block.
+
+A blank line separates the tree blocks (`family: system` then `family: data`)
+and precedes the summary — the switch from one tree to the other is no longer
+guessed from a mere header.
+
+Measured on the bench, with 1 s of latency per session: 17 → 11 sessions for one
+snapshot, 40 → 28 for an `all` walk over four snapshots (and 2 fewer per
+snapshot once the helper is reinstalled).
+
+In passing, a bug the bench caught before you did: the manifest cache pre-filled
+from the REPOSITORY paths (local transport) was cleaned at the end of the run —
+it deleted the repository's manifests. The cache now only pre-fills from the
+fetched-back copy, and only the files it created are removed.
+
+### `list`: a single session, and the size comes from the manifest
+
+On a remote repository, displaying a single snapshot took several seconds: each
+line's size was **re-measured** by an `rsync --list-only --stats` over the whole
+tree (2.7 s measured on 209,000 files, so far more on a system tree), and the
+other columns cost three more ssh sessions per line — one per field read from
+the manifest, plus one per snapshot for the date ordering.
+
+`list` now fetches **once** what it displays: an `rsync` with depth-bounded
+filters brings back the repository identity, the `latest` link of each tree and
+one `manifest.env` per snapshot, into a volatile directory. Everything else is
+read from disk, and the identity is verified on that copy — with no extra
+session. The filters are bounded (`/*/`, `/*/snapshots/*/*/manifest.env`): an
+`--include='*/'` would descend into the 600,000 snapshot directories, a minute
+per call.
+
+The `SIZE` column displays `SIZE_BYTES`, the size measured by the backup and
+already written to the manifest: no more tree walking to display a list, and the
+figure is the one from the run summary. It excludes the snapshot's paperwork
+(`manifest.env`, `checksums.sha256`, `meta/`), which is the useful definition —
+and it agrees with `verify`'s total. An old manifest without the key displays
+`-` instead of a wrong size.
+
+A single wait step as well: the fetch-back, the identity check and the manifest
+reads happen under the same timer (`reading the repository`). Separated, they
+left a silence of several seconds between two progress lines. And the four mount
+fields that identify the volume (`TARGET`, `UUID`, `SOURCE`, `FSTYPE`) arrive
+from a single session instead of four: they come from the same table, and four
+separate `findmnt` cost half the wait on a NAS. A remote `list` therefore opens
+two sessions: that one, and the fetching `rsync` — no table line queries the
+server any more.
+
+### `--health` says why it read less than asked
+
+`verify --health --sample 300` answered `files read: 254`. The count was right
+but mute: two things reduce the sample, and neither was stated. Since symbolic
+links are no longer read as files (they have no content of their own, and `cat`
+followed their target), they are counted in the selection but not in the reads.
+And the ssh fetch-back is bounded to 8 MiB per file and 32 MiB in total: a
+sample of large files is cut short before the requested count.
+
+The report now says it on the same line:
+`files read: 254 of 300 asked · 46 symlink(s) not read`, with
+`32 MiB budget reached` when the cap is what cut it. Help and README carry the
+same precision.
+
+### The part covered by checksums displayed "0 B"
+
+In sample mode, `verify` sums the sizes of the files actually checksummed to
+announce the checked part. The join crossed `checksums.sha256` — paths written
+`./x` — with the repository listing — paths `x`: no line matched, and the line
+announced `0 B of 36.3 GiB (0.0 %)`, which reads like a broken repository. Both
+sides are normalized; the line now says `covering 512.0 MiB of 36.3 GiB
+(1.4 %)`. A real but tiny coverage is written `<0.1 %` rather than `0.0 %`, and
+a genuine zero announces `covered volume not measurable` instead of a bare
+`0 B`.
+
+### `verify --snapshot all`: the whole repository, in one go
+
+`verify` only answered about a named snapshot (`latest`, an identifier, a
+prefix). The question one asks after a disk alert, or before trusting a restore,
+is the opposite: "does the whole thing hold up?".
+
+`--snapshot all` therefore walks every snapshot — both trees, or the one named by
+`--part` — from the most recent to the oldest, and closes on a quantified
+summary: `verify all 12 snapshots · 11 verified, 1 failed · 3m12s`. Three
+decisions support this:
+
+- a snapshot without checksums is **named and skipped** instead of stopping the
+  walk (code 4 reserved for the single-snapshot case): otherwise the first
+  snapshot predating `--checksums` would make the command unusable on a
+  repository with history;
+- a snapshot genuinely failing **does not stop** the next ones — the walk goes
+  to the end, the summary separates them, and the code stays 10;
+- `--json` renders **a single document** (one entry per snapshot, plus `count`,
+  `verified`, `failed`, `skipped`, `errors`), instead of a sequence of objects
+  that nothing can re-read.
+
+A single wait step as well: the fetch-back, the identity check and the manifest
+reads happen under the SAME timer (`reading the repository`). Separated, they
+left a silence of several seconds between two progress lines. And the four mount
+fields that identify the volume (`TARGET`, `UUID`, `SOURCE`, `FSTYPE`) arrive
+from a single session instead of four: they come from the same table, and four
+separate `findmnt` cost half the wait on a NAS. A remote `list` therefore opens
+two sessions: that one, and the fetching `rsync`.
+
+The walk's exit code goes through `exit`, not `return`: a non-zero return from a
+function triggers the entry point's ERR trap, which announced "unexpected
+failure (code 10)" and exited 1 — code 10 was masked by its own report.
+### `verify --health` no longer mistakes symlinks for unreadable files
+
+On a real system tree, `verify --health` reported ten unreadable files out of a
+hundred sampled: `usr/lib/libmm-glib.so`,
+`etc/ssl/certs/vTrus_ECC_Root_CA.pem`, icons, `git-fetch-pack`… All of them were
+**symlinks**. Over ssh transport the sample is fetched back and then read with
+`cat`, which follows the link: as soon as the target is not in the sample (or
+lives outside the snapshot, like an absolute link), the healthy link looked
+unreadable. The local branch did not see them (`find -type f`) — both paths now
+sample the same thing: files to read. Verified on five links of the live system,
+then on the bench (case 48): an absolute link, an outgoing link and a relative
+link in the backed-up tree, zero failures.
+
+### Integrity no longer depends on the server locale
+
+`checksums.sha256` was checked without `LC_ALL=C`, both in the server wizard
+and in the local branch. Under a French locale, `sha256sum` writes
+`motd : ÉCHEC` instead of `motd: FAILED`: the filter no longer kept the line,
+and the diagnostic shrank to an exit code — the faulty file was no longer
+named. Both paths now force `LC_ALL=C`, and the local branch also captures
+`sha256sum`'s error output (a `2>&1` placed **after** the command substitution
+captured nothing: the lines went to the console). Case 49 exercises the wizard
+under `fr_FR.UTF-8` when the machine has one.
+
+### `list` says what it is waiting for
+
+On a remote repository, `list` checks the repository identity then reads one
+manifest per snapshot to sort them: one round trip per identifier (0.17 s
+measured to the NAS), hence several seconds without a single line before the
+table header. The wait now happens under a single progress line
+(`reading the repository`), with the timer alone — nothing is flowing, a
+throughput column would have nothing to say. The line only exists on a
+terminal: redirected output or `--json` remains the table alone, without a
+single escape byte.
+
+What the read found is then displayed, before the table: snapshot count,
+breakdown by tree and read duration —
+`2 (system 1, data 1) · 3s`. The total was nowhere: you had to count the table
+rows to know how many snapshots the repository held.
+
+The table gains a first `NUM` column (1 to N, in the order displayed):
+designating a row no longer requires copying a 24-character identifier. The
+identifier column announces itself as `SNAPSHOT ID`, which is what it contains.
+
+### The checksum sample hashed nothing at all
+
+In `random` mode (the configuration default), the summary reported
+`0 files (sample, computed on the server)`: the sample came out **empty**.
+The cause is a seemingly harmless line:
 
     ((size > cap)) && continue
 
-Quand la condition est fausse — c'est-à-dire pour tout fichier sous le plafond,
-donc toujours — l'expression rend 1, et sous `set -e` ce 1 terminait la boucle
-de sélection au premier fichier. Aucun nom n'était retenu, aucun n'était haché,
-et rien ne le signalait. Le `full` de `--checksums`, lui, ne passait pas par
-cette boucle : d'où des comptes normaux à un endroit et zéro à l'autre.
+When the condition is false — that is, for every file under the cap, hence
+always — the expression returns 1, and under `set -e` that 1 ended the selection
+loop at the first file. No name was kept, none was hashed, and nothing
+signalled it. The `full` mode of `--checksums`, for its part, did not go through
+this loop: hence normal counts in one place and zero in the other.
 
-Remplacé par `if ((…)); then …; fi`, dans le helper du serveur comme dans la
-branche locale. Vérifié : 3 Mio de budget → 4 fichiers hachés, lecture complète →
-21.
+Replaced by `if ((…)); then …; fi`, in the server helper as in the local
+branch. Verified: 3 MiB budget → 4 files hashed, full read → 21.
 
-### Les suppressions se lisent comme root, avec l'outil autorisé
+### Deletions are read as root, with the permitted tool
 
-La comparaison d'arbres pour `changes.txt.gz` lançait `cd` sous l'identité ssh :
-les arbres sont en 2700 root, donc `bash: ligne 1 : cd: … Permission non
-accordée`, deux fois par arbre, en clair sur la console. La seule lecture root
-autorisée par le sudoers du serveur est `sudo rsync` : la liste se fait
-désormais avec `--list-only -r`, comme la mesure de taille. Mesuré sur ton
-snapshot data : 339 085 noms en 4 s, sans un octet de données rapatrié.
+The tree comparison for `changes.txt.gz` ran `cd` under the ssh identity: the
+trees are 2700 root, so `bash: line 1: cd: … Permission denied`, twice
+per tree, in plain text on the console. The only root read allowed by the
+server's sudoers is `sudo rsync`: the listing is now done with
+`--list-only -r`, like the size measurement. Measured on your data snapshot:
+339,085 names in 4 s, without a single byte of data fetched.
 
-### Le calcul des empreintes a enfin sa ligne d'avancement
+### Checksum computation finally has its progress line
 
-Il paraissait muet pour deux raisons empilées, et chacune suffisait :
+It appeared mute for two stacked reasons, and either one was enough:
 
-- `ui_spin_capture` était appelé dans une substitution de commande
-  (`hout=$(ui_spin_capture …)`). La sortie du calcul était capturée — mais la
-  ligne d'avancement s'affiche sur cette même sortie, donc elle partait dans la
-  variable au lieu du terminal. La fonction écrit maintenant le résultat dans un
-  fichier passé en argument, et n'est plus jamais appelée dans une substitution ;
-- la branche locale redirigeait la ligne d'avancement elle-même
-  (`ui_run_with_spinner … >"${tmp}"`), avec le même effet.
+- `ui_spin_capture` was called inside a command substitution
+  (`hout=$(ui_spin_capture …)`). The computation's output was captured — but the
+  progress line is displayed on that same output, so it went into the variable
+  instead of the terminal. The function now writes the result into a file passed
+  as an argument, and is no longer ever called inside a substitution;
+- the local branch redirected the progress line itself
+  (`ui_run_with_spinner … >"${tmp}"`), with the same effect.
 
-Sur un `--checksums` complet (600 000 fichiers, 53 Gio lus sur le disque du NAS),
-l'écran restait donc figé après la dernière ligne de métadonnées pendant que le
-serveur hachait. Le chrono est seul sur la ligne : l'étape n'écrit qu'une liste
-de quelques centaines d'octets, « 48 B written · 0 B/s » n'apprenait rien.
+On a full `--checksums` (600,000 files, 53 GiB read on the NAS disk), the
+screen thus stayed frozen after the last metadata line while the server was
+hashing. The timer is alone on the line: the step only writes a list of a few
+hundred bytes, “48 B written · 0 B/s” taught nothing.
 
-### Chaque arbre dit ce qui a été touché
+### Each tree says what was touched
 
-Un snapshot ne disait pas quels fichiers avaient changé : le bilan donnait un
-nombre, le journal rsync ses statistiques, et rien ne nommait les fichiers.
-`logs/changes.txt.gz` le fait maintenant, une ligne par fichier :
+A snapshot did not say which files had changed: the summary gave a count, the
+rsync log its statistics, and nothing named the files. `logs/changes.txt.gz`
+now does, one line per file:
 
-    + etc/neuf.conf        créé
-    ~ etc/vieux.conf       modifié
-    - usr/a                supprimé
+    + etc/neuf.conf        created
+    ~ etc/vieux.conf       modified
+    - usr/a                deleted
 
-Les répertoires sont exclus. `+` et `~` viennent du compteur rsync (qui porte
-désormais `%i %n`, donc le nom) ; `-` ne peut PAS venir de rsync : chaque
-snapshot est construit avec `--link-dest` dans un dossier neuf, donc rsync n'a
-jamais rien à supprimer. La liste des suppressions vient de la comparaison entre
-l'arbre précédent et le nouveau, faite sur le dépôt — aucun nom ne traverse le
-réseau.
+Directories are excluded. `+` and `~` come from the rsync counter (which now
+carries `%i %n`, hence the name); `-` can NOT come from rsync: each snapshot is
+built with `--link-dest` into a fresh folder, so rsync never has anything to
+delete. The list of deletions comes from the comparison between the previous
+tree and the new one, done on the repository — no name crosses the network.
 
-Coût mesuré sur 200 000 fichiers : 91 ms pour parcourir et trier les deux
-arbres, 63 ms pour compresser (5,7 Mio → 531 Kio). Un run initial qui touche
-tout produit quelques Mio par arbre ; les suivants, quelques Kio.
+Measured cost on 200,000 files: 91 ms to walk and sort both trees, 63 ms to
+compress (5.7 MiB → 531 KiB). An initial run that touches everything produces a
+few MiB per tree; subsequent ones, a few KiB.
 
-### Les métadonnées disent leur résultat, et prennent leur temps
+### Metadata state their result, and take their time
 
-Les deux parties n'annonçaient pas la même chose : `system metadata backup
-backup@…:/tmp/backupsystem/meta` — un répertoire de staging, qui n'existe plus
-après le run — puis `data metadata 1 tree recorded (TREES=1, COLLECTED=ok)`,
-des compteurs internes. Et quand elles ont fini par se ressembler, les unités
-différaient encore : « records » d'un côté, « tree » de l'autre. Elles disent
-maintenant la même chose, dans le même ordre et avec les mêmes unités — les
-arbres décrits — nommés, pas seulement comptés —, fichiers écrits, volume :
+The two parts did not announce the same thing: `system metadata backup
+backup@…:/tmp/backupsystem/meta` — a staging directory, which no longer exists
+after the run — then `data metadata 1 tree recorded (TREES=1, COLLECTED=ok)`,
+internal counters. And when they finally came to look alike, the units still
+differed: “records” on one side, “tree” on the other. They now say the same
+thing, in the same order and with the same units — the trees described — named,
+not just counted —, files written, volume:
 
     [INFO] system metadata backup   1 tree (/) · 31 files · 126.7 KiB · 3s
     [INFO] data metadata backup     1 tree (/home/alice) · 2 files · 221 B · 0s
 
-avec la mécanique des transferts : le chrono pendant la collecte, puis le bilan.
-Pas de ligne `— running` séparée — elle doublait l'annonce faite par le chrono —
-et le chrono est seul sur la ligne : la collecte n'a pas de débit qui veuille
-dire quelque chose. Le chemin de reprise part au journal
-(`system metadata stored at hôte:chemin`), et une collecte partielle devient un
-`WARN` explicite au lieu d'un `COLLECTED=partial` noyé dans la ligne.
+with the mechanics of transfers: the timer during collection, then the summary.
+No separate `— running` line — it duplicated the announcement made by the timer
+— and the timer is alone on the line: collection has no throughput that would
+mean anything. The resume path goes to the log
+(`system metadata stored at host:path`), and a partial collection becomes an
+explicit `WARN` instead of a `COLLECTED=partial` drowned in the line.
 
-La taille des métadonnées était mesurée sur le chemin du dépôt alors que la
-collecte écrit dans un dossier local : en ssh elle valait 0, et la ligne
-`metadata` du récapitulatif disparaissait sans rien dire.
+Metadata size was measured on the repository path while collection writes into
+a local folder: over ssh it was 0, and the `metadata` line of the recap
+disappeared without saying anything.
 
-### `sha256sum` n'a pas de parallélisme, `xargs` en a
+### `sha256sum` has no parallelism, `xargs` does
 
-`sha256sum` (coreutils 9.12) est strictement mono-thread : aucune option
-`--jobs`/`--threads`, un seul cœur, un fichier à la fois. Le helper enchaînait
-`xargs -0 -r sha256sum`, donc un seul processus. Il lance maintenant
-`xargs -0 -P 0 -n 200` (un processus par cœur, 200 fichiers par lot) et retrie
-la sortie, l'ordre d'arrivée n'étant plus celui des noms. Mesuré : 1 Gio haché en
-515 ms sur un cœur ici ; le gain est réel sur les arbres pleins de petits
-fichiers, nul quand le disque commande.
+`sha256sum` (coreutils 9.12) is strictly single-threaded: no
+`--jobs`/`--threads` option, a single core, one file at a time. The helper
+chained `xargs -0 -r sha256sum`, hence a single process. It now runs
+`xargs -0 -P 0 -n 200` (one process per core, 200 files per batch) and re-sorts
+the output, the arrival order no longer being that of the names. Measured:
+1 GiB hashed in 515 ms on one core here; the gain is real on trees full of small
+files, nil when the disk dictates.
 
-### `--checksums` impose une lecture complète, et le dit
+### `--checksums` imposes a full read, and says so
 
-Le drapeau ne « demande » pas des empreintes : il force le mode le plus cher,
-même quand `CHECKSUMS=random`. L'aide le dit, et le run l'annonce avant de
-commencer :
+The flag does not “request” checksums: it forces the most expensive mode, even
+when `CHECKSUMS=random`. The help says so, and the run announces it before
+starting:
 
     [INFO] checksums    full read — forced by --checksums (config says random)
 
-### Interruption : le signal atteint enfin l'enfant
+### Interruption: the signal finally reaches the child
 
-Un `Ctrl-C` pendant le calcul des empreintes ne rendait pas la main : l'enfant
-de la ligne d'avancement est lancé en tâche de fond, et bash met `SIGINT` à
-« ignoré » pour ces processus — le `ssh`, donc le calcul côté serveur,
-continuait pendant que le script attendait. La ligne d'avancement relaie
-maintenant le signal : elle tue l'enfant, rend son trap à l'appelant, puis se
-renvoie le signal. Mesuré : sortie en 1,3 s, snapshot partiel supprimé, journaux
-conservés.
+A `Ctrl-C` during checksum computation did not return control: the child of the
+progress line is launched in the background, and bash sets `SIGINT` to
+“ignored” for these processes — the `ssh`, hence the server-side computation,
+kept going while the script waited. The progress line now relays the signal: it
+kills the child, gives its trap back to the caller, then re-sends the signal to
+itself. Measured: exit in 1.3 s, partial snapshot deleted, logs kept.
 
-Le nettoyage qui suit (journaux puis suppression de l'arbre) est annoncé, avec
-de quoi forcer l'arrêt — bash ne reprend pas la main au milieu d'un `rsync`
-bloqué.
+The cleanup that follows (logs then deletion of the tree) is announced, with
+what it takes to force the stop — bash does not regain control in the middle of
+a blocked `rsync`.
 
-### Le répertoire de run suit le groupe de journaux
+### The run directory follows the log group
 
-`/tmp/backupsystem` était créé en `0700 root:root`, et le fichier de progression
-en `0600` : même avec `LOG_GROUP=logbkp` renseigné, un membre du groupe ne
-pouvait ni traverser le répertoire ni lire le fichier. La ligne affichée disait
-`sudo tail -f …`, ce qui masquait le problème sans le régler.
+`/tmp/backupsystem` was created in `0700 root:root`, and the progress file in
+`0600`: even with `LOG_GROUP=logbkp` set, a member of the group could neither
+traverse the directory nor read the file. The displayed line said
+`sudo tail -f …`, which masked the problem without solving it.
 
-Désormais, quand `LOG_GROUP` est déclaré :
+From now on, when `LOG_GROUP` is declared:
 
-- le répertoire de run est en `2710 root:logbkp` (traversable par le groupe,
-  invisible aux autres, setgid pour que les fichiers créés héritent du groupe) ;
-- les fichiers volatils — journal du run, journal rsync, progression, compteur
-  d'entrées, relevé d'exclusions — sont en `0640 root:logbkp` ;
-- la commande de suivi annoncée n'ajoute `sudo` que si l'utilisateur n'est pas
-  membre du groupe.
+- the run directory is in `2710 root:logbkp` (traversable by the group,
+  invisible to others, setgid so that created files inherit the group);
+- the volatile files — run log, rsync log, progress, entry counter, exclusion
+  record — are in `0640 root:logbkp`;
+- the announced follow command only adds `sudo` if the user is not a member of
+  the group.
 
-Sans `LOG_GROUP`, rien ne change : `0700` / `0600`.
+Without `LOG_GROUP`, nothing changes: `0700` / `0600`.
 
-### Les journaux appartiennent à leur partie, une seule fois
+### Logs belong to their part, once only
 
-Un run à deux arbres écrivait les mêmes quatre fichiers (`backup.log`,
-`rsync.log`, `progress.txt`, `exclusions.txt`) dans `snapshots/system/<id>/logs/`
-ET dans `snapshots/data/<id>/logs/`, et gardait en plus une copie complète dans
-`<dépôt>/.backupsystem/logs/`. Pour un journal rsync de 14 Mio, cela faisait
-trois exemplaires de la même information.
+A two-tree run wrote the same four files (`backup.log`, `rsync.log`,
+`progress.txt`, `exclusions.txt`) into `snapshots/system/<id>/logs/` AND into
+`snapshots/data/<id>/logs/`, and additionally kept a full copy in
+`<repository>/.backupsystem/logs/`. For a 14 MiB rsync log, that made three copies of
+the same information.
 
-Désormais :
+From now on:
 
-- plus aucune copie au niveau du dépôt (sauf run échoué : ses arbres sont
-  supprimés, il faut bien une trace — c'est le seul cas où
-  `.backupsystem/logs/` sert encore) ;
-- chaque arbre ne reçoit que SA part : `rsync.log` et `backup.log` sont tranchés
-  aux bornes de la partie (positions d'octets), `progress.txt` à ses bornes
-  horaires (borne haute exclusive, sinon la première ligne de l'autre partie
-  tombait dans les deux), `exclusions.txt` était déjà par partie.
+- no more copies at the repository level (except a failed run: its trees are
+  deleted, a trace is needed — this is the only case where
+  `.backupsystem/logs/` is still used);
+- each tree only receives ITS part: `rsync.log` and `backup.log` are cut at the
+  part boundaries (byte positions), `progress.txt` at its time boundaries
+  (exclusive upper bound, otherwise the first line of the other part fell into
+  both), `exclusions.txt` was already per part.
 
-Le récapitulatif annonce donc un `log (system)` et un `log (data)` au lieu d'un
-chemin unique.
+The recap therefore announces a `log (system)` and a `log (data)` instead of a
+single path.
 
-### La colonne des fichiers se tait tant qu'aucun n'est terminé
+### The files column stays silent until one is finished
 
-`0 files done · 0/s` pendant toute une sauvegarde de gros fichiers : le compteur
-ne voit un fichier qu'une fois celui-ci TERMINÉ (le journal d'éléments de rsync
-l'écrit à ce moment-là), et sur un transfert de plusieurs Gio en un seul fichier
-il reste à zéro — un zéro qui se lit comme un gel alors que le débit est bon.
+`0 files done · 0/s` throughout a backup of large files: the counter only sees a
+file once it is FINISHED (rsync's itemized log writes it at that moment), and on
+a transfer of several GiB in a single file it stays at zero — a zero that reads
+as a freeze while throughput is fine.
 
-La colonne n'est donc plus écrite tant qu'aucun fichier n'est terminé : la ligne
-montre le volume et le débit, qui eux avancent, et le compte apparaît avec le
-premier fichier fini (`12 files done · 1/s`). Dans `logs/progress.txt`, la
-colonne vide s'écrit `-`.
+The column is therefore no longer written until a file is finished: the line
+shows volume and throughput, which do advance, and the count appears with the
+first finished file (`12 files done · 1/s`). In `logs/progress.txt`, the empty
+column is written `-`.
 
-### Les volumes Docker sont sauvegardés par défaut
+### Docker volumes are backed up by default
 
-La liste d'exclusion livrée cache `/var/lib/docker/*` — les couches d'images se
-reconstruisent avec un `docker pull`. Mais `/var/lib/docker/volumes` contient les
-DONNÉES des conteneurs, qu'aucune image ne reconstruit : un volume était donc
-silencieusement absent de toutes les sauvegardes.
+The shipped exclusion list hides `/var/lib/docker/*` — image layers rebuild with
+a `docker pull`. But `/var/lib/docker/volumes` contains the DATA of containers,
+which no image rebuilds: a volume was thus silently missing from all backups.
 
-La règle est dans la liste, comme les autres, et dans la syntaxe que rsync
-comprend déjà (`+` = inclusion) :
+The rule is in the list, like the others, and in the syntax rsync already
+understands (`+` = inclusion):
 
     + /var/lib/docker/volumes/***
     /var/lib/docker/*
 
-L'ordre fait tout : rsync applique ces règles de haut en bas et retient la
-première qui décide, donc l'inclusion doit précéder l'exclusion. Aucune clé de
-configuration n'a été ajoutée — une décision de sauvegarde se lit dans la liste.
-Une liste personnelle doit recevoir la ligne (mesuré : sans elle, le volume
-n'est pas copié) ; `init` ne réécrit pas un fichier existant.
+Order does everything: rsync applies these rules top to bottom and keeps the
+first that decides, so the inclusion must precede the exclusion. No
+configuration key was added — a backup decision is read in the list. A personal
+list must receive the line (measured: without it, the volume is not copied);
+`init` does not rewrite an existing file.
 
-### Le bilan du snapshot ne confond plus « zéro » et « pas mesuré »
+### The snapshot summary no longer confuses “zero” with “not measured”
 
-`files 600 576 · apparent size 53.0 GiB · data written 2.9 KiB` : le rapport
-entre les deux chiffres se lit comme une mesure cassée. Sur ce run-là, il
-l'était — l'utilisateur avait reparti le dépôt de zéro, donc `system reference
-none`, donc tout avait été transféré. Les deux chiffres venaient des
-statistiques de rsync, qui n'étaient pas arrivées dans le journal.
+`files 600 576 · apparent size 53.0 GiB · data written 2.9 KiB`: the ratio
+between the two figures reads as a broken measurement. On that run it was — the
+user had restarted the repository from scratch, hence `system reference
+none`, hence everything had been transferred. Both figures came from rsync's
+statistics, which had not arrived in the log.
 
-Trois états, désormais distingués :
+Three states, now distinguished:
 
-- statistiques présentes et zéro fichier → `no file written`, une mesure ;
-- statistiques présentes et N fichiers → `N files written` ;
-- statistiques absentes → `count unavailable (no rsync statistics)` et, au
-  bilan, `data written  unknown (rsync statistics missing from the log)`.
+- statistics present and zero files → `no file written`, a measurement;
+- statistics present and N files → `N files written`;
+- statistics absent → `count unavailable (no rsync statistics)` and, in the
+  summary, `data written  unknown (rsync statistics missing from the log)`.
 
-Un montant dérisoire face à la taille apparente reste expliqué quand il est
-mesuré : `(nothing new: every file was already in the repository)` à zéro, ou
-`(deduplicated: …)` sous 1 %. Ce qualificatif ne peut plus masquer une mesure
-manquante.
+A derisory amount against the apparent size remains explained when it is
+measured: `(nothing new: every file was already in the repository)` at zero, or
+`(deduplicated: …)` below 1 %. This qualifier can no longer mask a missing
+measurement.
 
-Et `duration` s'écrit comme partout ailleurs : `21m52s`, plus `1312s` à
-convertir de tête.
+And `duration` is written as everywhere else: `21m52s`, no `1312s` to convert
+in your head.
 
-### Chaque relevé d'empreintes nomme son arbre
+### Each checksum record names its tree
 
-Deux lignes `SHA-256 checksums` identiques se suivaient — une par partie, system
-puis data — et rien ne disait laquelle était laquelle : on pouvait lire un
-doublon. Le libellé porte maintenant l'arbre, `SHA-256 checksums (system)` /
-`(data)`, comme les relevés d'exclusions. Les trois messages de cette étape
-(ligne d'avancement, journal, bilan) sont qualifiés de la même façon.
+Two identical `SHA-256 checksums` lines followed one another — one per part,
+system then data — and nothing said which was which: one could read a
+duplicate. The label now carries the tree, `SHA-256 checksums (system)` /
+`(data)`, like the exclusion records. The three messages of this step
+(progress line, log, summary) are qualified the same way.
 
-### Le compteur de fichiers dit qu'il compte les fichiers TERMINÉS
+### The files counter says that it counts FINISHED files
 
-`0 files · 0/s | 3.49 GiB written · 99.7 MiB/s` : pendant le transfert d'un gros
-fichier, le compteur affichait zéro alors que des Gio circulaient. Ce n'était pas
-faux — rsync ne signale un fichier dans son journal d'éléments qu'une fois
-celui-ci TERMINÉ — mais ça se lisait comme un gel.
+`0 files · 0/s | 3.49 GiB written · 99.7 MiB/s`: during the transfer of a large
+file, the counter showed zero while GiB were flowing. It was not wrong — rsync
+only signals a file in its itemized log once it is FINISHED — but it read as a
+freeze.
 
-Les deux endroits qui l'affichent (ligne d'avancement et `logs/progress.txt`)
-disent maintenant `N files done · N/s`, au singulier `1 file done`. Les largeurs
-fixées des colonnes suivent (+5 caractères).
+Both places that display it (progress line and `logs/progress.txt`) now say
+`N files done · N/s`, in the singular `1 file done`. The fixed column widths
+follow (+5 characters).
 
-### Les métadonnées collent à leur transfert
+### Metadata hug their transfer
 
-Une ligne vide séparait le relevé d'exclusions du transfert et le relevé de
-métadonnées. Les métadonnées sont DANS le snapshot : c'est la même étape du run,
-et la ligne vide faisait lire deux opérations là où il n'y en a qu'une.
+An empty line separated the exclusion record from the transfer and the metadata
+record. Metadata are IN the snapshot: it is the same step of the run, and the
+empty line made one read two operations where there is only one.
 
-### La bannière du serveur ne sort plus au milieu du run
+### The server banner no longer comes out in the middle of the run
 
-Sur une vraie sauvegarde ssh, le motd de `pam_motd` (le paragraphe « You are
-entering into a secured area… ») apparaissait en plein milieu de la sortie,
-juste après la création de `meta/system`. Cause : le dépôt du staging
-(`repo_put_tree`) et la récupération d'un arbre (`repo_fetch_tree`) lançaient
-`rsync` sur le canal ssh **sans retenue de la sortie d'erreur distante** —
-chaque connexion porte la bannière — alors que `repo_put`, lui, la filtrait
-déjà. Les deux passent par `_repo_rsync_quiet`, qui garde le texte d'erreur (la
-bannière commence par `#`, donc elle se trie).
+On a real ssh backup, the `pam_motd` motd (the paragraph “You are
+entering into a secured area…”) appeared in the middle of the output, right
+after the creation of `meta/system`. Cause: the staging deposit
+(`repo_put_tree`) and the fetching of a tree (`repo_fetch_tree`) ran
+`rsync` on the ssh channel **without holding back the remote error output** —
+each connection carries the banner — whereas `repo_put`, for its part, already
+filtered it. Both now go through `_repo_rsync_quiet`, which keeps the error text
+(the banner starts with `#`, so it sorts out).
 
-Même famille, corrigée au passage : `--stderr=errors` sur les rsync de
-restauration (leur journal n'a pas à contenir la bannière) et `dest_rsh_quiet`
-pour l'envoi des assistants de `server-setup`, où la bannière arrivait juste
-avant la demande de mot de passe.
+Same family, fixed along the way: `--stderr=errors` on the restore rsyncs (their
+log has no business containing the banner) and `dest_rsh_quiet` for sending the
+`server-setup` wizards, where the banner arrived just before the password
+prompt.
 
-Avec `--progress`, la progression de rsync sort sur la sortie STANDARD, la
-bannière sur celle d'ERREUR : le `tee` du mode `--progress` fusionnait les deux
-et l'affichait en plein écran, au milieu de la progression d'une restauration.
-Seule la sortie standard passe désormais par `tee` ; la sortie d'erreur rejoint
-le journal du run, où elle reste inoffensive. Mesuré au passage :
-`--stderr=errors` ne retient PAS cette bannière — elle est écrite sur le canal
-ssh par `pam_motd` avant que rsync ne démarre, donc ce n'est pas un de ses
-messages et il ne peut pas la filtrer.
-
-### Les relevés de métadonnées vont au journal, plus à l'écran
+With `--progress`, rsync's progress goes to STANDARD output, the banner to the
+ERROR one: the `tee` of `--progress` mode merged the two and displayed it
+full-screen, in the middle of a restore's progress. Only standard output now
+goes through `tee`; error output joins the run log, where it stays harmless.
+Measured along the way: `--stderr=errors` does NOT hold back this banner — it is
+written on the ssh channel by `pam_motd` before rsync starts, so it is not one
+of its messages and it cannot filter it.
+### Metadata surveys go to the log, not to the screen
 
 `file capabilities 13 binaries`, `mise tools (root) 31 tools`, `npm packages
 (root) 4 packages`, `flatpak (system) 7 applications`, `environment (alice)
-PATH, 23 completion directories`, `systemd timers (alice) 13 units enabled` :
-ces lignes décrivent des FICHIERS du snapshot, pas des événements du run, et
-elles occupaient la sortie d'une sauvegarde ordinaire.
+PATH, 23 completion directories`, `systemd timers (alice) 13 units enabled`:
+these lines describe FILES of the snapshot, not events of the run, and they
+were crowding the output of an ordinary backup.
 
-Elles sont désormais écrites au journal dans tous les cas et ne reviennent à
-l'écran qu'avec `--verbose`. Restent sur la console : destination, transport,
-références, listes d'exclusion, artefacts écartés, bilan des parties et le
-récapitulatif du snapshot.
+They are now written to the log in every case and only come back to the
+screen with `--verbose`. What stays on the console: destination, transport,
+references, exclusion lists, discarded artefacts, the part summaries and the
+snapshot recap.
 
-### Le bilan d'une partie compte ce que rsync dit avoir transféré
+### A part's summary counts what rsync says it transferred
 
-`system backup of / — no file written · 05m26s` sur un run qui avait écrit
-30 Gio. Le compte venait du journal d'éléments (`--log-file-format=%i`) : quand
-ce journal reste vide — constaté en ssh sur une sauvegarde de `/` — le bilan
-annonçait « no file written », c'est-à-dire l'inverse de la vérité, et invitait
-à ne pas lire le reste.
+`system backup of / — no file written · 05m26s` on a run that had written
+30 GiB. The count came from the item log (`--log-file-format=%i`): when that
+log stays empty — observed over ssh on a backup of `/` — the summary announced
+"no file written", that is, the opposite of the truth, and invited you not to
+read the rest.
 
-Le compte vient maintenant des statistiques de rsync
-(`Number of regular files transferred:`), toujours écrites à la fin du
-transfert, et ne se replie sur le journal d'éléments que si elles manquent.
-Lecture par tranche d'offset, comme avant : le journal est commun aux parties
-d'un run.
+The count now comes from rsync's statistics
+(`Number of regular files transferred:`), always written at the end of the
+transfer, and only falls back to the item log when they are missing. Read by
+offset slice, as before: the log is shared by the parts of a run.
 
-### La commande de suivi annoncée est lançable
+### The announced follow command is runnable
 
-Un run réel (`sudo backupsystem backup`) affichait
-`progress  tail -f /tmp/backupsystem/<id>.progress`. Le répertoire de run est
-privé (700, root:logbkp) : collée telle quelle, la commande rendait
-« Permission denied » sur l'écran de l'utilisateur, qui est le seul à la lire.
-La ligne porte maintenant le `sudo` qu'il devra réellement taper — et rien de
-plus quand le run n'est pas privilégié (`progress_follow_cmd`, vérifiée sur les
-trois cas : root via sudo, root sans sudo, utilisateur normal).
+A real run (`sudo backupsystem backup`) displayed
+`progress  tail -f /tmp/backupsystem/<id>.progress`. The run directory is
+private (700, root:logbkp): pasted as is, the command returned
+"Permission denied" on the user's screen, and they are the only one reading
+it. The line now carries the `sudo` they will really have to type — and
+nothing more when the run is not privileged (`progress_follow_cmd`, checked
+on the three cases: root via sudo, root without sudo, normal user).
 
-### Le débit annoncé est celui du transfert, plus le double
+### The announced throughput is the transfer's, not double
 
-Sur une vraie sauvegarde ssh, la ligne de progression annonçait le double du
-débit mesuré sur la machine. Le compteur lisait `/proc/<pid>/io` et **additionnait**
-l'arbre de processus : un octet de fichier y est écrit deux fois (rsync dans le
-tuyau, puis ssh vers le réseau), et en local `copy_file_range` est compté à la
-fois en lecture et en écriture — mesuré sur cette machine, un rsync local de
-512 Mio donnait 997 Mio comptés.
+On a real ssh backup, the progress line announced twice the throughput
+measured on the machine. The counter read `/proc/<pid>/io` and **summed** the
+process tree: a file byte is written there twice (rsync into the pipe, then
+ssh over the network), and locally `copy_file_range` is counted on both read
+and write — measured on this machine, a local rsync of 512 MiB gave 997 MiB
+counted.
 
-Le compteur mesure désormais chaque processus une fois et retient le **maximum**
-de l'arbre, en préférant `write_bytes` (octets arrivés sur le stockage, donc sur
-le disque du dépôt) et en repliant sur `wchar` quand il n'y a pas d'écriture
-locale (dépôt distant). Vérifié : rsync local bridé, 261 Mio comptés pour 268
-écrits ; la somme de l'arbre, elle, en annonçait 530.
+The counter now measures each process once and keeps the **maximum** of the
+tree, preferring `write_bytes` (bytes that reached storage, hence the
+repository's disk) and falling back to `wchar` when there is no local write
+(remote repository). Verified: throttled local rsync, 261 MiB counted for 268
+written; the sum of the tree announced 530.
 
-La lecture de `/proc/<pid>/io` est aussi devenue sans fork (plus d'`awk` par
-processus et par seconde) et ne laisse plus fuir `No such file or directory`
-quand un processus meurt entre deux mesures.
+Reading `/proc/<pid>/io` has also become fork-free (no more `awk` per process
+per second) and no longer leaks `No such file or directory` when a process
+dies between two measurements.
 
-### Le type du système de fichiers est nommé là où on en parle
+### The filesystem type is named where it is mentioned
 
-« server filesystem: /dev/sdb1 on /srv/backups » promettait le système de
-fichiers et ne donnait qu'un périphérique et un point de montage. `findmnt` est
-désormais interrogé aussi pour `FSTYPE` (côté serveur comme en local), et le
-type est nommé dans les trois endroits où le mot apparaît : la ligne du run
-(« ext4 on /dev/sdb1 (mounted on /srv/backups) »), le récapitulatif d'`init`
-et les lignes `filesystem` de `doctor`.
+"server filesystem: /dev/sdb1 on /srv/backups" promised the filesystem and
+gave only a device and a mount point. `findmnt` is now also queried for
+`FSTYPE` (server side as well as locally), and the type is named in the three
+places where the word appears: the run line ("ext4 on /dev/sdb1 (mounted on
+/srv/backups)"), the `init` recap and the `filesystem` lines of `doctor`.
 
-### Les lignes de tracé suivent la grille du bloc de contexte
+### Trace lines follow the grid of the context block
 
-`server filesystem`, `free space`, `collecting system/data metadata` étaient des
-phrases : la valeur commençait après un libellé dont la longueur décidait de la
-colonne, alors que les lignes `INFO` du même bloc partagent une colonne fixe.
-Deux aides les mettent sur la même grille — `log_debug_row` (tracé) et
-`ui_dry_row` (plan de simulation), étiquette `DEBUG` comprise : 7 + 1 + 48 + 1,
-la valeur commence donc à la colonne 58 dans les deux styles d'étiquette.
+`server filesystem`, `free space`, `collecting system/data metadata` were
+phrases: the value started after a label whose length decided the column,
+whereas the `INFO` lines of the same block share a fixed column. Two helpers
+put them on the same grid — `log_debug_row` (trace) and `ui_dry_row`
+(simulation plan), label `DEBUG` included: 7 + 1 + 48 + 1, so the value starts
+at column 58 in both label styles.
 
-Les deux bilans de fin suivent la même grille : `dry run finished` / `no file
-written (snapshot …)` et `snapshot created` / `<id>`, en vert comme `ui_ok`, le
-journal gardant son niveau `OK`.
+Both end summaries follow the same grid: `dry run finished` / `no file written
+(snapshot …)` and `snapshot created` / `<id>`, in green like `ui_ok`, with the
+log keeping its `OK` level.
 
-### Le transport ouvre le bloc de contexte
+### The transport opens the context block
 
-`destination /srv/backups/ordi` ne disait pas qu'un run ssh
-n'écrit pas là, mais sur le disque du serveur : le mot seul laissait chercher
-un montage local. La première ligne est désormais le transport, avec le mode
-DÉCLARÉ par la configuration dans le libellé et sa cible en valeur —
-`transport (ssh)` / `backup@nas.lan`, `transport (mountpoint)` ou
-`transport (local)` / le point de montage. La `destination` suit et ne porte plus
-que le chemin, sans le répéter deux fois.
+`destination /srv/backups/ordi` did not say that an ssh run does not write
+there, but on the server's disk: the word alone left you looking for a local
+mount. The first line is now the transport, with the mode DECLARED by the
+configuration in the label and its target as value — `transport (ssh)` /
+`backup@nas.lan`, `transport (mountpoint)` or `transport (local)` / the mount
+point. The `destination` follows and carries only the path, without repeating
+it twice.
 
-Le titre de fin est écrit aussi en simulation : un run qui annonce `start` dit
-où il s'arrête, même quand il n'écrit rien.
+The end title is also written in simulation: a run that announces `start` says
+where it stops, even when it writes nothing.
 
-### Un run ne dit plus deux fois ce qu'il fait
+### A run no longer says twice what it does
 
-Quatre doublons dans une même sortie, tous reproduits sur un
-`--verbose backup --dry-run` en transport ssh :
+Four duplicates in a single output, all reproduced on a
+`--verbose backup --dry-run` over ssh transport:
 
-- la commande rsync s'affichait deux fois par partie : `log_debug` puis `ui_dry`
-  imprimaient la même ligne sous `--verbose --dry-run` ;
-- « unwritable log » sortait une fois par partie. En ssh le chemin du journal
-  n'est pas celui du client, et les parties tournent dans un sous-shell (spinner)
-  où un drapeau posé localement ne remonte pas : la sonde se fait maintenant une
-  fois par run, et le sous-shell reçoit la décision. Une simulation, elle,
-  n'écrit rien et n'a plus d'avertissement du tout ;
-- « server filesystem » sortait deux fois, dont une AVANT le titre du run : la
-  fonction qui vérifie l'empreinte est appelée deux fois, elle se tait désormais
-  et c'est le préflight qui parle, une fois ;
-- « collecting system metadata into /meta » : en simulation le répertoire de
-  staging n'existe pas encore, la ligne annonçait donc un chemin racine. Elle
-  nomme maintenant le chemin du dépôt, comme la partie data.
+- the rsync command appeared twice per part: `log_debug` then `ui_dry` printed
+  the same line under `--verbose --dry-run`;
+- "unwritable log" came out once per part. Over ssh the log path is not the
+  client's, and the parts run in a subshell (spinner) where a locally set flag
+  does not propagate up: the probe now happens once per run, and the subshell
+  receives the decision. A simulation writes nothing and no longer has any
+  warning at all;
+- "server filesystem" came out twice, one of them BEFORE the run title: the
+  function that checks the fingerprint is called twice, it now stays quiet and
+  the preflight is the one that speaks, once;
+- "collecting system metadata into /meta": in simulation the staging directory
+  does not exist yet, so the line announced a root path. It now names the
+  repository path, like the data part.
 
-### Les listes d'exclusion livrées parlent anglais comme le reste
+### The shipped exclusion lists speak English like the rest
 
-`exclude-system.txt` et `exclude-data.txt` sont des documents livrés, lus par
-l'utilisateur au même titre que `backupsystemNG.conf` : leurs commentaires
-étaient restés en français alors que tout le reste de l'interface est en
-anglais. Traduits, motifs inchangés (45 et 27 entrées, vérifiées une à une
-contre la version précédente).
+`exclude-system.txt` and `exclude-data.txt` are shipped documents, read by the
+user just like `backupsystemNG.conf`: their comments had stayed in French while
+everything else in the interface is in English. Translated, patterns unchanged
+(45 and 27 entries, checked one by one against the previous version).
 
-### L'étiquette des simulations dit ce qu'elle est
+### The simulation label says what it is
 
-Les lignes de `--dry-run` sortaient en `[DRY]`. Elles s'affichent désormais en
-`[DEBUG]`, la même largeur d'étiquette que `[INFO]` et `[ERROR]` (7 colonnes,
-donc aucune colonne ne bouge), et le journal de run suit dans le même format.
+The `--dry-run` lines came out as `[DRY]`. They now display as `[DEBUG]`, the
+same label width as `[INFO]` and `[ERROR]` (7 columns, so no column moves), and
+the run log follows in the same format.
 
-`--verbose` perd son `[DBG]` au passage : deux étiquettes pour la même idée se
-lisaient comme un reste. La trace porte donc `[DEBUG]` elle aussi, et les deux
-prennent la couleur d'`[INFO]` — c'est un plan ou une trace, pas un
-avertissement, et le jaune d'origine le faisait passer pour une alerte.
+`--verbose` loses its `[DBG]` in the process: two labels for the same idea read
+like a leftover. The trace therefore carries `[DEBUG]` too, and both take the
+colour of `[INFO]` — it is a plan or a trace, not a warning, and the original
+yellow made it pass for an alert.
 
-### Une seule forme d'étiquette par sortie, et plus de message bash brut
+### A single label form per output, and no more raw bash message
 
-`init` lisait la configuration APRÈS avoir déposé ses fichiers : les lignes
-« keeping existing » et « file created » sortaient donc avec l'étiquette par
-défaut, et tout le reste avec celle de la configuration. Avec
-`UI_TAG_STYLE="bracket"`, une même sortie affichait `INFO    keeping existing`
-puis `[INFO]  identity created`. La configuration est désormais lue avant le
-premier message (lecture tolérante : `init` doit pouvoir tourner sur une
-configuration absente ou cassée, la validation stricte venant après).
+`init` read the configuration AFTER depositing its files: the lines
+"keeping existing" and "file created" thus came out with the default label, and
+everything else with the configuration's. With `UI_TAG_STYLE="bracket"`, a
+single output displayed `INFO    keeping existing` then `[INFO]  identity
+created`. The configuration is now read before the first message (tolerant
+read: `init` must be able to run on an absent or broken configuration, strict
+validation coming after).
 
-En transport ssh, un `--dry-run` laissait aussi fuir un message de bash —
-« core.sh: ligne N : … Aucun fichier ou dossier de ce nom » — parce que la sonde
-d'écriture du journal testait `>>fichier` avant `2>/dev/null` : bash signale
-l'échec de la redirection avant d'avoir appliqué la redirection d'erreur. Ordre
-corrigé, et l'avertissement « unwritable log » ne s'affiche plus qu'une fois par
-chemin (il apparaissait une fois par partie).
+In ssh transport, a `--dry-run` also let a bash message leak — "core.sh: line
+N: … No such file or directory" — because the log write probe tested
+`>>file` before `2>/dev/null`: bash reports the redirection failure before
+having applied the error redirection. Order fixed, and the "unwritable log"
+warning now displays only once per path (it appeared once per part).
 
-### L'aide tient ses colonnes, et se colore sur un terminal
+### The help holds its columns, and colours itself on a terminal
 
-`backupsystem help` était un bloc de texte rembourré à la main. « server-setup »,
-12 caractères dans un champ de 12, n'avait plus qu'UNE espace devant sa
-description : la colonne tombait un cran plus loin que les autres, et les blocs
-d'options dérivaient du même cran. Le rembourrage est maintenant calculé
-(`_help`), et un cas mesure la sortie — chaque bloc à une seule colonne de
-description, la ligne la plus longue comprise.
+`backupsystem help` was a hand-padded block of text. "server-setup", 12
+characters in a 12-wide field, had only ONE space before its description: the
+column fell one notch further than the others, and the option blocks drifted
+by the same notch. Padding is now computed (`_help`), and a test case measures
+the output — each block with a single description column, the longest line
+included.
 
-L'aide se colore aussi désormais : titres en gras, noms de commandes et
-drapeaux en gras bleu, descriptions en discret. Rien de tout cela hors terminal :
-`--no-color`, `NO_COLOR`, `TERM=dumb` et un tuyau donnent le même texte qu'avant,
-sans une séquence — c'est le cas de test qui le vérifie, pty compris. Les codes
-sont posés AUTOUR du nom déjà rembourré, sinon ils compteraient en octets dans
-la largeur et décaleraient la colonne sur un terminal.
+The help now colours itself too: titles in bold, command names and flags in
+bold blue, descriptions dimmed. None of this outside a terminal: `--no-color`,
+`NO_COLOR`, `TERM=dumb` and a pipe give the same text as before, without a
+single sequence — that is the test case that verifies it, pty included. The
+codes are placed AROUND the already padded name, otherwise they would count in
+bytes in the width and shift the column on a terminal.
 
-### Une page de manuel française, et la page anglaise rangée
+### A French manual page, and the English page tidied
 
-`backupsystem.fr.1` dit la même chose que `backupsystem.1`, la page anglaise
-faisant référence pour les deux. `make install` la dépose dans
-`share/man/fr/man1/` — la forme que man-db résout (`--locale=fr`) ; le suffixe
-`backupsystem.fr.1` dans `man1/` est ignoré par `man`, vérifié.
+`backupsystem.fr.1` says the same thing as `backupsystem.1`, the English page
+being the reference for both. `make install` drops it into
+`share/man/fr/man1/` — the form man-db resolves (`--locale=fr`); the suffix
+`backupsystem.fr.1` in `man1/` is ignored by `man`, verified.
 
-Au passage, trois défauts de la page anglaise : les options de `restore`
-(`--layout`, `--layout-map`) étaient listées comme des COMMANDES, entre `verify`
-et `chroot` ; la section TRANSPORT annonçait encore que `DESTINATION` est
-obligatoire en ssh, alors qu'elle peut être vide et que `SSH_PATH` nomme la vue
-du serveur ; et `server-setup` manquait à la liste des commandes.
+Along the way, three defects in the English page: the `restore` options
+(`--layout`, `--layout-map`) were listed as COMMANDS, between `verify` and
+`chroot`; the TRANSPORT section still announced that `DESTINATION` is
+mandatory over ssh, whereas it can be empty and `SSH_PATH` names the server
+view; and `server-setup` was missing from the list of commands.
 
-### `server-setup` répare aussi le groupe des journaux
+### `server-setup` also repairs the log group
 
-`LOG_GROUP` nomme un groupe qui doit exister sur les DEUX machines : sur le
-poste, la configuration le refuse (3) tant qu'il manque ; sur le serveur, c'est
-le rsync root qui le pose sur les fichiers du dépôt, et un nom inconnu y échoue
-en silence (« Unknown --groupmap name on receiver », code 0) — l'accès promis
-n'arrivait alors jamais, sans un mot. `server-setup` le crée désormais des deux
-côtés avant d'installer quoi que ce soit, et constate son existence à la fin. Au
-passage, deux défauts de la commande : `--apply`, la forme documentée, était
-refusée en usage (2) ; et `sudo <cmd1> && <cmd2>` ne donnait root qu'à la
-première commande, donc `prepare-nas.sh` (qui exige root) ne tournait pas —
-l'installation vit maintenant dans un seul `sudo sh -c`.
+`LOG_GROUP` names a group that must exist on BOTH machines: on the host, the
+configuration refuses it (3) as long as it is missing; on the server, it is the
+root rsync that sets it on the repository files, and an unknown name fails
+there silently ("Unknown --groupmap name on receiver", code 0) — the access
+promised then never arrived, without a word. `server-setup` now creates it on
+both sides before installing anything, and confirms its existence at the end.
+Along the way, two defects in the command: `--apply`, the documented form, was
+refused in usage (2); and `sudo <cmd1> && <cmd2>` only gave root to the first
+command, so `prepare-nas.sh` (which requires root) did not run — the
+installation now lives in a single `sudo sh -c`.
 
-En transport local et mountpoint, le groupe n'avait aucun créateur :
-`server-setup` ne vaut que pour ssh, et `init` s'arrêtait sur « unknown group »
-en renvoyant à un `groupadd` manuel qu'aucune sortie ne donnait. `init` le crée
-désormais — il tourne déjà en root — annonce la création en `--dry-run`, et
-donne la commande exacte (`sudo groupadd …`) si elle échoue.
+In local and mountpoint transport, the group had no creator: `server-setup`
+only applies to ssh, and `init` stopped on "unknown group" referring to a
+manual `groupadd` that no output gave. `init` now creates it — it already runs
+as root — announces the creation in `--dry-run`, and gives the exact command
+(`sudo groupadd …`) if it fails.
 
-Le défaut livré devient `LOG_GROUP="logbkp"` (le gabarit comme le défaut du
-code) ; une valeur vide rend le comportement d'origine, `root:root 600`. Un
-groupe inconnu est toujours refusé (3), mais le message nomme maintenant le
-remède : « as root, 'backupsystem init' creates it; otherwise: sudo groupadd … ».
+The shipped default becomes `LOG_GROUP="logbkp"` (the template as well as the
+code default); an empty value restores the original behaviour, `root:root
+600`. An unknown group is still refused (3), but the message now names the
+remedy: "as root, 'backupsystem init' creates it; otherwise: sudo groupadd …".
 
-### En transport ssh, les journaux reviennent au groupe
+### In ssh transport, the logs return to the group
 
-`LOG_GROUP` ne faisait rien en transport ssh. Les dossiers du dépôt y étaient
-créés par `rsync --chmod=D700`, sans groupe ni bit setgid, donc `root:root 700` ;
-et `log_share` est un `chgrp` local, qui ne trouvait aucun chemin de ce côté-ci
-du transport. Un journal livré en `640 root:<groupe>` restait donc inatteignable :
-le fichier était lisible, le dossier ne l'était pas. Le rsync du serveur pose
-maintenant groupe et setgid sur les dossiers de méta, de journaux et de
-snapshots (2750), les fichiers déposés par `repo_put` (identité, manifestes)
-passent en 640, et les arbres par famille restent fermés (700) : le groupe des
-journaux n'a rien à faire dans les données.
+`LOG_GROUP` did nothing in ssh transport. The repository directories there
+were created by `rsync --chmod=D700`, without group or setgid bit, hence
+`root:root 700`; and `log_share` is a local `chgrp`, which found no path on
+this side of the transport. A log shipped as `640 root:<group>` thus remained
+unreachable: the file was readable, the directory was not. The server's rsync
+now sets group and setgid on the meta, log and snapshot directories (2750), the
+files deposited by `repo_put` (identity, manifests) move to 640, and the
+per-family trees stay closed (700): the log group has no business in the data.
 
-### Le rapport nomme ce qui n'est pas couvert sous /home
+### The report names what is not covered under /home
 
-`doctor` annonçait « /home is excluded … nothing backs up /home » dès que
-`DATA_PATHS` ne couvrait pas `/home` **lui-même** — y compris quand l'unique
-compte l'était (`DATA_ROOT=/home/alice`, `DATA_PATHS="."`). Une alerte fausse
-sur une configuration correcte, et l'habitude de l'ignorer. Le rapport liste
-désormais les entrées réellement non couvertes, et se tait quand il n'y en a
-aucune.
+`doctor` announced "/home is excluded … nothing backs up /home" as soon as
+`DATA_PATHS` did not cover `/home` **itself** — including when the single
+account was (`DATA_ROOT=/home/alice`, `DATA_PATHS="."`). A false alert on a
+correct configuration, and the habit of ignoring it. The report now lists the
+entries actually not covered, and stays quiet when there are none.
 
-### Le compteur dit ce qui circule vraiment
+### The counter says what really flows
 
-En transport ssh, la progression affichait « links » — le repli prévu quand rien
-ne circule — pendant qu'un flux de 40 Mo/s sortait de la machine. Le compteur
-lisait `write_bytes` de `/proc/<pid>/io`, qui ne compte que les octets envoyés à
-la **couche de stockage** : le client ssh n'écrit rien sur un disque, il écrit
-dans un socket. Mesuré : `wchar` croissait de 5 Mo/s pendant que `write_bytes`
-restait à 0. Le compteur lit désormais `wchar`, qui compte tous les octets passés
-à `write(2)`, tuyaux et sockets compris.
+In ssh transport, the progress displayed "links" — the fallback planned for
+when nothing flows — while a 40 MB/s stream was leaving the machine. The
+counter read `write_bytes` of `/proc/<pid>/io`, which only counts bytes sent to
+the **storage layer**: the ssh client writes nothing to a disk, it writes into
+a socket. Measured: `wchar` grew by 5 MB/s while `write_bytes` stayed at 0. The
+counter now reads `wchar`, which counts all bytes passed to `write(2)`, pipes
+and sockets included.
 
-### Le rapport dit de quelle vue il parle
+### The report says which view it is talking about
 
-`doctor` affichait `destination /srv/backups/ordi` en transport
-ssh : un chemin du SERVEUR, présenté comme un chemin local. On cherchait un
-montage qui n'a aucune raison d'exister. Les libellés distinguent désormais
-`destination · server (ssh)`, `destination · local`, et le cas où `DESTINATION`
-recopie `SSH_PATH` — avertissement qui dit la règle au lieu de laisser croire à
-une panne. Un serveur injoignable donne « existence not checked », plus
-« missing ».
+`doctor` displayed `destination /srv/backups/ordi` in ssh transport: a SERVER
+path, presented as a local path. One went looking for a mount that has no
+reason to exist. The labels now distinguish `destination · server (ssh)`,
+`destination · local`, and the case where `DESTINATION` copies `SSH_PATH` — a
+warning that states the rule instead of suggesting a failure. An unreachable
+server gives "existence not checked", plus "missing".
 
-### `server-setup` : préparer le serveur sans quitter le client
+### `server-setup`: preparing the server without leaving the client
 
-Les trois assistants du transport ssh (`bsng-verify`, `bsng-rmtree`, `bsng-lock`)
-ne pouvaient s'installer que par un `scp` puis un `sudo` sur le serveur. Une
-commande le fait désormais depuis le poste : `backupsystem server-setup` décrit,
-`--apply` transfère les quatre fichiers par ssh, lance `prepare-nas.sh --apply`
-avec UN seul mot de passe sudo, puis vérifie chaque assistant en interrogeant
-sudoers — sans supposer.
+The three ssh transport helpers (`bsng-verify`, `bsng-rmtree`, `bsng-lock`)
+could only be installed through an `scp` then a `sudo` on the server. One
+command now does it from the host: `backupsystem server-setup` describes,
+`--apply` transfers the four files over ssh, runs `prepare-nas.sh --apply` with
+a SINGLE sudo password, then verifies each helper by querying sudoers — without
+assuming.
 
-Il ne s'exécute pas de lui-même au premier `doctor` : les assistants exigent
-root, et le sudoers du serveur n'autorise que des binaires déjà installés.
-L'installation initiale demande donc une saisie humaine, une fois.
+It does not run by itself on the first `doctor`: the helpers require root, and
+the server's sudoers only authorises already installed binaries. The initial
+installation therefore asks for human input, once.
 
-### `doctor` ne confond plus un assistant installé avec un assistant absent
+### `doctor` no longer confuses an installed helper with an absent one
 
-La sonde exécutait l'assistant sans argument : `bsng-verify` refuse un appel
-vide, donc un binaire correctement installé sortait en erreur et `CHECKSUMS`
-était déclaré impossible en ssh. La sonde demande maintenant à sudoers
-(`sudo -n -l <chemin>`), qui est la vraie question — et non `test -x`, inutile
-sur un fichier `0700 root:root` que l'utilisateur ssh n'a pas le droit
-d'exécuter.
+The probe ran the helper without argument: `bsng-verify` refuses an empty call,
+so a correctly installed binary came out in error and `CHECKSUMS` was declared
+impossible over ssh. The probe now asks sudoers (`sudo -n -l <path>`), which is
+the real question — and not `test -x`, useless on a `0700 root:root` file that
+the ssh user has no right to execute.
 
-### Un message capturé ne réécrit plus la ligne qui l'affiche
+### A captured message no longer rewrites the line displaying it
 
-`doctor` affichait «  ERROR] ssh transport » au lieu de « [ERROR] ssh transport ».
-Ce n'était ni le terminal ni la police : le message d'erreur de ssh contient un
-RETOUR CHARIOT, et un CR renvoie le curseur en colonne 0 — la fin du message se
-réécrivait par-dessus le début de la ligne, étiquette comprise. Tout texte
-capturé passe désormais par `ui_one_line` : CR, saut de ligne, tabulation,
-caractères de contrôle et séquences ANSI retirés avant affichage.
+`doctor` displayed "  ERROR] ssh transport" instead of "[ERROR] ssh transport".
+It was neither the terminal nor the font: ssh's error message contains a
+CARRIAGE RETURN, and a CR sends the cursor back to column 0 — the end of the
+message rewrote itself over the start of the line, label included. All captured
+text now goes through `ui_one_line`: CR, newline, tab, control characters and
+ANSI sequences removed before display.
 
-### Une valeur au guillemet non fermé est refusée
+### A value with an unclosed quote is refused
 
-`SSH_OPTS="… -o StrictHostKeyChecking=yes""   # e.g. "-i …"` a un guillemet de
-trop : le commentaire était avalé dans la valeur, et le `#` qu'il contient
-devenait un **argument** de ssh — « ssh: Could not resolve hostname # », alors
-que `config check` déclarait le fichier valide. La ligne est maintenant refusée
-et nommée par son numéro, ce qui ramène le diagnostic à un guillemet.
+`SSH_OPTS="… -o StrictHostKeyChecking=yes""   # e.g. "-i …"` has one quote too
+many: the comment was swallowed into the value, and the `#` it contains became
+an **argument** to ssh — "ssh: Could not resolve hostname #", whereas `config
+check` declared the file valid. The line is now refused and named by its
+number, which brings the diagnosis back to a quote.
 
-Au passage, `config_split_line` expose son résultat en global au lieu de
-l'écrire : une valeur vide (`ARCHIVE_DIR=""`) disparaissait dans la substitution
-de commande et passait pour une ligne invalide.
+Along the way, `config_split_line` exposes its result as a global instead of
+writing it: an empty value (`ARCHIVE_DIR=""`) disappeared in the command
+substitution and passed for an invalid line.
 
-### Deux familles, deux snapshots, schéma 3
+### Two families, two snapshots, schema 3
 
-`full` devient `system`, `specific` devient `data`, et `meta` cesse d'être une
-partie : il est toujours relevé. Un run sans `--only` écrit **deux** snapshots
-sous le même identifiant, `snapshots/system/<id>` et `snapshots/data/<id>`,
-chacun avec son `latest`, son `manifest.env` et son `meta/`. C'est la
-conséquence directe de deux rétentions distinctes : une politique unique ne peut
-pas servir un système de plusieurs dizaines de gigaoctets et des données qui
-changent tous les jours.
+`full` becomes `system`, `specific` becomes `data`, and `meta` ceases to be a
+part: it is always recorded. A run without `--only` writes **two** snapshots
+under the same identifier, `snapshots/system/<id>` and `snapshots/data/<id>`,
+each with its `latest`, its `manifest.env` and its `meta/`. This is the direct
+consequence of two distinct retentions: a single policy cannot serve a system
+of several tens of gigabytes and data that change every day.
 
-- `--only` n'accepte plus que `system` et `data` ; `--only all` est une erreur
-  d'usage qui nomme le remplacement (l'omettre).
-- `--part` choisit l'arbre en lecture : `system`, `data`, ou `all` pour les deux.
-  Sans `--part`, la restauration traite les deux arbres, et `--to` est alors
-  refusé (deux cibles) ; `verify` les vérifie tous les deux.
-- Une restauration `data` sans `--to` ni `--in-place` va dans `RESTORE_DIR_DATA`
-  — une image, jamais l'arbre vivant. La racine enregistrée dans
-  `meta/root.conf` dit d'où viennent les chemins relatifs, plus où les reposer :
-  `--in-place` rend le chemin d'origine, `--to` choisit librement (et, sur une
-  cible qui porte déjà un système restauré, y replace les données sous leur
-  chemin absolu).
-- Clés renommées : `SOURCES`→`DATA_PATHS`, `EXCLUDE_FULL`→`EXCLUDE_SYSTEM`,
+- `--only` now only accepts `system` and `data`; `--only all` is a usage error
+  that names the replacement (omitting it).
+- `--part` chooses the tree on read: `system`, `data`, or `all` for both.
+  Without `--part`, the restore processes both trees, and `--to` is then
+  refused (two targets); `verify` verifies both.
+- A `data` restore without `--to` or `--in-place` goes into `RESTORE_DIR_DATA`
+  — an image, never the live tree. The root recorded in `meta/root.conf` says
+  where the relative paths come from, not where to put them back: `--in-place`
+  returns the original path, `--to` chooses freely (and, on a target that
+  already carries a restored system, puts the data back under its absolute
+  path).
+- Renamed keys: `SOURCES`→`DATA_PATHS`, `EXCLUDE_FULL`→`EXCLUDE_SYSTEM`,
   `EXCLUDE_SPECIFIC`→`EXCLUDE_DATA`, `RSYNC_ARGS_FULL`→`RSYNC_ARGS_SYSTEM`,
   `RSYNC_ARGS_SPECIFIC`→`RSYNC_ARGS_DATA`, `BACKUP_FULL`→`BACKUP_SYSTEM`,
   `RESTORE_DIR_ROOT`→`RESTORE_DIR_SYSTEM`,
-  `RESTORE_DIR_SPECIFIC`→`RESTORE_DIR_DATA`, et `BACKUP_DATA` apparaît.
-  `FULL_SOURCE` (toujours `/`) et `BACKUP_METADATA` (le relevé est obligatoire)
-  disparaissent. Un fichier de configuration qui porte un ancien nom est **refusé**
-  en nommant le nouveau — jamais ignoré en silence.
-- `latest` et l'élagage sont **par arbre**, `list` affiche la famille, `archive`
-  préfixe le nom par elle, et `delete --snapshot REF` supprime le seul snapshot
-  demandé (il effaçait tout le dépôt).
+  `RESTORE_DIR_SPECIFIC`→`RESTORE_DIR_DATA`, and `BACKUP_DATA` appears.
+  `FULL_SOURCE` (always `/`) and `BACKUP_METADATA` (the survey is mandatory)
+  disappear. A configuration file carrying an old name is **refused** naming
+  the new one — never silently ignored.
+- `latest` and pruning are **per tree**, `list` displays the family, `archive`
+  prefixes the name with it, and `delete --snapshot REF` deletes the single
+  snapshot requested (it erased the whole repository).
+### Per-family retention and scheduling
 
-### Rétention par famille et planification
-
-`KEEP_LAST`/`KEEP_DAILY`/`KEEP_WEEKLY`/`KEEP_MONTHLY` deviennent
-`KEEP_SYSTEM_*` (2/0/4/6) et `KEEP_DATA_*` (3/7/4/6). Une configuration qui
-porte encore un ancien nom est refusée en nommant la paire de remplacements ;
-les options `--keep-last` et consorts sont refusées de même au profit de
+`KEEP_LAST`/`KEEP_DAILY`/`KEEP_WEEKLY`/`KEEP_MONTHLY` become
+`KEEP_SYSTEM_*` (2/0/4/6) and `KEEP_DATA_*` (3/7/4/6). A configuration that
+still carries an old name is refused, naming the pair of replacements;
+the `--keep-last` options and their kind are refused likewise in favour of
 `--keep-system-*` / `--keep-data-*`.
 
-- `prune` fait une passe **par arbre**, avec la politique de cet arbre, sa liste
-  ordonnée par `STARTED_UTC` et son propre `latest` réparé. Un snapshot de
-  données ne peut pas être supprimé parce qu'un snapshot système a pris sa place
-  dans le plan, ni l'inverse.
-- `prune --only FAMILY` limite l'élagage à un arbre ; sans `--only`, les deux
-  passes ont lieu. `prune --dry-run` montre les deux plans sans rien toucher.
-- `schedule` installe **quatre** unités, une paire par famille :
+- `prune` does one pass **per tree**, with that tree's policy, its list ordered
+  by `STARTED_UTC` and its own `latest` repaired. A data snapshot cannot be
+  deleted because a system snapshot took its place in the plan, nor the
+  reverse.
+- `prune --only FAMILY` limits pruning to one tree; without `--only`, both
+  passes happen. `prune --dry-run` shows both plans without touching anything.
+- `schedule` installs **four** units, one pair per family:
   `backupsystem-backup-system`, `backupsystem-backup-data`,
-  `backupsystem-prune-system`, `backupsystem-prune-data`. Chaque service porte
-  `--only <famille>`. Les calendriers viennent de `SCHEDULE_SYSTEM_CALENDAR`
-  (défaut `Sun *-*-* 03:00:00`), `SCHEDULE_DATA_CALENDAR`
-  (`*-*-* 02:00:00`), `PRUNE_SYSTEM_CALENDAR` (`Mon *-*-* 04:00:00`) et
+  `backupsystem-prune-system`, `backupsystem-prune-data`. Each service carries
+  `--only <family>`. The calendars come from `SCHEDULE_SYSTEM_CALENDAR`
+  (default `Sun *-*-* 03:00:00`), `SCHEDULE_DATA_CALENDAR`
+  (`*-*-* 02:00:00`), `PRUNE_SYSTEM_CALENDAR` (`Mon *-*-* 04:00:00`) and
   `PRUNE_DATA_CALENDAR` (`*-*-* 04:30:00`).
-- Une famille désactivée (`BACKUP_SYSTEM=false` / `BACKUP_DATA=false`) ne reçoit
-  pas d'unité de sauvegarde, et l'installation le dit ; son unité d'élagage
-  reste installée, les snapshots existants gardant une politique.
-  `schedule remove` retire les quatre unités.
+- A disabled family (`BACKUP_SYSTEM=false` / `BACKUP_DATA=false`) gets no
+  backup unit, and the installation says so; its pruning unit stays installed,
+  since existing snapshots keep a policy. `schedule remove` removes all four
+  units.
 
-### /home hors du système, `DATA_ROOT` et couverture
+### /home outside the system, `DATA_ROOT` and coverage
 
-La partie système exclut **toujours** `/home` en entier et chaque entrée de
-`DATA_PATHS`, par des motifs ancrés (`--exclude=/home`). Une racine de données
-hors `/home` en sort donc aussi, et rien n'est copié deux fois.
+The system part **always** excludes `/home` entirely and every entry of
+`DATA_PATHS`, through anchored patterns (`--exclude=/home`). A data root
+outside `/home` therefore drops out too, and nothing is copied twice.
 
-- `DATA_ROOT` (nouvelle clé, défaut `/home`) : racine **absolue** des arbres de
-  données. Refusée si elle vaut `/` ou n'existe pas.
-- `DATA_PATHS` (défaut `.`) : entrées **relatives** à `DATA_ROOT`, séparées par
-  des espaces ; `.` désigne la racine. Le préfixe `./` et le `/` final sont
-  facultatifs (`alice`, `./alice`, `alice/` : même arbre). Sont refusés,
-  en nommant l'entrée : chemin absolu, `..`, entrée inexistante, entrée qui sort
-  de `DATA_ROOT` une fois les liens résolus, deux entrées dont l'une contient
-  l'autre. Une espace dans un nom de dossier est refusée en le disant.
-  `DATA_PATHS=""` est une erreur, pas « pas de données ».
-- Le snapshot range chaque arbre sous son chemin relatif
-  (`snapshots/data/<id>/data/<rel>`) et enregistre sa racine dans
-  `meta/root.conf` ; la restauration en déduit sa destination (`--to` reste
-  prioritaire) et refuse de deviner quand ce fichier manque.
-- `WARN_UNCOVERED_HOME` (défaut `true`) : les comptes de `/home` que ni le
-  système ni la famille data ne couvrent sont nommés, une ligne par compte,
-  jamais fatal ; `--only system` nomme `/home` et chaque entrée d'un bloc.
+- `DATA_ROOT` (new key, default `/home`): **absolute** root of the data trees.
+  Refused if it is `/` or does not exist.
+- `DATA_PATHS` (default `.`): entries **relative** to `DATA_ROOT`, separated by
+  spaces; `.` designates the root. The `./` prefix and the trailing `/` are
+  optional (`alice`, `./alice`, `alice/`: same tree). Refused, naming the
+  entry: absolute path, `..`, nonexistent entry, entry that leaves `DATA_ROOT`
+  once links are resolved, two entries one of which contains the other. A space
+  in a directory name is refused, saying so. `DATA_PATHS=""` is an error, not
+  "no data".
+- The snapshot files each tree under its relative path
+  (`snapshots/data/<id>/data/<rel>`) and records its root in
+  `meta/root.conf`; restore deduces its destination from it (`--to` still takes
+  precedence) and refuses to guess when this file is missing.
+- `WARN_UNCOVERED_HOME` (default `true`): the accounts of `/home` that neither
+  the system nor the data family covers are named, one line per account, never
+  fatal; `--only system` names `/home` and each entry in one block.
 
-### Restauration en deux temps
+### Two-stage restore
 
-`restore --part data --to DIR` reconnaît une racine système restaurée (elle porte
-`etc/` et `usr/`) et rend aux données leur chemin absolu dans cette racine ; le
-répertoire est créé au besoin, puisque le système restauré n'a pas de `/home` par
-construction. Sur une cible sans système, `--to` reste littéral.
+`restore --part data --to DIR` recognises a restored system root (it carries
+`etc/` and `usr/`) and returns the data to its absolute path in that root; the
+directory is created as needed, since the restored system has no `/home` by
+construction. On a target without a system, `--to` remains literal.
 
 ### Migration
 
-Les snapshots d'une génération antérieure sont refusés à l'ouverture (restaurer,
-vérifier, archiver) mais restent listables et supprimables : un dépôt écrit par
-une version précédente doit pouvoir être nettoyé avec le nouvel outil.
+Snapshots from an earlier generation are refused on open (restore, verify,
+archive) but remain listable and deletable: a repository written by a previous
+version must be cleanable with the new tool.
 
-### Verrou : distant, et `--break-lock`
+### Lock: remote, and `--break-lock`
 
-En transport `ssh`, le verrou n'est plus un `flock` local mais un répertoire créé
-par le serveur (`bsng-lock`, `mkdir` atomique) : un flock ne survit pas à un ssh
-court. Un répertoire, lui, ne se relâche pas à la mort du run, donc sa reprise est
-décidée et non déduite — automatique seulement quand le détenteur est cette
-machine et que son pid a disparu, refusée sinon avec l'hôte, le pid et l'heure.
+Under `ssh` transport, the lock is no longer a local `flock` but a directory
+created by the server (`bsng-lock`, atomic `mkdir`): a flock does not survive a
+short ssh. A directory, however, is not released when the run dies, so taking it
+over is decided rather than deduced — automatic only when the holder is this
+machine and its pid has disappeared, refused otherwise with the host, the pid
+and the time.
 
-`--break-lock` lève un verrou resté d'un run interrompu ; le message d'erreur dit
-quand s'en servir. `prepare-nas.sh` installe `bsng-lock` et sa règle sudo.
+`--break-lock` clears a lock left by an interrupted run; the error message says
+when to use it. `prepare-nas.sh` installs `bsng-lock` and its sudo rule.
 
-### Transport de la destination : trois modes
+### Destination transport: three modes
 
-`DEST_TRANSPORT` valait `local` ou `ssh`, et `local` mélangeait deux situations
-très différentes : un disque branché, et un montage réseau. Il prend maintenant
-trois valeurs :
+`DEST_TRANSPORT` used to be `local` or `ssh`, and `local` mixed two very
+different situations: an attached disk, and a network mount. It now takes three
+values:
 
-- `mountpoint` (défaut) : `DESTINATION` doit être un point de montage, vérifié
-  avant le verrou. Un NAS absent est refusé au lieu d'écrire dans le répertoire
-  vide qui reste sur le disque racine.
-- `local` : chemin de ce système, montage ou pas ; avertissement si la
-  destination est sur le système de fichiers racine.
-- `ssh` : inchangé.
+- `mountpoint` (default): `DESTINATION` must be a mount point, checked before
+  the lock. A missing NAS is refused instead of writing into the empty directory
+  left on the root disk.
+- `local`: a path of this system, mounted or not; warning if the destination is
+  on the root filesystem.
+- `ssh`: unchanged.
 
-`--allow-local` et `BSNG_ALLOW_LOCAL` disparaissent : choisir `local` **est**
-l'aveu explicite, et `init --transport MODE` l'enregistre avec la destination.
-Un `DEST_TRANSPORT=local` dont la destination est un point de montage est
-converti une fois en `mountpoint` (même comportement, plus la garde).
+`--allow-local` and `BSNG_ALLOW_LOCAL` disappear: choosing `local` **is** the
+explicit admission, and `init --transport MODE` records it with the destination.
+A `DEST_TRANSPORT=local` whose destination is a mount point is converted once
+into `mountpoint` (same behaviour, plus the guard).
 
-### Corrections issues de l'audit du 20/11
+### Fixes from the 20/11 audit
 
-- `delete config` ne vide plus le répertoire de configuration : il retire les
-  fichiers de l'outil et refuse un répertoire système (`--config /etc/foo.conf`
-  vidait `/etc`).
-- `--quiet` tient sa promesse : toutes les lignes informatives (`ui_info`,
-  `ui_ok`, `ui_warn`, `ui_step`, `ui_dry`, `ui_row`) la respectent ; les erreurs
-  restent visibles sur la sortie d'erreur.
-- `doctor` diagnostique une configuration invalide au lieu de mourir en code 3
+- `delete config` no longer empties the configuration directory: it removes the
+  tool's files and refuses a system directory (`--config /etc/foo.conf` emptied
+  `/etc`).
+- `--quiet` keeps its promise: all informative lines (`ui_info`, `ui_ok`,
+  `ui_warn`, `ui_step`, `ui_dry`, `ui_row`) respect it; errors remain visible on
+  standard error.
+- `doctor` diagnoses an invalid configuration instead of dying with code 3
   (`ctx_load soft`).
-- `config set` valide la valeur avant de l'écrire : `DESTINATION=/` et
-  `NICENESS=99` sont refusés au lieu de casser le run suivant.
-- `restore` réduit `-A`/`-X` selon la cible : plus de code 23 sur NFS/CIFS/vfat.
-- `restore --part specific --to` refuse plusieurs sources (arbres mélangés).
-- Transport ssh : la comparaison d'inodes a un repli par jeton de contenu, pour
-  les exports de sous-arbre où les numéros diffèrent par construction.
-- Le répertoire des fichiers volatils est vérifié (propriétaire, lien) : un
-  `/tmp/backupsystem` pré-créé par un autre compte ne détourne plus l'écriture
-  de root.
-- `prepare-nas.sh` valide le fichier sudoers temporaire avant de l'installer.
-- `snap_resolve` vérifie la forme de l'identifiant (`--snapshot ../../..`
-  refusé), `prune` repointe `latest` via `snap_latest`, une suppression qui
-  échoue ne tue plus la boucle, `verify` tient compte du code de `sha256sum`,
-  `list parts` mesure côté serveur.
-- Tests : répertoire de run séparé (`…/backupsystem-test`) et `TMPDIR` privé par
-  passe — `18_spinner` ne dépend plus de l'état de la machine.
-- Gate : `lib/*.sh`, `share/bin`, `share/nas` sont lintés (shellcheck ne remonte
-  pas les diagnostics des fichiers sourcés). Les scripts du NAS le sont sans
-  concession de style (`prepare-nas.sh` réécrit pour SC2312) ; pour `lib/`,
-  SC2312/SC2249/SC2016 restent tolérés et le disent.
-- `run_cmd` sonde le journal avant d'y router la sortie : un dépôt qui disparaît
-  en cours de transfert ne tue plus le run en code 1 (`_safe_rm_tree` de
-  `delete backups` protégé de la même façon). La classe « un dépôt qui
-  disparaît tue le run » est close.
-- **Courriel d'échec** : un run raté envoie désormais une alerte (sujet
-  « — ÉCHEC », code, message, 40 dernières lignes du journal). Jusqu'ici seule
-  la fin d'un run réussi partait : sous minuteur, un échec ne prévenait
-  personne. L'envoi est commun aux deux messages (`_send_mail`).
-- `init --destination` demande confirmation quand il changerait la destination
-  d'un dépôt existant (`--yes` pour les scripts).
-- `make uninstall` retire `bsng-mail` (il restait dans `$(BINDIR)`).
-- Concurrence : `_dest_other_runs` compare l'argument de configuration
-  exactement, plus par sous-chaîne — `bsng.conf` ne capturait plus
-  `bsng.conf.bak` ni un chemin de sauvegarde qui contenait le même texte.
-- `bsng-mail` : certificat TLS **vérifié** (`starttls()` sans contexte valait
-  `CERT_NONE`), TLS implicite quand `tls_starttls off`, refus d'authentification
-  sans TLS (un compte sans `tls on` envoyait les identifiants en clair sur le
-  port 25), `passwordeval` préféré à `password`, avertissement si le fichier de
-  compte est lisible par d'autres.
-- `prepare-nas.sh` trouve `bsng-rmtree.sh` dans l'installation
-  (`share/backupsystemNG/nas/`) au lieu d'exiger une copie dans le HOME.
-- Docs : `EXCLUDE_SIZES` (aucune taille mesurée par défaut), destination des
-  scripts serveur, syntaxe `MAIL_COMMAND` dans le gabarit, commentaires de fin de
-  ligne (acceptés, contrairement à ce que disait le gabarit).
-- Cas 36 et 37 : alerte d'échec, confirmation d'`init --destination`,
-  `make uninstall`, et durcissement de `bsng-mail`.
-- `make dist` nomme l'archive avec la version ; `clean` la retire.
-- Gate : `tests/vm/**` est linté lui aussi (`ls | grep` remplacés par `find`,
-  SC2250 seul toléré) — plus aucun script du dépôt hors gate.
-- CI GitHub Actions : lint + suite, plus la condition exacte de l'audit (un
-  `/tmp/backupsystem` appartenant à root, mode 700, créé avant les tests),
-  rendu de la page de man et aller-retour `make install` / `uninstall` dans un
-  préfixe jetable.
-- Cas 35 étendu : refus d'un répertoire système, préfixe `--snapshot`, `latest`
-  résolvant vers un dossier après un run, options de restauration selon le
-  système de fichiers de la cible (vfat, NFS 4.1/4.2, ext4).
+- `config set` validates the value before writing it: `DESTINATION=/` and
+  `NICENESS=99` are refused instead of breaking the next run.
+- `restore` reduces `-A`/`-X` according to the target: no more code 23 on
+  NFS/CIFS/vfat.
+- `restore --part specific --to` refuses several sources (mixed trees).
+- ssh transport: inode comparison has a fallback by content token, for sub-tree
+  exports where the numbers differ by construction.
+- The directory for volatile files is checked (owner, link): a
+  `/tmp/backupsystem` pre-created by another account no longer diverts root's
+  writes.
+- `prepare-nas.sh` validates the temporary sudoers file before installing it.
+- `snap_resolve` checks the shape of the identifier (`--snapshot ../../..`
+  refused), `prune` repoints `latest` via `snap_latest`, a deletion that fails
+  no longer kills the loop, `verify` accounts for the code of `sha256sum`,
+  `list parts` measures on the server side.
+- Tests: separate run directory (`…/backupsystem-test`) and private `TMPDIR` per
+  pass — `18_spinner` no longer depends on the state of the machine.
+- Gate: `lib/*.sh`, `share/bin`, `share/nas` are linted (shellcheck does not
+  report the diagnostics of sourced files). The NAS scripts are linted with no
+  style concession (`prepare-nas.sh` rewritten for SC2312); for `lib/`,
+  SC2312/SC2249/SC2016 remain tolerated and say so.
+- `run_cmd` probes the log before routing output there: a repository that
+  disappears during a transfer no longer kills the run with code 1
+  (`_safe_rm_tree` of `delete backups` protected the same way). The class "a
+  repository that disappears kills the run" is closed.
+- **Failure email**: a failed run now sends an alert (subject
+  "— FAILURE", code, message, last 40 lines of the log). Until now only the
+  end of a successful run went out: under a timer, a failure warned nobody.
+  Sending is shared by both messages (`_send_mail`).
+- `init --destination` asks for confirmation when it would change the
+  destination of an existing repository (`--yes` for scripts).
+- `make uninstall` removes `bsng-mail` (it stayed in `$(BINDIR)`).
+- Concurrency: `_dest_other_runs` compares the configuration argument exactly,
+  plus by substring — `bsng.conf` no longer captured `bsng.conf.bak` or a
+  backup path that contained the same text.
+- `bsng-mail`: TLS certificate **verified** (`starttls()` without a context
+  meant `CERT_NONE`), implicit TLS when `tls_starttls off`, authentication
+  refused without TLS (an account without `tls on` sent the credentials in the
+  clear on port 25), `passwordeval` preferred over `password`, warning if the
+  account file is readable by others.
+- `prepare-nas.sh` finds `bsng-rmtree.sh` in the installation
+  (`share/backupsystemNG/nas/`) instead of requiring a copy in HOME.
+- Docs: `EXCLUDE_SIZES` (no size measured by default), destination of the
+  server scripts, `MAIL_COMMAND` syntax in the template, end-of-line comments
+  (accepted, contrary to what the template said).
+- Test cases 36 and 37: failure alert, confirmation of `init --destination`,
+  `make uninstall`, and hardening of `bsng-mail`.
+- `make dist` names the archive with the version; `clean` removes it.
+- Gate: `tests/vm/**` is linted too (`ls | grep` replaced by `find`, SC2250
+  alone tolerated) — no script of the repository left outside the gate.
+- GitHub Actions CI: lint + suite, plus the exact condition of the audit (a
+  `/tmp/backupsystem` owned by root, mode 700, created before the tests),
+  rendering of the man page and a `make install` / `uninstall` round trip in a
+  throwaway prefix.
+- Test case 35 extended: refusal of a system directory, `--snapshot` prefix,
+  `latest` resolving to a folder after a run, restore options according to the
+  target's filesystem (vfat, NFS 4.1/4.2, ext4).
 
 
-### Renommages
+### Renames
 
-- `EXCLUDE_HOME` → `EXCLUDE_SPECIFIC`, et `exclude-home.txt` →
-  `exclude-specific.txt` : la partie s'appelle « spécifique » et couvre les
-  arbres de `SOURCES`, qui ne sont pas forcément sous `/home` (`/srv`, `/opt`).
-  L'ancienne clé reste lue comme alias, et `init` reprend le contenu de
-  l'ancien fichier sous le nouveau nom — les motifs ajoutés à la main sont
-  conservés.
+- `EXCLUDE_HOME` → `EXCLUDE_SPECIFIC`, and `exclude-home.txt` →
+  `exclude-specific.txt`: the part is called "specific" and covers the trees of
+  `SOURCES`, which are not necessarily under `/home` (`/srv`, `/opt`). The old
+  key is still read as an alias, and `init` takes over the content of the old
+  file under the new name — patterns added by hand are preserved.
 
-Première version de `backupsystemNG`, réécriture complète de `backupsystem`.
+First version of `backupsystemNG`, a complete rewrite of `backupsystem`.
 
-### Modifications
+### Changes
 
-- Le bilan d'une partie compte les fichiers **écrits**, pas les lignes du
-  journal de progression : les ~17 lignes de statistiques de rsync (`--stats`)
-  étaient comptées comme des entrées, et le mot « entrées » laissait croire au
-  nombre d'entrées de la source (« 322 entrées » pour un run qui n'avait écrit
-  que quelques centaines de fichiers). Le compteur filtre les lignes de
-  transfert (`>f`), et une partie où tout était déjà lié annonce « aucun
-  fichier écrit ».
-- `meta/shell/<compte>.env` : PATH, `fpath` zsh et `ZDOTDIR` **effectifs** de
-  chaque compte, capturés en lançant un `zsh -lic` sous ce compte (ses rc sont
-  donc lus), borné à 10 s. `ZDOTDIR` est la position réelle des fichiers de
-  configuration — `~/.zshrc` peut ne pas exister, les dotfiles le placent
-  ailleurs. Le fichier est sourceable dans zsh ; si la capture échoue ou
-  dépasse le délai, il le dit et donne le PATH calculé par l'outil (mêmes
-  répertoires que le relevé des paquets).
-- `system_users` ne retient plus que root et les uid ≥ 1000 avec un vrai shell
-  de connexion : `git` (uid 963, `/usr/bin/git-shell`) et les comptes de
-  service n'ont ni session ni environnement à inventorier. Le filtre vaut
-  aussi pour les crontabs et les timers `systemd --user`.
-- `_pkg_as_user` est une sonde : un outil absent, un `runuser` impossible ou un
-  compte sans droits rendent 0 sans sortie. Avec `pipefail`, l'échec du
-  producteur faisait tomber le pipeline et le piège ERR signalait « sort -u »
-  (code 1) pour un simple compte sans outil.
-- Le relevé des outils hors pacman est fait **par compte** : un fichier
-  `meta/packages/<outil>-<compte>.list` (`mise-alice.list`,
-  `npm-root.list`…) pour `mise`, `npm`, `cargo`, `rustup`, `pipx`, `pip` et
-  `flatpak`, avec la commande de reconstitution en tête. Chaque relevé est
-  exécuté **sous ce compte**, depuis son home, avec son `HOME`, son
-  `XDG_CONFIG_HOME` et un `PATH` qui inclut `~/.local/bin`, `~/.cargo/bin` et
-  les shims de mise. Auparavant il héritait de l'environnement du run : `mise`
-  remonte les parents du répertoire courant pour trouver
-  `.config/mise/config.toml`, donc il listait les outils de celui qui avait
-  lancé la sauvegarde — ou aucun, depuis un timer. `flatpak` est séparé par
-  portée : `flatpak-system.list` une seule fois (applications système, communes
-  à tous), `flatpak-<compte>.list` seulement pour les applications utilisateur
-  du compte — `flatpak list` sans `--user` recopiait N fois les mêmes
-  applications système.
-- En transport ssh, la bannière du serveur (le motd de PAM) n'apparaît plus sur
-  la console. Elle est écrite sur la sortie d'erreur de chaque connexion : les
-  transferts la déversaient dans le journal rsync (bruit inoffensif), et la
-  livraison des journaux — six rsync à la fin du run — la répétait six fois
-  après le récapitulatif. La sortie d'erreur de la livraison est retenue et ne
-  s'affiche qu'en cas d'échec, filtrée des lignes de bannière (`#…`) pour que la
-  cause réelle reste lisible.
-- La ligne de bilan d'une partie porte la cause, pas la commande : « droits
-  partiels (ATTR_FAILURES_FATAL désactivé) », « transfert partiel (fichiers
-  illisibles ou attributs étendus refusés) », « fichiers disparus pendant la
-  copie : <basenames> ». L'avertissement « rsync … : transfert partiel » qui
-  doublait cette ligne sur la console disparaît ; le journal garde la version
-  complète, avec la source, la destination et les **chemins complets** des
-  fichiers disparus (le basename ne permet pas de les retrouver, mais il tient
-  sur une ligne à l'écran).
-- La largeur réelle du terminal est lue avant `COLUMNS`, qui peut être héritée
-  d'un shell parent et ne plus correspondre à la fenêtre : avec une valeur trop
-  grande, le repli était sauté et le terminal coupait les longues valeurs à la
-  dure, au lieu de les replier sous la colonne des valeurs.
-- Les journaux d'un run — journal du run, journal rsync, progression, relevé des
-  exclusions, et le journal de restauration — s'écrivent **en local**
-  (`/tmp/backupsystem/`, tmpfs) pendant tout le transfert, puis sont livrés au
-  dépôt à la fin, sur échec ou sur `Ctrl+C`, avec un indicateur d'activité
-  (quelques mégaoctets sur un réseau lent). Sur un NAS, chaque ligne écrite
-  pendant le transfert était une opération réseau en concurrence avec rsync ; le
-  journal rsync en produit des dizaines de milliers. Si la livraison échoue, le
-  message donne le chemin local conservé.
-- `Ctrl+C` et `SIGTERM` interrompent proprement : la ligne d'avancement est
-  effacée, le snapshot en cours est supprimé, le verrou libéré, et le run sort
-  en code 9 (annulé) — sans courriel d'échec. Auparavant le shell sortait sur
-  place : aucun message, et le dossier du snapshot restait jusqu'au run suivant,
-  qui le nettoyait en silence comme après un crash. Un arrêt de service
-  (`systemctl stop`) suit le même chemin, donc un timer arrêté ne laisse plus de
-  résidu non plus.
-- Le relevé des exclusions ne prétend plus mesurer quand rien n'est mesuré :
-  avec `EXCLUDE_SIZES=false` (le défaut), la ligne dit « N entrées écartées » et
-  rien de plus — plus de « 0 B » ni de « N entrées non mesurées », qui
-  laissaient croire à une mesure. Le fichier `logs/exclusions.txt` liste alors
-  tous les noms, sans section « non mesurés » (elle n'a de sens que si quelque
-  chose a été mesuré).
-- Le relevé de la partie spécifique ne relit plus celui de la partie complète :
-  il tourne dans un sous-shell (le suivi le lance en tâche de fond), donc sa
-  mise à jour du compteur de lignes lues était perdue et il repartait du début
-  du journal rsync. Il recomptait les exclusions de `full`, les recopiait dans
-  sa propre section du fichier, et passait à `du` des chemins absents de sa
-  racine — d'où le relevé de tailles en échec, donc « 0 B ». Le compteur est
-  désormais ancré dans le processus père après chaque relevé.
-- Taille apparente et données écrites. La « taille apparente » est maintenant la
-  même dans les deux transports : `du --apparent-size` en local (il affichait
-  les blocs alloués sous ce nom), « total size is » du rsync serveur en ssh. Le
-  récapitulatif ajoute les octets **réellement écrits** par rsync (somme des
-  `Literal data` des parties) : sur un dépôt dédupliqué par `--link-dest`,
-  c'est le coût du run — un snapshot de 47,8 Gio d'apparence peut n'avoir écrit
-  que quelques dizaines de mégaoctets. Une ligne « métadonnées » mesure la
-  partie `meta` à part : elle n'écrit pas par rsync (paquets, crontabs,
-  services, capacités), donc elle n'apparaissait nulle part et laissait croire
-  que le run n'avait presque rien écrit. La ligne « fichiers » sépare de même
-  les fichiers de données des métadonnées — `423 022 (+ 512 métadonnées)` — les
-  deux s'additionnant pour donner le total du manifeste.
-- Le titre de début et de fin de run est en gras + couleur. Aucun caractère
-  n'est ajouté : hors TTY ou en `--no-color`, la ligne reste exactement le
-  texte d'avant, et le journal (qui passe par `_log_file`) ne reçoit jamais
-  d'échappement.
-- Le bloc de contexte annonce le transport dans les deux cas : `ssh
-  (hôte:chemin)` au lieu du seul `hôte:chemin` qui ne disait pas de quel
-  transport il s'agissait, et en local `point de montage (/mnt/…)` — ou
-  `local (/)` quand la destination est sur le système de fichiers racine. Une
-  ligne vide sépare le titre du bloc.
-- Un code d'avertissement est expliqué. Le récapitulatif donne le sens du code
-  (`23`, `24`, `linkdest`, `partial`) au lieu du seul numéro, et nomme le
-  journal rsync qui porte la ligne exacte de rsync (`file has vanished: "…"`,
-  `rsync warning: … (code 24)`). Ces deux informations entrent aussi dans le
-  journal du run, qui ne recevait auparavant que l'avertissement brut. Les
-  fichiers disparus (code 24) sont nommés par leur **chemin complet** : le
-  basename seul ne permettait pas de les retrouver.
-- Identifiants de snapshot en heure locale : `2026-11-18T18-07-54+0100` au lieu
-  de `2026-11-18T17-07-54Z`. L'identifiant nomme le dossier du snapshot, ses
-  journaux et le fichier de progression ; en UTC il fallait convertir de tête à
-  chaque lecture. Le décalage est conservé : l'ordre chronologique tient, et les
-  deux passages de 02:30 la nuit du changement d'heure restent deux snapshots
-  distincts. `STARTED_UTC`/`FINISHED_UTC` du manifeste ne bougent pas (ce sont
-  des données, pas de l'affichage) et les identifiants déjà créés en `Z`
-  restent acceptés — aucun snapshot n'est renommé.
+- A part's summary counts the files **written**, not the lines of the progress
+  log: the ~17 rsync statistics lines (`--stats`) were counted as entries, and
+  the word "entries" suggested the number of entries in the source ("322
+  entries" for a run that had written only a few hundred files). The counter
+  filters transfer lines (`>f`), and a part where everything was already linked
+  announces "no file written".
+- `meta/shell/<account>.env`: PATH, zsh `fpath` and **effective** `ZDOTDIR` of
+  each account, captured by launching a `zsh -lic` under that account (so its rc
+  files are read), bounded to 10 s. `ZDOTDIR` is the real location of the
+  configuration files — `~/.zshrc` may not exist, dotfiles put it elsewhere. The
+  file is sourceable in zsh; if the capture fails or exceeds the delay, it says
+  so and gives the PATH computed by the tool (same directories as the package
+  survey).
+- `system_users` now keeps only root and uids ≥ 1000 with a real login shell:
+  `git` (uid 963, `/usr/bin/git-shell`) and service accounts have neither
+  session nor environment to inventory. The filter also applies to crontabs and
+  `systemd --user` timers.
+- `_pkg_as_user` is a probe: a missing tool, an impossible `runuser` or an
+  account without rights return 0 with no output. With `pipefail`, the
+  producer's failure brought down the pipeline and the ERR trap reported
+  "sort -u" (code 1) for a mere account without the tool.
+- The survey of tools outside pacman is done **per account**: one file
+  `meta/packages/<tool>-<account>.list` (`mise-alice.list`,
+  `npm-root.list`…) for `mise`, `npm`, `cargo`, `rustup`, `pipx`, `pip` and
+  `flatpak`, with the reconstruction command at the top. Each survey is run
+  **under that account**, from its home, with its `HOME`, its
+  `XDG_CONFIG_HOME` and a `PATH` that includes `~/.local/bin`, `~/.cargo/bin`
+  and the mise shims. Previously it inherited the run's environment: `mise`
+  walks up the parents of the current directory to find
+  `.config/mise/config.toml`, so it listed the tools of whoever had launched the
+  backup — or none, from a timer. `flatpak` is split by scope:
+  `flatpak-system.list` once (system applications, common to all),
+  `flatpak-<account>.list` only for the account's user applications —
+  `flatpak list` without `--user` copied the same system applications N times.
+- Under ssh transport, the server banner (PAM's motd) no longer appears on the
+  console. It is written to the standard error of every connection: the
+  transfers dumped it into the rsync log (harmless noise), and log delivery —
+  six rsyncs at the end of the run — repeated it six times after the summary.
+  The standard error of the delivery is retained and only shown on failure,
+  filtered of banner lines (`#…`) so that the real cause stays readable.
+- A part's summary line carries the cause, not the command: "partial rights
+  (ATTR_FAILURES_FATAL disabled)", "partial transfer (unreadable files or
+  extended attributes refused)", "files vanished during the copy: <basenames>".
+  The warning "rsync … : partial transfer" that doubled this line on the
+  console disappears; the log keeps the full version, with the source, the
+  destination and the **full paths** of the vanished files (the basename does
+  not allow finding them, but it fits on one line on screen).
+- The real terminal width is read before `COLUMNS`, which may be inherited
+  from a parent shell and no longer match the window: with a value that is too
+  large, wrapping was skipped and the terminal cut the long values hard, instead
+  of wrapping them under the values column.
+- A run's logs — run log, rsync log, progress, exclusion survey, and the
+  restore log — are written **locally** (`/tmp/backupsystem/`, tmpfs) during the
+  whole transfer, then delivered to the repository at the end, on failure or on
+  `Ctrl+C`, with an activity indicator (a few megabytes on a slow network). On a
+  NAS, every line written during the transfer was a network operation competing
+  with rsync; the rsync log produces tens of thousands of them. If delivery
+  fails, the message gives the local path that was kept.
+- `Ctrl+C` and `SIGTERM` interrupt cleanly: the progress line is erased, the
+  snapshot in progress is deleted, the lock released, and the run exits with
+  code 9 (cancelled) — with no failure email. Previously the shell exited on
+  the spot: no message, and the snapshot directory remained until the next run,
+  which cleaned it silently as after a crash. A service stop (`systemctl stop`)
+  follows the same path, so a stopped timer no longer leaves residue either.
+- The exclusion survey no longer claims to measure when nothing is measured:
+  with `EXCLUDE_SIZES=false` (the default), the line says "N entries skipped"
+  and nothing more — no more "0 B" or "N unmeasured entries", which suggested a
+  measurement. The file `logs/exclusions.txt` then lists all the names, without
+  an "unmeasured" section (it only makes sense if something was measured).
+- The survey of the specific part no longer re-reads that of the full part: it
+  runs in a subshell (the tracking launches it in the background), so its update
+  of the counter of lines read was lost and it started again from the beginning
+  of the rsync log. It recounted the exclusions of `full`, recopied them into
+  its own section of the file, and passed to `du` paths absent from its root —
+  hence the size survey failing, and thus "0 B". The counter is now anchored in
+  the parent process after each survey.
+- Apparent size and written data. The "apparent size" is now the same in both
+  transports: `du --apparent-size` locally (it displayed the allocated blocks
+  under that name), "total size is" from the server rsync over ssh. The summary
+  adds the bytes **actually written** by rsync (sum of the `Literal data` of the
+  parts): on a repository deduplicated by `--link-dest`, that is the cost of the
+  run — a snapshot of 47.8 GiB apparent may have written only a few tens of
+  megabytes. A "metadata" line measures the `meta` part separately: it does not
+  write through rsync (packages, crontabs, services, capabilities), so it
+  appeared nowhere and suggested that the run had written almost nothing. The
+  "files" line likewise separates data files from metadata — `423 022 (+ 512
+  metadata)` — the two adding up to give the manifest total.
+- The start and end titles of a run are in bold + colour. No character is
+  added: outside a TTY or with `--no-color`, the line remains exactly the
+  previous text, and the log (which goes through `_log_file`) never receives an
+  escape.
+- The context block announces the transport in both cases: `ssh
+  (host:path)` instead of only `host:path`, which did not say which transport it
+  was, and locally `mount point (/mnt/…)` — or `local (/)` when the destination
+  is on the root filesystem. An empty line separates the title from the block.
+- A warning code is explained. The summary gives the meaning of the code
+  (`23`, `24`, `linkdest`, `partial`) instead of only the number, and names the
+  rsync log that carries rsync's exact line (`file has vanished: "…"`,
+  `rsync warning: … (code 24)`). These two pieces of information also enter the
+  run log, which previously received only the raw warning. The vanished files
+  (code 24) are named by their **full path**: the basename alone did not allow
+  finding them.
+- Snapshot identifiers in local time: `2026-11-18T18-07-54+0100` instead of
+  `2026-11-18T17-07-54Z`. The identifier names the snapshot folder, its logs and
+  the progress file; in UTC it had to be converted in one's head on every read.
+  The offset is preserved: chronological order holds, and the two 02:30 passes
+  on the night of the time change remain two distinct snapshots.
+  `STARTED_UTC`/`FINISHED_UTC` of the manifest do not move (they are data, not
+  display) and the identifiers already created in `Z` remain accepted — no
+  snapshot is renamed.
 
-### Ajouts
+### Additions
 
-- `DEST_TRANSPORT` (`local` | `ssh`) : les données peuvent être écrites par un
-  rsync qui tourne sur le serveur, au lieu de passer par le montage. Les
-  attributs sont alors posés par des appels système locaux du serveur — plus de
-  couche d'identité NFS, donc `-A` et `-X` utilisables et `chown`/`chgrp`
-  fiables — et le coût par fichier des petits fichiers disparaît. Le montage
-  local reste nécessaire pour les manifestes, journaux, verrou et `latest` ;
-  un jeton écrit localement puis relu par ssh vérifie que les deux vues
-  désignent la même arborescence avant le premier octet.
+- `DEST_TRANSPORT` (`local` | `ssh`): the data can be written by an rsync that
+  runs on the server, instead of going through the mount. Attributes are then
+  set by the server's local system calls — no more NFS identity layer, so `-A`
+  and `-X` usable and `chown`/`chgrp` reliable — and the per-file cost of small
+  files disappears. The local mount remains necessary for the manifests, logs,
+  lock and `latest`; a token written locally then read back over ssh verifies
+  that the two views designate the same tree before the first byte.
 
-- `ATTR_FAILURES_FATAL` (défaut `true`) : un refus de propriété par la
-  destination (`chown`/`chgrp` en `EINVAL`, cas d'un export NFS qui n'accepte
-  pas les identifiants numériques) n'est plus classé « snapshot cohérent au
-  mieux ». Un snapshot qui ne rend pas les droits ne restaure pas un système
-  qui démarre : le run échoue (`EX_BACKUP`), le snapshot est supprimé et le
-  message nomme le nombre d'entrées refusées. Le code 23 de rsync ne distingue
-  pas les deux causes — le journal, si, et c'est lui qui décide désormais.
-  Mesuré sur un run réel : 30 594 `chgrp` et 39 865 `chown` refusés, publiés
-  en `success_warnings` avant ce correctif.
+- `ATTR_FAILURES_FATAL` (default `true`): a refusal of ownership by the
+  destination (`chown`/`chgrp` in `EINVAL`, the case of an NFS export that does
+  not accept numeric identifiers) is no longer classified "snapshot consistent
+  at best". A snapshot that does not return the rights does not restore a system
+  that boots: the run fails (`EX_BACKUP`), the snapshot is deleted and the
+  message names the number of entries refused. rsync's code 23 does not
+  distinguish the two causes — the log does, and it is now the log that decides.
+  Measured on a real run: 30 594 `chgrp` and 39 865 `chown` refused, published
+  in `success_warnings` before this fix.
 
-- Suppression parallèle des arborescences (`rm_tree`, `lib/util.sh`) : un
-  `rm -rf` sur un dépôt réseau coûte deux allers-retours **par entrée** (lecture
-  d'attribut puis `UNLINK`) et NFS ne supprime pas en lot, donc un snapshot
-  interrompu de 100 000 fichiers immobilisait le début du run suivant plusieurs
-  minutes. Huit flux `xargs -0 -P 8` en vol, `-depth` pour ne jamais retirer un
-  dossier avant son contenu, repli séquentiel si `xargs` manque, refus de `/` et
-  du chemin vide. Appliqué aux quatre sites : snapshot interrompu, échec de
-  sauvegarde, `prune`, `delete`/`delete part`.
-- Messages accordés et nommés : plus aucun « (s) » dans la sortie — un helper
-  `plural` gère l'accord (0 et 1 au singulier, pluriels irréguliers comme
-  « journaux »), et la ligne des artefacts de compilation **nomme** les
-  répertoires écartés (`2 répertoires — code/app/target, code/lib/target`) au
-  lieu de les compter, parce qu'un compte ne dit pas ce qui sort de la
-  sauvegarde.
-- Clé `LOG_GROUP` : les journaux passent au groupe demandé en `640` et le
-  répertoire des journaux en `2750` (setgid, donc les fichiers créés ensuite
-  héritent du groupe), y compris les copies déposées dans le snapshot et le
-  fichier de progression. Les membres du groupe lisent un run sans être root.
-  Vide par défaut : rien ne change (`600`, propriétaire du run). Un groupe
-  inexistant est refusé à la validation (`config check` → 3) plutôt que de
-  produire un `chgrp` raté en silence.
+- Parallel deletion of trees (`rm_tree`, `lib/util.sh`): an `rm -rf` on a
+  network repository costs two round trips **per entry** (attribute read then
+  `UNLINK`) and NFS does not delete in bulk, so an interrupted snapshot of
+  100 000 files froze the start of the next run for several minutes. Eight
+  `xargs -0 -P 8` streams in flight, `-depth` so as never to remove a directory
+  before its content, sequential fallback if `xargs` is missing, refusal of `/`
+  and of the empty path. Applied to the four sites: interrupted snapshot, backup
+  failure, `prune`, `delete`/`delete part`.
+- Agreed and named messages: no more "(s)" in the output — a `plural` helper
+  handles agreement (0 and 1 in the singular, irregular plurals like "logs"),
+  and the line for build artefacts **names** the skipped directories
+  (`2 directories — code/app/target, code/lib/target`) instead of counting them,
+  because a count does not say what is left out of the backup.
+- `LOG_GROUP` key: the logs move to the requested group in `640` and the log
+  directory in `2750` (setgid, so the files created afterwards inherit the
+  group), including the copies deposited in the snapshot and the progress file.
+  Members of the group read a run without being root. Empty by default: nothing
+  changes (`600`, owner of the run). A nonexistent group is refused at
+  validation (`config check` → 3) rather than producing a `chgrp` that fails
+  silently.
 
-- Recouvrement `FULL_SOURCE` ⊃ `SOURCES` : le code calcule désormais
-  `--exclude=/<chemin relatif>/*` pour la partie complète au lieu de laisser
-  l'utilisateur tenir une ligne `/home/*` dans `exclude-full.txt` (elle a
-  disparu du gabarit ; une ligne existante reste sans effet, elle double une
-  exclusion déjà posée). L'exclusion s'applique **toujours** : un snapshot
-  complet ne contient jamais un arbre déjà couvert par une partie spécifique,
-  ce qui rend son contenu prévisible. Un `backup --only full` ne sauvegarde donc
-  rien de ces arbres — le run le dit désormais (avertissement + `WARNINGS=` au
-  manifeste), au lieu de le faire en silence comme la ligne statique.
-  Le manifeste porte `FULL_EXCLUDES=specific` et `restore --part full` avertit
-  que la partie est complémentaire.
-- `-a` (archive), `--delete`, `--numeric-ids` et `--stats` sont désormais posés
-  par le code, plus par la configuration : `RSYNC_ARGS_*` ne porte que les options
-  supplémentaires. Laisser `-a` à l'utilisateur garantissait le piège — une valeur
-  sans lui fait échouer rsync immédiatement (`--delete does not work without
-  --recursive`), et c'est exactement ce qui a cassé une configuration réelle. Les
-  valeurs existantes qui contiennent encore `-a` restent valides (doublon inoffensif).
-- `LOG_GROUP` couvre aussi `manifest.env` et `manifest.json` : ils portent le
-  statut, les parties et les codes d'avertissement du run, et restaient en 600
-  alors que le journal du même snapshot était lisible en 640. Les données
-  (`full/`, `specific/`) restent privées : partager les journaux n'est pas
-  partager la sauvegarde.
-- Capacités de fichier : le relevé couvre désormais les binaires du poste
-  (`~/.local/bin`, `~/bin`, répertoires visibles de chaque compte) et les
-  chemins listés dans la nouvelle clé `CAP_ROOTS`, avec exclusion des couches
-  d'images de conteneurs et des caches. Coût mesuré : 0,1 s pour 16
-  répertoires contre plus de 120 s pour un `getcap -r /` interrompu.
-- SELinux : `meta/selinux/status.txt` (mode, version de politique) et
-  `meta/selinux/semanage.txt` (règles locales : fcontext, booléens, ports)
-  sont relevés quand le système est étiqueté. Les étiquettes de fichier ne sont
-  pas archivées : la politique les recalcule. À la restauration, `restorecon`
-  est rappelé, et exécuté si `SELINUX_RELABEL="true"` ; les règles locales sont
-  nommées mais jamais importées d'office. Une restauration de la partie `full`
-  dans une racine système confie le relabeling à la cible : le marqueur
-  `.autorelabel` y est posé, mais seulement si la source était étiquetée, que la
-  cible n'est pas le système en cours et qu'elle porte
-  `selinux-autorelabel.service` — un marqueur inerte serait un faux espoir.
-- `-X` n'est plus demandé quand il ne peut pas aboutir : la version NFS
-  négociée est lue sur le montage (`vers=`) et, sous 4.2, `-X` est retiré — les
-  attributs nommés n'existent qu'en 4.2 (RFC 8276), donc v3 et 4.0/4.1 payaient
-  un aller-retour par fichier pour un `EOPNOTSUPP`. Même retrait sur vfat, exfat,
-  sshfs et rclone. Le journal nomme le type, la version et la raison.
-- `-A` (ACL POSIX) disparaît des options par défaut (`-aHXS`) : sur un poste de
-  bureau il n'y a rien à copier (0 entrée avec ACL mesurée sur `/home`, `/etc`,
-  `/srv`, `/opt`, `/var`), et sur une destination réseau le refus est
-  structurel — NFS transporte son propre modèle d'ACL, jamais les POSIX — donc
-  chaque fichier payait un aller-retour pour un `EOPNOTSUPP` et rsync sortait en
-  code 23. Qui a réellement des ACL et une destination locale peut remettre `A` ;
-  le code le retire alors tout seul si la destination est réseau, en le
-  journalisant.
-- Relevé des paquets hors pacman dans `meta/packages/`, avec la commande de
-  reconstitution en tête de chaque fichier : `mise.list` (les configurations de
-  mise demandent « latest », donc aucune version n'y est écrite — ce relevé est
-  la seule trace), `npm.list`, `cargo.list`, `rustup.list`, `pip.list`,
-  `pipx.list` quand ils portent quelque chose. Un `README` classe les
-  gestionnaires par reproductibilité (pipx/pip/npm, pacman, rustup, puis
-  cargo/go qui recompilent). `restore` nomme ce relevé.
+- `FULL_SOURCE` ⊃ `SOURCES` overlap: the code now computes
+  `--exclude=/<relative path>/*` for the full part instead of leaving the user
+  to keep a `/home/*` line in `exclude-full.txt` (it has disappeared from the
+  template; an existing line remains without effect, it doubles an exclusion
+  already set). The exclusion applies **always**: a full snapshot never contains
+  a tree already covered by a specific part, which makes its content
+  predictable. A `backup --only full` therefore saves nothing of these trees —
+  the run now says so (warning + `WARNINGS=` in the manifest), instead of doing
+  it silently like the static line. The manifest carries
+  `FULL_EXCLUDES=specific` and `restore --part full` warns that the part is
+  complementary.
+- `-a` (archive), `--delete`, `--numeric-ids` and `--stats` are now set by the
+  code, no longer by the configuration: `RSYNC_ARGS_*` carries only the
+  additional options. Leaving `-a` to the user guaranteed the trap — a value
+  without it makes rsync fail immediately (`--delete does not work without
+  --recursive`), and that is exactly what broke a real configuration. Existing
+  values that still contain `-a` remain valid (harmless duplicate).
+- `LOG_GROUP` also covers `manifest.env` and `manifest.json`: they carry the
+  status, the parts and the warning codes of the run, and remained in 600 while
+  the log of the same snapshot was readable in 640. The data (`full/`,
+  `specific/`) remain private: sharing the logs is not sharing the backup.
+- File capabilities: the survey now covers the workstation's binaries
+  (`~/.local/bin`, `~/bin`, visible directories of each account) and the paths
+  listed in the new key `CAP_ROOTS`, with exclusion of container image layers
+  and caches. Measured cost: 0.1 s for 16 directories against more than 120 s
+  for an interrupted `getcap -r /`.
+- SELinux: `meta/selinux/status.txt` (mode, policy version) and
+  `meta/selinux/semanage.txt` (local rules: fcontext, booleans, ports) are
+  surveyed when the system is labelled. File labels are not archived: the policy
+  recomputes them. On restore, `restorecon` is called back, and run if
+  `SELINUX_RELABEL="true"`; the local rules are named but never imported
+  automatically. A restore of the `full` part into a system root entrusts
+  relabelling to the target: the `.autorelabel` marker is placed there, but only
+  if the source was labelled, the target is not the running system and it
+  carries `selinux-autorelabel.service` — an inert marker would be false hope.
+- `-X` is no longer requested when it cannot succeed: the negotiated NFS
+  version is read on the mount (`vers=`) and, below 4.2, `-X` is removed — named
+  attributes only exist in 4.2 (RFC 8276), so v3 and 4.0/4.1 paid a round trip
+  per file for an `EOPNOTSUPP`. Same removal on vfat, exfat, sshfs and rclone.
+  The log names the type, the version and the reason.
+- `-A` (POSIX ACL) disappears from the default options (`-aHXS`): on a desktop
+  workstation there is nothing to copy (0 entries with ACL measured on `/home`,
+  `/etc`, `/srv`, `/opt`, `/var`), and on a network destination the refusal is
+  structural — NFS transports its own ACL model, never the POSIX ones — so each
+  file paid a round trip for an `EOPNOTSUPP` and rsync exited with code 23.
+  Whoever really has ACLs and a local destination can put `A` back; the code
+  then removes it on its own if the destination is network, logging it.
+- Survey of packages outside pacman in `meta/packages/`, with the reconstruction
+  command at the top of each file: `mise.list` (mise configurations ask for
+  "latest", so no version is written there — this survey is the only trace),
+  `npm.list`, `cargo.list`, `rustup.list`, `pip.list`, `pipx.list` when they
+  carry something. A `README` ranks the managers by reproducibility
+  (pipx/pip/npm, pacman, rustup, then cargo/go which recompile). `restore` names
+  this survey.
+### Fixes (VM campaign)
 
-### Corrections (campagne VM)
+- An unwritable log no longer kills the backup: on 18/11, a Wi-Fi outage
+  unmounted the NAS during a run, the `<id>.log` file vanished under the
+  process, the append returned `ENOENT` and `set -e` interrupted a 1 h 35
+  transfer ("unexpected failure, line 88"). `log_*` now warns once on stderr
+  then continues without a file (journald keeps the trace), and `run_cmd`
+  probes its log before redirecting — otherwise the return code became bash's
+  instead of the command's.
+- A repository that disappears mid-transfer is announced as such: rsync
+  exiting with 23, the run would have passed for a success with warnings on an
+  empty snapshot. `dest_assert_written` checks the folder before writing the
+  manifest and exits with code 5 with "the repository disappeared during the
+  backup".
 
-- Un journal inécrivable ne tue plus la sauvegarde : le 18/11, une coupure Wi-Fi
-  a fait démonter le NAS pendant un run, le fichier `<id>.log` a disparu sous le
-  processus, l'append a renvoyé `ENOENT` et `set -e` a interrompu un transfert
-  de 1 h 35 (« échec inattendu, ligne 88 »). `log_*` prévient désormais une fois
-  sur stderr puis continue sans fichier (journald garde la trace), et `run_cmd`
-  sonde son journal avant de rediriger — sinon le code retour devenait celui de
-  bash au lieu de celui de la commande.
-- Un dépôt qui disparaît en cours de transfert est annoncé comme tel : rsync
-  sortant en 23, le run serait passé pour un succès avec avertissements sur un
-  snapshot creux. `dest_assert_written` vérifie le dossier avant d'écrire le
-  manifeste et sort en code 5 avec « le dépôt a disparu pendant la sauvegarde ».
+- File capabilities (`setcap`): they cannot be stored on an NFS repository
+  (`security.capability` refused, code 23), and the archive lost them too —
+  `tar` was launched without `--xattrs`. The `meta` block now records the list
+  (`capabilities.txt`, walk bounded to binary directories: `getcap -r /` did not
+  finish in 5 minutes, against 0 s bounded), `restore` replays it automatically
+  on the restored tree (`setcap`, paths prefixed with `--to`,
+  `--no-capabilities` to skip it), and the archive is created with
+  `--acls --xattrs`.
+- rsync's code 23 now announces itself for what it is — a partial transfer —
+  and no longer as a failure: `run_cmd` received the output as `[ERR ]` before
+  `_rsync_part` requalified it as a warning, hence two contradictory messages
+  for the same event. `RUN_CMD_EXPECTED_RC` accepts a list of codes (`23,24`),
+  and the backup adds a summary line ("file capabilities refused by the
+  repository: N file(s)") instead of leaving a thousand rsync lines in the log.
+- Table columns (`doctor`, `config show`) are aligned on the number of
+  **characters**, not bytes: `printf '%-28s'` pads in bytes, so an accented
+  label ("dépendances") shifted its column by one notch per accent.
+  `display_width`/`ui_pad`/`ui_fit` replace that padding, and the progress file
+  properly truncates labels that are too long.
+- System snapshots (`/.snapshots/<n>/snapshot`, snapper/btrfs) are no longer
+  backed up: each one is a complete copy of the root, so `backup` copied the
+  system N times — observed for real on a 5.6 GB run caught in
+  `/.snapshots/25/snapshot/usr/bin` at the same time as `/usr/bin`. The
+  `exclude-full.txt` template excludes them and `doctor` warns if the line is
+  missing.
+- `prune` deletes orphan logs (`<id>.log`, `<id>.rsync.log`) whose snapshot no
+  longer exists: they accumulated indefinitely on the backup disk, one file per
+  run.
+- The source path passed to rsync no longer carries a doubled slash:
+  `FULL_SOURCE="/"` produced `//` (visible in the `--dry-run` rsync log). No
+  effect on Linux, but POSIX reserves `//` for an interpretation by the system,
+  and the log became misleading. A `FULL_SOURCE` ending in "/" was doubled in
+  the same way.
+- `init` now validates the destination **before** writing the configuration:
+  `init --destination /` exited with code 3 but had already recorded
+  `DESTINATION="/"`, and `doctor`, `list`, `backup` then failed in `EX_CONFIG`,
+  including after a reboot.
+- `init` refuses a destination placed on a virtual filesystem (`proc`, `sysfs`,
+  `devtmpfs`, `cgroup`, `debugfs`…): `--destination /dev` was accepted and made
+  the configuration unusable.
+- `push` without `rclone` returns code **7** (archive/cloud) announced by the
+  help, and not 3.
+- A stale-key warning (`ARCHIVE_COMPRESS`) goes to stderr and only once per
+  execution: `doctor --json` and `list --json` previously emitted a `[WARN]`
+  prefix on stdout (invalid JSON), and `doctor` — which loads the configuration
+  twice — displayed the same warning twice.
+- VM harness (`tests/vm/`): full campaign in a Debian 13 arm64, two boots,
+  markers per command.
 
-- Capacités de fichier (`setcap`) : elles ne peuvent pas être stockées sur un
-  dépôt NFS (`security.capability` refusé, code 23), et l'archive les perdait
-  aussi — `tar` était lancé sans `--xattrs`. Le bloc `meta` relève désormais la
-  liste (`capabilities.txt`, parcours borné aux répertoires de binaires :
-  `getcap -r /` n'a pas terminé en 5 minutes, contre 0 s borné), `restore` la
-  rejoue automatiquement sur l'arborescence restaurée (`setcap`, chemins
-  préfixés par `--to`, `--no-capabilities` pour s'en passer), et l'archive est
-  créée avec `--acls --xattrs`.
-- Le code 23 de rsync s'annonce désormais comme ce qu'il est — un transfert
-  partiel — et plus comme un échec : `run_cmd` recevait la sortie en `[ERR ]`
-  avant que `_rsync_part` ne la requalifie en avertissement, d'où deux messages
-  contradictoires pour un même événement. `RUN_CMD_EXPECTED_RC` accepte une
-  liste de codes (`23,24`), et la sauvegarde ajoute une ligne de synthèse
-  (« capacités de fichier refusées par le dépôt : N fichier(s) ») au lieu de
-  laisser mille lignes de rsync dans le journal.
-- Les colonnes des tableaux (`doctor`, `config show`) sont alignées sur le nombre
-  de **caractères**, plus sur les octets : `printf '%-28s'` remplit en octets,
-  si bien qu'un libellé accentué (« dépendances ») décalait sa colonne d'un cran
-  par accent. `display_width`/`ui_pad`/`ui_fit` remplacent ce remplissage, et le
-  fichier de progression tronque proprement les libellés trop longs.
-- Les instantanés du système (`/.snapshots/<n>/snapshot`, snapper/btrfs) ne sont
-  plus sauvegardés : chacun est une copie complète de la racine, donc `backup`
-  copiait N fois le système — constaté en vrai sur un run de 5,6 Go pris dans
-  `/.snapshots/25/snapshot/usr/bin` en même temps que `/usr/bin`. Le gabarit
-  `exclude-full.txt` les exclut et `doctor` avertit si la ligne manque.
-- `prune` supprime les journaux orphelins (`<id>.log`, `<id>.rsync.log`) dont le
-  snapshot n'existe plus : ils s'accumulaient indéfiniment sur le disque de
-  sauvegarde, un fichier par run.
-- Le chemin source passé à rsync ne porte plus de slash doublé : `FULL_SOURCE="/"`
-  produisait `//` (visible dans le journal rsync de `--dry-run`). Sans effet sur
-  Linux, mais POSIX réserve `//` à une interprétation par le système, et le
-  journal devenait trompeur. Un `FULL_SOURCE` terminé par « / » était doublé de
-  la même façon.
-- `init` valide désormais la destination **avant** d'écrire la configuration :
-  `init --destination /` sortait en code 3 mais avait déjà enregistré `DESTINATION="/"`,
-  et `doctor`, `list`, `backup` échouaient ensuite en `EX_CONFIG`, y compris après
-  redémarrage.
-- `init` refuse une destination posée sur un système de fichiers virtuel
-  (`proc`, `sysfs`, `devtmpfs`, `cgroup`, `debugfs`…) : `--destination /dev` était accepté
-  et rendait la configuration inutilisable.
-- `push` sans `rclone` rend le code **7** (archive/cloud) annoncé par l'aide, et non 3.
-- Un avertissement de clé obsolète (`ARCHIVE_COMPRESS`) part sur la sortie d'erreur et
-  une seule fois par exécution : `doctor --json` et `list --json` sortaient auparavant un
-  préfixe `[WARN]` sur stdout (JSON invalide), et `doctor` — qui charge la configuration
-  deux fois — affichait le même avertissement en double.
-- Harnais VM (`tests/vm/`) : campagne complète dans une Debian 13 arm64, deux
-  démarrages, marqueurs par commande.
+### Design
 
-### Conception
-
-- Journaux et progression horodatés en **heure locale avec décalage**
-  (`2026-11-18T02:39:18+01:00`) : ces lignes se lisent à l'œil, une heure UTC
-  oblige à convertir de tête. Les identifiants de snapshot et les champs
-  `STARTED_UTC`/`FINISHED_UTC` du manifeste restent en UTC — ce sont des données,
-  et l'ordre lexicographique des identifiants en dépend.
-- Relevé des exclusions (`LOG_EXCLUSIONS`, défaut `true`) : `backup` passe
-  `--debug=FILTER1` à rsync et transforme ses lignes « hiding … » en un
-  `logs/exclusions.txt` dans le snapshot (taille de chaque entrée, triée) plus un
-  résumé chiffré dans le journal. Le coût est borné : rsync écrit une ligne par
-  entrée cachée, donc par répertoire élagué — mesuré sur un /home complet,
-  137 lignes — jamais une par fichier.
-- Fichier de progression (`/tmp/backupsystem/<id>.progress`, tmpfs, effacé au
-  redémarrage) écrit toutes les 5 s pendant chaque transfert : horodatage,
-  libellé, octets écrits (lus dans `/proc/<pid>/io` du sous-arbre rsync) et
-  débit instantané. Il vit hors du dépôt — sur un NAS chaque ligne écrite
-  pendant le transfert coûte une opération réseau — et n'est recopié dans le
-  snapshot (`logs/progress.txt`) qu'à la fin. Consultable au `tail -f`, y
-  compris pour un run de timer.
-- Sortie en deux colonnes pour tout ce qui est libellé + valeur : exclusions par
-  partie, artefacts de compilation, capacités de fichier, outils mise/npm/cargo,
-  minuteries systemd, règles SELinux, capacités refusées, empreintes, `-A`/`-X`
-  retirés, et les avertissements qui portent un chemin ou un compte (snapshot
-  interrompu, journal inécrivable, référence `--link-dest` introuvable,
-  suppression incomplète). Les listes d'exclusions sont annoncées par partie
-  (`(full)`, `(specific)`) : une seule ligne laissait croire qu'elles étaient
-  communes. Une phrase entière reste une phrase. La colonne des libellés passe à
-  48 caractères pour que le plus long tienne sans être tronqué ; le détail des
-  exclusions (`logs/exclusions.txt`) quitte la ligne et reste dans le journal.
-- Indicateur d'activité pendant les transferts (`ui_run_with_spinner`) : une
-  ligne préfixée du tag `[INFO]` pour rester alignée avec le reste de la sortie,
-  qui avance une fois par seconde avec le nombre d'entrées, le volume écrit, le
-  débit et la durée, en largeurs fixes pour qu'elle ne tremble pas. Pas de glyphe
-  animé : la ligne bouge déjà par ses valeurs et son chrono, et redessiner dix
-  fois par seconde pour faire tourner une frame n'ajoutait rien.
-  Elle s'efface en `--quiet`, `--json`, `--progress`, hors TTY (cron, systemd,
-  sortie redirigée) et sur `TERM=dumb` — un journal ou un pager ne doit jamais
-  recevoir de retour chariot.
-- Exclusions par défaut élargies aux caches : les gabarits `exclude-full.txt` et
-  `exclude-home.txt` couvrent désormais tout dossier nommé `…cache`/`…Cache`/`…CACHE`
+- Logs and progress timestamped in **local time with offset**
+  (`2026-11-18T02:39:18+01:00`): these lines are read by eye, a UTC time forces
+  conversion in one's head. Snapshot identifiers and the manifest's
+  `STARTED_UTC`/`FINISHED_UTC` fields stay in UTC — they are data, and the
+  lexicographic order of the identifiers depends on it.
+- Exclusion record (`LOG_EXCLUSIONS`, default `true`): `backup` passes
+  `--debug=FILTER1` to rsync and turns its "hiding …" lines into a
+  `logs/exclusions.txt` in the snapshot (size of each entry, sorted) plus a
+  numeric summary in the log. The cost is bounded: rsync writes one line per
+  hidden entry, hence per pruned directory — measured on a full /home, 137
+  lines — never one per file.
+- Progress file (`/tmp/backupsystem/<id>.progress`, tmpfs, erased on reboot)
+  written every 5 s during each transfer: timestamp, label, bytes written (read
+  in `/proc/<pid>/io` of the rsync sub-tree) and instantaneous rate. It lives
+  outside the repository — on a NAS every line written during the transfer
+  costs a network operation — and is copied into the snapshot
+  (`logs/progress.txt`) only at the end. Viewable with `tail -f`, including for
+  a timer run.
+- Two-column output for everything that is label + value: exclusions per part,
+  build artifacts, file capabilities, mise/npm/cargo tools, systemd timers,
+  SELinux rules, refused capabilities, fingerprints, removed `-A`/`-X`, and the
+  warnings that carry a path or a count (interrupted snapshot, unwritable log,
+  `--link-dest` reference not found, incomplete deletion). Exclusion lists are
+  announced per part (`(full)`, `(specific)`): a single line suggested they were
+  common. A whole sentence remains a sentence. The label column goes to 48
+  characters so the longest fits without being truncated; the exclusion detail
+  (`logs/exclusions.txt`) leaves the line and stays in the log.
+- Activity indicator during transfers (`ui_run_with_spinner`): a line prefixed
+  with the `[INFO]` tag to stay aligned with the rest of the output, which
+  advances once per second with the number of entries, the written volume, the
+  rate and the duration, in fixed widths so it does not tremble. No animated
+  glyph: the line already moves through its values and its timer, and redrawing
+  ten times per second to spin a frame added nothing.
+  It is erased in `--quiet`, `--json`, `--progress`, outside a TTY (cron,
+  systemd, redirected output) and on `TERM=dumb` — a log or a pager must never
+  receive a carriage return.
+- Default exclusions widened to caches: the `exclude-full.txt` and
+  `exclude-home.txt` templates now cover any folder named `…cache`/`…Cache`/`…CACHE`
   (`GPUCache`, `Code Cache`, `ShaderCache`, `shadercache`, `startupCache`, `_cacache`,
-  `sccache`…), les variantes accolées (`Cache_Data`, `CacheStorage`, `CachedData`,
-  `cache2`), les vignettes, les corbeilles (`.Trash-*`) et les dépôts de dépendances
-  recréables (`.cargo/registry/`, `go/pkg/mod/`), `~/.cargo/bin` restant
-  sauvegardé. Les artefacts de compilation sont exclus par **marqueur** et non
-  par nom : `backup` ne saute que les `target/` portant un `CACHEDIR.TAG` (ceux
-  que cargo crée), un `target/` quelconque reste sauvegardé. Les runtimes
-  installés (`~/.rustup/toolchains/`, `~/.local/share/mise/installs/`) sont
-  livrés en lignes commentées : exclure un runtime est un choix, pas une
-  évidence — une machine restaurée hors-ligne en a besoin. `init` ne réécrit pas
-  un fichier existant : une installation déjà en place doit reprendre les
-  gabarits.
-- Nouvelle clé `EXCLUDE_BUILD_DIRS` (défaut `true`) : elle commande l'exclusion
-  des répertoires de compilation marqués `CACHEDIR.TAG`. À `false`, la
-  sauvegarde n'exclut plus rien d'elle-même et reprend les `target/` ; une valeur
-  non booléenne sort en code 3 au lieu de désactiver le réglage en silence.
-- Couches d'images Podman/Buildah rootless (`~/.local/share/containers/storage/overlay/`)
-  exclues : re-téléchargeables par `podman pull`. `volumes/` (données) et
-  `db.sql` (leur index) restent sauvegardés — une exclusion en bloc aurait
-  silencieusement perdu les volumes du jour où il y en aurait.
-- Sauvegardes par **snapshots** (`--link-dest`) au lieu d'un miroir écrasé :
-  historique conservé, suppression limitée au snapshot en cours lors de la
-  sauvegarde.
-- Arborescence `<destination>/<hôte>/snapshots/<id>/{full,specific,meta,logs}`.
-- Configuration `KEY=VALUE` **sans `source`/`eval`**, validée par schéma.
-- Modules séparés (`lib/`), point d'entrée unique, installation `make install`.
-- Interface en sous-commandes (`backup`, `restore`, `list`, `prune`, `archive`,
+  `sccache`…), the joined variants (`Cache_Data`, `CacheStorage`, `CachedData`,
+  `cache2`), thumbnails, trash folders (`.Trash-*`) and recreatable dependency
+  repositories (`.cargo/registry/`, `go/pkg/mod/`), with `~/.cargo/bin` still
+  backed up. Build artifacts are excluded by **marker** and not by name:
+  `backup` only skips `target/` carrying a `CACHEDIR.TAG` (those cargo creates),
+  any `target/` remains backed up. Installed runtimes
+  (`~/.rustup/toolchains/`, `~/.local/share/mise/installs/`) are delivered as
+  commented lines: excluding a runtime is a choice, not a given — a machine
+  restored offline needs it. `init` does not rewrite an existing file: an
+  installation already in place must pick up the templates.
+- New key `EXCLUDE_BUILD_DIRS` (default `true`): it controls the exclusion of
+  build directories marked `CACHEDIR.TAG`. At `false`, the backup no longer
+  excludes anything by itself and picks up the `target/` again; a non-boolean
+  value exits with code 3 instead of disabling the setting silently.
+- Rootless Podman/Buildah image layers
+  (`~/.local/share/containers/storage/overlay/`) excluded: re-downloadable with
+  `podman pull`. `volumes/` (data) and `db.sql` (their index) remain backed up —
+  a blanket exclusion would have silently lost the volumes on the day there were
+  any.
+- Backups by **snapshots** (`--link-dest`) instead of an overwritten mirror:
+  history preserved, deletion limited to the current snapshot during the backup.
+- Tree `<destination>/<host>/snapshots/<id>/{full,specific,meta,logs}`.
+- `KEY=VALUE` configuration **without `source`/`eval`**, validated by schema.
+- Separate modules (`lib/`), single entry point, `make install` installation.
+- Subcommand interface (`backup`, `restore`, `list`, `prune`, `archive`,
   `push`, `delete`, `doctor`, `config`).
-- Planification par **timers systemd générés** (`schedule`), en system-level
-  root : plus de crontab à maintenir ni de fichier d'unité à recopier.
-- TUI Gum (`tui`) avec glyphes Nerd Font et menu Planification, repli ASCII.
+- Scheduling by **generated systemd timers** (`schedule`), at system-level
+  root: no more crontab to maintain nor unit file to copy.
+- Gum TUI (`tui`) with Nerd Font glyphs and a Scheduling menu, ASCII fallback.
 
-### Robustesse
+### Robustness
 
-- Empreinte du système de fichiers enregistrée par `init` (UUID, point de
-  montage, device) et revérifiée à chaque exécution : plus d'écriture
-  silencieuse sur un montage absent ou un disque différent.
-- `init --allow-local` pour assumer explicitement une sauvegarde locale sur `/`,
-  `init --reinit` pour déplacer un dépôt sur un autre disque.
-- Contrôle d'espace libre **avant** toute écriture.
-- `verify` : contrôle structurel, lecture d'échantillon, ou empreintes SHA-256
-  complètes (opt-in `--checksums`), code de sortie 10 en cas d'échec.
-- Verrou `flock` : plus d'exécutions concurrentes.
-- Sources absentes : échec du run, aucune suppression (l'ancienne version
-  effaçait la sauvegarde spécifique existante).
-- Codes de sortie documentés ; plus de `exit 0` systématique.
-- `--dry-run` réellement sans effet de bord.
-- Non interactif : confirmations refusées sans `--yes` (fini les boucles sur
-  `stdin` en cron).
-- Aucun fichier temporaire prévisible dans `/tmp` ; logs dans le dépôt.
-- Suppressions cantonnées à leur racine, vérifiées par `realpath`.
-- Restauration réparée : chemins cohérents avec l'arborescence des snapshots.
+- Filesystem fingerprint recorded by `init` (UUID, mount point, device) and
+  re-checked on every execution: no more silent write on a missing mount or a
+  different disk.
+- `init --allow-local` to explicitly assume a local backup on `/`,
+  `init --reinit` to move a repository to another disk.
+- Free space check **before** any write.
+- `verify`: structural check, sample read, or full SHA-256 fingerprints
+  (opt-in `--checksums`), exit code 10 on failure.
+- `flock` lock: no more concurrent executions.
+- Missing sources: run failure, no deletion (the previous version erased the
+  existing specific backup).
+- Documented exit codes; no more systematic `exit 0`.
+- `--dry-run` genuinely without side effects.
+- Non-interactive: confirmations refused without `--yes` (no more loops on
+  `stdin` in cron).
+- No predictable temporary file in `/tmp`; logs in the repository.
+- Deletions confined to their root, verified with `realpath`.
+- Restore fixed: paths consistent with the snapshot tree.
 
-### Fonctions reprises de 1.4.x
+### Functions carried over from 1.4.x
 
-- Sauvegarde complète, spécifique (désormais multi-sources) et additionnelle
-  (crontabs, paquets, services systemd, processus, disques).
-- Archive `tar.zst`, envoi rclone, courriel optionnel, listes d'exclusion.
-- Restauration complète / spécifique / additionnelle.
+- Full, specific (now multi-source) and additional backup
+  (crontabs, packages, systemd services, processes, disks).
+- `tar.zst` archive, rclone upload, optional email, exclusion lists.
+- Full / specific / additional restore.
 
-### Retiré
+### Removed
 
-- Indicateur de progression maison et `tail -f` (cassaient le mode cron).
-- Option `-W` (auto-suppression du script).
-- Mode démon rsyncd (incomplet ; préférer un montage ou SSH).
-- Fichiers temporaires dans `/tmp`.
-- Option `--delete` de la restauration (refusée explicitement ; la suppression
-  pendant la sauvegarde reste limitée au snapshot en cours).
-- Aliases de l'ancienne CLI (`-D/-k/-K/-B/-d/-S/-E/-R/-C/-H/-a/-A/-W`) :
-  rupture, les scripts hérités doivent être migrés vers les commandes modernes
+- Home-made progress indicator and `tail -f` (they broke cron mode).
+- `-W` option (script self-deletion).
+- rsyncd daemon mode (incomplete; prefer a mount or SSH).
+- Temporary files in `/tmp`.
+- Restore's `--delete` option (explicitly refused; deletion during the backup
+  remains limited to the current snapshot).
+- Old CLI aliases (`-D/-k/-K/-B/-d/-S/-E/-R/-C/-H/-a/-A/-W`): breaking change,
+  legacy scripts must be migrated to the modern commands
   (`delete`, `restore --part all`, `backup --only`, `archive`, `push`).
-- Clé de configuration `ARCHIVE_COMPRESS` : l'archiveur est figé sur
-  `zstd -T0 -10` ; une clé obsolète encore présente est ignorée avec
-  avertissement, sans échec, et n'est jamais utilisée.
+- `ARCHIVE_COMPRESS` configuration key: the archiver is pinned to
+  `zstd -T0 -10`; a stale key still present is ignored with a warning, without
+  failure, and is never used.
 
-### Correctifs
+### Fixes
 
-- Archive : archiveur unique figé (`zstd -T0 -10`) pour supprimer toute
-  injection via la configuration ; extension `.tar.zst` toujours cohérente.
-- Restauration : `--delete` n'est plus accepté ; la restauration ne supprime
-  jamais de fichiers.
-- Sauvegarde/rétention : statuts à trois niveaux (`success`,
-  `success_warnings` pour rsync 23/24, `failed`) avec `WARNINGS` et
-  `WARNING_CODES` dans le manifeste ; seuls les snapshots sains sont
-  conservables, l'élagage refuse de ne laisser aucun snapshot sain et avertit
-  si seuls des `success_warnings` restent.
-- Aide et documentation : suppression des équivalences de l'ancienne CLI et
-  message d'option inconnue orientant vers la migration.
+- Archive: single pinned archiver (`zstd -T0 -10`) to remove any injection
+  through the configuration; `.tar.zst` extension always consistent.
+- Restore: `--delete` is no longer accepted; restore never deletes files.
+- Backup/retention: three-level statuses (`success`,
+  `success_warnings` for rsync 23/24, `failed`) with `WARNINGS` and
+  `WARNING_CODES` in the manifest; only healthy snapshots are retainable,
+  pruning refuses to leave no healthy snapshot and warns if only
+  `success_warnings` remain.
+- Help and documentation: removal of the old CLI equivalences and an
+  unknown-option message pointing to the migration.
 
-### Audit interne (avant première utilisation)
+### Internal audit (before first use)
 
-- configuration : commentaires en fin de ligne acceptés, `#` entre guillemets
-  conservé, `config set` ne corrompt plus les antislashs et refuse les
-  guillemets, doublons et slashs finaux normalisés dans `SOURCES` ;
-- validateurs : débordement de taille (`999999E`), `--keep-*`/`--sample` non
-  numériques, `--only` vide, compresseur d'archive limité à une liste connue ;
-- restauration : `--only` réservé à `--part full`, `--source` à `specific`,
-  composants `..` refusés sans bloquer `a..b`, collisions de noms de sources
-  détectées, `--mkdir` inactif en `--dry-run` ;
-- archives : sortie interdite dans l'arborescence des snapshots (réalpath) ;
-- snapshots interrompus : non listés et nettoyés au backup suivant, verrou tenu ;
-- permissions : dépôt, snapshots et logs en 700 ;
-- `delete restore` refuse les chemins système, `delete config` fonctionne même
-  avec une configuration cassée ;
-- sorties : erreurs sur stderr, `--json` pur sur stdout, `--quiet` silencieux ;
-- codes de sortie : `config check` (3) et `doctor` (4) n'étaient plus écrasés
-  en 1 par le piège ERR ; cas de test ajoutés ;
-- `--progress` transmet la progression à rsync en sauvegarde.
+- configuration: end-of-line comments accepted, quoted `#` preserved,
+  `config set` no longer corrupts backslashes and refuses quotes, duplicates
+  and trailing slashes normalized in `SOURCES`;
+- validators: size overflow (`999999E`), non-numeric `--keep-*`/`--sample`,
+  empty `--only`, archive compressor limited to a known list;
+- restore: `--only` reserved for `--part full`, `--source` for `specific`,
+  `..` components refused without blocking `a..b`, source name collisions
+  detected, `--mkdir` inactive in `--dry-run`;
+- archives: output forbidden in the snapshot tree (realpath);
+- interrupted snapshots: not listed and cleaned up on the next backup, lock
+  held;
+- permissions: repository, snapshots and logs in 700;
+- `delete restore` refuses system paths, `delete config` works even with a
+  broken configuration;
+- outputs: errors on stderr, pure `--json` on stdout, silent `--quiet`;
+- exit codes: `config check` (3) and `doctor` (4) were no longer overwritten
+  in 1 by the ERR trap; test cases added;
+- `--progress` forwards the progress to rsync during backup.
 
-### À venir
+### Planned
 
-- Restauration d'échantillon automatique après `verify`.
-- Man page et PKGBUILD.
+- Automatic sample restore after `verify`.
+- Man page and PKGBUILD.

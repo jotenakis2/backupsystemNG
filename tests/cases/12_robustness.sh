@@ -75,7 +75,7 @@ bsng config set DESTINATION "${DEST}" >/dev/null
 bsng config set RESTORE_DIR_SYSTEM "/etc" >/dev/null
 run_capture bsng delete restore --yes
 assert_eq "4" "${RC}" "delete restore vers /etc => refus"
-bsng config set RESTORE_DIR_SYSTEM "/mnt/restore-root" >/dev/null
+bsng config set RESTORE_DIR_SYSTEM "/mnt/restore-system" >/dev/null
 
 # --- débordement de taille -----------------------------------------------
 conf_put MIN_FREE "999999E"

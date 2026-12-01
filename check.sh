@@ -55,7 +55,12 @@ LINT_ENTRY_EXCLUDES=(-e "SC1091,SC2034")
 # exclusions des cas : il ne définit pas de globales lues ailleurs. Une faute de
 # frappe sur une variable y serait donc un vrai défaut, et doit rester visible.
 LINT_HARNESS_EXCLUDES=(-e "SC1091")
-LINT_TEST_EXCLUDES=(-e "SC1091,SC2034,SC2154,SC2329")
+# SC2312 : le harnais passe des substitutions en argument d'assertion
+# (`assert_eq "0000" "$(umask)" …`) ; le statut de la substitution n'est pas
+# le signal, l'assertion l'est. Toléré ici une fois plutôt qu'en tête de
+# chaque cas de test : 539 occurrences mesurées, 305 d'entre elles sont des
+# assertions. Les modules portent la même tolérance (LINT_MODULE_EXCLUDES).
+LINT_TEST_EXCLUDES=(-e "SC1091,SC2034,SC2154,SC2312,SC2329")
 LINT_MODULE_EXCLUDES=(-e "SC2034,SC2154,SC2329,SC2312,SC2249,SC2016")
 LINT_SHARE_EXCLUDES=(-e "SC2034,SC2154,SC1091")
 # Scripts de VM (outils de développement, jamais installés) : mêmes exclusions

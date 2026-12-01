@@ -103,7 +103,7 @@ last=$(printf '%s\n' "${out}" | grep -a '^ARG\[' | tail -1)
 last=${last#ARG[}
 last=${last%]}
 # L'ordre est le point : on s'élève d'abord, on change de répertoire ensuite.
-# Les arbres sont en 2700 root — le compte ssh ne peut pas y entrer, donc un cd
+# Les arbres sont en 700 root — le compte ssh ne peut pas y entrer, donc un cd
 # placé avant l'élévation échoue et aucune session ne s'ouvre.
 assert_contains "sudo -v && exec sudo -n sh -c 'cd " "${last}" \
 	"le mot de passe est validé avant, puis le shell démarre sans le redemander"

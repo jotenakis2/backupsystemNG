@@ -204,6 +204,15 @@ _archive_one() {
 cmd_archive() {
 	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
 	ui_blank
+	# `--archive` et `--remote` nomment ce qu'on POUSSE : les accepter ici et les
+	# ignorer ferait croire à un envoi qui n'a pas eu lieu. Même règle que
+	# `--source` hors de « --part data » : refus, jamais silence.
+	if [[ -n ${OPT_ARCHIVE:-} ]]; then
+		die "${EX_USAGE}" "--archive names the file to PUSH: 'push --archive FILE'. 'archive' builds the snapshot's own archive."
+	fi
+	if [[ -n ${OPT_REMOTE:-} ]]; then
+		die "${EX_USAGE}" "--remote is a push destination: 'push --remote REMOTE'. 'archive' writes into --output."
+	fi
 
 	ctx_load
 	dest_verify_identity
@@ -353,6 +362,14 @@ _push_one() {
 cmd_push() {
 	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
 	ui_blank
+	# Ce qui n'appartient qu'à `archive` est refusé ici, jamais ignoré : un
+	# --no-encrypt accepté puis sans effet ferait croire à un tarball en clair.
+	if ((${OPT_NO_ENCRYPT:-0} != 0)); then
+		die "${EX_USAGE}" "--no-encrypt is an archive option: 'archive --no-encrypt'. push sends the file as it is."
+	fi
+	if ((${OPT_SKIP_EXISTING:-0} != 0)); then
+		die "${EX_USAGE}" "--skip-existing is an archive option: it decides whether an EXISTING local archive is kept or rebuilt ('archive --skip-existing'). push sends whatever it finds."
+	fi
 
 	ctx_load
 	dest_verify_identity

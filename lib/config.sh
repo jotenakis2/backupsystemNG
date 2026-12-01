@@ -65,7 +65,7 @@ SSH_RSYNC_PATH
 TUI_LANGUAGE
 UI_TAG_STYLE
 UNENCRYPTED_PUSH
-UMASK
+UPDATE_CHECK
 WARN_UNCOVERED_HOME
 KEYS
 }
@@ -152,6 +152,31 @@ _config_known_init() {
 	fi
 }
 
+# Clés dont la valeur est RECOPIÉE dans le relevé d'un snapshot
+# (`run-config.env`) : elles disent ce que le run a copié et pourquoi. Toutes les
+# autres sont enregistrées « <set> » — leur valeur n'apprend rien sur le snapshot
+# et désigne une infrastructure ou un secret (DESTINATION, SSH_HOST, SSH_PATH,
+# SSH_RSYNC_PATH, EMAIL, MAIL_COMMAND, RCLONE_REMOTE, AGE_KEY). Une liste
+# blanche, pas une liste noire : une clé ajoutée demain part en « <set> » tant
+# que personne n'a décidé qu'elle était publiable.
+config_key_recorded() {
+	case $1 in
+	ARCHIVE_CALENDAR | ARCHIVE_DIR | ATTR_FAILURES_FATAL | BACKUP_DATA | BACKUP_SYSTEM | \
+		CAP_ROOTS | CHECKSUMS | CHECKSUM_SAMPLE | DATA_PATHS | DATA_ROOT | DEST_TRANSPORT | \
+		EXCLUDE_BUILD_DIRS | EXCLUDE_DATA | EXCLUDE_DU_TIMEOUT | EXCLUDE_SIZES | EXCLUDE_SYSTEM | \
+		HOST_LABEL | IONICE_ARGS | KEEP_DATA_DAILY | KEEP_DATA_LAST | KEEP_DATA_MONTHLY | \
+		KEEP_DATA_WEEKLY | KEEP_SYSTEM_DAILY | KEEP_SYSTEM_LAST | KEEP_SYSTEM_MONTHLY | \
+		KEEP_SYSTEM_WEEKLY | LOG_EXCLUSIONS | LOG_GROUP | MIN_FREE | NICENESS | \
+		PRUNE_DATA_CALENDAR | PRUNE_SYSTEM_CALENDAR | REQUIRE_MOUNTPOINT | RESTORE_DIR_DATA | \
+		RESTORE_DIR_SYSTEM | RSYNC_ARGS_DATA | RSYNC_ARGS_SYSTEM | SCHEDULE_DATA_CALENDAR | \
+		SCHEDULE_SYSTEM_CALENDAR | SELINUX_RELABEL | TUI_LANGUAGE | UI_TAG_STYLE | \
+		UNENCRYPTED_PUSH | WARN_UNCOVERED_HOME)
+		return 0
+		;;
+	esac
+	return 1
+}
+
 # Clés acceptées mais obsolètes : elles restent reconnues (sinon un fichier
 # existant serait refusé) mais n'ont pas de valeur et ne s'affichent pas — une
 # « clé » qui ne fait rien n'a pas sa place dans un inventaire.
@@ -164,6 +189,7 @@ config_key_type() {
 	UI_TAG_STYLE) printf 'plain | bracket' ;;
 	TUI_LANGUAGE) printf 'auto | fr | en' ;;
 	CHECKSUMS) printf 'false | random | full' ;;
+	UPDATE_CHECK) printf 'notice | off' ;;
 	ATTR_FAILURES_FATAL | BACKUP_SYSTEM | BACKUP_DATA | EXCLUDE_BUILD_DIRS | EXCLUDE_SIZES | LOG_EXCLUSIONS | SELINUX_RELABEL | REQUIRE_MOUNTPOINT | WARN_UNCOVERED_HOME)
 		printf 'true | false'
 		;;
@@ -295,13 +321,16 @@ config_defaults() {
 	# Chemin d'un fichier de cles PUBLIQUES (age -R). Vide = pas de chiffrement.
 	CFG[AGE_KEY]=""
 	CFG[RCLONE_REMOTE]=""
-	CFG[RESTORE_DIR_SYSTEM]="/mnt/restore-root"
-	CFG[RESTORE_DIR_DATA]="/mnt/restore-home"
+	CFG[RESTORE_DIR_SYSTEM]="/mnt/restore-system"
+	CFG[RESTORE_DIR_DATA]="/mnt/restore-data"
 	CFG[EMAIL]=""
 	CFG[MAIL_COMMAND]="mail"
+	# Avertissement « une version est disponible », affiché après le titre de
+	# n'importe quelle commande quand le minuteur de vérification a vu plus
+	# récent. « off » coupe l'avertissement ET n'installe pas le minuteur.
+	CFG[UPDATE_CHECK]="notice"
 	# Ce que fait `push` d'une archive non chiffrée : allow | warn | refuse.
 	CFG[UNENCRYPTED_PUSH]="warn"
-	CFG[UMASK]="0077"
 	CFG[UI_TAG_STYLE]="plain"   # plain | bracket (polices à ligatures)
 	# Langue de la TUI SEULEMENT : la CLI, le journal et les pages de manuel
 	# restent anglais. « auto » suit LC_ALL / LC_MESSAGES / LANG.
@@ -416,7 +445,7 @@ config_migrate_transport() {
 		return 0
 	fi
 	CFG[DEST_TRANSPORT]="mountpoint"
-	log_warn "DEST_TRANSPORT=local on a mount point: converted to mountpoint (protection against a missing mount)"
+	log_warn_row "transport" "DEST_TRANSPORT=local on a mount point: converted to mountpoint (protection against a missing mount)"
 	config_set DEST_TRANSPORT mountpoint "${file}" >/dev/null 2>&1 || true
 	return 0
 }
@@ -466,10 +495,18 @@ config_load() {
 		# Clé obsolète mais sans remplacement : avertir une seule fois par
 		# exécution, et sur la sortie d'erreur — 'doctor' charge la
 		# configuration deux fois et '--json' exige une sortie machine intacte.
-		if [[ ${key} == "ARCHIVE_COMPRESS" ]]; then
-			if ((${_WARNED_ARCHIVE_COMPRESS:-0} == 0)); then
-				_WARNED_ARCHIVE_COMPRESS=1
-				ui_warn_err "deprecated key ignored: ${key}"
+		# UMASK : le dépôt naît fermé (umask 0077 posé par ctx_load), ce n'est
+		# plus un réglage ; une valeur permissive ne peut donc plus exposer
+		# quoi que ce soit, mais elle mentait, et elle est ignorée en le disant.
+		local ignored=""
+		case ${key} in
+		ARCHIVE_COMPRESS) ignored=" (archives are zstd, always)" ;;
+		UMASK) ignored=" (the repository is always created with umask 0077)" ;;
+		esac
+		if [[ -n ${ignored} ]]; then
+			if ((${_WARNED_IGNORED_KEY:-0} == 0)); then
+				_WARNED_IGNORED_KEY=1
+				ui_warn_err "deprecated key ignored: ${key}${ignored}"
 			fi
 			continue
 		fi
@@ -497,7 +534,7 @@ config_load() {
 	# clé obsolète : acceptée pour ne pas casser une configuration existante
 	if [[ -n ${CFG[REQUIRE_MOUNTPOINT]:-} ]] && ((${_WARNED_DEPRECATED:-0} == 0)); then
 		_WARNED_DEPRECATED=1
-		log_warn "REQUIRE_MOUNTPOINT is deprecated and ignored: the filesystem fingerprint recorded by 'init' replaces it."
+		log_warn_row "config" "REQUIRE_MOUNTPOINT is deprecated and ignored: the filesystem fingerprint recorded by 'init' replaces it."
 	fi
 	# Migration des valeurs obsolètes, sur le fichier réel uniquement : une copie
 	# de travail de « init » ne doit pas provoquer d'écriture.
@@ -852,15 +889,6 @@ config_validate() {
 	# existerait. Les expressions non vides, elles, sont vérifiées par
 	# systemd-analyze au moment de l'installation.
 
-	key=UMASK
-	value=${CFG[${key}]:-}
-	if [[ ! ${value} =~ ^[0-7]{3,4}$ ]]; then
-		errs+=("${key} must be an octal mask (e.g. 0077): ${value}")
-	fi
-
-	# DATA_ROOT : racine absolue des arbres de données, qui existe, et jamais
-	# "/" — la racine entière n'est pas une famille de données, et l'exclure du
-	# système viderait la sauvegarde système.
 	# HOST_LABEL ne nomme QUE le répertoire du dépôt : il doit rester un seul
 	# composant de chemin, sinon il écrirait ailleurs que dans la destination.
 	key=HOST_LABEL
@@ -872,6 +900,9 @@ config_validate() {
 		fi
 	fi
 
+	# DATA_ROOT : racine absolue des arbres de données, qui existe, et jamais
+	# "/" — la racine entière n'est pas une famille de données, et l'exclure du
+	# système viderait la sauvegarde système.
 	key=DATA_ROOT
 	value=${CFG[${key}]:-}
 	if [[ -z ${value} ]]; then

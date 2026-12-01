@@ -87,11 +87,11 @@ assert_contains "100%" "$(grep -a 'finished' "${restore_prog}" || true)" \
 	"la fin de progression annonce 100 %"
 
 # --- restauration spécifique ---------------------------------------------
-mkdir -p -- "${TS}/restore-home"
-run_capture bsng restore --snapshot "${id1}" --part data --to "${TS}/restore-home"
+mkdir -p -- "${TS}/restore-data"
+run_capture bsng restore --snapshot "${id1}" --part data --to "${TS}/restore-data"
 assert_eq "0" "${RC}" "restauration data"
-assert_eq "notes" "$(cat "${TS}/restore-home/alice/notes.txt")" "note restaurée"
-assert_eq "doc" "$(cat "${TS}/restore-home/alice/docs/a.txt")" "doc restaurée"
+assert_eq "notes" "$(cat "${TS}/restore-data/alice/notes.txt")" "note restaurée"
+assert_eq "doc" "$(cat "${TS}/restore-data/alice/docs/a.txt")" "doc restaurée"
 
 # --- restauration ciblée -------------------------------------------------
 mkdir -p -- "${TS}/restore-one"

@@ -70,6 +70,24 @@ assert_eq "0" "${RC}" "restauration avec --to et --source : ${OUTPUT}"
 assert_eq "a" "$(cat -- "${TS}/ailleurs/notes.txt")" "--to l'emporte sur RESTORE_DIR_DATA"
 assert_missing "${SRC_ROOT}/alice/notes.txt"
 
+# --- 3b. --source ne s'applique qu'à --part data -------------------------
+# L'ignorer en silence serait le pire des cas : on croirait avoir restreint la
+# restauration alors que tout serait revenu. C'est donc un refus d'usage, et il
+# vaut aussi pour « --part all » (deux arbres) et pour l'absence de --part.
+run_capture bsng restore --snapshot "${id}" --part system --source "${SRC_ROOT}/alice" \
+	--to "${TS}/refus-system" --mkdir
+assert_eq "2" "${RC}" "--part system + --source : refus d'usage attendu : ${OUTPUT}"
+assert_contains "only applies to --part data" "${OUTPUT}" "le refus dit pourquoi"
+assert_missing "${TS}/refus-system"
+
+run_capture bsng restore --snapshot "${id}" --part all --source "${SRC_ROOT}/alice" \
+	--to "${TS}/refus-all" --mkdir
+assert_eq "2" "${RC}" "--part all + --source : refus d'usage attendu : ${OUTPUT}"
+
+run_capture bsng restore --snapshot "${id}" --source "${SRC_ROOT}/alice" \
+	--to "${TS}/refus-sans-part" --mkdir
+assert_eq "2" "${RC}" "sans --part, --source est refusé aussi : ${OUTPUT}"
+
 # --- 4. sans meta/root.conf : refus, même avec --to -----------------------
 # Le fichier est retiré du snapshot : c'est l'état d'un snapshot ancien.
 rm -f -- "${DATASNAPS}/${id}/meta/root.conf"

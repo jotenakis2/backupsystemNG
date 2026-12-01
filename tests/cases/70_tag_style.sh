@@ -52,7 +52,8 @@ conf_put UI_TAG_STYLE "plain"
 run_capture bsng init --yes
 assert_eq 0 "${RC}" "init en style plain : ${OUTPUT}"
 assert_eq 0 "$(bracket_tags "${OUTPUT}")" "aucune étiquette entre crochets quand UI_TAG_STYLE=plain"
-if (( $(bare_tags "${OUTPUT}") >= 3 )); then
+nues=$(bare_tags "${OUTPUT}")
+if (( nues >= 3 )); then
 	ok "étiquettes nues comme demandé"
 else
 	fail "aucune étiquette nue alors que le style est plain : ${OUTPUT}"

@@ -226,7 +226,7 @@ _prune_one_tree() {
 	log_info_row "policy (${SNAP_FAMILY})" \
 		"last ${keep_last}, daily ${keep_daily}, weekly ${keep_weekly}, monthly ${keep_monthly}"
 	if ((kept_ok == 0 && kept_warnings > 0)); then
-		log_warn "the retention plan only keeps success_warnings snapshots."
+		log_warn_row "retention" "the retention plan only keeps success_warnings snapshots."
 	fi
 	# Un seul libellé, puis la liste dans la colonne des valeurs : répéter
 	# « to delete » sur chaque ligne noyait les identifiants sous un texte
@@ -287,7 +287,7 @@ _prune_one_tree() {
 			# le disque se remplit, et personne ne le sait).
 			bad=$((bad + 1))
 			freed=$((freed - size))
-			log_warn "incomplete deletion: ${id} (code ${rrc})"
+			log_warn_row "deletion" "incomplete deletion: ${id} (code ${rrc})"
 		fi
 	done
 

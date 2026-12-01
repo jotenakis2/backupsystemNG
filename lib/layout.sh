@@ -492,7 +492,7 @@ layout_rewrite_fstab() {
 	fi
 
 	if [[ ! -f ${fstab} ]]; then
-		log_warn "fstab missing from the target (${fstab}): rewrite skipped"
+		log_warn_row "fstab" "fstab missing from the target (${fstab}): rewrite skipped"
 		rm -f -- "${map}"
 		return 0
 	fi
@@ -586,7 +586,7 @@ restore_layout() {
 	ui_blank
 
 	if [[ ${mode} == flat ]]; then
-		log_warn "FLATTENED restore requested (--layout=flat): the contents of ${_LAYOUT_MPS[*]} will be written into the target directory, not onto their own partitions"
+		log_warn_row "layout" "FLATTENED restore requested (--layout=flat): the contents of ${_LAYOUT_MPS[*]} will be written into the target directory, not onto their own partitions"
 		return 0
 	fi
 
@@ -603,21 +603,21 @@ restore_layout() {
 			/dev/mapper/*) hint=" — LUKS/LVM container not open? (cryptsetup open / vgchange -ay)" ;;
 			esac
 			case ${_LAYOUT_STATES[i]} in
-			absent) log_warn "${_LAYOUT_MPS[i]}: ${_LAYOUT_SPECS[i]} not found, and designated by its path — nothing to substitute${hint}" ;;
-			trop-petit) log_warn "${_LAYOUT_MPS[i]}: ${_LAYOUT_SPECS[i]} not found, and no free ${_LAYOUT_FSS[i]} partition of at least $(fmt_bytes "$(layout_required_bytes "${_LAYOUT_MPS[i]}" "${_LAYOUT_FSS[i]}" "$(layout_needed_bytes "${_LAYOUT_MPS[i]}" || echo 0)")")${hint}" ;;
-			ambigu) log_warn "${_LAYOUT_MPS[i]}: several partitions match — the tool does not guess, decide with --layout-map '${_LAYOUT_MPS[i]}=/dev/…'" ;;
+			absent) log_warn_row "layout ${_LAYOUT_MPS[i]}" "${_LAYOUT_SPECS[i]} not found, and designated by its path — nothing to substitute${hint}" ;;
+			trop-petit) log_warn_row "layout ${_LAYOUT_MPS[i]}" "${_LAYOUT_SPECS[i]} not found, and no free ${_LAYOUT_FSS[i]} partition of at least $(fmt_bytes "$(layout_required_bytes "${_LAYOUT_MPS[i]}" "${_LAYOUT_FSS[i]}" "$(layout_needed_bytes "${_LAYOUT_MPS[i]}" || echo 0)")")${hint}" ;;
+			ambigu) log_warn_row "layout ${_LAYOUT_MPS[i]}" "several partitions match — the tool does not guess, decide with --layout-map '${_LAYOUT_MPS[i]}=/dev/…'" ;;
 			esac
 		done
 		if [[ ${mode} == smart ]]; then
 			die "${EX_PREFLIGHT}" "--layout=smart impossible: see above. Create the layout first, or --layout=flat to flatten deliberately."
 		fi
-		log_warn "flattened restore: the original layout cannot be rebuilt as things stand"
+		log_warn_row "flattened restore" "the original layout cannot be rebuilt as things stand"
 		return 0
 	fi
 
 	if [[ ${mode} == auto ]]; then
 		if ((UI_TTY == 0)) || ! [[ -t 0 ]]; then
-			log_warn "non-interactive run: flattened restore. Use --layout=smart to restore into the original layout"
+			log_warn_row "auto layout" "non-interactive run: flattening — use --layout=smart to restore the original layout"
 			return 0
 		fi
 		# La question doit dire ce que chaque réponse FAIT : « oui » monte chaque

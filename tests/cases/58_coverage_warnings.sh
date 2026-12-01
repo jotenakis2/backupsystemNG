@@ -38,7 +38,8 @@ run_capture bsng backup --only system,data
 assert_eq "0" "${RC}" "backup des deux familles : ${OUTPUT}"
 id=$(latest_id data)
 
-assert_contains "account user2: only ${SYS_HOME}/user2/Documents is covered" "${OUTPUT}" \
+assert_contains "account user2" "${OUTPUT}" "un compte partiellement couvert est nommé"
+assert_contains "only ${SYS_HOME}/user2/Documents is covered" "${OUTPUT}" \
 	"un compte partiellement couvert nomme ce qui est couvert"
 assert_contains "account user3" "${OUTPUT}" "un compte non couvert est nommé"
 assert_contains "${SYS_HOME}/user3 is in no backup" "${OUTPUT}" "le compte non couvert dit ce qui manque"

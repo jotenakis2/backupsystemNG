@@ -597,31 +597,123 @@ EOF
 # Met à jour le lien latest de façon atomique.
 # Droits du snapshot, posés DÈS SA CRÉATION. Un run interrompu laissait sinon
 # un répertoire en 2700 root:root que personne ne pouvait inspecter — ni les
-# journaux, ni la raison de l'arrêt. Données fermées, journaux partagés, tout de
-# suite : c'est la même règle qu'en fin de run, appliquée avant le risque.
+# journaux, ni la raison de l'arrêt. Journaux partagés, tout de suite : c'est la
+# même règle qu'en fin de run, appliquée avant le risque.
+#
+# `meta/` n'est PAS traité ici : il n'existe pas encore à ce moment-là (il est
+# écrit après le transfert), et sa règle est « fermé » — c'est snap_close_meta.
+# Le CONTENU (`system/`, `data/`) n'est pas touché non plus : sa racine porte le
+# mode de la source par construction (`rsync -a src/ dest/` réécrit le mode de
+# `dest` avec celui de `src`) et c'est ce que la restauration doit rendre — un
+# `/` restauré en 2700 au lieu de 555 ne serait pas utilisable. La porte d'un
+# snapshot, c'est `${dir}` lui-même : 700 sans LOG_GROUP, 2750 avec.
 snap_fix_modes() {
-	local dir=$1 sub mode
+	local dir=$1 mode
 	[[ -d ${dir} ]] || return 0
 	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
 		mode=2750
 	else
 		mode=700
 	fi
-	chmod "${mode}" -- "${dir}" 2>/dev/null || true
+	chmod_exact "${mode}" "${dir}" || true
 	if [[ -n ${CFG[LOG_GROUP]:-} ]]; then
 		log_share "${dir}"
 	fi
-	for sub in logs meta; do
-		[[ -d ${dir}/${sub} ]] || continue
-		chmod "${mode}" -- "${dir}/${sub}" 2>/dev/null || true
-		[[ -n ${CFG[LOG_GROUP]:-} ]] && log_share "${dir}/${sub}"
-	done
-	# les données restent fermées : jamais le groupe, quel qu'il soit
-	for sub in system data; do
-		[[ -d ${dir}/${sub} ]] && chmod 2700 -- "${dir}/${sub}" 2>/dev/null || true
-	done
+	[[ -d ${dir}/logs ]] || return 0
+	chmod_exact "${mode}" "${dir}/logs" || true
+	[[ -n ${CFG[LOG_GROUP]:-} ]] && log_share "${dir}/logs"
 	return 0
 }
+
+# Ferme le dossier meta/ d'un snapshot : 700 root:root, dans les deux
+# transports. Les relevés qu'il porte (crontabs, environnements de shell, listes
+# de paquets, root.conf) décrivent la machine attaquable ; les fichiers sont déjà
+# en 600, et le dossier ne laisse au groupe ni la lecture ni même les NOMS. Pas
+# de setgid ni de groupe des journaux : sous un dossier fermé, le setgid ne
+# ferait qu'étiqueter des fichiers que root seul lira, et il rendait le
+# propriétaire dépendant du transport (mesuré sur le NAS : meta/ root:root,
+# meta/cron root:logbkp). Appelé APRÈS la livraison — le dossier n'existe pas
+# quand snap_fix_modes passe — et par les helpers du dépôt, donc identique en
+# local et en ssh.
+snap_close_meta() {
+	local id=$1
+	repo_mkdir "$(snap_rel "${id}")/meta" 700 closed || true
+	return 0
+}
+
+# Deux documents écrits DANS le snapshot, à côté de son manifeste, pour qu'un
+# arbre de sauvegarde se lise et se remonte sans la machine qui l'a produit :
+#
+#   RESTORE.md      mode d'emploi, rendu depuis le gabarit LIVRÉ
+#   RESTORE-fr.md   (share/templates/) — une seule source par langue, sinon il
+#                   dérive du comportement réel de `restore` sans que personne
+#                   ne s'en aperçoive. Remplaçable mot pour mot sans l'outil.
+#                   La paire suit la règle des README : anglais par défaut,
+#                   français à côté, chacun renvoyant à l'autre.
+#   run-config.env  la configuration RÉSOLUE du run (défauts compris), en liste
+#                   blanche : les clés qui expliquent le snapshot sont recopiées,
+#                   les autres (DESTINATION, SSH_*, EMAIL, AGE_KEY…) partent en
+#                   `<set>`. C'est un relevé, rien ne le relit.
+#
+# Écrit par les helpers du dépôt, donc identique en local et en ssh ; un échec
+# n'est qu'un avertissement — un document manquant ne défait pas un snapshot.
+snap_write_docs() {
+	local id=$1 fam=$2 status=$3 size=$4 files=$5 checksums=$6 started=$7
+	local stage tpl doc nom rc=0
+	local -a rendered=()
+	stage=$(mktemp -d) || return 1
+	# --- run-config.env ------------------------------------------------------
+	{
+		printf '# Settings that produced this snapshot — a RECORD, nothing reads it back.\n'
+		printf '# snapshot %s · family %s · %s %s\n' "${id}" "${fam}" "${BSNG_APP}" "${BSNG_VERSION}"
+		printf '# A key written as <set> is deliberately not recorded: it names\n'
+		printf '# infrastructure or a credential (destination, ssh target, mail, cloud).\n'
+		local key
+		while IFS= read -r key; do
+			[[ -n ${key} ]] || continue
+			if config_key_recorded "${key}"; then
+				printf '%s=%s\n' "${key}" "${CFG[${key}]:-}"
+			elif [[ -n ${CFG[${key}]:-} ]]; then
+				printf '%s=<set>\n' "${key}"
+			else
+				printf '%s=\n' "${key}"
+			fi
+		done < <(config_known_keys)
+	} >"${stage}/run-config.env" && rendered+=(run-config.env)
+	# --- les deux modes d'emploi, rendus depuis les gabarits LIVRÉS ----------
+	# Un gabarit manquant n'empêche pas l'autre : un snapshot avec le document
+	# anglais seul vaut mieux qu'un snapshot sans document.
+	for nom in RESTORE.md RESTORE-fr.md; do
+		tpl=${BSNG_SHARE_DIR:-}/${nom}
+		if [[ ! -r ${tpl} ]]; then
+			log_warn_row "snapshot docs" "missing: ${tpl} (${nom} left out of the snapshot)"
+			continue
+		fi
+		doc=$(cat -- "${tpl}") || continue
+		doc=${doc//@@SNAPSHOT@@/${id}}
+		doc=${doc//@@HOST@@/${HOST_RAW}}
+		doc=${doc//@@PARTS@@/${fam}}
+		doc=${doc//@@STATUS@@/${status}}
+		doc=${doc//@@TOOL@@/${BSNG_APP}}
+		doc=${doc//@@VERSION@@/${BSNG_VERSION}}
+		doc=${doc//@@RECORDED@@/$(now_local)}
+		doc=${doc//@@STARTED@@/${started}}
+		doc=${doc//@@SIZE@@/$(fmt_bytes "${size}")}
+		doc=${doc//@@FILES@@/$(plural "${files}" file)}
+		doc=${doc//@@CHECKSUMS@@/${checksums}}
+		doc=${doc//@@DATA_ROOT@@/${CFG[DATA_ROOT]:-?}}
+		printf '%s\n' "${doc}" >"${stage}/${nom}" && rendered+=("${nom}")
+	done
+	# RESTORE*.md en 600 comme le manifeste (640 avec LOG_GROUP, par repo_put) ;
+	# run-config.env de même — sa liste blanche fait qu'il ne porte aucun secret.
+	for nom in "${rendered[@]}"; do
+		repo_put "${stage}/${nom}" "$(snap_rel "${id}")/${nom}" 600 || rc=1
+	done
+	rm -rf -- "${stage}"
+	((rc == 0)) || log_warn_row "snapshot docs" "snapshot documents not written for ${id} (${fam})"
+	return 0
+}
+
 
 snap_set_latest() {
 	repo_set_latest "$1" || true

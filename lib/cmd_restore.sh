@@ -126,7 +126,7 @@ restore_target() {
 		if ((${OPT_FORCE:-0} == 0)); then
 			die "${EX_PREFLIGHT}" "restore directory not empty: ${to} — merge would leave stale files. Use --force to accept it, or another --to."
 		fi
-		log_warn "restore directory not empty (--force): ${to} — stale files may survive"
+		log_warn_row "restore directory" "not empty (--force): ${to} — stale files may survive"
 	fi
 	RESTORE_TARGET=${to}
 	return 0
@@ -250,7 +250,7 @@ restore_tree() {
 	local -i reduce=0
 	[[ ${args[*]} == "-aHAX" ]] || reduce=1
 	if [[ ${args[*]} == *--no-owner* ]]; then
-		log_warn "target ${dest}: owners and groups are NOT restored — a CIFS/SMB target cannot store them, so every file will belong to the SMB session"
+		log_warn_row "CIFS target" "target ${dest}: owners and groups are NOT restored — a CIFS/SMB target cannot store them, so every file will belong to the SMB session"
 	elif ((reduce)); then
 		log_info "target ${dest}: options reduced to ${args[*]} (ACL/xattrs cannot be stored)"
 	fi
@@ -332,7 +332,7 @@ restore_capabilities() {
 		return 0
 	fi
 	if ! have_cmd setcap; then
-		log_warn "setcap missing: file capabilities not reapplied (${caps})"
+		log_warn_row "capabilities" "file capabilities not reapplied (${caps})"
 		return 0
 	fi
 	local line path cap target
@@ -360,7 +360,7 @@ restore_capabilities() {
 	# parce que le bloc ne le porte pas.
 	RESTORE_CAPS_APPLIED=${applied}
 	if ((failed > 0)); then
-		log_warn "file capabilities: $(plural "${applied}" "reapplied" "reapplied"), $(plural "${failed}" "failed" "failed") (target filesystem?)"
+		log_warn_row "capabilities" "$(plural "${applied}" "reapplied" "reapplied"), $(plural "${failed}" "failed" "failed") (target filesystem?)"
 	fi
 	if ((missing > 0)); then
 		log_info "capabilities not reapplied: $(plural "${missing}" "missing file" "missing files") from the restore"
@@ -403,13 +403,13 @@ restore_selinux() {
 	fi
 	if ((has_semanage != 0)); then
 		if have_cmd semanage; then
-			log_warn "local SELinux rules to re-import: semanage import -f ${meta}/semanage.txt (not run: the policy is global)"
+			log_warn_row "SELinux" "semanage import -f ${meta}/semanage.txt (not run: the policy is global)"
 		else
-			log_warn "semanage missing: local SELinux rules to re-import from ${meta}/semanage.txt"
+			log_warn_row "SELinux" "semanage missing: local SELinux rules to re-import from ${meta}/semanage.txt"
 		fi
 	fi
 	if ! have_cmd restorecon; then
-		log_warn "restorecon missing: restored files keep the default label of their parent"
+		log_warn_row "SELinux" "restorecon missing: restored files keep the default label of their parent"
 		return 0
 	fi
 	if ((${OPT_DRY_RUN:-0} != 0)); then
@@ -423,7 +423,7 @@ restore_selinux() {
 	if restorecon -R "${dest}" >/dev/null 2>&1; then
 		log_ok "SELinux labels reapplied on ${dest}"
 	else
-		log_warn "restorecon failed on ${dest}: check the policy before booting it"
+		log_warn_row "SELinux" "restorecon failed on ${dest}: check the policy before booting it"
 	fi
 	return 0
 }
@@ -459,7 +459,7 @@ restore_autorelabel() {
 		if : >"${marker}" 2>/dev/null; then
 			log_ok "SELinux labels handed to the target: ${marker} (relabel at its next boot)"
 		else
-			log_warn "cannot write ${marker}: relabel by hand before booting it"
+			log_warn_row "SELinux" "cannot write ${marker}: relabel by hand before booting it"
 		fi
 		return 0
 	done
@@ -587,8 +587,13 @@ cmd_restore() {
 	if ((${OPT_DELETE:-0} != 0)); then
 		die "${EX_USAGE}" "--delete is not supported in restore; it is supported in backup only"
 	fi
-	if [[ -n ${OPT_ONLY:-} && ${OPT_PART} != "system" ]]; then
-		die "${EX_USAGE}" "--only requires --part system (the path is relative to the root of the system snapshot)."
+	if [[ -n ${OPT_ONLY:-} ]]; then
+		case ${OPT_PART:-} in
+		system | data) ;;
+		*)
+			die "${EX_USAGE}" "--only needs --part system or --part data: the path is relative to the root of the tree it names (/ for system, DATA_ROOT for data)."
+			;;
+		esac
 	fi
 	if [[ -n ${OPT_SOURCE:-} && ${OPT_PART} != "data" ]]; then
 		die "${EX_USAGE}" "--source only applies to --part data."
@@ -651,7 +656,7 @@ cmd_restore() {
 
 	# en ssh les journaux du dépôt se créent par le transport
 	if dest_is_remote; then
-		repo_mkdir "${LOG_DIR}" 700 || log_warn "repository log directory inaccessible: $(dest_path "${LOG_DIR}")"
+		repo_mkdir "${LOG_DIR}" 700 || log_warn_row "log directory" "inaccessible: $(dest_path "${LOG_DIR}")"
 	else
 		mkdir -p -- "${LOG_DIR}"
 	fi
@@ -720,13 +725,17 @@ cmd_restore() {
 	# La partie system a pu être écrite sans les arbres déjà couverts par la
 	# partie data : restaurer `system` seul donnerait un système sans /home.
 	# Quand les DEUX arbres sont restaurés, l'avertissement n'a plus d'objet :
-	# /home revient par la partie data.
-	if [[ " ${fams[*]} " == *" system "* && " ${fams[*]} " != *" data "* ]]; then
+	# /home revient par la partie data. Et sous --only, il n'a pas de sens non
+	# plus : on redemande UN chemin, pas un système — l'avertissement parlait
+	# d'arbres entiers à quelqu'un qui vient de nommer un fichier.
+	if [[ -z ${OPT_ONLY:-} ]] &&
+		[[ " ${fams[*]} " == *" system "* && " ${fams[*]} " != *" data " ]]; then
 		SNAP_FAMILY=system
 		local excluded
 		excluded=$(snap_manifest_get "${id}" SYSTEM_EXCLUDES 2>/dev/null || true)
 		if [[ -n ${excluded} ]]; then
-			log_warn "this snapshot has a system part without ${excluded} (saved in the ${excluded} part): also restore --part ${excluded} if you want those trees"
+			log_warn_row "system part only" \
+				"no ${excluded} trees in it (they are in the ${excluded} part) — also restore --part ${excluded} to get them back"
 		fi
 	fi
 
@@ -776,7 +785,7 @@ cmd_restore() {
 				local msg
 				msg="not enough space in ${OPT_TO}: $(fmt_bytes "${need}") to restore, $(fmt_bytes "${avail}") available"
 				if ((${OPT_FORCE:-0} != 0)); then
-					log_warn "${msg} — continuing (--force)"
+					log_warn_row "disk space" "${msg} — continuing (--force)"
 				else
 					die "${EX_PREFLIGHT}" "${msg}. Free some space, point --to elsewhere, or use --force to try anyway."
 				fi
@@ -805,7 +814,35 @@ cmd_restore() {
 			# construction dans le mode sans montage. Le tester localement faisait
 			# sauter la partie system en silence, avec un code de sortie 0.
 			if [[ ${OPT_PART} == "all" ]] && ! repo_dir_exists "$(repo_rel "${snap}/${part}")"; then
-				log_warn "part '${part}' missing from snapshot ${id}, skipped"
+				log_warn_row "part ${part}" "missing from snapshot ${id}, skipped"
+				continue
+			fi
+			# --only sur la partie data : UN fichier ou UN dossier, chemin
+			# relatif à la racine des données du snapshot (`data/<rel>`). Traité
+			# avant le case, pour deux raisons : un chemin nommé n'a pas à
+			# figurer dans DATA_PATHS, et la sélection des arbres — qui décide
+			# quelle cible reçoit quel arbre — ne le concerne pas. C'est le
+			# pendant exact de `restore_one …/system` plus bas.
+			if [[ ${part} == data && -n ${OPT_ONLY:-} ]]; then
+				local only_to=${OPT_TO:-${CFG[RESTORE_DIR_DATA]}}
+				if ((${OPT_IN_PLACE:-0} != 0)); then
+					# EN PLACE : la cible est la racine de données ENREGISTRÉE
+					# dans le snapshot, puisque c'est elle que le chemin nomme.
+					# Écrire ailleurs laisserait croire à une restauration faite.
+					restore_data_root "${snap}"
+					only_to=${RESTORE_DATA_ROOT}
+				fi
+				restore_target "${only_to}" "${OPT_IN_PLACE:-0}"
+				local t_only=${SECONDS}
+				PROGRESS_TOTAL_BYTES=${RESTORE_SIZE_OF[data]:-0}
+				restore_one "${snap}" "${snap}/data" "${OPT_ONLY}" "${RESTORE_TARGET}" || rc=$?
+				if ((rc == 0 && OPT_DRY_RUN == 0)); then
+					local st nf nsz
+					st=$(_restore_stats "${RESTORE_LOG}")
+					nf=${st% *} nsz=${st#* }
+					_restore_ok "data restore (${OPT_ONLY})" "$(plural "${nf}" "file" "files") · $(fmt_bytes "${nsz}") · $(fmt_duration $((SECONDS - t_only)))"
+					ui_blank
+				fi
 				continue
 			fi
 			case ${part} in
@@ -904,7 +941,7 @@ cmd_restore() {
 					if [[ ${OPT_PART} == data ]]; then
 						die "${EX_PREFLIGHT}" "no data path recorded in this snapshot: nothing would be restored (meta/root.conf has no DATA_PATHS=). Restore the system part, or take a new data snapshot."
 					fi
-					log_warn "no data path recorded in this snapshot, part skipped"
+					log_warn_row "data part" "no data path recorded in this snapshot, part skipped"
 					continue
 				fi
 				# Plusieurs entrées dans un même --to mélangeraient leurs arbres.
@@ -962,7 +999,7 @@ cmd_restore() {
 						if [[ ${OPT_PART} == "${tree}" ]]; then
 							die "${EX_PREFLIGHT}" "part missing from the snapshot: ${tree} (${snap}) — nothing would be restored. List the snapshot to see what it holds."
 						fi
-						log_warn "part missing from the snapshot: ${tree}, skipped"
+						log_warn_row "part" "part missing from the snapshot: ${tree}, skipped"
 						continue
 					fi
 					restore_target "${dest}" "${OPT_IN_PLACE:-0}"

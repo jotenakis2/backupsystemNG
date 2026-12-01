@@ -31,29 +31,46 @@ cmd_config() {
 		return "${EX_OK}"
 		;;
 	help | describe)
-		config_load
-		# même grille que `config show`
+		# Les NOMS et les TYPES ne demandent aucune lecture du fichier : il est en
+		# 600 root, et exiger sudo pour découvrir que DATA_PATHS existe était un
+		# péché — la documentation d'une clé ne doit pas être un privilège. Seule la
+		# VALEUR COURANTE exige un fichier lisible, et son absence se dit au lieu de
+		# tuer la commande.
 		local -i saved_detail=${UI_LABELW}
 		UI_LABELW=35
-		local want=${ARGS[1]:-}
+		local want=${ARGS[1]:-} file readable=0
+		file=$(config_file_path)
+		if [[ -r ${file} ]]; then
+			readable=1
+			config_load
+		fi
 		if [[ -n ${want} ]]; then
 			if ! config_known_keys | grep -qx -- "${want}"; then
 				die "${EX_USAGE}" "unknown key: ${want}"
 			fi
 			ui_kv "key" "${want}"
 			ui_kv "type" "$(config_key_type "${want}")"
-			ui_kv "value" "${CFG[${want}]:-(default)}"
+			if ((readable != 0)); then
+				ui_kv "value" "${CFG[${want}]:-(default)}"
+			else
+				ui_kv "value" "(not read: ${file} is not readable — sudo for the value)"
+			fi
 			local desc
 			desc=$(config_key_help "${want}" 2>/dev/null) || desc=""
 			if [[ -n ${desc} ]]; then
 				printf '\n%s\n' "${desc}"
 			fi
+			UI_LABELW=${saved_detail}
 			return "${EX_OK}"
 		fi
 		local key
 		while IFS= read -r key; do
 			ui_row "" "      " "${key}" "$(config_key_type "${key}")"
 		done < <(config_listed_keys | sort)
+		if ((readable == 0)); then
+			printf '\n'
+			ui_info "values not shown: ${file} is not readable (sudo shows the current ones)"
+		fi
 		UI_LABELW=${saved_detail}
 		return "${EX_OK}"
 		;;
@@ -109,7 +126,24 @@ cmd_config() {
 		require_root
 		local editor=${EDITOR:-vi}
 		have_cmd "${editor}" || die "${EX_CONFIG}" "editor not found: ${editor}"
-		"${editor}" "$(config_file_path)"
+		local file
+		file=$(config_file_path)
+		# `make install` ne dépose rien dans /etc : c'est `init` qui écrit la
+		# configuration. Sans lui, l'éditeur ouvrait un tampon VIDE — un premier
+		# utilisateur ne trouve rien à régler. On part du gabarit livré, avec les
+		# modes de `init` : répertoire 750, fichier 600 (il nomme un hôte, un
+		# utilisateur, un courriel). Un fichier existant n'est jamais touché.
+		if [[ ! -e ${file} ]]; then
+			local tpl=${BSNG_SHARE_DIR:-}/backupsystemNG.conf
+			if [[ -z ${BSNG_SHARE_DIR:-} || ! -r ${tpl} ]]; then
+				die "${EX_CONFIG}" \
+					"configuration template not found (share/backupsystemNG/templates/backupsystemNG.conf)"
+			fi
+			install -d -m 750 -- "$(dirname -- "${file}")"
+			install -m 600 -- "${tpl}" "${file}"
+			ui_ok "created ${file} from the shipped template"
+		fi
+		"${editor}" "${file}"
 		return "${EX_OK}"
 		;;
 	*)

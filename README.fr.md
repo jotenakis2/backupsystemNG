@@ -97,6 +97,12 @@ Les transports `mountpoint` et `local` n'ont besoin d'aucun de ces scripts.
 `man backupsystem` documente les commandes, les options, les codes de sortie et
 le détail du transport.
 
+`backupsystem help` liste tout ; `backupsystem <commande> help` (ou
+`backupsystem <commande> --help`) n'affiche que les options de cette commande —
+`backup help` montre `--only`, `--sample` et les règles de la famille de données,
+`restore help` montre `--layout`, `--only` et `--in-place`, etc. Demander l'aide
+n'exécute jamais la commande.
+
 ```bash
 git clone https://github.com/jotenakis2/backupsystemNG.git backupsystemNG
 cd backupsystemNG
@@ -104,13 +110,35 @@ sudo make install          # /usr/local/{bin,lib,share}
 ```
 
 Dépendances : bash ≥ 5, rsync, tar, zstd, flock, findmnt, coreutils.
-Optionnel : rclone (push), un MTA (courriel), `systemctl` (métadonnées).
+Optionnel : rclone (push), un MTA (courriel), `systemctl` (métadonnées), curl
+(veille des releases).
+
+### Se tenir à jour
+
+`schedule` installe un minuteur quotidien qui lance `backupsystem update --check` :
+il compare la version installée à la dernière release et enregistre la réponse
+dans `/var/lib/backupsystemNG/`. À partir de là, **chaque** commande affiche une
+ligne juste après son titre quand une version plus récente existe — aucune
+commande ne va sur le réseau pendant un run, et rien ne s'installe dans ton dos :
+
+```bash
+sudo backupsystem update            # annonce ce qu'il installerait, puis demande
+sudo backupsystem update --check    # compare seulement (ce que lance le minuteur)
+```
+
+L'installation télécharge la release officielle, refuse une archive qui ne porte
+pas la version qu'elle annonce, la construit dans un répertoire de travail, et ne
+la copie sur `/usr/local` qu'ensuite. **Elle ne touche jamais à `/etc`** : ta
+configuration n'est pas réécrite, et les nouvelles clés des gabarits arrivent dans
+`share/templates/`, là où `config check` les signale. `UPDATE_CHECK="off"` retire
+la ligne et le minuteur.
 
 ## Démarrage rapide
 
 ```bash
 sudo backupsystem init --destination /mnt/backup
-sudo backupsystem config edit          # sources, exclusions, rétention
+sudo backupsystem config edit          # crée le fichier s'il manque, puis l'ouvre dans $EDITOR
+                                       # sources, exclusions, rétention
 sudo backupsystem doctor
 sudo backupsystem backup --dry-run
 sudo backupsystem backup
@@ -369,7 +397,15 @@ contrôle d'identité porte sur le device et le point de montage.
   répète pas.
 - Les erreurs vont sur **stderr**, les sorties machine (`--json`) restent pures
   sur stdout.
-- `UMASK=0077` par défaut : les sauvegardes peuvent contenir des secrets.
+- Tout ce que l'outil crée naît en **umask 0077** — manifestes, métadonnées, journaux,
+  archives — sans réglage. Ce n'est pas une clé : une valeur permissive ne pourrait que
+  l'affaiblir, et un minuteur part du 0022 de systemd. La seule exception voulue est
+  `LOG_GROUP` : il ouvre les journaux du run et les manifestes à un groupe (fichiers en
+  640, dossiers en 2750), jamais le contenu des snapshots. `meta/` en est exclu
+  volontairement : 700 `root:root`, le groupe n'en apprend même pas les noms des
+  crontabs, des listes de paquets et des environnements de shell qu'il porte. Les
+  fichiers copiés gardent leurs propres modes : un secret lisible par tous le reste dans
+  le snapshot.
 
 ## Restauration en deux temps : le système, puis les données
 
@@ -378,13 +414,13 @@ restaure le **système** (il exclut `/home` par construction), on vérifie qu'il
 démarre, puis on repose les **données**.
 
 ```bash
-backupsystem restore --snapshot latest --part system --to /mnt/restore-root --mkdir
-backupsystem restore --snapshot latest --part data   --to /mnt/restore-root
+backupsystem restore --snapshot latest --part system --to /mnt/restore-system --mkdir
+backupsystem restore --snapshot latest --part data   --to /mnt/restore-system
 ```
 
 La seconde commande reconnaît une racine système restaurée à la présence de son
 `etc/` et de son `usr/` : les données reprennent alors leur **chemin absolu**
-dans cette racine (`…/restore-root/home/alice/…`), et le répertoire est créé au
+dans cette racine (`…/restore-system/home/alice/…`), et le répertoire est créé au
 besoin. Sur une cible qui ne porte pas de système, `--to` reste littéral :
 l'arbre est posé à l'endroit demandé.
 
@@ -574,7 +610,7 @@ avec l'archive et le remote — parce que le fournisseur peut lire un `.tar.zst`
 privée, qui n'est par définition pas sur la machine qui a fait la sauvegarde.
 
     age -d -i ~/.config/bsng/backup.key -o /tmp/a.tar.zst a.tar.zst.age
-    tar -xf /tmp/a.tar.zst -C /mnt/restore-root
+    tar -xf /tmp/a.tar.zst -C /mnt/restore-system
 
 `age` refuse les clés SSH `ecdsa` (ed25519 et RSA passent) ; une clé privée
 nommée dans `AGE_KEY` est refusée par la vérification de configuration, qui dit

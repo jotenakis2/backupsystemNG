@@ -2,6 +2,7 @@
 # shellcheck enable=all
 # shellcheck shell=bash
 # shellcheck disable=SC2310,SC2312 # assertions : fonctions et substitutions appelées dans des conditions
+# shellcheck disable=SC2310 # prédicats testés dans une condition : set -e n'a pas de prise sur leurs corps
 # shellcheck source=../lib.sh
 #
 # Cas : garde-fous issus de l'audit du 20/11.
@@ -59,11 +60,12 @@ sandbox_init
 # --quiet ne dit plus RIEN : il ne dit que la conclusion, une ligne par arbre
 # ou par run. Une sortie vide rendait « a tourné » indistinguable de « mort »
 # dans journalctl, qui est justement le lecteur des runs minutés.
-out=$(bsng --quiet prune --dry-run 2>/dev/null || true)
+out=$(bsng --quiet prune --dry-run 2>/dev/null) || true
 assert_contains "backupsystemNG: prune (" "${out}" "prune --dry-run --quiet conclut"
-out=$(bsng --quiet backup --dry-run --only system 2>/dev/null || true)
+out=$(bsng --quiet backup --dry-run --only system 2>/dev/null) || true
 assert_contains "backupsystemNG: backup " "${out}" "backup --dry-run --quiet conclut"
-stray=$(printf '%s\n' "$(bsng --quiet backup --dry-run --only system 2>/dev/null || true)" | grep -vc '^backupsystemNG: ' || true)
+brut=$(bsng --quiet backup --dry-run --only system 2>/dev/null) || true
+stray=$(printf '%s\n' "${brut}" | grep -vc '^backupsystemNG: ' || true)
 assert_eq "0" "${stray}" "aucune autre ligne que la conclusion sous --quiet"
 
 # --- 4. config set refuse une valeur que la validation rejettera --------

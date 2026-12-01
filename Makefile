@@ -45,7 +45,19 @@ install: install-completion
 	install -d $(DESTDIR)$(PREFIX)/share/man/fr/man1
 	install -m 644 share/man/backupsystem.fr.1 $(DESTDIR)$(PREFIX)/share/man/fr/man1/backupsystem.1
 	install -d $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG
-	install -m 644 README.md README.fr.md CHANGELOG.md $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG/
+	install -m 644 README.md README.fr.md CHANGELOG.md CHANGELOG-fr.md $(DESTDIR)$(PREFIX)/share/doc/backupsystemNG/
+# Après une installation réelle, dire quoi faire ensuite : rien n'écrit dans
+# /etc avant le premier `init`, et `config edit` part du gabarit livré quand le
+# fichier manque. Le message se tait pendant un empaquetage (DESTDIR posé) —
+# il n'y a personne à qui parler, et le chemin désignerait un arbre de staging.
+ifeq ($(DESTDIR),)
+	@printf '\nNext step\n'
+	@printf '  sudo backupsystem config edit   # creates /etc/backupsystemNG/backupsystemNG.conf\n'
+	@printf '                                  # if it does not exist yet, from the shipped\n'
+	@printf '                                  # template — an existing file is never touched —\n'
+	@printf '                                  # then opens it in $$EDITOR\n'
+	@printf '  sudo backupsystem doctor        # checks this machine against that file\n\n'
+endif
 # Complétions : zsh veut « _backupsystem » dans un répertoire de $fpath ; bash
 # veut le nom de la commande dans .../bash-completion/completions/.
 install-completion:

@@ -467,7 +467,7 @@ _verify_snapshot() { # $1=identifiant
 				# Parcours complet : le refus est justifié, mais il ne doit pas
 				# arrêter le dépôt entier au premier snapshot antérieur aux
 				# empreintes. Une ligne, et on passe au suivant.
-				log_warn "snapshot ${id} (${SNAP_FAMILY}): no checksums, skipped"
+				log_warn_row "checksums" "snapshot ${id} (${SNAP_FAMILY}): no checksums, skipped"
 				return "${EX_PREFLIGHT}"
 			fi
 			die "${EX_PREFLIGHT}" "snapshot ${id} has no checksums: its integrity cannot be verified. 'backup --checksums' to produce them, or 'verify --health' for a readability check (structure and read only)."
@@ -484,7 +484,7 @@ _verify_snapshot() { # $1=identifiant
 		# La liste n'est tirée QUE pour le contrôle de lisibilité : le contrôle
 		# d'intégrité passe par l'assistant et n'a aucun besoin d'énumérer
 		# l'arbre (le faire auparavant échouait d'ailleurs sous l'identité ssh,
-		# qui ne lit pas les arbres en 2700 root).
+		# qui ne traverse pas un dossier de snapshot en 700 root).
 		local listing=""
 		local -i sample=${OPT_SAMPLE_ARG:-100}
 		((sample > 0)) || sample=100
@@ -543,7 +543,7 @@ _verify_snapshot() { # $1=identifiant
 			# son mode d'emploi, qui partait tel quel dans `--files-from` — on
 			# voyait rsync chercher un fichier nommé « manifest.env418 titre… ».
 			# Tirage côté serveur par l'assistant (root) : l'utilisateur ssh ne
-			# peut pas parcourir les arbres (2700 root), et lister les 600 000
+			# peut pas parcourir un snapshot (dossier en 700 root), et lister les 600 000
 			# entrées de l'arbre pour en garder cent transférait des mégaoctets.
 			# L'assistant préfère `checksums.sha256` quand il existe : cent `stat`
 			# au lieu d'un parcours de tout l'arbre.

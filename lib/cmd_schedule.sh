@@ -94,6 +94,11 @@ schedule_archive_unit() {
 	printf 'backupsystem-archive%s\n' "$(schedule_unit_suffix)"
 }
 
+# Veille des releases : une vérification par jour, sans réseau ailleurs.
+schedule_update_unit() {
+	printf 'backupsystem-update-check%s\n' "$(schedule_unit_suffix)"
+}
+
 schedule_check_time() {
 	local time=$1 label=$2
 	if [[ ! ${time} =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
@@ -365,6 +370,52 @@ TimeoutStartSec=infinity
 EOF
 }
 
+# `--check` seulement : le service compare et écrit l'état, il n'installe
+# jamais rien. L'installation reste une décision humaine (`sudo backupsystem
+# update`), même quand le minuteur est armé.
+schedule_emit_service_update() {
+	local bin conf
+	bin=$(schedule_binary)
+	conf=$(schedule_conf_path)
+	cat <<EOF
+[Unit]
+Description=backupsystemNG — release watch
+Documentation=file:///usr/local/share/doc/backupsystemNG/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Pas de --quiet : un service qui n'écrit rien ne se diagnostique pas. Le
+# journal du minuteur doit dire, chaque jour, ce qu'il a vu (version
+# disponible, à jour, ou pas de réponse) — c'est trois lignes par jour, pas du bruit.
+ExecStart="${bin}" --config "${conf}" update --check
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec=120
+EOF
+}
+
+schedule_emit_update_timer() {
+	# Pas de RandomizedDelaySec, contrairement aux minuteries de sauvegarde :
+	# ce délai existe pour qu'un parc ne se réveille pas d'un coup sur le même
+	# serveur. Une machine seule n'a personne à désynchroniser, et « 17:05 » doit
+	# vouloir dire 17:05 — l'heure où l'on regarde sa machine, pas celle où elle
+	# dort. Persistent=true rattrape le run si elle était éteinte.
+	cat <<EOF
+[Unit]
+Description=backupsystemNG — release watch
+
+[Timer]
+OnCalendar=*-*-* 17:05:00
+Persistent=true
+Unit=$(schedule_update_unit).service
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
 schedule_emit_timer() {
 	local description=$1 calendar=$2 unit=$3
 	cat <<EOF
@@ -496,8 +547,8 @@ schedule_install() {
 	# INFO comme le reste du bloc : « >>> » était le seul endroit de la sortie
 	# avec une autre étiquette, et le cadre horodaté dit déjà où l'on en est.
 	log_info "installing the systemd schedule"
-	local fam archive_unit archive_cal backup_unit prune_unit
-	local -a backup_timers=() prune_timers=() archive_timers=()
+	local fam archive_unit archive_cal backup_unit prune_unit update_unit
+	local -a backup_timers=() prune_timers=() archive_timers=() update_timers=()
 	# UNE décision par unité, prise ici et relue à l'écriture : deux boucles qui
 	# rejugent les mêmes conditions finissent toujours par diverger, et c'est
 	# l'utilisateur qui découvre l'écart dans systemctl.
@@ -543,6 +594,13 @@ schedule_install() {
 	else
 		ui_kv "archive + push" "not installed (ARCHIVE_CALENDAR is empty)"
 	fi
+	update_unit=$(schedule_update_unit)
+	if [[ ${CFG[UPDATE_CHECK]:-notice} == off ]]; then
+		ui_kv "release watch" "not installed (UPDATE_CHECK=off)"
+	else
+		ui_kv "release watch" "daily 17:05 (check only)"
+		update_timers+=("${update_unit}.timer")
+	fi
 	local sfx
 	sfx=$(schedule_unit_suffix)
 	if [[ -n ${sfx} ]]; then
@@ -558,7 +616,7 @@ schedule_install() {
 		# celles qui seraient retirées (une unité présente qui n'est plus dans
 		# le plan). La TUI ne demande « installer ? » que s'il y a une action —
 		# un plan vide qui retirerait quelque chose n'en est pas un.
-		local -a planned=("${backup_timers[@]}" "${prune_timers[@]}" "${archive_timers[@]}")
+		local -a planned=("${backup_timers[@]}" "${prune_timers[@]}" "${archive_timers[@]}" "${update_timers[@]}")
 		local -a stale=()
 		local u f
 		for fam in "${SCHEDULE_FAMILIES[@]}"; do
@@ -580,6 +638,15 @@ schedule_install() {
 		done
 		if ((in_plan == 0)); then
 			for f in "$(schedule_archive_unit).timer" "$(schedule_archive_unit).service"; do
+				[[ -e ${unit_dir}/${f} ]] && stale+=("${f}")
+			done
+		fi
+		in_plan=0
+		for f in "${planned[@]}"; do
+			[[ ${f} == "${update_unit}.timer" ]] && in_plan=1
+		done
+		if ((in_plan == 0)); then
+			for f in "${update_unit}.timer" "${update_unit}.service"; do
 				[[ -e ${unit_dir}/${f} ]] && stale+=("${f}")
 			done
 		fi
@@ -634,6 +701,15 @@ schedule_install() {
 		schedule_remove_unit "${unit_dir}" "${archive_unit}.service"
 		schedule_remove_unit "${unit_dir}" "${archive_unit}.timer"
 	fi
+	if [[ ${CFG[UPDATE_CHECK]:-notice} == off ]]; then
+		schedule_remove_unit "${unit_dir}" "${update_unit}.service"
+		schedule_remove_unit "${unit_dir}" "${update_unit}.timer"
+	else
+		schedule_write_unit "${unit_dir}/${update_unit}.service" \
+			schedule_emit_service_update
+		schedule_write_unit "${unit_dir}/${update_unit}.timer" \
+			schedule_emit_update_timer
+	fi
 
 	# --dry-run ne touche à RIEN : l'écriture des unités était déjà sautée, pas
 	# l'activation — un « essai » laissait donc des minuteries armées, et il
@@ -647,7 +723,7 @@ schedule_install() {
 		fi
 		if ((${OPT_NO_ENABLE:-0} == 0)); then
 			local timer
-			for timer in "${backup_timers[@]}" "${prune_timers[@]}" "${archive_timers[@]}"; do
+			for timer in "${backup_timers[@]}" "${prune_timers[@]}" "${archive_timers[@]}" "${update_timers[@]}"; do
 				if ! schedule_systemctl "enabling ${timer}" enable --now "${timer}"; then
 					die "${EX_PREFLIGHT}" "systemctl enable failed for ${timer} (unit directory outside the systemd path?)."
 				fi
@@ -662,7 +738,7 @@ schedule_install() {
 		log_info "nothing enabled (--dry-run)"
 	fi
 
-	local -i installed=$(( ${#backup_timers[@]} + ${#prune_timers[@]} + ${#archive_timers[@]} ))
+	local -i installed=$(( ${#backup_timers[@]} + ${#prune_timers[@]} + ${#archive_timers[@]} + ${#update_timers[@]} ))
 	# En simulation, « installed » serait faux : rien n'a été écrit ni activé.
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		log_ok_row "schedule (dry run)" "$(plural "${installed}" timer) · ${unit_dir}"
@@ -694,6 +770,9 @@ schedule_remove() {
 		files+=("${unit}.timer" "${unit}.service")
 	done
 	unit=$(schedule_archive_unit)
+	timers+=("${unit}.timer")
+	files+=("${unit}.timer" "${unit}.service")
+	unit=$(schedule_update_unit)
 	timers+=("${unit}.timer")
 	files+=("${unit}.timer" "${unit}.service")
 
@@ -803,6 +882,11 @@ schedule_status() {
 		files+=("${unit}.service" "${unit}.timer")
 	done
 	unit=$(schedule_archive_unit)
+	files+=("${unit}.service" "${unit}.timer")
+	# La veille des releases vit dans le même répertoire : `status` dit ce qui
+	# est POSÉ, pas ce que la politique voudrait — les deux ensemble, sinon on
+	# croit le minuteur absent alors qu'il tourne (ou l'inverse).
+	unit=$(schedule_update_unit)
 	files+=("${unit}.service" "${unit}.timer")
 	local file
 	local -i present=0

@@ -77,6 +77,18 @@ assert_eq "${group}" "$(stat -c %G "${DEST}/.backupsystem")" ".backupsystem : gr
 assert_eq "2750" "$(stat -c %a "${LOG_DIR}")" "répertoire des journaux : 2750 attendu"
 assert_eq "${group}" "$(stat -c %G "${LOG_DIR}")" "répertoire des journaux : groupe attendu"
 
+# Les fichiers VOLATILS du run (progression, compteur, sortie brute) vivent dans
+# ${TMPDIR}/backupsystem-test : le groupe doit pouvoir les LISTER, pas seulement
+# traverser le répertoire. 2710 rendait le répertoire opaque — les noms portent
+# l'identifiant du run, que personne ne devine de l'extérieur.
+RUN_DIR="${TMPDIR:-/tmp}/backupsystem-test"
+assert_eq "2750" "$(stat -c %a "${RUN_DIR}" 2>/dev/null)" "répertoire volatil : 2750 attendu (le groupe liste)"
+assert_eq "${group}" "$(stat -c %G "${RUN_DIR}" 2>/dev/null)" "répertoire volatil : groupe attendu"
+vol=$(find "${RUN_DIR}" -maxdepth 1 -type f -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+[[ -n ${vol} ]] || fail "aucun fichier volatil à contrôler dans ${RUN_DIR}"
+assert_eq "640" "$(stat -c %a "${vol}")" "fichier volatil ${vol##*/} : 640 attendu"
+assert_eq "${group}" "$(stat -c %G "${vol}")" "fichier volatil ${vol##*/} : groupe attendu"
+
 snap=$(find "${DEST}" -mindepth 4 -maxdepth 4 -type d -path '*/snapshots/data/*' -printf '%T@ %p/\n' | sort -rn | head -1 | cut -d' ' -f2-)
 assert_eq "2750" "$(stat -c %a "${snap}")" "dossier du snapshot : 2750 attendu (traversée)"
 copy="${snap}logs/backup.log"

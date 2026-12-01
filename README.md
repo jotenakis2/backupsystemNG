@@ -87,6 +87,12 @@ would otherwise confine to a path belonging to another installation.
 The `mountpoint` and `local` transports need none of these. `man backupsystem`
 documents the commands, options, exit codes and transport details.
 
+`backupsystem help` lists everything; `backupsystem <command> help` (or
+`backupsystem <command> --help`) prints only that command's options — `backup help`
+shows `--only`, `--sample` and the data-family rules, `restore help` shows
+`--layout`, `--only` and `--in-place`, and so on. Asking for help never runs the
+command.
+
 ```bash
 git clone https://github.com/jotenakis2/backupsystemNG.git backupsystemNG
 cd backupsystemNG
@@ -94,13 +100,33 @@ sudo make install          # /usr/local/{bin,lib,share}
 ```
 
 Dependencies: bash ≥ 5, rsync, tar, zstd, flock, findmnt, coreutils.
-Optional: rclone (push), an MTA (email), `systemctl` (metadata).
+Optional: rclone (push), an MTA (email), `systemctl` (metadata), curl (release watch).
+
+### Keeping it up to date
+
+`schedule` installs a daily timer that runs `backupsystem update --check`: it
+compares the installed version with the latest release and records the answer in
+`/var/lib/backupsystemNG/`. From then on, **every** command prints one line right
+after its title when a newer version exists — no command goes to the network
+during a run, and nothing is installed behind your back:
+
+```bash
+sudo backupsystem update            # says what it would install, then asks
+sudo backupsystem update --check    # only compares (what the timer runs)
+```
+
+The installation downloads the official release, refuses an archive that does not
+carry the version it claims, builds it in a staging tree, and only then copies it
+over `/usr/local`. **It never touches `/etc`**: your configuration is not
+rewritten, and new template keys appear in `share/templates/` where `config check`
+points at them. `UPDATE_CHECK="off"` removes both the line and the timer.
 
 ## Quick start
 
 ```bash
 sudo backupsystem init --destination /mnt/backup
-sudo backupsystem config edit          # data paths, exclusions, retention
+sudo backupsystem config edit          # creates the file if missing, opens it in $EDITOR
+                                       # data paths, exclusions, retention
 sudo backupsystem doctor
 sudo backupsystem backup --dry-run
 sudo backupsystem backup
@@ -346,7 +372,14 @@ the device and the mount point.
   run that did nothing looked the same. An interactive run prints the summary
   block instead and does not repeat it.
 - Errors go to **stderr**; machine output (`--json`) stays pure on stdout.
-- `UMASK=0077` by default: backups may contain secrets.
+- Everything the tool creates is created with **umask 0077** — manifests, metadata,
+  logs, archives — unconditionally. It is not a setting: a permissive value could only
+  weaken it, and a timer starts from systemd's 0022. The one deliberate exception is
+  `LOG_GROUP`: it opens the run logs and the manifests to a group (640 files, 2750
+  directories), never the snapshot contents. `meta/` is left out of it on purpose: 700
+  `root:root`, so the group does not even learn the names of the crontabs, the package
+  lists and the shell environments it holds. The copied files keep their own modes, so a
+  world-readable secret stays world-readable in the snapshot.
 
 ## Restoring in two steps: the system, then the data
 
@@ -354,13 +387,13 @@ A complete restore is two commands on purpose: restore the **system** it exclude
 `/home` by construction — check that it boots, then put the **data** back.
 
 ```bash
-backupsystem restore --snapshot latest --part system --to /mnt/restore-root --mkdir
-backupsystem restore --snapshot latest --part data   --to /mnt/restore-root
+backupsystem restore --snapshot latest --part system --to /mnt/restore-system --mkdir
+backupsystem restore --snapshot latest --part data   --to /mnt/restore-system
 ```
 
 The second command recognises a restored system root by its `etc/` and `usr/`:
 the data then takes its **absolute path** back inside that root
-(`…/restore-root/home/alice/…`), and the directory is created when needed. On a
+(`…/restore-system/home/alice/…`), and the directory is created when needed. On a
 target that does not hold a system, `--to` stays literal: the tree lands where
 you asked.
 
@@ -526,7 +559,7 @@ naming the archive and the remote — because the provider can read a `.tar.zst`
 key, which is by definition not on the machine that made the backup.
 
     age -d -i ~/.config/bsng/backup.key -o /tmp/a.tar.zst a.tar.zst.age
-    tar -xf /tmp/a.tar.zst -C /mnt/restore-root
+    tar -xf /tmp/a.tar.zst -C /mnt/restore-system
 
 `age` refuses `ecdsa` SSH keys (ed25519 and RSA work); a private key named in
 `AGE_KEY` is refused by the configuration check, which says where it belongs.

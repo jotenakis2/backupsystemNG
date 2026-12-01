@@ -54,6 +54,15 @@ parse_args() {
 	OPT_GO_SNAPSHOT=0
 	OPT_LAYOUT="auto"
 	OPT_LAYOUT_MAP=""
+	# delete backups --older-than AGE : âge minimal d'un snapshot pour partir.
+	# OPT_OLDER_THAN_SET sépare « pas d'âge » de « 0 » (qui ne veut rien dire).
+	OPT_OLDER_THAN=""
+	OPT_OLDER_THAN_SET=0
+	# delete logs --keep N : rotation, les N journaux les plus récents restent.
+	# Même paire que --older-than : « pas donné » et « 0 » (tout supprimer) ne
+	# veulent pas dire la même chose.
+	OPT_KEEP=""
+	OPT_KEEP_SET=0
 	OPT_ONLY=""
 	OPT_OUTPUT=""
 	OPT_ARCHIVE=""
@@ -111,6 +120,12 @@ parse_args() {
 			;;
 		-n | --dry-run)
 			OPT_DRY_RUN=1
+			shift
+			;;
+		# Réservé à `update` : ailleurs, « vérifier » ne veut rien dire, et un
+		# drapeau avalé en silence ferait croire à un contrôle.
+		--check)
+			OPT_CHECK=1
 			shift
 			;;
 		# `server-setup` agit par défaut ; le drapeau existe pour que la forme
@@ -412,6 +427,28 @@ parse_args() {
 			OPT_LAYOUT_MAP=${arg#*=}
 			shift
 			;;
+		--keep=*)
+			OPT_KEEP=${arg#*=}
+			OPT_KEEP_SET=1
+			shift
+			;;
+		--keep)
+			_need_value "${arg}" "$#"
+			OPT_KEEP=$2
+			OPT_KEEP_SET=1
+			shift 2
+			;;
+		--older-than=*)
+			OPT_OLDER_THAN=${arg#*=}
+			OPT_OLDER_THAN_SET=1
+			shift
+			;;
+		--older-than)
+			_need_value "${arg}" "$#"
+			OPT_OLDER_THAN=$2
+			OPT_OLDER_THAN_SET=1
+			shift 2
+			;;
 		--layout-map)
 			_need_value "${arg}" "$#"
 			OPT_LAYOUT_MAP=$2
@@ -585,7 +622,12 @@ parse_args() {
 		BSNG_CONFIG_FILE=${OPT_CONFIG}
 	fi
 
+	# `backup --help` vaut `backup help` : le drapeau garde la commande s'il y en a
+	# une (elle est déjà analysée à ce stade), sinon c'est la page générale.
 	if ((OPT_HELP != 0)); then
+		if [[ -n ${CMD:-} && ${CMD} != help ]]; then
+			USAGE_HELP_FOR=${CMD}
+		fi
 		CMD=help
 	fi
 	if ((OPT_VERSION != 0)); then
@@ -736,6 +778,17 @@ normalize_only() {
 	OPT_PARTS="${uniq[*]}"
 }
 
+# Marqueur de section, INVISIBLE par défaut : il ne sert qu'à découper la sortie
+# de `usage_main` pour `backupsystem <commande> help`. Écrit ici plutôt que deviné
+# après coup dans le texte : reconnaître un en-tête à sa casse ou à ses couleurs
+# serait un pari sur le contenu des paragraphes.
+_usage_marker() {
+	if [[ -n ${USAGE_CAPTURE:-} ]]; then
+		printf '\001%s\n' "$1"
+	fi
+	return 0
+}
+
 # Ligne d'aide à deux colonnes : «  <colonne 1>  <suite> », la première rembourrée
 # à la largeur demandée. Le rembourrage est CALCULÉ : écrit à la main, il dérive
 # d'un cran dès qu'un nom s'allonge (server-setup, 12 caractères, avait une seule
@@ -756,11 +809,19 @@ _help_cont() {
 }
 
 usage_main() {
+	_usage_marker PREAMBLE
 	cat <<EOF
 ${BSNG_APP} ${BSNG_VERSION} — system backups with rsync snapshots
+EOF
+	_usage_marker USAGE
+	cat <<EOF
 
 ${C_BOLD}USAGE${C_RESET}
   backupsystem <command> [options]
+  backupsystem <command> help      # that command's options only
+EOF
+	_usage_marker COMMANDS
+	cat <<EOF
 
 ${C_BOLD}COMMANDS${C_RESET}
 EOF
@@ -772,7 +833,6 @@ EOF
 	_help "${w}" prune "apply the retention policy"
 	_help "${w}" archive "create a tar.zst archive of a snapshot"
 	_help_cont "${w}" "without --part: one archive per tree"
-	_help_cont "${w}" "--no-encrypt leaves it in clear even when AGE_KEY is set"
 	_help "${w}" push "send an archive to an rclone remote"
 	_help_cont "${w}" "without --archive: that snapshot's archives, one per tree"
 	_help "${w}" delete "delete backups, store, logs or configuration"
@@ -787,9 +847,13 @@ EOF
 	_help "${w}" doctor "check the installation and the destination"
 	_help "${w}" config "show / check / change the configuration (help <key>: type and values)"
 	_help "${w}" tui "interactive interface (Gum, Nerd Font glyphs)"
+	_help "${w}" update "check for a newer release, and install it"
+	_help_cont "${w}" "--check only compares (the timer runs this); installing asks"
+	_help_cont "${w}" "never touches /etc: the configuration is yours"
 	_help "${w}" version "print the version"
 	_help "${w}" help "print this help"
 
+	_usage_marker GLOBAL-OPTIONS
 	cat <<EOF
 
 ${C_BOLD}GLOBAL OPTIONS${C_RESET}
@@ -808,6 +872,7 @@ EOF
 	_help "${w}" "--apply" "really install on the server (server-setup; this is the"
 	_help_cont "${w}" "default without --dry-run)"
 
+	_usage_marker BACKUP
 	cat <<EOF
 
 ${C_BOLD}BACKUP${C_RESET}
@@ -827,6 +892,7 @@ EOF
 	_help "${w}" "--break-lock" "clear a lock left behind by an interrupted run (see below)"
 	_help "${w}" "--go-snapshot" "after a successful run, open a shell in the snapshot"
 
+	_usage_marker DATA-FAMILY
 	cat <<EOF
 
 ${C_BOLD}DATA FAMILY${C_RESET}
@@ -838,6 +904,9 @@ ${C_BOLD}DATA FAMILY${C_RESET}
   The system part and the data part therefore never copy the same tree, and
   accounts of /home that no entry covers are named (WARN_UNCOVERED_HOME=false
   silences it). See 'config help DATA_ROOT' and 'config help DATA_PATHS'.
+EOF
+	_usage_marker LOCK
+	cat <<EOF
 
 ${C_BOLD}LOCK${C_RESET}
   One run at a time per repository. With the ssh transport the lock is a
@@ -846,6 +915,9 @@ ${C_BOLD}LOCK${C_RESET}
   machine and its pid is gone — and refused otherwise, naming the host, the pid
   and the time. --break-lock clears it without deleting anything else: use it
   only when no backup can be running (run killed, machine rebooted).
+EOF
+	_usage_marker VERIFICATION
+	cat <<EOF
 
 ${C_BOLD}VERIFICATION${C_RESET}
   verify compares the snapshot to its checksums: this is an INTEGRITY check.
@@ -869,6 +941,7 @@ EOF
 	_help_cont "${w}" "made on the server, at most 32 MiB pulled); with checksums:"
 	_help_cont "${w}" "number of checksums verified (0 = all)"
 
+	_usage_marker CHROOT
 	cat <<EOF
 
 ${C_BOLD}CHROOT${C_RESET}
@@ -880,19 +953,34 @@ EOF
 	_help "${w}" "--force" "enter even when filesystems are already mounted under DIR"
 	_help_cont "${w}" "(they will not be unmounted on exit)"
 
+	_usage_marker INITIALISATION
 	cat <<EOF
 
 ${C_BOLD}INITIALISATION${C_RESET}
+  Writes the configuration file -- /etc/backupsystemNG/backupsystemNG.conf by
+  default, --config or --config-dir elsewhere -- creates the destination when
+  it does not exist, and records the volume's fingerprint: the reference later
+  runs compare against, so an unmounted or swapped disk is noticed before
+  anything is written to it.
 EOF
-	w=17
-	_help "${w}" "--destination DIR" "destination to create and/or configure"
-	_help "${w}" "--transport MODE" "how the destination is reached:"
-	_help_cont "${w}" "mountpoint (default) requires a mounted volume, local"
-	_help_cont "${w}" "accepts a path on this system (mounted or not), ssh writes"
-	_help_cont "${w}" "from the server without mounting anything"
-	_help "${w}" "--reinit" "re-record the filesystem fingerprint"
-	_help_cont "${w}" "(destination moved to another disk)"
+	w=19
+	_help "${w}" "--destination DIR" "where the backups go; written to the configuration"
+	_help_cont "${w}" "file as DESTINATION"
+	_help "${w}" "--transport MODE" "how that path is reached; written as DEST_TRANSPORT"
+	_help_cont "${w}" "in the configuration file; without the option it is"
+	_help_cont "${w}" "left as it is."
+	_help "${w}" "  mountpoint" "default. The path must sit on a mounted volume: an"
+	_help_cont "${w}" "unmounted disk is refused, so a backup never lands"
+	_help_cont "${w}" "silently on the system disk"
+	_help "${w}" "  local" "an ordinary directory on this machine, mounted or not"
+	_help_cont "${w}" "(a second internal disk, for instance)"
+	_help "${w}" "  ssh" "the path is on a server: nothing is mounted here,"
+	_help_cont "${w}" "rsync runs over ssh. Set SSH_PATH as well:"
+	_help_cont "${w}" "  backupsystem config set SSH_PATH user@host:/path"
+	_help "${w}" "--reinit" "record the volume's fingerprint again (the destination"
+	_help_cont "${w}" "moved to another disk). Writes no new key"
 
+	_usage_marker RESTORE
 	cat <<EOF
 
 ${C_BOLD}RESTORE${C_RESET}
@@ -903,63 +991,87 @@ EOF
 	_help_cont "${w}" "the data tree; all restores both trees (one snapshot of"
 	_help_cont "${w}" "each, same identifier). Without --part, both trees are"
 	_help_cont "${w}" "restored."
-	_help "${w}" "--source DIR" "exact source for --part data"
-	_help "${w}" "--chroot" "after a successful restore, enter the restored tree"
+	_help "${w}" "--source DIR" "with --part data: restore ONLY this recorded entry,"
+	_help_cont "${w}" "given absolute (/home/alice) or relative to DATA_ROOT"
+	_help_cont "${w}" "(alice). Without it, every recorded entry is restored."
+	_help "${w}" "--chroot" "after a successful restore, enter the restored system tree"
 	_help_cont "${w}" "(a shell inside the system, to repair it)"
-	_help "${w}" "--layout-map=LIST" "impose the devices: \"/boot=/dev/sdb1,/home=/dev/sdc1\""
-	_help_cont "${w}" "(settles ambiguity and unknown UUIDs)"
+	_help "${w}" "--layout-map=LIST" "impose the device of one or more mountpoints:"
+	_help_cont "${w}" "\"/boot=/dev/sdb1,/home=/dev/sdc1\". Used when the"
+	_help_cont "${w}" "snapshot's fstab names a UUID that no longer exists"
+	_help_cont "${w}" "(partition recreated, disk replaced) and several"
+	_help_cont "${w}" "partitions would fit: this settles the ambiguity"
+	_help_cont "${w}" "instead of guessing. Each device must exist now; it"
+	_help_cont "${w}" "fixes what the layout report says and what gets"
+	_help_cont "${w}" "mounted, never the data written."
 	_help "${w}" "--layout=MODE" "filesystem layout:"
 	printf '  %*s    %-6s %s\n' "${w}" '' auto "(default) reports, asks, mounts if confirmed"
 	printf '  %*s    %-6s %s\n' "${w}" '' smart "requires the original layout"
 	printf '  %*s    %-6s %s\n' "${w}" '' flat "accepts a flattened restore"
 	_help "${w}" "--to DIR" "restore directory (one target, so one tree)"
-	_help "${w}" "--only PATH" "restore a single file or directory (path relative to the"
-	_help_cont "${w}" "snapshot root; recreates the tree under --to)"
+	_help "${w}" "--only PATH" "restore one file or directory (path relative to the tree"
+	_help_cont "${w}" "named by --part: / for system, DATA_ROOT for data; it"
+	_help_cont "${w}" "recreates the tree under --to)"
 	_help "${w}" "--mkdir" "create the restore directory"
 	_help "${w}" "--in-place" "restore data to its original path (also allows --to /)"
 	_help "${w}" "--no-capabilities" "do not set file capabilities (setcap) after the restore"
 
 	cat <<EOF
 
+${C_BOLD}LAYOUT${C_RESET}
+  A backup is a file-level image — files copied as files, not a filesystem
+  snapshot, and the copy does not stop at mountpoints — so restoring into a
+  directory flattens /boot/efi, /home and /var: /boot/efi lands on the root
+  filesystem and /home or /var folds into /. --layout=auto reads the layout
+  from the snapshot's fstab, reports it, asks, and mounts the matching
+  partitions under the target when you agree; smart requires that layout and
+  refuses (exit code 4) when a device is missing; flat accepts the flattened
+  tree, explicitly. A partition is accepted on its filesystem type and the
+  room it has for the data to write — not on its original size — and only
+  when it is the single candidate: two candidates are an ambiguity, nothing
+  is mounted, and --layout-map names the device you mean. Partitions mounted
+  for the restore are unmounted on exit, Ctrl-C included.
+EOF
+
+	_usage_marker RETENTION
+	cat <<EOF
+
 ${C_BOLD}RETENTION${C_RESET}
-  Each tree has its own policy: KEEP_<FAMILY>_LAST / _DAILY / _WEEKLY /
-  _MONTHLY in the configuration, overridable for one run:
-  --keep-system-last N --keep-system-daily N --keep-system-weekly N
-  --keep-system-monthly N, and the same with --keep-data-*.
-  Defaults: system 2/0/4/6, data 3/7/4/6.
-  prune --only FAMILY prunes one tree; without --only both ENABLED trees are
-  pruned, each with its own policy and its own 'latest' link. A family turned
-  off by BACKUP_SYSTEM=false / BACKUP_DATA=false is not pruned behind your back:
-  name it with --only to clean up what it left.
+  Each tree has its own policy, read from KEEP_<FAMILY>_LAST / _DAILY / _WEEKLY
+  / _MONTHLY; the flags below re-decide it for one run.
+EOF
+	w=25
+	_help "${w}" "--only FAMILY" "prune one tree; without it, both ENABLED trees"
+	_help_cont "${w}" "are pruned, each with its own policy"
+	_help "${w}" "--keep-system-last N" "snapshots kept outright (default 2)"
+	_help "${w}" "--keep-system-daily N" "days kept, one snapshot per day (0)"
+	_help "${w}" "--keep-system-weekly N" "weeks kept (4)"
+	_help "${w}" "--keep-system-monthly N" "months kept (6)"
+	_help "${w}" "--keep-data-last N" "snapshots kept outright (3)"
+	_help "${w}" "--keep-data-daily N" "days kept, one snapshot per day (7)"
+	_help "${w}" "--keep-data-weekly N" "weeks kept (4)"
+	_help "${w}" "--keep-data-monthly N" "months kept (6)"
+	cat <<EOF
+  A family turned off by BACKUP_SYSTEM=false / BACKUP_DATA=false is not pruned
+  behind your back: name it with --only to clean up what it left.
+EOF
+	_usage_marker SCHEDULING
+	cat <<EOF
 
 ${C_BOLD}SCHEDULING${C_RESET} (systemd system units, no cron)
-  Two pairs of units: backup+prune for the system family, backup+prune for the
-  data family. Calendars come from SCHEDULE_SYSTEM_CALENDAR,
-  SCHEDULE_DATA_CALENDAR, PRUNE_SYSTEM_CALENDAR, PRUNE_DATA_CALENDAR.
-  A unit is installed only if ITS calendar is set: an empty calendar means "no
-  timer for this job" (and removes one that was installed), so a configuration
-  that declares only some of them installs only those.
-  One job can be re-decided on the command line, the others left to the file:
-  --backup-calendar-system EXPR, --backup-calendar-data EXPR,
-  --prune-calendar-system EXPR, --prune-calendar-data EXPR (an EMPTY value
-  removes that timer), --archive-calendar EXPR or --no-archive.
-  'schedule install --dry-run' prints the plan and touches nothing: no unit
-  written, no timer enabled.
-  A family disabled by BACKUP_SYSTEM=false / BACKUP_DATA=false gets neither
-  unit: this configuration does not write that tree, so it has nothing to prune
-  there either (the prune calendar is then irrelevant).
-  A fifth pair, backupsystem-archive, runs 'archive' then 'push' for both
-  trees' latest snapshots; ARCHIVE_CALENDAR names its calendar (empty = not
-  installed). It needs ARCHIVE_DIR and RCLONE_REMOTE.
-  Unit names carry the configuration's file stem unless it is the default one:
-  local.conf gives backupsystem-backup-system-local.service, so two
-  configurations can schedule the same family without overwriting each other.
-
+  Two pairs of units, backup+prune per family, plus an archive pair. A unit is
+  installed only if ITS calendar is set: an empty calendar means "no timer for
+  this job", and removes one that was installed. 'schedule install --dry-run'
+  prints the plan and touches nothing.
 EOF
-	w=21
-	_help "${w}" "--daily HH:MM" "time of both daily snapshots (overrides both calendars)"
-	_help "${w}" "--calendar EXPR" "complete OnCalendar expression (overrides both calendars)"
-	_help "${w}" "--prune-calendar EXPR" "pruning for both families (overrides both prune calendars)"
+	w=31
+	_help "${w}" "--backup-calendar-system EXPR" "system backup calendar (empty = no timer)"
+	_help "${w}" "--backup-calendar-data EXPR" "data backup calendar (empty = no timer)"
+	_help "${w}" "--prune-calendar-system EXPR" "system prune calendar (empty = no timer)"
+	_help "${w}" "--prune-calendar-data EXPR" "data prune calendar (empty = no timer)"
+	_help "${w}" "--daily HH:MM" "time of both daily snapshots (both backup calendars)"
+	_help "${w}" "--calendar EXPR" "complete OnCalendar for both families"
+	_help "${w}" "--prune-calendar EXPR" "pruning for both families"
 	_help "${w}" "--archive-calendar EXPR" "archive each tree's latest, then push it (adds the"
 	_help_cont "${w}" "archive unit; e.g. \"*-*-1,15 04:30\")"
 	_help "${w}" "--random-delay SPAN" "timer random delay (default 15m)"
@@ -968,20 +1080,98 @@ EOF
 	_help "${w}" "--no-enable" "write the units without enabling the timers"
 	_help "${w}" "--no-systemctl" "do not call systemctl (tests, packaging)"
 	_help "${w}" "--unit-dir DIR" "unit directory (default /etc/systemd/system)"
+	cat <<EOF
+  A family disabled by BACKUP_SYSTEM=false / BACKUP_DATA=false gets neither
+  unit: this configuration does not write that tree, so it has nothing to prune
+  there either. The archive pair needs ARCHIVE_DIR and RCLONE_REMOTE.
+  Unit names carry the configuration's file stem unless it is the default one:
+  local.conf gives backupsystem-backup-system-local.service, so two
+  configurations can schedule the same family without overwriting each other.
+EOF
 
+	_usage_marker ARCHIVE
 	cat <<EOF
 
-${C_BOLD}ARCHIVE / CLOUD${C_RESET}
+${C_BOLD}ARCHIVE${C_RESET}
 EOF
-	w=15
+	w=18
 	_help "${w}" "--snapshot REF" "latest (default), exact identifier or unique prefix"
-	_help "${w}" "--part PART" "which tree to read (system or data); without it, both"
-	_help "${w}" "--output DIR" "archive output directory (also where push looks)"
-	_help "${w}" "--archive FILE" "send exactly this file instead of the snapshot's"
-	_help "${w}" "--skip-existing" "archive: keep an archive that already exists instead"
-	_help_cont "${w}" "of failing (the scheduled archive + push unit uses it)"
-	_help "${w}" "--remote REMOTE" "rclone destination (e.g. PCloud:backups)"
+	_help "${w}" "--part PART" "which tree to archive (system or data); without it, both"
+	_help "${w}" "--output DIR" "where the tarball is written (push looks there too)"
+	_help "${w}" "--no-encrypt" "leave the tarball in clear even when AGE_KEY is set"
+	_help "${w}" "--skip-existing" "keep an archive that already exists instead of failing"
+	_help_cont "${w}" "(the scheduled archive + push unit uses it)"
+	cat <<EOF
+  The tarball is HOST-tree-SNAPSHOT.tar.zst, with .age appended when AGE_KEY
+  encrypts it. Sending it is 'backupsystem push' — see 'push help'.
+EOF
 
+	_usage_marker PUSH
+	cat <<EOF
+
+${C_BOLD}PUSH${C_RESET}
+EOF
+	w=18
+	_help "${w}" "--snapshot REF" "latest (default), exact identifier or unique prefix"
+	_help "${w}" "--part PART" "which tree to send (system or data); without it, both"
+	_help "${w}" "--output DIR" "where the archive is looked for (the archive output)"
+	_help "${w}" "--remote REMOTE" "rclone destination (e.g. PCloud:backups); default"
+	_help_cont "${w}" "RCLONE_REMOTE from the configuration"
+	_help "${w}" "--archive FILE" "send exactly this file, instead of the archive named"
+	_help_cont "${w}" "after the snapshot in --output. --snapshot and --part are"
+	_help_cont "${w}" "then not consulted, and a missing file is refused"
+	_help_cont "${w}" "(exit code 4) before any transfer"
+	cat <<EOF
+  Nothing is built here: the archive must already exist — 'backupsystem
+  archive' builds it, see 'archive help'.
+EOF
+	_usage_marker DELETE
+	cat <<EOF
+
+${C_BOLD}DELETE${C_RESET}
+  Each target below says what it removes; nothing else is touched, and nothing
+  here is undoable. Every target asks a yes/no question; 'store' and 'all' add
+  one more step: you type the repository name (the destination directory of
+  this host, e.g. 'ordi'). --yes answers the yes/no questions, never that one.
+EOF
+	w=17
+	_help "${w}" "backups REF" "one snapshot: both trees, unless --part names one"
+	_help "${w}" "backups all" "every snapshot of this host, both trees"
+	_help "${w}" "logs" "the journals at the repository root"
+	_help_cont "${w}" "(<destination>/.backupsystem/logs). There are only some"
+	_help_cont "${w}" "after a FAILED run or a restore: a successful run"
+	_help_cont "${w}" "writes its journal inside its own snapshot, and this"
+	_help_cont "${w}" "target does not touch those. Reads --keep N."
+	_help "${w}" "restore" "the CONTENTS of RESTORE_DIR_SYSTEM and"
+	_help_cont "${w}" "RESTORE_DIR_DATA; the directories themselves stay"
+	_help "${w}" "config" "the configuration FILE of this run only. The files"
+	_help_cont "${w}" "next to it serve every configuration in that"
+	_help_cont "${w}" "directory and stay: exclude-system.txt,"
+	_help_cont "${w}" "exclude-data.txt, mail.conf, and the other .conf"
+	_help "${w}" "store" "this host's repository: every snapshot, every log,"
+	_help_cont "${w}" "and the repository metadata (identity, lock). The"
+	_help_cont "${w}" "configuration file stays — that is 'config'"
+	_help "${w}" "all" "'store' plus 'config': snapshots, logs and the"
+	_help_cont "${w}" "configuration file of this run. The shared files stay"
+	_help "${w}" "--part TREE" "with 'backups': system or data only"
+	_help "${w}" "--older-than AGE" "with 'backups': every snapshot older than AGE (3d,"
+	_help_cont "${w}" "12h, 4w; a bare number means days). The age comes"
+	_help_cont "${w}" "from the snapshot's identifier, never from file"
+	_help_cont "${w}" "dates. A tree is never emptied this way — 'delete"
+	_help_cont "${w}" "backups all' is the word for that."
+	_help "${w}" "--keep N" "with 'logs': keep the N most recent of those"
+	_help_cont "${w}" "journals and delete the rest. With 0, or without"
+	_help_cont "${w}" "the option, all of them go."
+	cat <<'EOF'
+
+  While a backup runs, it locks the repository. 'backups', 'system', 'data',
+  'store' and 'all' then refuse to start (exit code 8: another backup is
+  already running) — deleting a snapshot that run is still using would break
+  it. 'logs' and 'restore' touch nothing a run depends on, so they work
+  during a backup.
+EOF
+
+	_usage_marker FOOTER
 	cat <<EOF
 
 Exit codes: 0 ok, 1 unexpected failure, 2 usage, 3 config, 4 preflight,
@@ -990,6 +1180,77 @@ Exit codes: 0 ok, 1 unexpected failure, 2 usage, 3 config, 4 preflight,
 
 Configuration centre: ${BSNG_CONFIG_DIR}
 EOF
+}
+
+# Sections d'aide propres à une commande. Une commande absente de cette table n'a
+# pas de section à elle : son aide montre ce qu'elle fait et ce qui l'entoure (la
+# liste des commandes), pas des options qu'elle n'a pas.
+_usage_sections_for() {
+	case $1 in
+	init) printf '%s\n' "INITIALISATION" ;;
+	backup) printf '%s\n' "BACKUP DATA-FAMILY LOCK" ;;
+	restore) printf '%s\n' "RESTORE" ;;
+	prune) printf '%s\n' "RETENTION" ;;
+	archive) printf '%s\n' "ARCHIVE" ;;
+	push) printf '%s\n' "PUSH" ;;
+	delete) printf '%s\n' "DELETE" ;;
+	verify) printf '%s\n' "VERIFICATION" ;;
+	chroot) printf '%s\n' "CHROOT" ;;
+	schedule) printf '%s\n' "SCHEDULING" ;;
+	*) printf '%s\n' "" ;;
+	esac
+}
+
+# Imprime les sections retenues d'une aide capturée (l'argument est une liste de
+# marqueurs séparés par des espaces). Le marqueur lui-même ne sort jamais.
+_usage_print_sections() {
+	awk -v keep="$1" '
+		BEGIN { n = split(keep, W, " "); for (i = 1; i <= n; i++) K[W[i]] = 1 }
+		/^\001/ { sec = substr($0, 2); next }
+		K[sec] { print }'
+}
+
+# Une seule entrée de la liste des commandes : son nom, sa description, et les
+# lignes de continuation qui suivent (colonne du nom vide). Sans correspondance,
+# la liste entière est rendue — mieux vaut trop que rien.
+_usage_print_command() {
+	awk -v verb="$1" '
+		{ line = $0; gsub(/\033\[[0-9;]*m/, "", line)
+		  name = substr(line, 3, 12); sub(/ +$/, "", name) }
+		name ~ /[^ ]/ { on = (name == verb); if (on) { found = 1; print }; next }
+		{ if (on) print }'
+}
+
+# `backupsystem <commande> help` : la même aide, réduite à cette commande.
+#
+# Le découpage se fait sur les marqueurs posés dans `usage_main` (invisibles hors
+# capture) : aucune reconnaissance de texte, donc aucun pari sur la casse d'un
+# titre ni sur les mots qui traînent dans un paragraphe. Une seule source d'aide,
+# deux façons de la lire.
+usage_command() {
+	local verb=${1:-} sections out
+	if [[ -z ${verb} ]]; then
+		usage_main
+		return 0
+	fi
+	if ! in_array "${verb}" init backup restore list prune archive push delete \
+		verify chroot schedule server-setup doctor config tui update version help; then
+		die "${EX_USAGE}" "unknown command: ${verb} (see 'backupsystem help')"
+	fi
+	sections=$(_usage_sections_for "${verb}")
+	out=$(USAGE_CAPTURE=1 usage_main)
+	printf '%s\n' "${out}" | _usage_print_sections PREAMBLE
+	if [[ -n ${sections} ]]; then
+		printf '%s\n' "${out}" | _usage_print_sections "${sections} FOOTER"
+	else
+		# Pas de section propre à cette commande : on montre ce qu'elle fait, son
+		# entrée dans la liste, plutôt qu'une page d'options qui ne la concerne pas.
+		printf '%s\n' "${out}" | _usage_print_sections COMMANDS | _usage_print_command "${verb}"
+		printf '%s\n' "${out}" | _usage_print_sections FOOTER
+	fi
+	if [[ -n ${sections} ]]; then
+		printf '\n%s\n' "  Global options, and the commands this one works with: backupsystem help"
+	fi
 }
 
 main() {
@@ -1004,22 +1265,46 @@ main() {
 		BSNG_LOG_LEVEL=2
 	fi
 
+	# `backupsystem <commande> help` : l'aide de CETTE commande. Placé avant le
+	# dispatch des commandes, sinon `backup help` lancerait une sauvegarde — et
+	# avant `version`, sinon `version help` se contenterait du numéro.
+	#
+	# `config` est exclu : `config help DATA_ROOT` documente une CLÉ (type, valeurs,
+	# valeur courante), ce n'est pas l'aide de la commande. Le dispatcher générique
+	# l'avalait, et renvoyait la page des commandes à la place — la phrase
+	# « See 'config help DATA_ROOT' » de l'aide BACKUP ne menait donc nulle part.
+	if [[ ${CMD} != help && ${CMD} != config && ${ARGS[0]:-} == help ]]; then
+		usage_command "${CMD}"
+		return "${EX_OK}"
+	fi
+
 	case ${CMD} in
 	help)
-		usage_main
+		# `backupsystem help backup` : l'aide de la commande nommée, pas la
+		# générale. Sans argument, la page complète.
+		local want=${ARGS[0]:-${USAGE_HELP_FOR:-}}
+		if [[ -n ${want} ]]; then
+			usage_command "${want}"
+		else
+			usage_main
+		fi
 		return "${EX_OK}"
 		;;
 	version)
 		printf '%s %s\n' "${BSNG_APP}" "${BSNG_VERSION}"
 		return "${EX_OK}"
 		;;
-	init | backup | restore | list | prune | archive | push | delete | doctor | config | schedule | verify | chroot | server-setup | tui) ;;
+	init | backup | restore | list | prune | archive | push | delete | doctor | config | schedule | verify | chroot | server-setup | tui | update) ;;
 	*)
 		ui_err "commande inconnue : ${CMD}"
 		usage_main
 		return "${EX_USAGE}"
 		;;
 	esac
+
+	if ((${OPT_CHECK:-0} != 0)) && [[ ${CMD} != update ]]; then
+		die "${EX_USAGE}" "--check only applies to 'update' (got: ${CMD})"
+	fi
 
 	case ${CMD} in
 	init) cmd_init ;;
@@ -1037,6 +1322,7 @@ main() {
 	chroot) cmd_chroot ;;
 	server-setup) cmd_server_setup ;;
 	tui) cmd_tui ;;
+	update) cmd_update ;;
 	*) die "${EX_USAGE}" "commande non implémentée : ${CMD}" ;;
 	esac
 }

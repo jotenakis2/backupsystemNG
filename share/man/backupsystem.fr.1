@@ -1,7 +1,7 @@
 .\" Page de manuel de backupsystemNG — version française.
 .\" Écrite à la main : à tenir en phase avec `backupsystem --help` ET avec
 .\" backupsystem.1 (l'anglais fait référence, les deux disent la même chose).
-.TH BACKUPSYSTEM 1 "2026-11-29" "backupsystemNG 2.1.1" "Commandes utilisateur"
+.TH BACKUPSYSTEM 1 "2026-11-29" "backupsystemNG 2.1.2" "Commandes utilisateur"
 .SH NOM
 backupsystem \- sauvegardes système par snapshots rsync
 .SH SYNOPSIS
@@ -65,7 +65,17 @@ Initialise la configuration et la destination, et enregistre l'empreinte du
 système de fichiers pour qu'un montage absent ou un autre disque soit refusé
 ensuite. Crée le groupe de
 .B LOG_GROUP
-s'il manque.
+s'il manque. Ses options
+.B \-\-destination
+et
+.B \-\-transport
+écrivent respectivement
+.B DESTINATION
+et
+.BR DEST_TRANSPORT ,
+et n'écrivent rien quand elles sont omises ;
+.B \-\-reinit
+réenregistre l'empreinte sans écrire de clé.
 .TP
 .B backup
 Crée un snapshot. Options :
@@ -96,7 +106,14 @@ répond « Operation not permitted » — la sauvegarde serait incomplète sans 
 dire.
 .TP
 .B restore
-Restaure un snapshot dans un répertoire.
+Restaure un snapshot dans un répertoire. Avec
+.B \-\-part data
+il restaure toutes les entrées de données enregistrées par le snapshot ;
+.B \-\-source DIR
+restreint à UNE entrée, donnée en absolu
+.RB ( /home/alice )
+ou relativement à
+.BR DATA_ROOT " (" alice )."
 .SS Options de restore
 Une sauvegarde est une image au niveau fichier : une restauration ordinaire dans
 un répertoire aplatit donc
@@ -107,9 +124,9 @@ et
 .TP
 .BR \-\-layout= MODE
 Disposition du système de fichiers à la restauration. Une sauvegarde est une
-image au niveau fichier (pas de
-.BR \-x ) :
-restaurer dans un répertoire écrit
+image au niveau fichier — des fichiers copiés comme des fichiers, pas un
+instantané de système de fichiers, et la copie ne s'arrête pas aux points de
+montage : restaurer dans un répertoire écrit
 .I /boot/efi
 sur le système de fichiers racine et replie
 .I /home
@@ -125,6 +142,14 @@ l'exige et refuse (code 4) quand un périphérique manque ;
 .B flat
 accepte l'arborescence aplatie, explicitement. Les partitions montées pour la
 restauration sont démontées à la sortie, Ctrl-C compris.
+.PP
+Quand le fstab du snapshot nomme un UUID qui n'existe plus (partition recréée,
+disque remplacé) et que plusieurs partitions conviendraient, la disposition est
+ambiguë et rien n'est monté.
+.BR \-\-layout-map= /boot=/dev/sdb1,/home=/dev/sdc1
+désigne les périphériques à la main, point de montage par point de montage :
+chaque périphérique doit exister à cet instant, et cela fixe ce que dit le
+rapport de disposition et ce qui est monté — jamais les données écrites.
 .PP
 Une partition est acceptée quand elle a le même type de système de fichiers et
 assez de place pour les données à écrire — pas quand elle a la taille d'origine :
@@ -236,13 +261,28 @@ la configuration rclone de l'utilisateur qui a lancé la commande sert quand
 celle par défaut ne connaît pas le remote.
 .TP
 .B delete
-Supprime des sauvegardes, un dépôt entier, des journaux, des restaurations ou la
-configuration.
+Supprime des snapshots, un dépôt entier, des journaux, des restaurations ou la
+configuration ; chaque cible dit ce qu'elle retire, et rien d'autre n'est touché.
+.B backups
+.I REF
+retire un snapshot (les deux arbres), tandis que
+.B "backups all"
+retire tous les snapshots de cet hôte.
 .B store
 efface le dépôt que cette configuration désigne (snapshots, journaux, identité,
 verrou) et conserve le fichier de configuration ;
 .B config
-fait l'inverse.
+ne retire que le fichier de configuration de ce run et laisse les fichiers
+partagés par les autres configurations du même répertoire (listes d'exclusion,
+mail.conf).
+.B logs
+retire les journaux rangés sous
+.IR <destination>/.backupsystem/logs ,
+qui n'apparaissent qu'après un run ÉCHOUÉ ou une restauration (un run réussi
+écrit son journal dans son propre snapshot, et cette cible n'y touche pas).
+.BR "\-\-keep" " N"
+garde les N plus récents d'entre eux et supprime les autres (0 ou sans option :
+tous).
 .TP
 .B verify
 Vérifie l'intégrité d'un snapshot contre ses empreintes enregistrées. Sans
@@ -301,6 +341,38 @@ Installe les assistants côté serveur par ssh et la règle sudoers qu'ils exige
 et crée le groupe
 .B LOG_GROUP
 sur les deux machines. Un seul mot de passe sudo, sur le serveur, une fois.
+.TP
+.B "<commande> help"
+N'affiche que les options de cette commande —
+.B "backup help"
+montre
+.BR \-\-only ,
+.B \-\-sample
+et les règles de la famille de données, etc.
+.B "help <commande>"
+et
+.B "<commande> \-\-help"
+sont la même chose. Demander l'aide n'exécute jamais la commande.
+.TP
+.B update
+Compare la version installée à la dernière release et, après confirmation,
+l'installe.
+.B update \-\-check
+compare seulement et enregistre la réponse dans
+.BR /var/lib/backupsystemNG/ ;
+c'est ce que lance le minuteur quotidien installé par
+.BR schedule .
+Chaque commande affiche alors une ligne juste après son titre quand une version
+plus récente existe — aucun run ne va sur le réseau pour cela. L'installation
+télécharge la release officielle, refuse une archive qui ne porte pas la version
+qu'elle annonce, la construit dans un répertoire de travail et ne la copie sous
+.B PREFIX
+qu'ensuite. Elle n'écrit jamais sous
+.BR /etc :
+la configuration reste la tienne. Avec
+.BR UPDATE_CHECK=off ,
+la ligne et le minuteur disparaissent.
+
 .TP
 .B doctor
 Contrôle l'installation, la destination, la chaîne de transport et les
@@ -408,6 +480,15 @@ Affiche, valide ou modifie la configuration.
 .I CLE
 donne le type, les valeurs acceptées, la valeur courante et la documentation de
 cette clé.
+.TP
+.B config edit
+ouvre le fichier de configuration dans
+.IR $EDITOR .
+S'il n'existe pas encore, il est d'abord copié depuis le gabarit livré dans
+.IR share/backupsystemNG/templates ,
+afin qu'une machine jamais initialisée ait quelque chose à régler : l'installation
+n'écrit rien dans
+.IR /etc .
 .TP
 .B tui
 Interface interactive.

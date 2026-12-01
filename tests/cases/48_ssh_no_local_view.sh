@@ -250,8 +250,8 @@ expect_mode "${snapdir}/manifest.env" 640 "${LGROUP}" "manifeste lisible par le 
 data_snap=$(find "${SRV_REPO}/snapshots/data" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -1)
 payload=$(find "${data_snap}" -mindepth 1 -maxdepth 1 -type d ! -name logs 2>/dev/null | head -1)
 if [[ -n ${payload} ]]; then
-	# 2700 convient : le setgid est là, mais le groupe n'a NI r NI x. C'est le
-	# chiffre du milieu qui compte, pas le mode exact.
+	# 700 convient : le groupe n'a NI r NI x. C'est le chiffre du milieu qui
+	# compte, pas le mode exact (un 2700 le satisferait aussi).
 	pl_num=$(stat -c '%a' "${payload}")
 	# 10# : « 02700 » serait lu en OCTAL par bash, et le chiffre du milieu
 	# tomberait à côté (1472/10 % 10 = 7).

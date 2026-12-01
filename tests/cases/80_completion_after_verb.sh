@@ -38,6 +38,8 @@ import time
 CASES = [
     ("backupsystem backup --go", "-snapshot"),
     ("backupsystem backup --onl", "y"),
+    # `backup help` : le premier argument d'une commande peut être « help ».
+    ("backupsystem backup he", "lp"),
     ("backupsystem verify --he", "alth"),
     ("backupsystem restore --lay", "out"),
     ("backupsystem prune --keep-system-l", "ast"),

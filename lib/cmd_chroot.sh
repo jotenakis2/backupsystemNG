@@ -72,11 +72,11 @@ cmd_chroot() {
 		case ${arch} in
 		*ARM\ aarch64* | *ARM*)
 			[[ $(uname -m) == aarch64 ]] ||
-				log_warn "the restored system looks like aarch64, this machine is $(uname -m): the chroot will not work without emulation"
+				log_warn_row "chroot" "the restored system looks like aarch64, this machine is $(uname -m): the chroot will not work without emulation"
 			;;
 		*x86-64*)
 			[[ $(uname -m) == x86_64 ]] ||
-				log_warn "the restored system looks like x86-64, this machine is $(uname -m): the chroot will not work without emulation"
+				log_warn_row "chroot" "the restored system looks like x86-64, this machine is $(uname -m): the chroot will not work without emulation"
 			;;
 		esac
 	fi
@@ -117,7 +117,7 @@ cmd_chroot() {
 				_CHROOT_MOUNTS+=("${src}")
 				_chroot_note "mounted ${dst} → ${src}"
 			else
-				log_warn "mount failed: ${dst} → ${src} (the chroot will continue without it)"
+				log_warn_row "chroot mount" "failed: ${dst} → ${src} (the chroot will continue without it)"
 			fi
 		fi
 	done
@@ -140,7 +140,7 @@ cmd_chroot() {
 		# tapé dans la session, par exemple. Ce n'est pas une panne, et un retour
 		# non nul ici déclencherait le piège ERR du dispatch, qui annonçait
 		# « unexpected failure (code 2) » en sortant du chroot.
-		log_warn "chroot session ended with code ${rc}"
+		log_warn_row "chroot" "session ended with code ${rc}"
 		;;
 	esac
 	# `exit` et non `return` : le code rendu doit être celui de l'outil, pas

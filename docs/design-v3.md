@@ -103,8 +103,8 @@ Renamed:
 | `RSYNC_ARGS_FULL` | `RSYNC_ARGS_SYSTEM` | `"-HXS"` |
 | `RSYNC_ARGS_SPECIFIC` | `RSYNC_ARGS_DATA` | `"-H"` |
 | `BACKUP_FULL` | `BACKUP_SYSTEM` | `"true"` |
-| `RESTORE_DIR_ROOT` | `RESTORE_DIR_SYSTEM` | `/mnt/restore-root` |
-| `RESTORE_DIR_SPECIFIC` | `RESTORE_DIR_DATA` | `/mnt/restore-home` |
+| `RESTORE_DIR_ROOT` | `RESTORE_DIR_SYSTEM` | `/mnt/restore-system` |
+| `RESTORE_DIR_SPECIFIC` | `RESTORE_DIR_DATA` | `/mnt/restore-data` |
 
 New:
 

@@ -41,6 +41,21 @@ log_share() {
 	return 0
 }
 
+# Pose un mode EXACT sur un dossier. `chmod 700` ne retire pas le setgid d'un
+# répertoire : POSIX laisse l'implémentation le préserver quand le mode numérique
+# ne le nomme pas (mesuré avec coreutils 9.12, sur btrfs comme sur tmpfs : un
+# dossier né sous un parent setgid ressortait en 2700 après `chmod 700`). Un
+# dossier « fermé » qui garde le setgid continue d'étiqueter tout ce qu'on crée
+# dedans avec le groupe du parent — donc on retire le bit explicitement quand le
+# mode demandé ne le demande pas.
+chmod_exact() {
+	local mode=$1 path=$2
+	chmod "${mode}" -- "${path}" 2>/dev/null || return 1
+	if (((10#${mode} & 02000) == 0)); then
+		chmod g-s -- "${path}" 2>/dev/null || true
+	fi
+	return 0
+}
 # Journalisation : console (sauf --quiet) + fichier (si ouvert).
 # $2 = « share » (défaut) applique LOG_GROUP au fichier et à son répertoire ;
 # un journal volatil hors dépôt s'ouvre avec « noshare » (inutile, et cela
@@ -112,16 +127,22 @@ bsng_run_dir() {
 		if mkdir -p -- "${dir}" 2>/dev/null; then
 			# Les libellés contiennent des chemins : jamais lisible par tous. Mais
 			# quand un groupe de journaux est déclaré (LOG_GROUP), c'est lui qui
-			# doit pouvoir suivre un run en cours — 2710 : traversable par le
-			# groupe, illisible pour les autres, et le setgid fait hériter le
-			# groupe aux fichiers créés ensuite.
+			# doit pouvoir suivre un run en cours — 2750, comme le dépôt : le
+			# groupe LISTE le répertoire au lieu de deviner des noms de fichiers,
+			# et le setgid fait hériter le groupe aux fichiers créés ensuite.
+			# 2710 (traversée sans lecture) rendait les compteurs de progression
+			# inaccessibles en pratique : leurs noms contiennent l'identifiant du
+			# run, que personne ne connaît de l'extérieur.
 			local group
 			group=$(_log_group)
 			if [[ -n ${group} ]]; then
 				chgrp -- "${group}" "${dir}" 2>/dev/null || true
-				chmod 2710 -- "${dir}" 2>/dev/null || true
+				chmod 2750 -- "${dir}" 2>/dev/null || true
 			else
-				chmod 700 -- "${dir}" 2>/dev/null || true
+				# chmod_exact : un 700 numérique laisse survivre le setgid hérité
+				# d'un passage précédent avec groupe, et le répertoire restait en
+				# 2700 alors qu'il n'a plus de groupe à qui parler.
+				chmod_exact 700 "${dir}" 2>/dev/null || true
 			fi
 			if [[ -w ${dir} && ! -L ${dir} ]]; then
 				printf '%s\n' "${dir}"
@@ -305,6 +326,10 @@ log_title() {
 	_log_file TITLE "$@"
 	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
 		ui_title "$*"
+		# Après le PREMIER titre (le bandeau de démarrage), et une seule fois
+		# par exécution : « une version est disponible » se lit là où l'on
+		# regarde déjà, sans qu'aucune commande n'aille sur le réseau.
+		update_notice
 	fi
 }
 
@@ -363,7 +388,9 @@ log_info_row() {
 # écrit dans le fichier de journal dépendait donc de l'ordre du fichier.
 log_ok_row() {
 	local label=$1 value=$2
-	_log_file OK "$(printf '%s %s' "${label}" "${value}")"
+	# Même règle que `log_ok` et `_run_ok` : l'étiquette du journal est celle de
+	# l'écran ([INFO]), la couleur verte porte le succès.
+	_log_file INFO "$(printf '%s %s' "${label}" "${value}")"
 	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
 		ui_row "${C_GREEN}" "[INFO]" "${label}" "${value}"
 	fi
@@ -536,7 +563,7 @@ run_cmd() {
 			# Certains appelants (rsync) tirent de ce code un message précis avec
 			# le détail qui compte ; l'annoncer ici doublerait la même information.
 			if [[ ${RUN_CMD_QUIET_EXPECTED:-0} != 1 ]]; then
-				log_warn "${desc}: expected exit code ${rc} (non-fatal)"
+				log_warn_row "${desc}" "expected exit code ${rc} (non-fatal)"
 			fi
 		else
 			log_error "${desc} failed (exit code ${rc})"
