@@ -17,6 +17,42 @@
   annonce toujours la disposition, avertit toujours avant d'aplatir, et nomme
   toujours le chargeur.
 
+- **Une suppression n'annonce plus un succès quand le dépôt est injoignable.**
+  `delete older-than`, `delete part` et `delete logs` demandaient leur liste au
+  dépôt d'une façon qui perdait l'échec : sur un lien mort, la liste revenait
+  vide et la commande répondait « no snapshot older than 3d » ou « nothing to
+  rotate » avec un code 0. Un script qui enchaînait croyait la place libérée. Le
+  statut du listing est désormais vérifié, et le refus dit que rien n'a été
+  supprimé.
+
+- **Trois replis silencieux d'une restauration parlent maintenant.** Quand les
+  options de montage d'une cible NFS étaient illisibles, la copie partait sans
+  `-X` — capacités et attributs étendus restaient sur le poste — et la
+  restauration était annoncée fidèle. Quand l'espace libre ne pouvait pas être
+  mesuré, « target, size and space ready » s'affichait quand même, et le manque
+  n'apparaissait que des heures plus tard, en plein transfert. Et une table de
+  systèmes de fichiers qui échouait en route donnait une liste de points de
+  montage tronquée : la restauration reconstruisait moins de systèmes de
+  fichiers que l'original en annonçant « the original layout ». Les trois se
+  disent au lieu de se supposer.
+
+- **Un échantillon de fichiers tronqué ne passe plus pour un échantillon
+  complet.** L'échantillon aléatoire (`--sample`) et celui des sommes de
+  contrôle se construisent en parcourant les fichiers ; quand ce parcours
+  échouait en route, la liste raccourcie restait cohérente avec elle-même et
+  `verify --checksums` validait une couverture incomplète. Le statut du parcours
+  est vérifié : le mode échantillon prévient qu'il peut être plus court que
+  demandé, et le calcul des sommes échoue au lieu de certifier une liste
+  partielle.
+
+- **`prepare-nas.sh` ne se termine plus en échec après avoir fait son
+  travail.** Il lisait l'adresse du serveur par `hostname -I`, option que
+  certaines versions refusent (l'inetutils 2.8 d'Arch sort 64). Sous `set -e`,
+  ce code terminait le script — après les sections utiles : l'installation
+  semblait cassée alors que les réglages étaient faits. Il retombe sur la table
+  de routage, puis dit que l'adresse est inconnue au lieu d'en imprimer une
+  vide.
+
 ## 2.2.0 — 2026-12-01
 
 - **Le message « configuration file not found » nomme désormais la commande

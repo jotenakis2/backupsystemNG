@@ -16,6 +16,38 @@ English | [Français](CHANGELOG-fr.md)
   reports the layout, still warns before flattening, and still names the
   bootloader.
 
+- **A deletion no longer reports success when the repository is unreachable.**
+  `delete older-than`, `delete part` and `delete logs` asked the repository for
+  its listing in a way that discarded the failure: on a dead link the list came
+  back empty and the command answered "no snapshot older than 3d" or "nothing to
+  rotate" with exit code 0. A script that chained on it believed the space had
+  been reclaimed. The listing's status is now checked, and the refusal says that
+  nothing was deleted.
+
+- **Three silent fallbacks in a restore now speak.** When the mount options of
+  an NFS target could not be read, the copy went ahead without `-X` — file
+  capabilities and extended attributes stayed behind — and the restore was
+  announced as faithful. When the free space could not be measured, "target,
+  size and space ready" was printed anyway, and the shortage only showed up
+  hours later inside the transfer. And a filesystem table that failed halfway
+  produced a truncated list of mount points, so a restore rebuilt fewer
+  filesystems than the original while announcing "the original layout". All
+  three are reported instead of assumed.
+
+- **A truncated file sample no longer passes for a complete one.** The random
+  sample (`--sample`) and the checksum sample are built by walking files; when
+  that walk failed partway, the shortened list stayed consistent with itself and
+  `verify --checksums` passed on incomplete coverage. The walk's status is now
+  checked: the sample mode warns that it may be shorter than asked, and the
+  checksum run fails rather than certify a partial listing.
+
+- **`prepare-nas.sh` no longer ends in failure after doing its job.** It read
+  the server's address with `hostname -I`, an option some builds refuse (the
+  GNU inetutils 2.8 shipped on Arch exits 64). Under `set -e` that code ended
+  the script — after the useful sections, so the installation looked broken
+  while the settings had been made. It falls back to the routing table, then
+  says the address is unknown rather than printing an empty one.
+
 ## 2.2.0 — 2026-12-01
 
 - **The "configuration file not found" message now names the command you can
