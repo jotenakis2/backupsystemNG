@@ -91,6 +91,24 @@ LINT_SHARE_EXCLUDES=(-e "SC2034,SC2154,SC1091")
 # (bras `*) ;;` et accolades), et les « ls | grep » corrigés bien avant
 # (SC2010/SC2012) : eux pouvaient mentir sur un nom exotique.
 LINT_VM_EXCLUDES=(-e "SC2034,SC2154,SC2312")
+# Sixième passe, la seule qui voie le programme ENTIER : -x suit les sources et
+# -a (--check-sourced) rapporte aussi leurs remontées. C'est ce qui rend SC2034
+# et SC2154 utilisables — mesuré : 26 et 1 remontées ici, contre 146 et 235
+# quand chaque module est jugé seul. Coût : 57 s (le parse complet des dix-sept
+# modules), d'où les cinq autres passes qui, elles, restent immédiates.
+#
+# Limite à connaître : une variable lue SEULEMENT par un cas de test paraît
+# morte ici (la passe ne voit que le programme). C'est ainsi que TUI_LANG a été
+# signalée à tort — le cas 85 la lit. Avant de supprimer une remontée SC2034 de
+# cette passe, un `grep` dans tests/ tranche.
+#
+# Trois codes y sont tolérés, pour une seule raison : ShellCheck fusionne les
+# portées de même nom entre fichiers. `detail`, `label`, `keep`, `entries`,
+# `out`, `timers`… sont une chaîne dans une fonction et un tableau dans une
+# autre — chaque fois sous `local`, donc sans contact à l'exécution. SC2178
+# (« variable used as an array »), SC2128 (« expanding an array without an
+# index ») et SC2179 en découlent. SC2310/SC2312 : mêmes bruits qu'ailleurs.
+LINT_WHOLE_EXCLUDES=(-e "SC2310,SC2312,SC2128,SC2178,SC2179")
 
 set -Eeuo pipefail
 
@@ -187,6 +205,10 @@ if [[ ${mode} != "tests" ]]; then
 			share/completions/*.bash &
 		pids+=($!)
 		run_lint vm "${LINT_VM_EXCLUDES[@]}" tests/vm/*.sh &
+		pids+=($!)
+		# Le programme entier, en dernier : c'est la passe lente (57 s), et la
+		# seule à voir SC2034/SC2154 sur le vrai code, globales connues.
+		run_lint whole "${LINT_WHOLE_EXCLUDES[@]}" -x -a bin/backupsystem &
 		pids+=($!)
 		for pid in "${pids[@]}"; do
 			wait "${pid}" || true
