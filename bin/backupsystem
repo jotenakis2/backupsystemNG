@@ -8,7 +8,7 @@
 set -Eeuo pipefail
 
 BSNG_APP="backupsystemNG"
-BSNG_VERSION="2.1.2"
+BSNG_VERSION="2.2.0"
 # Deux contrats distincts, deux numéros distincts. Le schéma de SNAPSHOT décrit
 # la disposition d'un snapshot ; celui de la DESTINATION décrit identity.json.
 # Les confondre ferait refuser un dépôt vivant au seul motif qu'on change la
@@ -71,6 +71,8 @@ source "${BSNG_LIB_DIR}/dest.sh"
 source "${BSNG_LIB_DIR}/repo.sh"
 # shellcheck source=../lib/snapshot.sh
 source "${BSNG_LIB_DIR}/snapshot.sh"
+# shellcheck source=../lib/notify.sh
+source "${BSNG_LIB_DIR}/notify.sh"
 # shellcheck source=../lib/cli.sh
 source "${BSNG_LIB_DIR}/cli.sh"
 # shellcheck source=../lib/cmd_init.sh

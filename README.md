@@ -1001,6 +1001,32 @@ Whatever the command, a failure is a `WARN`, never a failed backup — and the
 run tries the configured command once, then `bsng-mail` if it exists, so a
 machine whose `mail` cannot send still delivers its alerts.
 
+### Desktop notification at the end of a run
+
+`NOTIFY` puts the same verdict on the screen instead of in a mailbox:
+
+    NOTIFY="failure"     # default: speaks up only when a run fails
+    NOTIFY="always"      # announces successful runs too
+    NOTIFY="off"         # says nothing
+
+`failure` is the useful default for a timer: a run that works teaches nothing,
+a run that fails in silence is what you find three weeks later. The
+notification is not a second report to maintain — its body is the run's
+conclusion line, the same text `--quiet` leaves in the journal.
+
+It is not distribution-specific, because it does not talk to a desktop: it uses
+the freedesktop notification service of the session
+(`org.freedesktop.Notifications`), the same contract on Arch, Fedora, Debian,
+Ubuntu or openSUSE, under GNOME, KDE, Sway or dunst. The first client found
+does the call — `notify-send`, else `busctl` (shipped with systemd, which the
+timers already require), else `gdbus`.
+
+The one thing that is not automatic: a timer runs as **root**, in the system
+scope, with no session bus to talk to. The graphical session is found with
+`loginctl` and addressed as its owner. With no graphical session open — a
+server, a logged-out machine — there is nobody to tell, so nothing is sent, and
+that is not a failure. `doctor` says which of the two situations you are in.
+
 When `MAIL_COMMAND` goes through `sendmail` (`mail`, `msmtp`, `sendmail`,
 `s-nail`), `doctor` also notices that `msmtp` looks for `/etc/msmtprc` when it
 runs as root — where a user's `~/.config/msmtp/config` is invisible. If such a

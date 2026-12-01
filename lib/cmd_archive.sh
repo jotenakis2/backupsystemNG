@@ -43,6 +43,15 @@ _archive_stage_cleanup() {
 	return 0
 }
 
+# Piège EXIT du run : nettoyer le transit, puis annoncer. Le code de sortie est
+# déjà décidé quand ceci s'exécute ; l'annonce ne le change pas.
+_archive_exit() {
+	local rc=$?
+	_archive_stage_cleanup
+	notify_run_end "${rc}" archive ""
+	return 0
+}
+
 # _archive_one OUT -- archive l'arbre SNAP_FAMILY du snapshot SNAP_ID.
 # L'appelant a résolu l'identifiant ; cette fonction ne fait que le travail.
 # tar (zstd) | age, en UNE passe : tar écrit son flux compressé sur stdout et
@@ -255,7 +264,7 @@ cmd_archive() {
 
 	# Un transit de snapshot peut peser des gigaoctets : Ctrl-C ou die doivent
 	# l'emporter, sinon le dossier de sortie garde une copie abandonnée.
-	trap '_archive_stage_cleanup' EXIT
+	trap '_archive_exit' EXIT
 
 	local ref=${OPT_SNAPSHOT:-latest}
 	local -a fams=()

@@ -1072,6 +1072,33 @@ ratée — et le run essaie la commande configurée une fois, puis `bsng-mail`
 si elle existe, pour qu'une machine dont `mail` ne sait pas envoyer délivre
 quand même ses alertes.
 
+### Annonce de bureau en fin de run
+
+`NOTIFY` met le même verdict à l'écran plutôt que dans une boîte aux lettres :
+
+    NOTIFY="failure"     # défaut : ne parle qu'en cas d'échec
+    NOTIFY="always"      # annonce aussi les runs réussis
+    NOTIFY="off"         # ne dit rien
+
+`failure` est le bon défaut pour un minuteur : un run qui marche n'apprend rien,
+un run qui échoue en silence est ce qu'on découvre trois semaines plus tard.
+L'annonce n'est pas un second rapport à tenir à jour — son corps est la ligne de
+conclusion du run, celle-là même que `--quiet` laisse dans le journal.
+
+Elle ne dépend pas de la distribution, parce qu'elle ne parle pas à un bureau :
+elle passe par le service de notification de la session
+(`org.freedesktop.Notifications`), le même contrat sur Arch, Fedora, Debian,
+Ubuntu ou openSUSE, sous GNOME, KDE, Sway ou dunst. Le premier client trouvé
+fait l'appel — `notify-send`, sinon `busctl` (livré avec systemd, que les
+minuteurs exigent déjà), sinon `gdbus`.
+
+La seule chose qui n'est pas automatique : un minuteur tourne en **root**, dans
+le scope système, sans bus de session à qui parler. La session graphique est
+retrouvée avec `loginctl` et sollicitée en tant que son propriétaire. Sans
+session graphique ouverte — serveur, machine déconnectée — il n'y a personne à
+prévenir : rien n'est envoyé, et ce n'est pas un échec. `doctor` dit dans lequel
+des deux cas tu es.
+
 Quand `MAIL_COMMAND` passe par `sendmail` (`mail`, `msmtp`, `sendmail`,
 `s-nail`), `doctor` voit aussi que `msmtp` cherche `/etc/msmtprc` quand il
 tourne en root — là où le `~/.config/msmtp/config` d'un utilisateur est

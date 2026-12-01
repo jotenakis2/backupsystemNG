@@ -47,6 +47,7 @@ LOG_GROUP
 MAIL_COMMAND
 MIN_FREE
 NICENESS
+NOTIFY
 PRUNE_DATA_CALENDAR
 PRUNE_SYSTEM_CALENDAR
 RCLONE_REMOTE
@@ -190,6 +191,7 @@ config_key_type() {
 	TUI_LANGUAGE) printf 'auto | fr | en' ;;
 	CHECKSUMS) printf 'false | random | full' ;;
 	UPDATE_CHECK) printf 'notice | off' ;;
+	NOTIFY) printf 'failure | always | off' ;;
 	ATTR_FAILURES_FATAL | BACKUP_SYSTEM | BACKUP_DATA | EXCLUDE_BUILD_DIRS | EXCLUDE_SIZES | LOG_EXCLUSIONS | SELINUX_RELABEL | REQUIRE_MOUNTPOINT | WARN_UNCOVERED_HOME)
 		printf 'true | false'
 		;;
@@ -329,6 +331,10 @@ config_defaults() {
 	# n'importe quelle commande quand le minuteur de vérification a vu plus
 	# récent. « off » coupe l'avertissement ET n'installe pas le minuteur.
 	CFG[UPDATE_CHECK]="notice"
+	# Annonce de fin de run sur le bureau : « failure » (défaut) ne réveille que
+	# pour un échec, « always » annonce aussi les runs réussis, « off » se tait.
+	# Un timer qui réussit n'apprend rien ; un timer qui échoue en silence, si.
+	CFG[NOTIFY]="failure"
 	# Ce que fait `push` d'une archive non chiffrée : allow | warn | refuse.
 	CFG[UNENCRYPTED_PUSH]="warn"
 	CFG[UI_TAG_STYLE]="plain"   # plain | bracket (polices à ligatures)

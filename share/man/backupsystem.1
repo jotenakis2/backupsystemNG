@@ -1,6 +1,6 @@
 .\" Man page for backupsystemNG
 .\" Written by hand: keep it in sync with `backupsystem --help`.
-.TH BACKUPSYSTEM 1 "2026-11-29" "backupsystemNG 2.1.2" "User commands"
+.TH BACKUPSYSTEM 1 "2026-11-29" "backupsystemNG 2.2.0" "User commands"
 .SH NAME
 backupsystem \- system backups through rsync snapshots
 .SH SYNOPSIS
@@ -607,6 +607,24 @@ on both machines with the ssh transport.
 When true, a destination refusing an owner makes the run fail and deletes the
 snapshot: a snapshot that does not give permissions back does not restore a
 system.
+.TP
+.B NOTIFY
+Desktop announcement at the end of a run:
+.BR failure " (default), " always " or " off .
+.I failure
+says nothing when a run succeeds — a timer that works teaches nothing — and
+announces the run when it fails, which is when nobody is at the screen.
+.PP
+The announcement goes through the freedesktop notification service of the
+session, so it is not distribution-specific: the first client found is used
+.RB ( notify-send ,
+.BR busctl ,
+.BR gdbus ).
+A timer runs as root and has no session of its own: the graphical session is
+found with
+.BR loginctl (1)
+and spoken to as its owner. With no graphical session open — a server, a
+logged-out machine — nothing is sent, and that is not a failure.
 .SH LOCK
 One run at a time per repository. With the
 .BR local " or " mountpoint

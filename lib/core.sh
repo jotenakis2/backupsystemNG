@@ -351,6 +351,9 @@ log_ok() {
 # de « n'a rien fait ». Cette ligne est le seul compte rendu que le silence
 # automatique laisse passer : identifiant, volumes, durée, verdict.
 log_conclusion() {
+	# Retenue pour l'annonce de bureau : la notification dit la MÊME chose que
+	# la ligne de journal, sans deuxième formulation à tenir à jour.
+	BSNG_CONCLUSION="$*"
 	_log_file INFO "conclusion : $*"
 	((${OPT_JSON:-0} == 0)) || return 0
 	# À l'écran : SEULEMENT en mode silencieux. Un run interactif affiche déjà

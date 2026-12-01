@@ -1,7 +1,7 @@
 .\" Page de manuel de backupsystemNG — version française.
 .\" Écrite à la main : à tenir en phase avec `backupsystem --help` ET avec
 .\" backupsystem.1 (l'anglais fait référence, les deux disent la même chose).
-.TH BACKUPSYSTEM 1 "2026-11-29" "backupsystemNG 2.1.2" "Commandes utilisateur"
+.TH BACKUPSYSTEM 1 "2026-11-29" "backupsystemNG 2.2.0" "Commandes utilisateur"
 .SH NOM
 backupsystem \- sauvegardes système par snapshots rsync
 .SH SYNOPSIS
@@ -632,6 +632,25 @@ sur les deux machines en transport ssh.
 Quand c'est vrai, une destination qui refuse un propriétaire fait échouer le run
 et supprime le snapshot : un snapshot qui ne rend pas les permissions ne restaure
 pas un système.
+.TP
+.B NOTIFY
+Annonce de bureau en fin de run :
+.BR failure " (défaut), " always " ou " off .
+.I failure
+ne dit rien quand un run réussit — un minuteur qui marche n'apprend rien — et
+annonce le run quand il échoue, c'est-à-dire quand personne n'est devant
+l'écran.
+.PP
+L'annonce passe par le service de notification de la session (freedesktop),
+donc elle ne dépend pas de la distribution : le premier client trouvé sert
+.RB ( notify-send ,
+.BR busctl ,
+.BR gdbus ).
+Un minuteur tourne en root et n'a pas de session à lui : la session graphique
+est retrouvée avec
+.BR loginctl (1)
+et sollicitée en tant que son propriétaire. Sans session graphique ouverte —
+serveur, machine déconnectée — rien n'est envoyé, et ce n'est pas un échec.
 .SH VERROU
 Un seul run à la fois par dépôt. Avec le transport
 .BR local " ou " mountpoint ,

@@ -129,6 +129,45 @@ _doc_dest_fs() {
 # Chaîne ssh complète, testée étape par étape. Un run qui échoue à
 # l'authentification, au sudo distant ou à la traduction de chemin ne doit pas
 # se découvrir au moment de la sauvegarde.
+# Annonce de bureau : elle n'existe que pour les runs qu'on ne regarde pas, donc
+# un « rien ne partira » est une information, pas un détail. Trois états utiles :
+# le mode choisi, le client trouvé et la session à qui parler. Un mode actif sans
+# client ou sans session ne casse rien (le run se fait), mais l'annonce promise
+# n'arrivera jamais : c'est un WARN, pas un FAIL.
+_doc_notify() {
+	local mode=${CFG[NOTIFY]:-failure}
+	case ${mode} in
+	off)
+		_doc_row OK "notifications" "off — no desktop announcement"
+		return 0
+		;;
+	failure | always) ;;
+	*)
+		_doc_row WARN "notifications" "unknown mode '${mode}' (expected failure, always or off)"
+		return 0
+		;;
+	esac
+	local client
+	if ! client=$(notify_client); then
+		_doc_row WARN "notifications" "${mode} — no D-Bus client (notify-send, busctl or gdbus)"
+		return 0
+	fi
+	local -a sess=()
+	read -r -a sess <<<"$(notify_session || true)"
+	if ((${#sess[@]} < 2)); then
+		_doc_row WARN "notifications" "${mode} via ${client} — no graphical session to talk to (nothing will be shown)"
+		return 0
+	fi
+	# Un timer tourne en root : il lui faut en plus runuser et le bus de la
+	# session pour traverser. Le dire ici évite de chercher pourquoi une
+	# installation par timer se tait alors qu'un run manuel annonce.
+	if [[ $(id -u) == 0 ]] && [[ ! -S /run/user/${sess[0]}/bus ]]; then
+		_doc_row WARN "notifications" "${mode} via ${client} — no session bus for ${sess[1]} (nothing will be shown)"
+		return 0
+	fi
+	_doc_row OK "notifications" "${mode} via ${client}, session of ${sess[1]}"
+}
+
 _doc_ssh_chain() {
 	if [[ $(dest_transport) != ssh ]]; then
 		# Nommer le MODE configuré, pas « local » : en `mountpoint` la
@@ -854,6 +893,7 @@ cmd_doctor() {
 		fi
 	fi
 
+	_doc_notify
 	_doc_ssh_chain
 	_doc_btrfs_snapshots
 

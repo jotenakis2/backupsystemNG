@@ -2,6 +2,35 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.2.0 — 2026-12-01
+
+- **Un minuteur peut désormais se faire entendre sur le bureau.** `NOTIFY` prend
+  trois valeurs : `failure` (défaut) ne dit rien quand un run réussit et
+  l'annonce quand il échoue, `always` annonce aussi les runs réussis, `off` se
+  tait. C'est un problème de minuteur, pas de terminal : un run qui marche
+  n'apprend rien, un run qui échoue en silence se découvre des semaines plus
+  tard. L'annonce n'est pas un second rapport à tenir à jour — son corps est la
+  ligne de conclusion du run, celle-là même que `--quiet` laisse dans le journal.
+- Elle ne dépend pas de la distribution parce qu'elle ne parle pas à un bureau :
+  elle appelle `org.freedesktop.Notifications` sur le bus de session, le même
+  contrat sur toutes les distributions et tous les bureaux. Trois clients, le
+  premier trouvé : `notify-send`, puis `busctl` (livré avec systemd, que les
+  minuteurs exigent déjà), puis `gdbus`.
+- La partie qui n'est pas automatique, et qui est donc écrite : un minuteur
+  tourne en **root**, dans le scope système, sans bus de session. La session
+  graphique est retrouvée avec `loginctl` (type wayland/x11, active, non
+  distante) et sollicitée en tant que son propriétaire via
+  `/run/user/<uid>/bus`. Sans session graphique ouverte, rien n'est envoyé et
+  rien n'échoue : il n'y a personne à prévenir.
+- Rien de tout cela ne peut faire échouer un run : chaque envoi est borné par
+  `timeout`, et le code de sortie est déjà décidé quand l'annonce part.
+  `doctor` dit dans laquelle des trois situations on est (mode coupé, mode actif
+  avec client et session, mode actif sans personne à qui parler).
+- L'envoi s'accroche là où chaque commande se termine déjà : le piège EXIT de
+  la sauvegarde, celui de `prune`, celui d'`archive`. Une simulation n'annonce
+  rien, et un run annulé volontairement (code 9) non plus — interrompre un run
+  n'est pas un incident.
+
 ## 2.1.2 — 2026-11-29
 
 ### Le dépôt naît fermé, et ce n'est plus un réglage

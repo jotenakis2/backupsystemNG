@@ -2,6 +2,33 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.2.0 — 2026-12-01
+
+- **A timer can now speak up on the desktop.** `NOTIFY` takes three values:
+  `failure` (default) says nothing when a run succeeds and announces it when it
+  fails; `always` announces successful runs too; `off` says nothing. This is a
+  timer's problem, not a terminal's: a run that works teaches nothing, a run
+  that fails in silence is found weeks later. The announcement is not a second
+  report to maintain — its body is the run's conclusion line, the same text
+  `--quiet` leaves in the journal.
+- It is not distribution-specific because it does not talk to a desktop: it
+  calls `org.freedesktop.Notifications` on the session bus, the same contract on
+  every distribution and every desktop. Three clients, the first one found:
+  `notify-send`, then `busctl` (shipped with systemd, which the timers already
+  need), then `gdbus`.
+- The part that is not automatic, and is therefore written down: a timer runs as
+  **root**, in the system scope, with no session bus. The graphical session is
+  located with `loginctl` (type wayland/x11, active, not remote) and addressed
+  as its owner through `/run/user/<uid>/bus`. With no graphical session open,
+  nothing is sent and nothing fails — there is nobody to tell.
+- Nothing about it can fail a run: every send is bounded by `timeout`, and the
+  exit status is already decided when the announcement happens. `doctor` says
+  which of the three situations you are in (mode off, mode active with a client
+  and a session, mode active with nothing to talk to).
+- The send is hooked where each command already ends: the backup's exit trap,
+  prune's and archive's. A dry run announces nothing, and neither does a run
+  cancelled on purpose (code 9) — interrupting a run is not an incident.
+
 ## 2.1.2 — 2026-11-29
 
 ### The repository is created closed, and that is no longer a setting

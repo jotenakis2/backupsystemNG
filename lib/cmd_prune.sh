@@ -127,6 +127,16 @@ _prune_json_plan() {
 	printf ']}\n'
 }
 
+# Piège EXIT du run : déverrouiller, puis annoncer. Le code de sortie est déjà
+# décidé quand ceci s'exécute ; l'annonce ne le change pas et ne peut pas le
+# changer (voir lib/notify.sh).
+_prune_exit() {
+	local rc=$?
+	dest_unlock || true
+	notify_run_end "${rc}" prune "${OPT_PARTS:-all}"
+	return 0
+}
+
 # Une passe d'élagage, dans l'arbre déjà posé par l'appelant (SNAP_FAMILY).
 # $1..$4 = keep_last keep_daily keep_weekly keep_monthly.
 _prune_one_tree() {
@@ -373,7 +383,7 @@ cmd_prune() {
 	# qu'un run tenait le verrou — un plan n'a rien à verrouiller.
 	if ((${OPT_DRY_RUN:-0} == 0)); then
 		dest_lock
-		trap 'dest_unlock' EXIT
+		trap '_prune_exit' EXIT
 	fi
 
 	# --json décrit un PLAN : sans --dry-run il faudrait rendre compte de chaque

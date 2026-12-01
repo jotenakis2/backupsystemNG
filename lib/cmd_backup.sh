@@ -3414,6 +3414,9 @@ _backup_exit() {
 	if ((rc != 0 && ${BSNG_RUN_OK:-0} == 0)); then
 		log_conclusion "backup (${BSNG_RUN_PARTS:-?}) ${BSNG_RUN_ID:-?} FAILED (code ${rc})"
 	fi
+	# Annonce de bureau : même conclusion, autre canal. Ici, avant la livraison
+	# des journaux, pour que la ligne « notification envoyée » parte avec eux.
+	notify_run_end "${rc}" backup "${BSNG_RUN_PARTS:-}"
 	# Filet de sécurité : tout chemin de sortie non prévu (die au préflight,
 	# sortie inattendue) livre les journaux s'ils ne l'ont pas été. SAUF quand le
 	# verrou a refusé le run : « nothing was modified » serait faux, et le dépôt
