@@ -36,12 +36,30 @@
 #    ailleurs), SC1091 (source d'un chemin dynamique), SC2329 (fonction jamais
 #    appelée : les doublures de test, chargées par PATH).
 # 2. Un choix de style NON bloquant, mesuré : SC2312 seul, désormais (1 380
-#    occurrences : 869 dans lib/, 452 dans les cas, 59 dans la VM). Le statut
-#    d'une substitution n'est pas le signal ici, et le dépôt pose `|| true` là
-#    où il compte. Les trois autres ont été traités le 2026-12-01 et n'ont plus
-#    d'exclusion de famille — SC2249 (60 bras `*) ;;`), SC2250 (273 accolades
-#    posées par `shellcheck -f diff`), SC2016 (5 directives de ligne, chacune
-#    motivée). Une occurrence NOUVELLE de ces trois-là rougira donc la porte.
+#    occurrences : 869 dans lib/, 452 dans les cas, 59 dans la VM). Les trois
+#    autres ont été traités le 2026-12-01 et n'ont plus d'exclusion de famille —
+#    SC2249 (60 bras `*) ;;`), SC2250 (273 accolades posées par
+#    `shellcheck -f diff`), SC2016 (5 directives de ligne, chacune motivée). Une
+#    occurrence NOUVELLE de ces trois-là rougira donc la porte.
+#
+#    SC2312 ne sera PAS ramené à zéro, et c'est une décision, pas un reste. Un
+#    chantier d'analyse (quatre relectures indépendantes le 2026-12-01) a
+#    classé les 1 380 sites : ~90 % sont des valeurs d'affichage (une
+#    substitution morte donne un message incomplet, jamais une écriture fausse)
+#    ou des codes déjà capturés. Ramener lib/ à zéro coûterait 15 à 25 h sur
+#    869 lignes des chemins rsync, quoting vérifié à la main, et n'apporterait
+#    RIEN à la porte : SC2312 reste exclu par famille, 1 380 ou 0 site ne change
+#    pas l'exclusion. Dans les cas de test, zéro coûterait 2 à 3 h de `|| true`
+#    — une suppression pure, sans un gramme de détection en plus.
+#    Ce qui a été corrigé, c'est l'inverse : les SITES où le statut comptait
+#    vraiment (15 trouvés, 2026-12-01) — `delete` qui annonçait un succès sur un
+#    dépôt muet, une liste de points de montage tronquée, l'échantillon de
+#    sommes de contrôle, la version NFS de la cible. Deux précisions mesurées
+#    pour qui reprendrait le sujet : sous `set -Eeuo pipefail`, une substitution
+#    en ARGUMENT n'abandonne pas le script (seule `x=$(cmd)` le fait), et dans
+#    un TUBE le statut remonte déjà — l'amas « tube » n'est donc pas un vrai
+#    positif. Ne pas rouvrir la chasse au zéro sans une mesure qui contredise
+#    celle-ci.
 #
 # Les scripts qui tournent en root sur le NAS (share/nas) sont lintés SANS
 # concession de style : une coquille y coûte l'accès au serveur.
@@ -61,7 +79,8 @@ LINT_HARNESS_EXCLUDES=(-e "SC1091")
 # (`assert_eq "0000" "$(umask)" …`) ; le statut de la substitution n'est pas le
 # signal, l'assertion l'est. Toléré ici une fois plutôt qu'en tête de chaque
 # cas : 452 occurrences mesurées le 2026-12-01. Les modules portent la même
-# tolérance (LINT_MODULE_EXCLUDES), pour la même raison.
+# tolérance, pour la même raison. Le pourquoi du NON-zéro est en tête de
+# fichier (point 2) : c'est une décision chiffrée, pas un chantier en attente.
 LINT_TEST_EXCLUDES=(-e "SC1091,SC2034,SC2154,SC2312,SC2329")
 # Les quatre exclusions des modules, une par une, avec leur mesure du
 # 2026-12-01 — c'est le bloc qui expliquait le moins, alors qu'il tolère le plus.
@@ -78,7 +97,7 @@ LINT_TEST_EXCLUDES=(-e "SC1091,SC2034,SC2154,SC2312,SC2329")
 #   rapporte pas les remontées d'un fichier sourcé, seulement leurs définitions.
 #   Suivre les sources ne résout donc pas les globales des autres modules.
 # SC2329 : fonction appelée depuis un autre module.
-# SC2312 (869) : voir le point 2 en tête de fichier.
+# SC2312 (869) : voir le point 2 en tête de fichier — non-zéro assumé.
 LINT_MODULE_EXCLUDES=(-e "SC2034,SC2154,SC2329,SC2312")
 # Scripts du NAS et assistants installés (`share/bin`, `share/nas`, complétion
 # bash). Ils reçoivent leurs globales de l'appelant (`BSNG_*`, `CFG`) et
