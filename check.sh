@@ -150,7 +150,11 @@ if [[ ${mode} != "tests" ]]; then
 		pids+=($!)
 		run_lint modules "${LINT_MODULE_EXCLUDES[@]}" lib/*.sh &
 		pids+=($!)
-		run_lint share "${LINT_SHARE_EXCLUDES[@]}" share/bin/bsng-mail share/nas/*.sh &
+		# La complétion bash est un programme, pas un document : livrée aux
+		# utilisateurs, elle a longtemps échappé au lint parce que son nom ne
+		# finit pas par « .sh » (27 remontées le jour où on l'a branchée).
+		run_lint share "${LINT_SHARE_EXCLUDES[@]}" share/bin/bsng-mail share/nas/*.sh \
+			share/completions/*.bash &
 		pids+=($!)
 		run_lint vm "${LINT_VM_EXCLUDES[@]}" tests/vm/*.sh &
 		pids+=($!)

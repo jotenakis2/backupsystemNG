@@ -1,5 +1,9 @@
 # bash completion for backupsystemNG
 # shellcheck shell=bash
+# shellcheck disable=SC2207 # « COMPREPLY=($(compgen …)) » est l'idiome
+# documenté de la complétion bash : compgen écrit un mot par ligne, et ce
+# découpage EST ce qu'on veut (un candidat par élément). Le réécrire en
+# mapfile changerait le comportement sur un candidat contenant une espace.
 #
 # Installation : Makefile installe ce fichier dans
 #   $(PREFIX)/share/bash-completion/completions/backupsystem
@@ -64,10 +68,11 @@ _backupsystem() {
 		# rabat alors sur « latest » sans bruit.
 		local ids
 		ids=$(backupsystem list --json 2>/dev/null |
-			sed -n 's/.*"id": *"\([^"]*\)".*/\1/p' | head -40)
+			sed -n 's/.*"id": *"\([^"]*\)".*/\1/p' | head -40 || true)
 		COMPREPLY=($(compgen -W "latest ${ids}" -- "${cur}"))
 		return 0
 		;;
+	*) ;;
 	esac
 
 	# Options globales reconnues partout.
