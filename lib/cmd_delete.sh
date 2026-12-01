@@ -31,8 +31,17 @@ _delete_entries() {
 	# avec un code 0 sans avoir rien supprimé. Mesuré : le journal restait.
 	if dest_is_remote; then
 		rel=$(repo_rel "${dir}")
-		local -a names=()
-		mapfile -t names < <(repo_list "${rel}" 2>/dev/null | cut -f2 | sed '/^$/d')
+		local -a names=() listing
+		# Le listing passe par une VARIABLE avant mapfile : dans `< <(repo_list
+		# …)`, un échec du listing mourait dans le sous-shell — et `2>/dev/null`
+		# en plus masquait son message. `names` restait vide, la boucle ne faisait
+		# rien, et la commande annonçait « logs deleted » avec un code 0.
+		if ! listing=$(repo_list "${rel}"); then
+			die "${EX_PREFLIGHT}" "cannot list ${dir}: nothing was deleted (repository unreachable?)."
+		fi
+		if [[ -n ${listing} ]]; then
+			mapfile -t names < <(printf '%s\n' "${listing}" | cut -f2 | sed '/^$/d')
+		fi
 		for entry in "${names[@]}"; do
 			rrc=0
 			ui_ticker_start "deleting ${entry}"
@@ -143,8 +152,13 @@ delete_backups_older_than() {
 	local fam id epoch
 	for fam in "${SNAP_FAMILIES[@]}"; do
 		SNAP_FAMILY=${fam}
-		local -a all=() picked=()
-		mapfile -t all < <(snap_list)
+		local -a all=() picked=() listing
+		if ! listing=$(snap_list); then
+			die "${EX_PREFLIGHT}" "cannot list the ${fam} tree: nothing was deleted (repository unreachable?)."
+		fi
+		if [[ -n ${listing} ]]; then
+			mapfile -t all <<<"${listing}"
+		fi
 		for id in "${all[@]}"; do
 			epoch=$(_delete_snap_epoch "${id}") || continue
 			((epoch < cutoff)) || continue
@@ -309,8 +323,13 @@ delete_part() {
 	system) SNAP_FAMILY=system ;;
 	*) die "${EX_USAGE}" "unknown part: ${part} (expected: system, data)" ;;
 	esac
-	local -a ids=()
-	mapfile -t ids < <(snap_list)
+	local -a ids=() listing
+	if ! listing=$(snap_list); then
+		die "${EX_PREFLIGHT}" "cannot list the ${SNAP_FAMILY} tree: nothing was deleted (repository unreachable?)."
+	fi
+	if [[ -n ${listing} ]]; then
+		mapfile -t ids <<<"${listing}"
+	fi
 	if ((${#ids[@]} == 0)); then
 		ui_info "no snapshot"
 		return 0
@@ -379,7 +398,11 @@ delete_logs() {
 	# journaux vivent dans l'arbre de leur partie. Annoncer « deleting logs » puis
 	# demander confirmation pour zéro fichier faisait confirmer du vent.
 	local -i nlog=0
-	nlog=$(repo_list "${rel}" 2>/dev/null | cut -f2 | grep -c . || true)
+	local listing
+	if ! listing=$(repo_list "${rel}"); then
+		die "${EX_PREFLIGHT}" "cannot list ${LOG_DIR}: nothing was deleted (repository unreachable?)."
+	fi
+	nlog=$(printf '%s\n' "${listing}" | cut -f2 | grep -c . || true)
 	if ((nlog == 0)); then
 		ui_info "no log at the repository level (journals live in each snapshot tree)"
 		return 0
@@ -393,7 +416,9 @@ delete_logs() {
 	fi
 	if ((keep > 0)); then
 		local -a names=() victims=()
-		mapfile -t names < <(repo_list "${rel}" 2>/dev/null | cut -f2 | sed '/^$/d' | sort -r)
+		if [[ -n ${listing} ]]; then
+			mapfile -t names < <(printf '%s\n' "${listing}" | cut -f2 | sed '/^$/d' | sort -r)
+		fi
 		if ((${#names[@]} <= keep)); then
 			ui_info "nothing to rotate: $(plural "${#names[@]}" log logs), --keep ${keep}"
 			return 0
