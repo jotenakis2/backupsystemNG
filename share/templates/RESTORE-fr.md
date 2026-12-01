@@ -51,6 +51,7 @@ Ce que porte `meta/`, et à quoi sert chaque partie :
     disks.txt storage.txt   lsblk : partitions, systèmes de fichiers, et si un point
                             de montage reposait sur une partition, du LVM, du LUKS
                             ou une grappe RAID
+    raid/                   définitions des grappes (mdadm --scan), géométrie, mdadm.conf
     capabilities.txt        capacités de fichiers (celles dont la perte casse des binaires)
     selinux/                mode, et les règles semanage locales
     packages/               listes pacman/dpkg/rpm, plus le relevé des outils par compte
@@ -104,12 +105,24 @@ jamais été dans le snapshot.
 
 ### RAID
 
-Le manque, dit franchement : l'UUID de la grappe et l'ordre des membres se lisent
-avec `mdadm --detail --scan` sur le système en marche, et ce n'est pas relevé. Si
-les membres ont survécu (un disque en panne, pas un disque remplacé),
-`mdadm --assemble --scan` retrouve souvent la grappe tout seul. Sinon, on la
-recrée d'après les tailles et les niveaux de `meta/storage.txt`, puis on restaure
-normalement — les fichiers ne savent pas quel membre est lequel.
+Le snapshot porte la *définition* de la grappe, pas ses superblocs — ceux-là
+vivent sur les disques. Si `mdadm` est installé, la partie métadonnées gagne :
+
+    meta/raid/arrays.txt      la ligne exacte imprimée par `mdadm --detail --scan` :
+                              nom de la grappe, version des métadonnées, UUID, membres
+    meta/raid/detail-mdX.txt  géométrie de chaque grappe : niveau, nombre de
+                              membres, taille de chunk, état — ce que --scan tait
+    meta/raid/mdadm.conf      la configuration mdadm de la machine, quand elle en avait
+
+Mêmes disques, superblocs intacts : `mdadm --assemble --scan` retrouve tout seul,
+`mdadm.conf` compris. Disques neufs ou effacés : la définition dit toujours *quoi*
+reconstruire, mais une assembly n'a rien à identifier — il faut créer la grappe
+avec le même niveau, le même nombre de membres et la même taille de chunk.
+
+Recréer attribue un nouvel UUID de grappe : une ligne d'`/etc/fstab` qui nomme la
+grappe par UUID a besoin du nouveau (`blkid`) ; une ligne qui nomme `/dev/md0` n'a
+besoin de rien. Les fichiers ne savent pas quel membre est lequel — le niveau
+RAID, si.
 
 ## 1. Sans backupsystemNG — rsync nu
 
@@ -254,7 +267,8 @@ restauration quelque part.
 - **Rien n'est rendu amorçable** — voir *Avant de démarrer* plus haut : fstab,
   UUID, chargeur et initramfs sont des décisions propres à *cette* machine.
 - **Ni en-tête LUKS, ni clé, ni superbloc RAID** — ils vivent sous les fichiers
-  et n'ont jamais été copiés.
+  et n'ont jamais été copiés. Ce que le snapshot porte, c'est leur *description* :
+  `meta/lvm/`, `meta/raid/`, et le crypttab qui nomme les conteneurs.
 
 Un snapshot d'une autre génération de schéma (voir `manifest.env`) est refusé par
 `restore`, `verify` et `archive` — volontairement : un arbre ancien se lit avec

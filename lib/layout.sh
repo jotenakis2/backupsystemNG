@@ -50,6 +50,7 @@ _LAYOUT_ROOT_REWRITTEN=0
 _LAYOUT_STACK=""
 _LAYOUT_HAS_LVM=0
 _LAYOUT_HAS_LUKS=0
+_LAYOUT_HAS_RAID=0
 
 # Ce qui compte n'est PAS la taille de la partition d'origine mais le VOLUME DE
 # DONNÉES à écrire : restaurer une racine de 100 Gio qui ne contient que 10 Gio
@@ -153,6 +154,7 @@ layout_read_stack() {
 	_LAYOUT_STACK=""
 	_LAYOUT_HAS_LVM=0
 	_LAYOUT_HAS_LUKS=0
+	_LAYOUT_HAS_RAID=0
 	[[ -r ${table} ]] || return 0
 
 	local lvm luks raid
@@ -161,6 +163,7 @@ layout_read_stack() {
 	raid=$(awk '$2 ~ /^raid/ { printf "%s%s", sep, $1; sep=" " }' "${table}")
 	[[ -n ${lvm} ]] && _LAYOUT_HAS_LVM=1
 	[[ -n ${luks} ]] && _LAYOUT_HAS_LUKS=1
+	[[ -n ${raid} ]] && _LAYOUT_HAS_RAID=1
 
 	local -a parts=()
 	[[ -n ${lvm} ]] && parts+=("LVM (${lvm})")
@@ -586,6 +589,16 @@ restore_layout() {
 		if [[ -n ${lvm_txt} ]]; then
 			rm -f -- "${lvm_txt}"
 			log_info_row "LVM metadata" "meta/lvm/ (vgs, pvs, lvs, VG file) — vgcfgrestore takes it; see RESTORE.md"
+		fi
+	elif ((_LAYOUT_HAS_RAID)); then
+		log_warn_row "original storage" "${_LAYOUT_STACK} — recreate the array (mdadm --assemble) and activate it BEFORE restoring"
+		local raid_txt=""
+		if declare -F restore_meta_file >/dev/null; then
+			raid_txt=$(restore_meta_file "$(dirname -- "${_LAYOUT_SNAPSHOT}")" "meta/raid/arrays.txt")
+		fi
+		if [[ -n ${raid_txt} ]]; then
+			rm -f -- "${raid_txt}"
+			log_info_row "RAID metadata" "meta/raid/arrays.txt — the exact mdadm --scan line; see RESTORE.md"
 		fi
 	else
 		log_info_row "original storage" "${_LAYOUT_STACK}"

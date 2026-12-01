@@ -1670,6 +1670,34 @@ _meta_system_do() {
 			log_info_row "LVM" "$(plural "${nvg}" "volume group" "volume groups") surveyed · meta/lvm/"
 		fi
 	fi
+	# RAID logiciel : `mdadm --detail --scan` imprime exactement la ligne que
+	# mdadm.conf attend — UUID de la grappe, niveau, membres. C'est elle qui
+	# permet de remonter l'array sur des disques neufs (`--assemble --scan`), ou
+	# de le recréer à l'identique. Les superblocs, eux, restent sur les disques :
+	# ce relevé dit ce qu'était la grappe, pas où en sont ses membres.
+	if have_cmd mdadm; then
+		local raidscan=""
+		raidscan=$(mdadm --detail --scan 2>/dev/null) || raidscan=""
+		if [[ -n ${raidscan//[[:space:]]/} ]]; then
+			mkdir -p -- "${meta}/raid"
+			printf '%s\n' "${raidscan}" >"${meta}/raid/arrays.txt"
+			# Le détail par grappe donne la géométrie (taille de chunk, ordre,
+			# état des membres) que --scan résume mais ne dit pas.
+			local ligne dev re_membre
+			# Motif dans une variable : shellcheck lit mal une expression
+			# régulière non quotée contenant une classe négative.
+			re_membre='/dev/md[^ ]*'
+			while IFS= read -r ligne; do
+				[[ ${ligne} =~ ${re_membre} ]] || continue
+				dev=${BASH_REMATCH[0]}
+				_meta_write "${meta}/raid/detail-${dev##*/}.txt" mdadm --detail "${dev}"
+			done <<<"${raidscan}"
+			if [[ -f /etc/mdadm.conf ]]; then
+				cp -L -- /etc/mdadm.conf "${meta}/raid/mdadm.conf" 2>/dev/null || true
+			fi
+			log_info_row "RAID" "$(plural "$(wc -l <<<"${raidscan}")" "array" "arrays") surveyed · meta/raid/"
+		fi
+	fi
 	# La RÉALITÉ des montages, pas l'intention de l'fstab : c'est elle qui porte
 	# les options qui décident du sous-volume btrfs (subvol=) et de la compression.
 	# Un fstab et un findmnt divergent sans que personne ne s'en aperçoive.

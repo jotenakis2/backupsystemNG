@@ -55,6 +55,15 @@
   `meta/storage.txt`), `meta/` est décrit partie par partie, et le document
   finit sur une liste de contrôle de huit lignes, dont chacune a déjà cassé une
   restauration quelque part.
+- **Les grappes RAID sont décrites, pas seulement détectées.** Quand `mdadm`
+  annonce des grappes, la partie métadonnées gagne `meta/raid/arrays.txt` — la
+  ligne exacte imprimée par `mdadm --detail --scan`, celle qu'attend
+  `mdadm.conf`, UUID de la grappe compris — plus la géométrie de chaque grappe
+  (niveau, nombre de membres, taille de chunk) et le `mdadm.conf` de la machine.
+  `restore` nomme ce dossier quand la pile de stockage montre une grappe. Les
+  superblocs restent sur les disques : des disques neufs imposent toujours
+  `mdadm --create`, et RESTORE.md dit désormais dans laquelle des deux
+  situations on se trouve, et ce que chacune fait à l'UUID de l'fstab.
 - **Un minuteur peut désormais se faire entendre sur le bureau.** `NOTIFY` prend
   trois valeurs : `failure` (défaut) ne dit rien quand un run réussit et
   l'annonce quand il échoue, `always` annonce aussi les runs réussis, `off` se

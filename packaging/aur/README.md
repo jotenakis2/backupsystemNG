@@ -9,6 +9,18 @@ l'AUR exige. Ils se tiennent à la main : toute modification du `PKGBUILD` doit
 L'AUR refuse un `.SRCINFO` en retard sur le `PKGBUILD`, et le refus arrive après
 le push, dans un message peu bavard.
 
+## Sans compte AUR
+
+L'AUR n'accepte un paquet que d'un compte qui a poussé. Tant qu'il n'y en a pas,
+le `PKGBUILD` reste utilisable tel quel, depuis un clone du dépôt :
+
+    git clone https://github.com/jotenakis2/backupsystemNG
+    cd backupsystemNG/packaging/aur
+    makepkg -si          # construit puis installe avec pacman
+
+C'est exactement ce que ferait `yay -S backupsystemng` une fois publié : même
+recette, même paquet, seule la distribution manque.
+
 ## Première publication
 
 1. Clé SSH publique enregistrée sur <https://aur.archlinux.org> (My Account →

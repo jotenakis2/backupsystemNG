@@ -49,6 +49,7 @@ What `meta/` carries, and what each part is for:
     mounts.txt            what it actually mounted, with the options in force
     disks.txt storage.txt   lsblk: partitions, filesystems, and whether a
                           mountpoint sat on a partition, LVM, LUKS or a RAID set
+    raid/                 array definitions (mdadm --scan), per-array geometry, mdadm.conf
     capabilities.txt      file capabilities (the ones that break binaries when lost)
     selinux/              mode, and the local semanage rules
     packages/             pacman/dpkg/rpm lists, plus per-account tool surveys
@@ -101,12 +102,23 @@ passphrase or key file is the only way in, and it was never in the snapshot.
 
 ### RAID
 
-Honest gap: the array's UUID and member order come from `mdadm --detail --scan`
-on the running system, and that is not recorded. If the members survived (a disk
-failing, not a disk replaced) `mdadm --assemble --scan` usually finds the array
-again by itself. If they did not, recreate it from the sizes and levels in
-`meta/storage.txt`, then restore as usual — the files do not care which member
-is which.
+The snapshot carries the array's *definition*, not its superblocks — those live
+on the disks. With `mdadm` installed, the metadata part gains:
+
+    meta/raid/arrays.txt      the exact line `mdadm --detail --scan` printed:
+                              array name, metadata version, UUID, member devices
+    meta/raid/detail-mdX.txt  geometry of each array: level, member count, chunk
+                              size, state — what `--scan` does not print at all
+    meta/raid/mdadm.conf      the machine's own mdadm configuration, when it had one
+
+Same disks, superblocks intact: `mdadm --assemble --scan` finds everything by
+itself, `mdadm.conf` included. Member disks new or wiped: the definition still
+tells you *what* to rebuild, but an assembly has nothing to identify, so the array
+has to be created with the same level, member count and chunk size.
+
+Recreating allocates a new array UUID, so an `/etc/fstab` line naming the array by
+UUID needs the new one (`blkid`); a line naming `/dev/md0` needs nothing. The
+files themselves do not care which member is which — the RAID level does.
 
 ## 1. Without backupsystemNG — plain rsync
 
@@ -246,7 +258,8 @@ somewhere.
 - **Nothing is made bootable** — see *Before you boot* above: fstab, UUIDs, the
   bootloader and the initramfs are decisions about *this* machine.
 - **No LUKS header, no key, no RAID superblock** — those live below the files
-  and were never copied.
+  and were never copied. What the snapshot does carry is their *description*:
+  `meta/lvm/`, `meta/raid/`, and the crypttab that names the containers.
 
 A snapshot of another schema generation (see `manifest.env`) is refused by
 `restore`, `verify` and `archive` — deliberately: an older tree is read by the

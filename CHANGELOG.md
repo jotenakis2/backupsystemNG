@@ -53,6 +53,14 @@ English | [Français](CHANGELOG-fr.md)
   rebuild from `meta/storage.txt`), `meta/` is described part by part, and the
   whole thing ends on a checklist of eight lines, each of which has already
   broken somebody's restore.
+- **RAID arrays are described, not just detected.** When `mdadm` reports arrays,
+  the metadata part gains `meta/raid/arrays.txt` — the exact line
+  `mdadm --detail --scan` printed, the one `mdadm.conf` expects, array UUID
+  included — plus the geometry of each array (level, member count, chunk size)
+  and the machine's own `mdadm.conf`. `restore` names that directory when the
+  storage stack shows an array. The superblocks stay on the disks, so new member
+  disks still mean `mdadm --create`; RESTORE.md now says which of the two
+  situations you are in, and what each one does to the fstab UUID.
 - **A timer can now speak up on the desktop.** `NOTIFY` takes three values:
   `failure` (default) says nothing when a run succeeds and announces it when it
   fails; `always` announces successful runs too; `off` says nothing. This is a
