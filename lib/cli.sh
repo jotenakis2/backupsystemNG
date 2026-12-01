@@ -977,8 +977,10 @@ EOF
 	_help "${w}" "  ssh" "the path is on a server: nothing is mounted here,"
 	_help_cont "${w}" "rsync runs over ssh. Set SSH_PATH as well:"
 	_help_cont "${w}" "  backupsystem config set SSH_PATH user@host:/path"
-	_help "${w}" "--reinit" "record the volume's fingerprint again (the destination"
-	_help_cont "${w}" "moved to another disk). Writes no new key"
+	_help "${w}" "--reinit" "record the volume's fingerprint again, in"
+	_help_cont "${w}" "<destination>/.backupsystem/identity.json — the disk was"
+	_help_cont "${w}" "replaced or reformatted. Nothing is written to the"
+	_help_cont "${w}" "configuration file"
 
 	_usage_marker RESTORE
 	cat <<EOF
