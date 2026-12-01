@@ -81,13 +81,15 @@ concernent **uniquement le transport SSH** et ne s'exécutent pas sur le poste :
 - `prepare-nas.sh` : l'installeur. `backupsystem server-setup --apply` l'envoie
   sur le serveur et l'y lance en root, avec `--root` (la racine du dépôt sur ce
   serveur, donc `SSH_PATH`) et `--user` (le compte ssh). Il y installe `rsync`
-  si nécessaire, les trois assistants et les règles `sudoers` sans mot de passe,
+  si nécessaire, les trois petits programmes ci-dessous et les règles `sudoers`
+  sans mot de passe,
   et enregistre la racine autorisée dans `/etc/bsng-rmtree.root` ;
-- `bsng-rmtree.sh`, `bsng-verify.sh` : sources des assistants de suppression et
+- `bsng-rmtree.sh`, `bsng-verify.sh` : sources des programmes de suppression et
   d'empreintes, installés sous `/usr/local/sbin/bsng-{rmtree,verify}` ;
-- `bsng-lock.sh` : source de l'assistant de verrou, installé sous
+- `bsng-lock.sh` : source du programme qui tient le verrou, installé sous
   `/usr/local/sbin/bsng-lock` ; il ne fait que créer le dossier de verrou (un
-  `mkdir` atomique) sous la racine autorisée.
+  seul `mkdir`, donc soit le répertoire existe ensuite, soit la tentative a
+  échoué — jamais à moitié) et seulement sous la racine autorisée.
 
 Les trois lisent leur confinement dans `/etc/bsng-rmtree.root` et **refusent de
 tourner sans lui** (code 4, message nommant le fichier) : sans racine déclarée,
@@ -373,7 +375,7 @@ contrôle d'identité porte sur le device et le point de montage.
 - Destination non initialisée, montage absent, espace insuffisant, source dans
   la destination : refus explicite avec code de sortie dédié.
 - En non interactif, toute confirmation sans `--yes` annule l'action (jamais de
-  boucle sur `stdin`).
+  attend une réponse qui ne viendra pas.
 - Un snapshot interrompu (crash, coupure) n'a pas de manifeste : il est ignoré
   par `list`/`restore` et nettoyé au démarrage du prochain backup, verrou tenu.
 - Un `Ctrl+C` ou un `SIGTERM` (arrêt du service) ne laisse pas ce résidu : le
@@ -381,11 +383,12 @@ contrôle d'identité porte sur le device et le point de montage.
   verrou et sort en code 9 (annulé) — sans courriel d'échec, une interruption
   n'étant pas une panne.
 - Toute suppression d'arborescence (snapshot interrompu, `prune`, `delete`)
-  passe par `rm_tree`, en **parallèle** (`xargs -0 -P 8`) : sur un dépôt réseau
-  chaque entrée coûte deux allers-retours et NFS ne supprime pas en lot, donc
-  100 000 fichiers prennent des minutes en séquentiel. Huit flux en vol
-  attaquent la latence au lieu de l'additionner ; `/` et le chemin vide sont
-  refusés, et un `xargs` absent fait retomber sur `rm -rf`.
+  part en **parallèle**, huit fichiers à la fois : sur un dépôt réseau chaque
+  entrée coûte deux allers-retours et NFS ne supprime pas en lot, donc
+  100 000 fichiers prennent des minutes un par un. Huit flux en vol attaquent
+  la latence au lieu de l'additionner ; `/` et le chemin vide sont refusés, et
+  si la machine n'a pas d'outil de suppression parallèle, l'outil retombe sur
+  un simple `rm -rf`.
 - `--quiet` n'écrit **qu'une ligne** : la conclusion du run
   (`backupsystemNG: backup (data) 2026-11-26T18-08-37+0100 success: 6 files · 130.5 KiB · 5s`).
   Elle nomme les familles écrites — `(system, data)` quand les deux arbres ont
@@ -456,7 +459,7 @@ système sans `/home`.
 En transport `local` ou `mountpoint`, le verrou est un `flock` : le noyau le
 relâche à la mort du processus, il ne peut pas rester.
 
-En transport `ssh`, c'est un répertoire créé sur le serveur (`mkdir` atomique),
+En transport `ssh`, c'est un répertoire créé sur le serveur d'un seul coup,
 donc il **survit** à un run tué. Sa reprise est une décision, pas une déduction :
 
 - reprise automatique si le détenteur est **cette machine** et que son pid a
@@ -520,8 +523,9 @@ Elles servent le transfert, les empreintes, les suppressions (`prune`, `delete`,
 nettoyage des snapshots interrompus) et le verrou : une suppression par NFS coûte
 deux allers-retours par entrée.
 
-`dest_check_transport` vérifie aussi que ce rsync distant répond à `--version`
-— en `BatchMode`, donc un mot de passe manquant échoue immédiatement.
+`init` demande aussi sa `--version` au rsync distant, sans jamais réclamer de
+mot de passe (ssh en `BatchMode`) : une clé ou un compte qui ne fonctionnerait
+pas échoue là, et non au premier backup.
 
 ### Choisir la destination
 
@@ -591,8 +595,8 @@ une clé publique SSH. Vide = pas de chiffrement.
 
 Avec `AGE_KEY`, `archive` écrit `<arbre>-<id>.tar.zst.age` et son `.sha256`, et
 le clair ne touche jamais le disque : `tar` envoie son flux zstd dans `age` en
-une seule passe (`pipefail`, donc un `tar` qui échoue au milieu n'est pas masqué
-par le dernier étage). L'empreinte porte sur le fichier **chiffré**, celui qui
+une seule passe, donc un `tar` qui échoue au milieu ne peut pas être masqué par
+le dernier étage. L'empreinte porte sur le fichier **chiffré**, celui qui
 voyage.
 
     tar -C /srv --acls --xattrs -I 'zstd -T0 -10' -cf - <snapshot> |
@@ -862,7 +866,7 @@ Le coût est une lecture intégrale du snapshot, une fois par sauvegarde :
   un disque mécanique est plus lent, sans changer la nature du contrôle ;
 - **point de montage réseau (NFS, CIFS)** : la vitesse du lien, puisque tout le
   snapshot traverse le réseau — à 70 Mio/s, comptez ~14 s par Gio ;
-- **transport ssh** : le calcul tourne **sur le serveur**, avec l'assistant
+- **transport ssh** : le calcul tourne **sur le serveur**, avec le programme
   `bsng-verify` installé par `prepare-nas.sh` — rien ne remonte, et la lecture
   se fait à la vitesse de son disque. C'est ce qui rend `CHECKSUMS` utilisable
   sans monter le volume.
@@ -921,7 +925,7 @@ remonter : elles sont écartées et la restauration ne les touche pas.
 | disque neuf, sans partitions | hors périmètre : c'est la restauration au disque (repartitionnement), pas encore implémentée |
 | restauration interrompue | fichiers déjà écrits conservés, message explicite, montages défaits |
 
-La suite automatique n'éprouve pas un montage **réel** : le harnais n'a pas le
+La suite automatique n'éprouve pas un montage **réel** : les tests n'ont pas le
 droit de formater un système de fichiers. Recette manuelle, sur une partition de
 test :
 
@@ -1123,10 +1127,10 @@ lisible par d'autres, un avertissement le dit.
 ## Règle d'interface : toute action longue s'annonce
 
 Une opération qui peut durer plus d'une seconde **doit** afficher un indicateur
-d'activité (`ui_run_with_spinner`). Un terminal figé sans explication est un
-défaut, pas un détail : l'utilisateur ne peut pas distinguer « ça travaille » de
-« c'est cassé », et il finit par tuer le processus — ce qui, sur une
-sauvegarde, coûte le run entier.
+d'activité — le nom de l'étape, et un chrono qui avance. Un terminal figé sans
+explication est un défaut, pas un détail : l'utilisateur ne peut pas distinguer
+« ça travaille » de « c'est cassé », et il finit par tuer le processus — ce qui,
+sur une sauvegarde, coûte le run entier.
 
 Sont donc enveloppés, entre autres : les transferts rsync, le relevé des
 exclusions, le calcul des empreintes, le relevé des capacités, la suppression
@@ -1137,16 +1141,13 @@ presque pas en octets, il affiche donc le nombre de fichiers écrits ; quand les
 octets restent à zéro, la colonne débit le dit explicitement (« liens »). Une
 partie où tout était déjà lié annonce « aucun fichier écrit ».
 
-## Développement
+## Pour contribuer
 
-```bash
-./check.sh     # shellcheck --enable=all (zéro remontée) + tests
-make test
-```
-
-Les tests créent un bac à sable complet (source factice, destination, config)
-et vérifient sauvegarde, déduplication par hardlinks, restauration, garde-fous,
-rétention, archive et suppressions — sans root (`BSNG_TESTING=1`).
+`./check.sh` passe le linter shell (shellcheck, zéro remontée) puis toute la
+suite de tests ; `make test` ne lance que la suite. Les cas montent un bac à
+sable complet — source, destination et configuration factices — et éprouvent la
+sauvegarde, la déduplication par liens durs, la restauration, les garde-fous, la
+rétention, l'archive et les suppressions.
 
 ## Licence
 

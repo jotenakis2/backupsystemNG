@@ -328,7 +328,7 @@ and
 .BR RCLONE_REMOTE .
 .TP
 .B server-setup
-Installs the server-side helpers over ssh and the sudoers rule they need, and
+Installs the server-side programs over ssh and the sudoers rule they need, and
 creates the
 .B LOG_GROUP
 group on both machines. One sudo password, on the server, once.
@@ -618,7 +618,7 @@ With the
 .B ssh
 transport it is a directory created on the server
 .RB ( mkdir
-is atomic): it does not clear itself. Reclaiming it is therefore a decision:
+is created in one step): it does not clear itself. Reclaiming it is therefore a decision:
 automatic in exactly one case — the holder is on this machine and its pid is
 gone — refused otherwise, naming the host, the pid and the time.
 .PP
@@ -661,7 +661,7 @@ and the per-file cost disappears. The server must allow
 .B rsync
 in root without a password, and the
 .B bsng\-rmtree
-helper for deletions.
+program for deletions.
 .PP
 Nothing has to be mounted locally, and there is no local view at all:
 .B DESTINATION
@@ -744,17 +744,18 @@ output of
 .SH ENVIRONMENT
 .TP
 .B BSNG_TESTING
-Set to 1 it relaxes the root requirement; reserved for the automated test suite.
-Otherwise it has no effect and must never be set in production.
+Set by the project's test suite, and by nothing else. Set to 1 on a real
+machine, it lifts the root requirement, and the backups it then writes are not
+trustworthy: never set it in production.
 .TP
 .B BSNG_SYSTEM_SOURCE
-With
-.BR BSNG_TESTING=1
-only: the temporary directory the suite backs up in place of
+Only meaningful with
+.BR BSNG_TESTING=1 :
+the temporary directory the suite backs up instead of
 .IR / .
 Ignored in production, where the system part is
 .I /
-by construction.
+by definition.
 .SH FILES
 .TP
 .I /etc/backupsystemNG/backupsystemNG.conf

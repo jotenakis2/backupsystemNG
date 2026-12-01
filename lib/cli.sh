@@ -1057,6 +1057,30 @@ EOF
   A family turned off by BACKUP_SYSTEM=false / BACKUP_DATA=false is not pruned
   behind your back: name it with --only to clean up what it left.
 EOF
+
+	_usage_marker LIST
+	cat <<EOF
+
+${C_BOLD}LIST${C_RESET}
+  Reading only: nothing here writes to the destination, and the table is built
+  from the manifests alone — so it stays quick over ssh, where each separate
+  read would cost a session.
+EOF
+	w=17
+	_help "${w}" "snapshots" "every snapshot of this host, both trees, newest"
+	_help_cont "${w}" "first: identifier, tree, status, size, parts, and a"
+	_help_cont "${w}" "« ← latest » marker on the one each tree points at"
+	_help_cont "${w}" "That is what 'list' alone does"
+	_help "${w}" "parts" "one snapshot's layout: where it lives, and each"
+	_help_cont "${w}" "part it holds, with its size"
+	_help "${w}" "parts-of" "the same, under its older name"
+	_help "${w}" "files [N]" "the files of one part, one path per line; N stops"
+	_help_cont "${w}" "after N lines"
+	_help "${w}" "--snapshot REF" "which snapshot 'parts' and 'files' read: latest"
+	_help_cont "${w}" "(default), an exact identifier, or a unique prefix"
+	_help "${w}" "--part TREE" "which part 'files' reads; without it, the part"
+	_help_cont "${w}" "named after the tree (system or data)"
+	_help "${w}" "--json" "objects instead of the table: snapshots, parts, files"
 	_usage_marker SCHEDULING
 	cat <<EOF
 
@@ -1193,6 +1217,7 @@ _usage_sections_for() {
 	backup) printf '%s\n' "BACKUP DATA-FAMILY LOCK" ;;
 	restore) printf '%s\n' "RESTORE" ;;
 	prune) printf '%s\n' "RETENTION" ;;
+	list) printf '%s\n' "LIST" ;;
 	archive) printf '%s\n' "ARCHIVE" ;;
 	push) printf '%s\n' "PUSH" ;;
 	delete) printf '%s\n' "DELETE" ;;

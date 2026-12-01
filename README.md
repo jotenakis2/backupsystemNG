@@ -72,13 +72,15 @@ concern **the SSH transport only** and do not run on the workstation:
 - `prepare-nas.sh`: the installer. `backupsystem server-setup --apply` sends it
   to the server and runs it there as root, with `--root` (the repository root on
   that server, i.e. `SSH_PATH`) and `--user` (the ssh account). It installs
-  `rsync` if needed, the three helpers and the passwordless `sudoers` rules, and
-  records the authorised root in `/etc/bsng-rmtree.root`;
+  `rsync` if needed, the three small programs described below and the
+  passwordless `sudoers` rules, and records the authorised root in
+  `/etc/bsng-rmtree.root`;
 - `bsng-rmtree.sh`, `bsng-verify.sh`: sources of the deletion and checksum
-  helpers, installed as `/usr/local/sbin/bsng-{rmtree,verify}`;
-- `bsng-lock.sh`: source of the lock helper, installed as
-  `/usr/local/sbin/bsng-lock`; it only ever creates the lock directory (an
-  atomic `mkdir`) under the authorised root.
+  programs, installed as `/usr/local/sbin/bsng-{rmtree,verify}`;
+- `bsng-lock.sh`: source of the program that holds the lock, installed as
+  `/usr/local/sbin/bsng-lock`; it only ever creates the lock directory, in one
+  `mkdir` — so the directory exists afterwards or the attempt failed, never
+  half — and only under the authorised root.
 
 All three read their confinement from `/etc/bsng-rmtree.root` and **refuse to
 run without it** (exit 4, message naming the file): with no declared root they
@@ -354,16 +356,16 @@ the device and the mount point.
 - Uninitialized destination, missing mount, insufficient space, source inside
   the destination: explicit refusal with a dedicated exit code.
 - In non-interactive mode, any confirmation without `--yes` cancels the action
-  (never loops on `stdin`).
+  rather than waiting for an answer that will not come.
 - An interrupted snapshot (crash, power loss) has no manifest: it is ignored by
   `list`/`restore` and cleaned up at the start of the next backup, with the lock
   held.
-- Any tree deletion (interrupted snapshot, `prune`, `delete`) goes through
-  `rm_tree`, **in parallel** (`xargs -0 -P 8`): on a network repository each
-  entry costs two round trips and NFS does not delete in batches, so 100,000
-  files take minutes sequentially. Eight in-flight streams attack latency
-  instead of adding it up; `/` and the empty path are refused, and a missing
-  `xargs` falls back to `rm -rf`.
+- Any tree deletion (interrupted snapshot, `prune`, `delete`) runs **in
+  parallel**, eight files at a time: on a network repository each entry costs
+  two round trips and NFS does not delete in batches, so 100,000 files take
+  minutes one by one. Eight streams in flight fight the latency instead of
+  adding it up; `/` and an empty path are refused, and if the machine has no
+  parallel deleter the tool falls back to a plain `rm -rf`.
 - `--quiet` prints **one line**: the conclusion of the run
   (`backupsystemNG: backup (data) 2026-11-26T18-08-37+0100 success: 6 files · 130.5 KiB · 5s`).
   It names the families the run wrote — `(system, data)` when both trees ran — so a
@@ -456,7 +458,7 @@ writing elsewhere silently.
 
 The **lock** follows the same split. With `local` / `mountpoint` it is a `flock`:
 the kernel releases it when the process dies, so it cannot linger. With `ssh` it
-is a directory created on the server (atomic `mkdir`) — it survives a killed
+is a directory created on the server in one step — it survives a killed
 run, so its recovery is decided, not deduced: automatic only when the holder is
 **this machine** and its pid is gone, refused otherwise with the host, pid and
 time. `--break-lock` lifts it, and the error message says when to use it.
@@ -473,8 +475,9 @@ backup ALL=(root) NOPASSWD: /usr/local/sbin/bsng-lock
 The second serves `prune`, `delete` and interrupted-snapshot cleanup: a deletion
 over NFS costs two round trips per entry.
 
-`dest_check_transport` also verifies that the remote rsync answers `--version`
-— in `BatchMode`, so a missing password fails immediately.
+`init` also asks the remote rsync for its `--version`, without ever prompting
+for a password (ssh `BatchMode`), so a key or an account that would not work
+fails right there instead of at the first backup.
 
 ### Choosing the destination
 
@@ -540,8 +543,8 @@ no encryption.
 
 With `AGE_KEY` set, `archive` writes `<tree>-<id>.tar.zst.age` and its
 `.sha256`, and the plaintext never touches the disk: `tar` streams its zstd
-output into `age` in a single pass (`pipefail`, so a `tar` that fails halfway is
-not hidden by the last stage). The checksum covers the **encrypted** file, which
+output into `age` in a single pass, so a `tar` that fails halfway cannot be
+hidden by the last stage. The checksum covers the **encrypted** file, which
 is what travels.
 
     tar -C /srv --acls --xattrs -I 'zstd -T0 -10' -cf - <snapshot> |
@@ -806,8 +809,8 @@ Cost is one full read of the snapshot per backup:
   disk is slower, the nature of the check does not change;
 - **network mount (NFS, CIFS)**: the link speed, since the whole snapshot
   crosses the network — at 70 MiB/s, about 14 s per GiB;
-- **ssh transport**: the computation runs **on the server**, through the
-  `bsng-verify` helper installed by `prepare-nas.sh` — no data comes back, and
+- **ssh transport**: the computation runs **on the server**, through
+  `bsng-verify`, which `prepare-nas.sh` installs there — no data comes back, and
   it reads at the server's disk speed. That is what makes `CHECKSUMS` usable
   without mounting anything.
 
@@ -1052,10 +1055,10 @@ file readable by others, a warning says so.
 ## Interface rule: every long action announces itself
 
 An operation that can last more than a second **must** display an activity
-indicator (`ui_run_with_spinner`). A frozen terminal without explanation is a
-defect, not a detail: the user cannot distinguish "it's working" from "it's
-broken", and ends up killing the process — which, on a backup, costs the entire
-run.
+indicator — the step's name, and a clock that keeps moving. A frozen terminal
+without explanation is a defect, not a detail: the user cannot distinguish
+"it's working" from "it's broken", and ends up killing the process — which, on
+a backup, costs the entire run.
 
 Wrapped, among others: rsync transfers, the exclusion survey, checksum
 computation, the capability survey, snapshot deletion, archiving and restoration.
@@ -1064,16 +1067,13 @@ And the indicator must never lie: a deduplicated transfer circulates almost no
 bytes, so it displays the number of entries processed; when bytes remain at zero,
 the rate column says so explicitly ("links").
 
-## Development
+## For contributors
 
-```bash
-./check.sh     # shellcheck --enable=all (zero findings) + tests
-make test
-```
-
-Tests create a complete sandbox (fake source, destination, config) and verify
-backup, hardlink deduplication, restore, safeguards, retention, archive and
-deletions — without root (`BSNG_TESTING=1`).
+`./check.sh` lints the shell (shellcheck, zero findings) and runs the whole test
+suite; `make test` runs the suite alone. The cases build a complete sandbox —
+fake source, destination and configuration — and exercise backup, hardlink
+deduplication, restore, safeguards, retention, archive and deletions. None of
+them needs root, a real disk or a network.
 
 ## License
 

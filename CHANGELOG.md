@@ -15,8 +15,8 @@ package lists, `root-files.list`), `changes.txt.gz`, `exclusions.txt`, the lock,
 the `snapshots/{system,data}` roots and the archive — a `tar` of the whole
 system in 644 with `UMASK="0022"`.
 
-- the mask becomes an invariant: `ctx_load` sets `umask 0077` unconditionally,
-  for all commands; no configuration can weaken it any more;
+- the mask becomes an invariant: every command now creates its files closed
+  (umask 0077), unconditionally; no configuration can weaken it any more;
 - the key disappears from the template, both READMEs and the completion;
   `config get UMASK` answers "unknown key";
 - a pre-2.1.2 configuration that still carries the line is **read**, the value
@@ -44,18 +44,18 @@ messages, completions.
 
 Two false beliefs, measured on a real repository:
 
-- `snap_fix_modes` set `2700` on `<id>/system` and `<id>/data`. The `rsync -a`
-  that follows rewrites the root of the transfer with the mode of the **source**
-  (`/` in 555, `/home` in 755): the chmod served no purpose, and it would have
-  been harmful had it taken effect — a `/` restored in 2700 instead of 555 is
-  not usable. Removed, with the comment that announced it. The door of a
-  snapshot is the `<id>` directory: 700, 2750 with `LOG_GROUP`.
+- the tool forced `2700` on `<id>/system` and `<id>/data`. The copy that follows
+  gives the root of each tree the mode of its **source** (`/` in 555, `/home` in
+  755): that forced mode served no purpose, and would have been harmful had it
+  taken effect — a `/` restored in 2700 instead of 555 is not usable. Removed,
+  with the comment that announced it. The door of a snapshot is the `<id>`
+  directory: 700, 2750 with `LOG_GROUP`.
 - `meta/`: the system part came out in 2700 by accident (setgid inherited from
   a parent at 2750, ordinary `mkdir`) while the data part came out in 2750
-  (delivered by `repo_put_tree`) — so the log group could **list** the names of
+  (written at delivery time) — so the log group could **list** the names of
   `root.conf`, `summary.env`, `cron`, `packages` on one side and not on the
-  other. `snap_close_meta`, called after delivery, closes both: 700, 2700 as
-  soon as a group is declared.
+  other. A last closing step, after delivery, closes both: 700, 2700 as soon as
+  a group is declared.
 - four comments that attributed the lock to the content ("the trees are in
   2700 root") now name `<id>`, which is the real lock.
 - case 99: the content keeps the mode of its source, `<id>` and `logs/` move to
@@ -94,9 +94,9 @@ the manifest:
 
 A warning was written as a full-width sentence, without the label column that
 aligns the rest of the block — "WARN setcap missing: file capabilities not
-reapplied (…)" next to "WARN flattened restore …". The 51 `log_warn` calls of
-the code became `log_warn_row`: a short subject in column 1, the fact in column
-2 (`WARN capabilities · setcap missing: not reapplied`). No behaviour change, no
+reapplied (…)" next to "WARN flattened restore …". The 51 warnings of
+the code now use the same two-column form: a short subject in column 1, the fact
+in column 2 (`WARN capabilities · setcap missing: not reapplied`). No behaviour change, no
 exit code touched, and the sentences that the test cases exercise are kept word
 for word in the value.
 
@@ -105,7 +105,7 @@ for word in the value.
 `--only` (one file, one directory) existed only for the system part: the guard
 answered "the path is relative to the root of the system snapshot" and
 `--part data` was refused — whereas recovering a file from a home is the most
-common case, and the comment of `restore_target` already announced that a
+common case, and the code's own comment already said that a
 partial restore in data was legitimate. The named path is now relative to the
 root of the tree being read (`/` for system, `DATA_ROOT` for data), the tree
 structure is recreated under `--to`, and `--in-place` writes to the original
@@ -182,7 +182,7 @@ the second cannot.
 
 ### The destination never enters its own snapshot
 
-`dest_check_overlap` already refuses a configuration that would copy itself, but
+`init` already refuses a configuration that would copy itself, but
 the root "/" is exempt: a system backup inevitably sees the disk holding the
 destination, and the exclusion is what keeps it out.
 
@@ -201,9 +201,9 @@ destination, and the exclusion is what keeps it out.
 
 ### The journal speaks the same language as the screen
 
-Three writers coexisted: `log_ok` and `log_ok_row` filed their lines as `[OK]`,
-and so did `_run_ok` — while all three print `[INFO]`. Re-reading a run after the
-fact therefore meant translating "INFO on screen, OK in the file".
+Three writers coexisted: the success lines were filed as `[OK]` in the journal
+while all of them printed `[INFO]` on screen. Re-reading a run after the fact
+therefore meant translating "INFO on screen, OK in the file".
 
 - the journal tag is now **the screen's tag**: `[INFO]` wherever the line prints
   `[INFO]` — `preparation`, `system/data metadata backup`, `snapshot created`, the
@@ -221,9 +221,8 @@ which nobody guesses from outside, so `logbkp` held rights on unfindable files.
 
 - the directory moves to **2750**, like the repository's `.backupsystem`: the group
   lists it and reads the 640 files;
-- without `LOG_GROUP` it falls back to **exactly 700** (`chmod_exact`) — a numeric
-  `chmod 700` let a previous run's setgid survive, leaving 2700 with no group to
-  talk to;
+- without `LOG_GROUP` it falls back to **exactly 700** — a plain `chmod 700` let a
+  previous run's setgid survive, leaving 2700 with no group to talk to;
 - case 20: volatile directory mode and group, plus one run file's mode and group.
 
 ### One command's help, not the help of everything
@@ -241,8 +240,9 @@ which nobody guesses from outside, so `logbkp` held rights on unfindable files.
   command's options;
 - **asking for help runs nothing**: the branch sits before the command dispatch
   (`backup help` used to start a backup), and before `version`;
-- one source only: `usage_main` lays down invisible markers, `usage_command` slices on
-  them. No text recognition, so no bet on a title's casing;
+- one source only: the full page carries invisible markers, and a single
+  command's page is cut on them. No text recognition, so no bet on a title's
+  casing;
 - `backupsystem help` with no argument is still the full page, unchanged to the
   character (checked with `diff` before and after);
 - an unknown command (`help nope`) stays a usage error (code 2);

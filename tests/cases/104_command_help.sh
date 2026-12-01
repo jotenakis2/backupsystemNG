@@ -79,12 +79,24 @@ run_help init help
 assert_contains "INITIALISATION" "${OUTPUT}" "init : sa section"
 assert_contains "--reinit" "${OUTPUT}" "init : ses options"
 
-# --- 2. une commande sans section garde une page utile ---------------------
+# --- 2. `list` a SA section depuis qu'elle documente ses objets ------------
+# Avant, `list` n'avait pas de section : sa page retombait sur son entrée de la
+# liste des commandes (« list snapshots, parts or files ») — utile, mais muette
+# sur les trois objets, sur --snapshot et sur --json. Le cas vérifiait donc
+# l'absence de section ; il vérifie maintenant qu'elle est là et complète.
 run_help list help
 assert_eq "0" "${RC}" "list help : ${OUTPUT}"
-assert_contains "list snapshots" "${OUTPUT}" "list : ce qu'elle fait"
+assert_contains "LIST" "${OUTPUT}" "list : sa section"
+assert_contains "parts-of" "${OUTPUT}" "list : ses objets, y compris l'ancien nom"
+assert_contains "files [N]" "${OUTPUT}" "list : la limite de 'files'"
+assert_contains "--snapshot REF" "${OUTPUT}" "list : ses options"
+assert_contains "← latest" "${OUTPUT}" "list : le repère du dernier snapshot"
 assert_contains "Exit codes" "${OUTPUT}" "list : les codes de sortie closent la page"
+if printf '%s\n' "${OUTPUT}" | grep -q 'RETENTION'; then
+	fail "list help ne doit pas porter la section d'une autre commande"
+fi
 
+# --- 2 bis. une commande sans section garde une page utile ------------------
 run_help update help
 assert_contains "check for a newer release" "${OUTPUT}" "update : ce qu'elle fait"
 assert_contains "--check" "${OUTPUT}" "update : sa ligne de continuation"

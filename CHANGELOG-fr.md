@@ -15,8 +15,9 @@ réellement — 49 chemins — était le pire endroit pour un doute : les fichie
 `changes.txt.gz`, `exclusions.txt`, le verrou, les racines `snapshots/{system,data}`
 et l'archive — un `tar` de tout le système en 644 avec `UMASK="0022"`.
 
-- le masque devient un invariant : `ctx_load` pose `umask 0077` sans condition,
-  pour toutes les commandes ; aucune configuration ne peut plus l'affaiblir ;
+- le masque devient un invariant : chaque commande crée désormais ses fichiers
+  fermés (umask 0077), sans condition ; aucune configuration ne peut plus
+  l'affaiblir ;
 - la clé disparaît du gabarit, des deux README et de la complétion ; `config get
   UMASK` répond « unknown key » ;
 - une configuration d'avant 2.1.2 qui porte encore la ligne est **lue**, la valeur
@@ -44,18 +45,18 @@ manifestes, messages, complétions.
 
 Deux croyances fausses, mesurées sur un vrai dépôt :
 
-- `snap_fix_modes` posait `2700` sur `<id>/system` et `<id>/data`. Le `rsync -a`
-  qui suit réécrit la racine du transfert avec le mode de la **source** (`/` en
-  555, `/home` en 755) : le chmod ne servait à rien, et il aurait été nuisible
-  s'il avait pris effet — un `/` restauré en 2700 au lieu de 555 n'est pas
-  utilisable. Retiré, avec le commentaire qui l'annonçait. La porte d'un
-  snapshot, c'est le dossier `<id>` : 700, 2750 avec `LOG_GROUP`.
+- l'outil forçait `2700` sur `<id>/system` et `<id>/data`. La copie qui suit donne
+  à la racine de chaque arbre le mode de sa **source** (`/` en 555, `/home` en
+  755) : ce mode forcé ne servait à rien, et il aurait été nuisible s'il avait
+  pris effet — un `/` restauré en 2700 au lieu de 555 n'est pas utilisable.
+  Retiré, avec le commentaire qui l'annonçait. La porte d'un snapshot, c'est le
+  dossier `<id>` : 700, 2750 avec `LOG_GROUP`.
 - `meta/` : la partie system sortait en 2700 par accident (setgid hérité d'un
   parent à 2750, `mkdir` ordinaire) pendant que la partie data sortait en 2750
-  (livrée par `repo_put_tree`) — donc le groupe des journaux pouvait **lister**
-  les noms de `root.conf`, `summary.env`, `cron`, `packages` d'un côté et pas de
-  l'autre. `snap_close_meta`, appelé après la livraison, ferme les deux : 700,
-  2700 dès qu'un groupe est déclaré.
+  (écrite à la livraison) — donc le groupe des journaux pouvait **lister** les
+  noms de `root.conf`, `summary.env`, `cron`, `packages` d'un côté et pas de
+  l'autre. Une dernière étape de fermeture, après la livraison, ferme les deux :
+  700, 2700 dès qu'un groupe est déclaré.
 - quatre commentaires qui attribuaient le verrou au contenu (« les arbres sont en
   2700 root ») nomment maintenant `<id>`, qui est le vrai verrou.
 - cas 99 : le contenu garde le mode de sa source, `<id>` et `logs/` passent à
@@ -93,9 +94,9 @@ snapshot, à côté du manifeste :
 
 Un avertissement s'écrivait en une phrase pleine largeur, sans la colonne de
 libellé qui aligne le reste du bloc — « WARN setcap missing: file capabilities
-not reapplied (…) » à côté de « WARN flattened restore … ». Les 51 `log_warn`
-du code sont devenus des `log_warn_row` : un sujet court dans la colonne 1, le
-fait dans la colonne 2 (`WARN capabilities · setcap missing: not reapplied`).
+not reapplied (…) » à côté de « WARN flattened restore … ». Les 51 avertissements
+du code prennent désormais la même forme à deux colonnes : un sujet court dans
+la colonne 1, le fait dans la colonne 2 (`WARN capabilities · setcap missing: not reapplied`).
 Aucun changement de comportement, aucun code de sortie touché, et les phrases
 que les cas de test éprouvent sont conservées mot pour mot dans la valeur.
 
@@ -186,7 +187,7 @@ La première est automatisable, la seconde non.
 
 ### La destination ne rentre jamais dans son propre snapshot
 
-`dest_check_overlap` refuse déjà une configuration qui se copierait elle-même,
+`init` refuse déjà une configuration qui se copierait elle-même,
 mais la racine « / » en est exemptée : une sauvegarde système voit fatalement le
 disque qui porte la destination, et c'est l'exclusion qui l'en écarte.
 
@@ -204,9 +205,10 @@ disque qui porte la destination, et c'est l'exclusion qui l'en écarte.
 
 ### Le journal parle la même langue que l'écran
 
-Trois écritures coexistaient : `log_ok` et `log_ok_row` rangeaient leurs lignes en
-`[OK]`, `_run_ok` aussi — alors que les trois affichent `[INFO]`. Relire un run
-après coup obligeait donc à traduire mentalement « INFO à l'écran, OK au fichier ».
+Trois écritures coexistaient : les lignes de succès étaient rangées en `[OK]`
+dans le journal alors que les trois affichent `[INFO]` à l'écran. Relire un run
+après coup obligeait donc à traduire mentalement « INFO à l'écran, OK au
+fichier ».
 
 - l'étiquette du journal est désormais **celle de l'écran** : `[INFO]` partout où
   la ligne s'affiche `[INFO]` — `preparation`, `system/data metadata backup`,
@@ -226,9 +228,9 @@ introuvables.
 
 - le répertoire passe en **2750**, comme `.backupsystem` du dépôt : le groupe liste
   et lit les fichiers en 640 ;
-- sans `LOG_GROUP`, il retombe à **700 exact** (`chmod_exact`) — un `chmod 700`
-  numérique laissait survivre le setgid d'un passage précédent, et le répertoire
-  restait en 2700 sans groupe à qui parler ;
+- sans `LOG_GROUP`, il retombe à **700 exact** — un simple `chmod 700` laissait
+  survivre le setgid d'un passage précédent, et le répertoire restait en 2700
+  sans groupe à qui parler ;
 - cas 20 : mode du répertoire volatil, groupe, et mode/groupe d'un fichier du run.
 
 ### L'aide d'une commande, pas l'aide de tout
@@ -246,9 +248,9 @@ introuvables.
   les options d'une autre ;
 - **demander l'aide n'exécute rien** : l'aiguillage est posé avant le dispatch des
   commandes (`backup help` lançait une sauvegarde), et avant `version` ;
-- une seule source : `usage_main` pose des marqueurs invisibles, `usage_command`
-  découpe dessus. Aucune reconnaissance de texte, donc aucun pari sur la casse d'un
-  titre ;
+- une seule source : la page complète porte des marqueurs invisibles, et la page
+  d'une seule commande est découpée dessus. Aucune reconnaissance de texte, donc
+  aucun pari sur la casse d'un titre ;
 - `backupsystem help` sans argument reste la page complète, inchangée au caractère
   près (vérifié par `diff` avant/après) ;
 - une commande inconnue (`help nope`) reste une erreur d'usage (code 2) ;

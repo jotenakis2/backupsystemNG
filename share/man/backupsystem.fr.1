@@ -337,7 +337,7 @@ et
 .BR RCLONE_REMOTE .
 .TP
 .B server-setup
-Installe les assistants côté serveur par ssh et la règle sudoers qu'ils exigent,
+Installe les programmes côté serveur par ssh et la règle sudoers qu'ils exigent,
 et crée le groupe
 .B LOG_GROUP
 sur les deux machines. Un seul mot de passe sudo, sur le serveur, une fois.
@@ -384,7 +384,7 @@ laquelle manque, et laquelle, est la première question sur une autre machine.
 Les dépendances forment deux groupes.
 .B "dependencies · core"
 est fatal : sans l'une de ces commandes, aucune sous-commande ne travaille. Toute
-autre ligne nomme une FONCTION et se contente d'avertir, parce qu'elle dit ce
+autre ligne nomme une FONCTIONNALITÉ et se contente d'avertir, parce qu'elle dit ce
 qui est perdu :
 .B archive
 demande
@@ -469,7 +469,7 @@ par défaut), sans MTA ni binaire
 .BR msmtp .
 absent arrête donc
 .BR archive ,
-pas la sauvegarde. Les lignes dont la fonction n'est pas atteignable depuis la
+pas la sauvegarde. Les lignes dont la fonctionnalité n'est pas atteignable depuis la
 configuration courante (ssh sans transport ssh, outils SELinux sur une machine
 sans SELinux, outils btrfs sur un autre système de fichiers) sont omises plutôt
 qu'averties.
@@ -643,7 +643,7 @@ Avec le transport
 .BR ssh ,
 c'est un répertoire créé sur le serveur
 .RB ( mkdir
-est atomique) : il ne s'efface pas tout seul. Le récupérer est donc une décision :
+est créé d'un seul coup) : il ne s'efface pas tout seul. Le récupérer est donc une décision :
 automatique dans un seul cas — le détenteur est sur cette machine et son pid a
 disparu — refusé autrement, en nommant l'hôte, le pid et l'heure.
 .PP
@@ -685,7 +685,7 @@ les données sont écrites par un rsync qui tourne sur le serveur
 avec des appels système locaux. Propriétaires, groupes, ACL et xattrs sont alors
 posés normalement, et le coût par fichier disparaît. Le serveur doit autoriser
 .B rsync
-en root sans mot de passe, et l'assistant
+en root sans mot de passe, et le programme
 .B bsng\-rmtree
 pour les suppressions.
 .PP
@@ -770,17 +770,18 @@ la sortie de
 .SH ENVIRONNEMENT
 .TP
 .B BSNG_TESTING
-À 1, il relâche l'exigence de root ; réservé à la suite de tests automatisée.
-Sinon il n'a aucun effet et ne doit jamais être posé en production.
+Posé par la suite de tests du projet, et par elle seule. À 1 sur une vraie
+machine, il lève l'exigence de root, et les sauvegardes qu'il produit alors ne
+sont pas fiables : ne le posez jamais en production.
 .TP
 .B BSNG_SYSTEM_SOURCE
-Avec
-.BR BSNG_TESTING=1
-seulement : le répertoire temporaire que la suite sauvegarde à la place de
+N'a de sens qu'avec
+.BR BSNG_TESTING=1 :
+le répertoire temporaire que la suite sauvegarde à la place de
 .IR / .
 Ignoré en production, où la partie système est
 .I /
-par construction.
+par définition.
 .SH FICHIERS
 .TP
 .I /etc/backupsystemNG/backupsystemNG.conf
