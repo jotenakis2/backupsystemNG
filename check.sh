@@ -215,12 +215,40 @@ if [[ ${mode} != "tests" ]]; then
 		done
 
 		# Réaffichage dans un ordre stable, indépendant de l'ordre d'arrivée.
-		for tag in entry harness tests modules share vm; do
+		for tag in entry harness tests modules share vm whole; do
 			cat -- "${tmp_lint}/${tag}.out"
 			if [[ -f ${tmp_lint}/${tag}.rc ]]; then
 				status=1
 			fi
 		done
+	fi
+fi
+
+# --- assertions à direction vide ----------------------------------------
+# `assert_eq "0" "$(find … | wc -l)"` passe aussi quand le dossier n'existe
+# pas : la commande échoue, ne rend rien, et « rien » est exactement ce que
+# l'assertion attend. Même forme pour `assert_eq "" "$(comm …)"`, où une clé
+# qui sort du format disparaît des deux côtés de la comparaison.
+#
+# La règle ne demande pas de renoncer à ces assertions : elle exige qu'une
+# GARDE ait été posée plus tôt dans le même fichier — `assert_exists`,
+# `assert_is_dir`, un `[[ -d … ]]`, ou le plancher de non-vacuité
+# (`assert_eq "1" "$(( $(wc -l <… ) >= N ? 1 : 0 ))"`). C'est cette garde qui
+# distingue « il n'y a rien » de « je n'ai pas pu regarder ».
+if [[ ${mode} != "tests" ]]; then
+	printf '\n== assertions à direction vide ==\n'
+	vides=$(awk '
+		FNR == 1 { garde = 0 }
+		/assert_exists|assert_is_dir|assert_missing|\[\[ -[defn] / { garde = 1 }
+		/assert_eq "1" "\$\(\( \$\(wc -l/ { garde = 1 }
+		/assert_eq "(0)?" "\$\(/ && /(find|ls|comm|diff|grep -c|wc -l) [^\n]*/ { if (!garde) printf "%s:%d:%s\n", FILENAME, FNR, $0 }
+	' tests/cases/*.sh 2>/dev/null || true)
+	if [[ -n ${vides} ]]; then
+		printf '%s\n' "${vides}"
+		printf 'une assertion vide sur un listing passe quand la commande échoue :\n' >&2
+		printf 'poser une garde avant (assert_exists, [[ -d … ]], ou un plancher de\n' >&2
+		printf 'non-vacuité) — sinon « rien » et « pas regardé » sont indiscernables\n' >&2
+		status=1
 	fi
 fi
 

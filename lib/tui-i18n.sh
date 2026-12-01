@@ -76,6 +76,8 @@ tui_i18n_init() {
 	local dir lang
 	dir=$(_tui_i18n_dir)
 	lang=$(tui_language)
+	# shellcheck disable=SC2034 # lue par le cas 85 (assert_eq "fr" "${TUI_LANG}") :
+	# le lint du programme entier ne voit que le programme, pas les tests.
 	TUI_LANG=${lang}
 	TUI_I18N=()
 	TUI_I18N_FALLBACK=()
