@@ -96,7 +96,9 @@ t_t() {
 		text=${key}
 	fi
 	if (($# > 0)); then
-		# shellcheck disable=SC2059
+		# shellcheck disable=SC2059 # la chaîne de format vient de la table de
+		# traduction, jamais d'une entrée utilisateur : c'est elle qu'il faut
+		# interpréter, pas la recopier telle quelle.
 		printf "${text}" "$@"
 	else
 		printf '%s' "${text}"

@@ -199,7 +199,7 @@ dest_rsh_q() {
 dest_rsh_quiet_q() {
 	local line
 	line=$(dest_quote_argv "$@")
-	# shellcheck disable=SC2086
+	# shellcheck disable=SC2086 # la ligne est déjà quotée argument par argument
 	dest_rsh_quiet ${line}
 }
 

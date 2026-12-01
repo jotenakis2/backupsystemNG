@@ -254,7 +254,8 @@ sample-check)
 	req=${sample:-0}
 	((req > 0)) || req=100
 	sub=$(mktemp) || refuse "cannot create a temporary file in ${real_target}"
-	# shellcheck disable=SC2064
+	# shellcheck disable=SC2064 # ${sub} est figé ici, à la pose du piège : le
+	# fichier temporaire doit être celui de CE passage.
 	trap "rm -f -- '${sub}'" EXIT
 	shuf -n "${req}" -- checksums.sha256 >"${sub}" || refuse "cannot sample the checksums"
 	# Le total d'avant tirage : sans lui, le rapport annoncerait « all recorded
