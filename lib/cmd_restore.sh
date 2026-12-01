@@ -193,6 +193,7 @@ _restore_flags() {
 		*) flags="-aH" ;;
 		esac
 		;;
+		*) ;;
 	esac
 	printf '%s\n' "${flags}"
 }
@@ -803,6 +804,7 @@ cmd_restore() {
 			case ${SNAP_FAMILY} in
 			system) parts=(system) ;;
 			data) parts=(data) ;;
+			*) ;;
 			esac
 		else
 			parts=("${OPT_PART}")

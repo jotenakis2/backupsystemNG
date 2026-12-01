@@ -58,6 +58,7 @@ tui_language() {
 	case ${want,,} in
 	fr | fr_* | fr.*) printf 'fr\n' && return 0 ;;
 	en | en_* | en.*) printf 'en\n' && return 0 ;;
+	*) ;;
 	esac
 	loc=${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}
 	case ${loc,,} in

@@ -430,6 +430,7 @@ _backup_exclusions_report() {
 		why=""
 		case ${item} in
 		*.snapshots* | @snapshots* | *timeshift* | *snapper*) why="snapshots" ;;
+		*) ;;
 		esac
 		if [[ -z ${why} ]] && ((skip_subvol)); then
 			# inode 256 = racine d'un sous-volume btrfs, donc peut-être un snapshot
@@ -805,6 +806,7 @@ _backup_shell_env() {
 			3)
 				[[ -n ${line} ]] && fpath+=("${line}")
 				;;
+				*) ;;
 			esac
 		done <<<"${out}"
 		local captured=0
@@ -930,6 +932,7 @@ _backup_packages_tools() { # $1=répertoire meta $2=system|data (défaut system)
 			base=$(basename -- "${f}")
 			case ${base} in
 			pacman-* | dpkg-* | rpm-*) continue ;;
+			*) ;;
 			esac
 			printf '%s: first command line = reconstruction.\n' "${base}"
 			sed -n '2,3p' "${f}" | sed 's/^#  \?/    /'
@@ -1494,6 +1497,7 @@ _capability_dirs() {
 	for d in "${dirs[@]}"; do
 		case ${d} in
 		*/containers/storage | */containers/storage/* | */.cache | */.cache/*) continue ;;
+		*) ;;
 		esac
 		[[ -d ${d} ]] && printf '%s\n' "${d}"
 	done | awk '!seen[$0]++' || true
@@ -2469,6 +2473,7 @@ cmd_backup() {
 				is_true "${CFG[BACKUP_DATA]:-true}" ||
 					die "${EX_USAGE}" "BACKUP_DATA=false: the data family is disabled in the configuration (set BACKUP_DATA=true, or drop --only data)."
 				;;
+				*) ;;
 			esac
 		done
 	fi
@@ -3231,6 +3236,7 @@ system_users() {
 		((uid == 0 || uid >= 1000)) || continue
 		case ${shell} in
 		*/nologin | */false | /bin/sync | */git-shell | '') continue ;;
+		*) ;;
 		esac
 		printf '%s\n' "${login}"
 	done <"${passwd}"

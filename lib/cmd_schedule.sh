@@ -143,6 +143,7 @@ schedule_backup_calendar() {
 			return 0
 		fi
 		;;
+		*) ;;
 	esac
 	if [[ -n ${OPT_CALENDAR:-} ]]; then
 		printf '%s\n' "${OPT_CALENDAR}"
@@ -171,6 +172,7 @@ schedule_backup_calendar_from() {
 		printf '%s\n' "--backup-calendar-data"
 		return 0
 	} ;;
+	*) ;;
 	esac
 	if [[ -n ${OPT_CALENDAR:-} ]]; then
 		printf '%s\n' "--calendar"
@@ -196,6 +198,7 @@ schedule_prune_calendar() {
 			return 0
 		fi
 		;;
+		*) ;;
 	esac
 	if [[ -n ${OPT_PRUNE_CALENDAR:-} ]]; then
 		printf '%s\n' "${OPT_PRUNE_CALENDAR}"
@@ -216,6 +219,7 @@ schedule_prune_calendar_from() {
 		printf '%s\n' "--prune-calendar-data"
 		return 0
 	} ;;
+	*) ;;
 	esac
 	if [[ -n ${OPT_PRUNE_CALENDAR:-} ]]; then
 		printf '%s\n' "--prune-calendar"

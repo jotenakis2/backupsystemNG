@@ -47,6 +47,7 @@ _update_state_read() {
 		LATEST) UPDATE_LATEST=${BASH_REMATCH[2]} ;;
 		CHECKED_AT) UPDATE_CHECKED_AT=${BASH_REMATCH[2]} ;;
 		CURRENT) UPDATE_CURRENT=${BASH_REMATCH[2]} ;;
+		*) ;;
 		esac
 	done <"${file}"
 	[[ -n ${UPDATE_LATEST} ]]

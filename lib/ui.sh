@@ -224,7 +224,7 @@ ui_glyph() {
 	esac
 	if [[ ${1:-console} == console ]]; then
 		((UI_TTY != 0)) || return 0
-		case ${TERM:-} in "" | dumb | linux) return 0 ;; esac
+		case ${TERM:-} in "" | dumb | linux) return 0 ;; *) ;; esac
 	fi
 	_ui_glyph_font || return 0
 	printf '%s' '⧉'
@@ -338,6 +338,7 @@ ui_confirm() {
 			[[ ${default} == yes ]] && return 0
 			return 1
 			;;
+			*) ;;
 		esac
 	done
 }

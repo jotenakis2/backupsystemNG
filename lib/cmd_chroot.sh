@@ -78,6 +78,7 @@ cmd_chroot() {
 			[[ $(uname -m) == x86_64 ]] ||
 				log_warn_row "chroot" "the restored system looks like x86-64, this machine is $(uname -m): the chroot will not work without emulation"
 			;;
+			*) ;;
 		esac
 	fi
 

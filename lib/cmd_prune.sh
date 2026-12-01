@@ -410,6 +410,7 @@ cmd_prune() {
 			case ${fam_on} in
 			system) is_true "${CFG[BACKUP_SYSTEM]:-true}" || continue ;;
 			data) is_true "${CFG[BACKUP_DATA]:-true}" || continue ;;
+			*) ;;
 			esac
 			families+=("${fam_on}")
 		done

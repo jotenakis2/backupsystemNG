@@ -86,6 +86,7 @@ _layout_subvol() {
 		case ${part} in
 		subvol=*) sub=${part#subvol=} ;;
 		subvolid=*) sub=${part} ;;
+		*) ;;
 		esac
 	done
 	printf '%s\n' "${sub}"
@@ -139,6 +140,7 @@ layout_device() {
 	LABEL=*) dev=$(blkid -L "${spec#LABEL=}" 2>/dev/null) || dev="" ;;
 	PARTUUID=*) dev=$(blkid -t "PARTUUID=${spec#PARTUUID=}" -o device 2>/dev/null | head -1) || dev="" ;;
 	/dev/*) [[ -b ${spec} || -e ${spec} ]] && dev=${spec} ;;
+	*) ;;
 	esac
 	printf '%s\n' "${dev:-}"
 }
@@ -210,6 +212,7 @@ layout_required_bytes() {
 		((is_esp)) || floor=${boot_floor}
 		((total < floor)) && total=${floor}
 		;;
+		*) ;;
 	esac
 	printf '%s\n' "${total}"
 }
@@ -347,6 +350,7 @@ layout_report() {
 		absent) dev="not found: ${_LAYOUT_SPECS[i]} (explicit path, nothing to substitute)" ;;
 		trop-petit) dev="no free ${_LAYOUT_FSS[i]} partition of at least $(fmt_bytes "$(layout_required_bytes "${_LAYOUT_MPS[i]}" "${_LAYOUT_FSS[i]}" "$(layout_needed_bytes "${_LAYOUT_MPS[i]}" || echo 0)")")" ;;
 		ambigu) dev="several partitions match — --layout-map to decide" ;;
+		*) ;;
 		esac
 		ui_kv "${_LAYOUT_MPS[i]} (${_LAYOUT_FSS[i]})" "${dev}"
 	done
@@ -398,6 +402,7 @@ layout_mount() {
 				log_error "${mp}: ${dev} subvolume ${sub} mounted twice in this restore"
 				return 1
 				;;
+				*) ;;
 			esac
 			sub_seen="${sub_seen}|${dev}|${sub}|"
 		fi
@@ -601,11 +606,13 @@ restore_layout() {
 			hint=""
 			case ${_LAYOUT_SPECS[i]} in
 			/dev/mapper/*) hint=" — LUKS/LVM container not open? (cryptsetup open / vgchange -ay)" ;;
+			*) ;;
 			esac
 			case ${_LAYOUT_STATES[i]} in
 			absent) log_warn_row "layout ${_LAYOUT_MPS[i]}" "${_LAYOUT_SPECS[i]} not found, and designated by its path — nothing to substitute${hint}" ;;
 			trop-petit) log_warn_row "layout ${_LAYOUT_MPS[i]}" "${_LAYOUT_SPECS[i]} not found, and no free ${_LAYOUT_FSS[i]} partition of at least $(fmt_bytes "$(layout_required_bytes "${_LAYOUT_MPS[i]}" "${_LAYOUT_FSS[i]}" "$(layout_needed_bytes "${_LAYOUT_MPS[i]}" || echo 0)")")${hint}" ;;
 			ambigu) log_warn_row "layout ${_LAYOUT_MPS[i]}" "several partitions match — the tool does not guess, decide with --layout-map '${_LAYOUT_MPS[i]}=/dev/…'" ;;
+			*) ;;
 			esac
 		done
 		if [[ ${mode} == smart ]]; then

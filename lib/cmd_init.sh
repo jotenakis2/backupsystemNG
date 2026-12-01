@@ -200,6 +200,7 @@ cmd_init() {
 		case ${exfile} in
 		EXCLUDE_SYSTEM) wanted=${conf_dir}/exclude-system.txt ;;
 		EXCLUDE_DATA) wanted=${conf_dir}/exclude-data.txt ;;
+		*) ;;
 		esac
 		if [[ ! -f ${current} && -f ${wanted} ]]; then
 			_init_do "setting ${exfile} to ${wanted}" config_set "${exfile}" "${wanted}" "${conf_file}"
@@ -228,6 +229,7 @@ cmd_init() {
 			proc | sysfs | devtmpfs | devpts | cgroup | cgroup2 | tracefs | debugfs | securityfs | pstore | bpf | autofs | configfs | fusectl)
 				die "${EX_CONFIG}" "destination refused: ${_dest_eff} is on a virtual filesystem (${fs_type})"
 				;;
+				*) ;;
 		esac
 		# Un partage CIFS/SMB ne peut pas porter un dépôt : on refuse À LA
 		# CONFIGURATION, pas seulement au premier run. Écrire une configuration
@@ -372,6 +374,7 @@ cmd_init() {
 	mountpoint)
 		dest_expect_mounted "${DEST_RAW}"
 		;;
+		*) ;;
 	esac
 
 	if dest_is_initialized && ((${OPT_REINIT:-0} == 0)); then

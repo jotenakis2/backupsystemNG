@@ -211,6 +211,7 @@ proc_write_bytes() {
 				wchar:) wc=${val} ;;
 				write_bytes:) wb=${val} ;;
 				read_bytes:) rb=${val} ;;
+				*) ;;
 				esac
 			done <"/proc/${pid}/io"
 		} 2>/dev/null || true

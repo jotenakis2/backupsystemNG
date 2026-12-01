@@ -221,6 +221,7 @@ cmd_server_setup() {
 		case ${name} in
 		local) log_info "log group ${log_group} missing on this machine" ;;
 		server) log_info "log group ${log_group} missing on ${CFG[SSH_HOST]}" ;;
+		*) ;;
 		esac
 	done
 
@@ -251,6 +252,7 @@ cmd_server_setup() {
 			case ${name} in
 			local) ui_dry "create group ${log_group} on this machine (local sudo)" ;;
 			server) ui_dry "create group ${log_group} on ${CFG[SSH_HOST]} (server sudo)" ;;
+			*) ;;
 			esac
 		done
 		ui_dry "send ${#_CS_FILES[@]} files to ${CFG[SSH_HOST]}:${remote_tgz}"

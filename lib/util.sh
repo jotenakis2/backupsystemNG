@@ -99,6 +99,7 @@ parse_bytes() {
 	T) mult=1099511627776 ;;
 	P) mult=1125899906842624 ;;
 	E) mult=1152921504606846976 ;;
+	*) ;;
 	esac
 	local -i result=$((num * mult))
 	# débordement 64 bits : une valeur absurde ne doit pas désactiver le contrôle
@@ -289,6 +290,7 @@ rm_tree() {
 	"" | / | /.)
 		die "${EX_FAIL}" "refusing to delete '${target}'"
 		;;
+		*) ;;
 	esac
 	[[ -e ${target} || -L ${target} ]] || return 0
 	if [[ -L ${target} ]]; then

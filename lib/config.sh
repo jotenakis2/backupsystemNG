@@ -174,6 +174,7 @@ config_key_recorded() {
 		UNENCRYPTED_PUSH | WARN_UNCOVERED_HOME)
 		return 0
 		;;
+		*) ;;
 	esac
 	return 1
 }
@@ -508,6 +509,7 @@ config_load() {
 		case ${key} in
 		ARCHIVE_COMPRESS) ignored=" (archives are zstd, always)" ;;
 		UMASK) ignored=" (the repository is always created with umask 0077)" ;;
+		*) ;;
 		esac
 		if [[ -n ${ignored} ]]; then
 			if ((${_WARNED_IGNORED_KEY:-0} == 0)); then

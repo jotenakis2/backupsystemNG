@@ -340,6 +340,7 @@ _snap_resolve_core() {
 		case ${here} in
 		1) [[ ${fam} == system ]] || other=" (it exists in the system tree: use --part system)" ;;
 		2) [[ ${fam} == data ]] || other=" (it exists in the data tree: use --part data)" ;;
+		*) ;;
 		esac
 		die "${EX_PREFLIGHT}" "snapshot not found: ${ref} (${fam} tree)${other}"
 		;;
@@ -400,6 +401,7 @@ snap_prev_with_part() {
 		status=$(snap_manifest_get "${item}" STATUS 2>/dev/null || true)
 		case ${status} in
 		success | success_warnings) earlier+=("${item}") ;;
+		*) ;;
 		esac
 	done
 	((${#earlier[@]} > 0)) || return 1

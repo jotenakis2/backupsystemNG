@@ -284,6 +284,7 @@ _tui_backup() {
 	ck=$(_tui_choose "$(t_t backup.checksums)" "${ck_items[@]}") || return 0
 	case $(_tui_choice_index "${ck}" "${ck_items[@]}") in
 	1) args+=(--checksums) ;;
+	*) ;;
 	esac
 	if _tui_confirm "$(t_t backup.dry)"; then
 		args+=(--dry-run)
@@ -390,6 +391,7 @@ _tui_restore() {
 		case ${part} in
 		system) target=${CFG[RESTORE_DIR_SYSTEM]} ;;
 		data) target=${CFG[RESTORE_DIR_DATA]} ;;
+		*) ;;
 		esac
 		target=$(_tui_input "$(t_t restore.dir) " "${target}") || return 0
 		args+=(--to "${target}")

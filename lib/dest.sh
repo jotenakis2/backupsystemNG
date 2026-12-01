@@ -145,6 +145,7 @@ dest_ssh_opts() {
 		case ${user[i]} in
 		-i) idfile=${user[i + 1]:-} ;;
 		-i?*) idfile=${user[i]#-i} ;;
+		*) ;;
 		esac
 	done
 	local key=" ${raw} "
@@ -358,6 +359,7 @@ dest_rsh_quiet() {
 		while IFS= read -r line; do
 			case ${line} in
 			'#'* | '') continue ;;
+			*) ;;
 			esac
 			if [[ ${line} =~ ^\[ERROR\]\ ([^[:cntrl:]]*)$'	'(.*)$ ]]; then
 				log_err_row "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
@@ -389,6 +391,7 @@ dest_rm_tree() {
 	local target=$1
 	case ${target} in
 	"" | / | /.) die "${EX_FAIL}" "refusing to delete '${target}'" ;;
+	*) ;;
 	esac
 	if dest_is_remote; then
 		# Le rsync distant tourne en root, mais un rm lancé par ssh le ferait avec
@@ -692,6 +695,7 @@ dest_ignores_acls() {
 	fi
 	case ${t} in
 	nfs | nfs4 | cifs | smb3 | smbfs | fuse.sshfs | fuse.rclone* | vfat | exfat) return 0 ;;
+	*) ;;
 	esac
 	return 1
 }
@@ -747,6 +751,7 @@ dest_nfs_version() {
 dest_fs_refuses_repository() {
 	case ${1:-} in
 	cifs | smb3 | smbfs) return 0 ;;
+	*) ;;
 	esac
 	return 1
 }
@@ -782,6 +787,7 @@ dest_root_relation() {
 dest_fs_needs_probe() {
 	case ${1:-} in
 	vfat | exfat | msdos | ntfs | ntfs3 | fuseblk) return 0 ;;
+	*) ;;
 	esac
 	return 1
 }
@@ -833,6 +839,7 @@ dest_supports_xattrs() {
 		fs=$(dest_remote_fs_type) || return 1
 		case ${fs} in
 		vfat | exfat | fuse.sshfs | fuse.rclone*) return 1 ;;
+		*) ;;
 		esac
 		return 0
 	fi
@@ -842,10 +849,12 @@ dest_supports_xattrs() {
 		vers=$(dest_nfs_version) || return 1
 		case ${vers} in
 		4.2*) return 0 ;;
+		*) ;;
 		esac
 		return 1
 		;;
 	vfat | exfat | msdos | ntfs | ntfs3 | fuseblk | cifs | smb3 | smbfs | fuse.sshfs | fuse.rclone*) return 1 ;;
+	*) ;;
 	esac
 	return 0
 }
@@ -1185,6 +1194,7 @@ _load_ppid_map() {
 				ppid=${ppid//[[:space:]]/}
 				break
 				;;
+				*) ;;
 			esac
 		# « 2>/dev/null » AVANT la redirection d'entrée : si le fichier a
 		# disparu depuis le test -r, le message part au néant au lieu de
@@ -1267,6 +1277,7 @@ _dest_other_runs() {
 				match=1
 				break
 				;;
+				*) ;;
 			esac
 		done
 		((match)) || continue
@@ -1274,6 +1285,7 @@ _dest_other_runs() {
 		# un seul motif : « backup -- » est déjà couvert par « backup »
 		case ${cmd} in
 		*" backup"*) printf '%s ' "${pid}" ;;
+		*) ;;
 		esac
 	done
 }

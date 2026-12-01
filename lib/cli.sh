@@ -273,6 +273,7 @@ parse_args() {
 			--backup-calendar-data) OPT_BACKUP_DATA_CALENDAR=${_val} OPT_BACKUP_DATA_CALENDAR_SET=1 ;;
 			--prune-calendar-system) OPT_PRUNE_SYSTEM_CALENDAR=${_val} OPT_PRUNE_SYSTEM_CALENDAR_SET=1 ;;
 			--prune-calendar-data) OPT_PRUNE_DATA_CALENDAR=${_val} OPT_PRUNE_DATA_CALENDAR_SET=1 ;;
+			*) ;;
 			esac
 			shift
 			;;
@@ -283,6 +284,7 @@ parse_args() {
 			--backup-calendar-data) OPT_BACKUP_DATA_CALENDAR=$2 OPT_BACKUP_DATA_CALENDAR_SET=1 ;;
 			--prune-calendar-system) OPT_PRUNE_SYSTEM_CALENDAR=$2 OPT_PRUNE_SYSTEM_CALENDAR_SET=1 ;;
 			--prune-calendar-data) OPT_PRUNE_DATA_CALENDAR=$2 OPT_PRUNE_DATA_CALENDAR_SET=1 ;;
+			*) ;;
 			esac
 			shift 2
 			;;

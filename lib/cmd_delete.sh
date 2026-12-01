@@ -10,6 +10,7 @@ _delete_critical_path() {
 	path=$(realpath -m -- "$1")
 	case ${path} in
 	/ | /bin | /boot | /dev | /etc | /home | /lib | /lib64 | /opt | /proc | /root | /run | /sbin | /srv | /sys | /usr | /var) return 0 ;;
+	*) ;;
 	esac
 	# refuser aussi tout parent direct d'un répertoire système
 	local critical
@@ -135,6 +136,7 @@ delete_backups_older_than() {
 	h) seconds=$((n * 3600)) ;;
 	d) seconds=$((n * 86400)) ;;
 	w) seconds=$((n * 604800)) ;;
+	*) ;;
 	esac
 	cutoff=$(( $(date +%s) - seconds ))
 	local -a fams=() ids=() dirs=()
@@ -626,6 +628,7 @@ cmd_delete() {
 		fi
 		delete_config
 		;;
+		*) ;;
 	esac
 	_delete_end_title
 	return "${EX_OK}"

@@ -13,14 +13,14 @@
 BS=/usr/local/bin/backupsystem
 LOG=/root/bs.log
 SRC=/srv/src
-: >"$LOG"
+: >"${LOG}"
 
 mark() { printf 'MARKER:%s\n' "$*" >/dev/console; }
 # Un arrêt silencieux coûte une campagne entière à deviner où le script s'est
 # tu : on marque toujours la ligne et le code de sortie.
 BSNG_GUEST_DONE=0
 trap 'rc=$?; ((BSNG_GUEST_DONE)) || mark "ABORT_LINE=${LINENO} RC=${rc}"' EXIT
-note() { printf -- '--- %s\n' "$*" >>"$LOG"; }
+note() { printf -- '--- %s\n' "$*" >>"${LOG}"; }
 
 # expect <attendu> <nom> <commande...> : succès ET code exact
 expect() {
@@ -29,16 +29,16 @@ expect() {
     shift 2
     note "${name} :: attendu ${want} :: $*"
     local before after rc
-    before=$(wc -l <"$LOG")
-    "$@" >>"$LOG" 2>&1
+    before=$(wc -l <"${LOG}")
+    "$@" >>"${LOG}" 2>&1
     rc=$?
-    after=$(wc -l <"$LOG")
+    after=$(wc -l <"${LOG}")
     mark "${name}_RC=${rc}"
-    if [[ $rc == "$want" ]]; then
+    if [[ ${rc} == "${want}" ]]; then
         mark "${name}=ok"
     else
         mark "${name}=ko(attendu ${want}, obtenu ${rc})"
-        sed -n "$((before + 1)),${after}p" "$LOG" | tail -8 | sed 's/^/MARKER:OUT /' >/dev/console
+        sed -n "$((before + 1)),${after}p" "${LOG}" | tail -8 | sed 's/^/MARKER:OUT /' >/dev/console
     fi
     return 0
 }
@@ -50,22 +50,22 @@ expect_fail() {
     shift
     note "${name} :: échec attendu :: $*"
     local before after rc
-    before=$(wc -l <"$LOG")
-    "$@" >>"$LOG" 2>&1
+    before=$(wc -l <"${LOG}")
+    "$@" >>"${LOG}" 2>&1
     rc=$?
-    after=$(wc -l <"$LOG")
+    after=$(wc -l <"${LOG}")
     mark "${name}_RC=${rc}"
     if ((rc != 0)); then
         mark "${name}=ok"
     else
         mark "${name}=ko(refus attendu, code 0)"
-        sed -n "$((before + 1)),${after}p" "$LOG" | tail -8 | sed 's/^/MARKER:OUT /' >/dev/console
+        sed -n "$((before + 1)),${after}p" "${LOG}" | tail -8 | sed 's/^/MARKER:OUT /' >/dev/console
     fi
     return 0
 }
 
 count_snapshots() { # count_snapshots <fichier-de-config>
-    "$BS" --config "$1" list --json 2>/dev/null | python3 -c 'import json,sys
+    "${BS}" --config "$1" list --json 2>/dev/null | python3 -c 'import json,sys
 try:
     d = json.load(sys.stdin)
     s = d.get("snapshots", d if isinstance(d, list) else [])
@@ -76,7 +76,7 @@ except Exception:
 
 # Identifiant du snapshot le plus récent (tri lexicographique = chronologique).
 latest_id() {
-    "$BS" --config "$1" list --json 2>/dev/null | python3 -c 'import json,sys
+    "${BS}" --config "$1" list --json 2>/dev/null | python3 -c 'import json,sys
 try:
     s = json.load(sys.stdin).get("snapshots", [])
     print(sorted(x["id"] for x in s)[-1] if s else "")
@@ -91,24 +91,24 @@ run_capture_mark() {
     shift
     local out line
     out=$("$@" 2>&1)
-    line=$(printf '%s\n' "$out" | sed -n 's/.*contrôle *//p' | head -1)
+    line=$(printf '%s\n' "${out}" | sed -n 's/.*contrôle *//p' | head -1)
     mark "${m}=${line:-?}"
 }
 
 # ------------------------------------------------------------------ préparatifs
 
 prepare_source() {
-    rm -rf "$SRC"
-    mkdir -p "$SRC/sub" "$SRC/other"
-    printf 'contenu stable\n' >"$SRC/sub/a.txt"
-    printf 'autre\n' >"$SRC/other/b.txt"
-    dd if=/dev/urandom of="$SRC/sub/rand.bin" bs=1k count=64 status=none
-    chmod 4755 "$SRC/sub/a.txt"
-    ln -sf a.txt "$SRC/sub/lien"
-    ln -f "$SRC/sub/a.txt" "$SRC/sub/dur"
-    mkdir -p "$SRC/sub/sous-dossier"
-    printf 'profond\n' >"$SRC/sub/sous-dossier/c.txt"
-    mark "SOURCE_FILES=$(find "$SRC" | wc -l)"
+    rm -rf "${SRC}"
+    mkdir -p "${SRC}/sub" "${SRC}/other"
+    printf 'contenu stable\n' >"${SRC}/sub/a.txt"
+    printf 'autre\n' >"${SRC}/other/b.txt"
+    dd if=/dev/urandom of="${SRC}/sub/rand.bin" bs=1k count=64 status=none
+    chmod 4755 "${SRC}/sub/a.txt"
+    ln -sf a.txt "${SRC}/sub/lien"
+    ln -f "${SRC}/sub/a.txt" "${SRC}/sub/dur"
+    mkdir -p "${SRC}/sub/sous-dossier"
+    printf 'profond\n' >"${SRC}/sub/sous-dossier/c.txt"
+    mark "SOURCE_FILES=$(find "${SRC}" | wc -l)"
 }
 
 # destination montée pour de vrai : boucle ext4, donc un point de montage au sens
@@ -142,17 +142,17 @@ prepare_ssh() {
     export DEBIAN_FRONTEND=noninteractive
     # Debian ou Fedora : la campagne est la même, seul le gestionnaire change.
     if command -v apt-get >/dev/null; then
-        apt-get -qq update >>"$LOG" 2>&1
+        apt-get -qq update >>"${LOG}" 2>&1
         DEBIAN_FRONTEND=noninteractive apt-get -qq install -y \
-            openssh-server sudo rsync e2fsprogs >>"$LOG" 2>&1
+            openssh-server sudo rsync e2fsprogs >>"${LOG}" 2>&1
     elif command -v dnf >/dev/null; then
-        dnf -q install -y openssh-server sudo rsync e2fsprogs >>"$LOG" 2>&1 ||
-            dnf -q install -y openssh-server sudo rsync >>"$LOG" 2>&1
+        dnf -q install -y openssh-server sudo rsync e2fsprogs >>"${LOG}" 2>&1 ||
+            dnf -q install -y openssh-server sudo rsync >>"${LOG}" 2>&1
     else
         zypper --non-interactive install --no-recommends \
-            openssh-server sudo rsync e2fsprogs >>"$LOG" 2>&1 ||
+            openssh-server sudo rsync e2fsprogs >>"${LOG}" 2>&1 ||
             zypper --non-interactive install --no-recommends \
-                openssh-server sudo rsync >>"$LOG" 2>&1
+                openssh-server sudo rsync >>"${LOG}" 2>&1
     fi
     id alice >/dev/null 2>&1 || useradd -m -s /bin/bash alice
     mkdir -p /root/.ssh /home/alice/.ssh
@@ -165,10 +165,10 @@ prepare_ssh() {
     # prepare-nas.sh (rsync + les deux assistants). Une règle « ALL » masquerait
     # un sudoers incomplet, qui est précisément ce qu'on veut éprouver.
     # Debian nomme l'unité « ssh », Fedora « sshd »
-    systemctl enable --now sshd >>"$LOG" 2>&1 || systemctl enable --now ssh >>"$LOG" 2>&1
+    systemctl enable --now sshd >>"${LOG}" 2>&1 || systemctl enable --now ssh >>"${LOG}" 2>&1
     # le script de préparation du NAS, celui que l'utilisateur lance pour de vrai
     SUDO_USER=alice BSNG_RM_ROOT=/srv/ssh-repo \
-        bash /root/backupsystemNG/share/nas/prepare-nas.sh --apply >>"$LOG" 2>&1
+        bash /root/backupsystemNG/share/nas/prepare-nas.sh --apply >>"${LOG}" 2>&1
     mark "NAS_PREP_RC=$?"
     expect 0 ssh_reachable ssh -o BatchMode=yes -o StrictHostKeyChecking=no \
         -o UserKnownHostsFile=/dev/null alice@127.0.0.1 true
@@ -189,43 +189,43 @@ scenario() { # scenario <nom> <transport> <destination>
     # attributs, sockets). Copier trois fois un système Debian sous TCG coûtait
     # plus que la limite de temps de la campagne — et une campagne tuée se
     # terminait « rc=0 », donc verte en apparence.
-    if [[ $transport == mountpoint || $transport == local ]]; then
+    if [[ ${transport} == mountpoint || ${transport} == local ]]; then
         export BSNG_TESTING=1 BSNG_SYSTEM_SOURCE=/srv/fakeroot
     else
         unset BSNG_TESTING BSNG_SYSTEM_SOURCE
     fi
-    rm -f "$cfg"
-    mkdir -p "$dest"
+    rm -f "${cfg}"
+    mkdir -p "${dest}"
 
-    expect 0 "${name}_INIT" "$BS" --config "$cfg" init \
-        --destination "$dest" --transport "$transport" --yes
+    expect 0 "${name}_INIT" "${BS}" --config "${cfg}" init \
+        --destination "${dest}" --transport "${transport}" --yes
     # DATA_PATHS ne porte que des entrées RELATIVES à DATA_ROOT.
-    expect 0 "${name}_DROOT" "$BS" --config "$cfg" config set DATA_ROOT "$SRC"
-    expect 0 "${name}_DATA" "$BS" --config "$cfg" config set DATA_PATHS "sub other"
-    expect 0 "${name}_MINFREE" "$BS" --config "$cfg" config set MIN_FREE 80M
+    expect 0 "${name}_DROOT" "${BS}" --config "${cfg}" config set DATA_ROOT "${SRC}"
+    expect 0 "${name}_DATA" "${BS}" --config "${cfg}" config set DATA_PATHS "sub other"
+    expect 0 "${name}_MINFREE" "${BS}" --config "${cfg}" config set MIN_FREE 80M
 
-    if [[ $transport == ssh ]]; then
+    if [[ ${transport} == ssh ]]; then
         # serveur = cette machine ; SSH_PATH désigne le dépôt dans SA vue
-        expect 0 "${name}_HOST" "$BS" --config "$cfg" config set SSH_HOST alice@127.0.0.1
-        expect 0 "${name}_PATH" "$BS" --config "$cfg" config set SSH_PATH "$dest"
-        expect 0 "${name}_RSYNC" "$BS" --config "$cfg" config set SSH_RSYNC_PATH "sudo /usr/bin/rsync"
-        expect 0 "${name}_TRANSP" "$BS" --config "$cfg" config set DEST_TRANSPORT ssh
+        expect 0 "${name}_HOST" "${BS}" --config "${cfg}" config set SSH_HOST alice@127.0.0.1
+        expect 0 "${name}_PATH" "${BS}" --config "${cfg}" config set SSH_PATH "${dest}"
+        expect 0 "${name}_RSYNC" "${BS}" --config "${cfg}" config set SSH_RSYNC_PATH "sudo /usr/bin/rsync"
+        expect 0 "${name}_TRANSP" "${BS}" --config "${cfg}" config set DEST_TRANSPORT ssh
     fi
 
-    expect 0 "${name}_CHECK" "$BS" --config "$cfg" config check
-    expect 0 "${name}_B1" "$BS" --config "$cfg" backup --only system,data --yes
+    expect 0 "${name}_CHECK" "${BS}" --config "${cfg}" config check
+    expect 0 "${name}_B1" "${BS}" --config "${cfg}" backup --only system,data --yes
     sleep 1
-    expect 0 "${name}_B2" "$BS" --config "$cfg" backup --only data --yes
-    mark "${name}_SNAPSHOTS=$(count_snapshots "$cfg")"
+    expect 0 "${name}_B2" "${BS}" --config "${cfg}" backup --only data --yes
+    mark "${name}_SNAPSHOTS=$(count_snapshots "${cfg}")"
 
-    expect 0 "${name}_LIST" "$BS" --config "$cfg" list
-    expect 0 "${name}_JSON" "$BS" --config "$cfg" list --json
-    expect 0 "${name}_LATEST" "$BS" --config "$cfg" list --snapshot latest
+    expect 0 "${name}_LIST" "${BS}" --config "${cfg}" list
+    expect 0 "${name}_JSON" "${BS}" --config "${cfg}" list --json
+    expect 0 "${name}_LATEST" "${BS}" --config "${cfg}" list --snapshot latest
 
     rm -rf "/tmp/r-${name}"
-    expect 0 "${name}_RESTORE" "$BS" --config "$cfg" restore \
-        --snapshot latest --part data --source "$SRC/sub" --to "/tmp/r-${name}" --mkdir
-    if cmp -s "$SRC/sub/a.txt" "/tmp/r-${name}/a.txt" 2>/dev/null; then
+    expect 0 "${name}_RESTORE" "${BS}" --config "${cfg}" restore \
+        --snapshot latest --part data --source "${SRC}/sub" --to "/tmp/r-${name}" --mkdir
+    if cmp -s "${SRC}/sub/a.txt" "/tmp/r-${name}/a.txt" 2>/dev/null; then
         mark "${name}_RESTORE_CMP=ok"
     else
         mark "${name}_RESTORE_CMP=ko"
@@ -236,32 +236,32 @@ scenario() { # scenario <nom> <transport> <destination>
     # --- verify : intégrité par défaut, refus sans empreintes -----------------
     # CHECKSUMS reste false dans cette phase : verify doit REFUSER (4), pas se
     # rabattre sur la lisibilité.
-    expect 4 "${name}_VERIFY_SANS" "$BS" --config "$cfg" verify --snapshot latest
-    expect 0 "${name}_HEALTH" "$BS" --config "$cfg" verify --snapshot latest --health
+    expect 4 "${name}_VERIFY_SANS" "${BS}" --config "${cfg}" verify --snapshot latest
+    expect 0 "${name}_HEALTH" "${BS}" --config "${cfg}" verify --snapshot latest --health
 
     # --- CHECKSUMS=random borné par le budget ---------------------------------
-    expect 0 "${name}_CKR" "$BS" --config "$cfg" config set CHECKSUMS random
-    expect 0 "${name}_BUDGET" "$BS" --config "$cfg" config set CHECKSUM_SAMPLE 1M
+    expect 0 "${name}_CKR" "${BS}" --config "${cfg}" config set CHECKSUMS random
+    expect 0 "${name}_BUDGET" "${BS}" --config "${cfg}" config set CHECKSUM_SAMPLE 1M
     sleep 1
-    expect 0 "${name}_B3" "$BS" --config "$cfg" backup --only data --yes
-    expect 0 "${name}_VERIFY_R" "$BS" --config "$cfg" verify --snapshot latest --part data
-    mark "${name}_ECHANTILLON=$(wc -l <"$dest/$(hostname -s)/snapshots/data/$(latest_id "$cfg")/checksums.sha256" 2>/dev/null)"
-    run_capture_mark "${name}_COUVERTURE" "$BS" --config "$cfg" verify --snapshot latest --part data
+    expect 0 "${name}_B3" "${BS}" --config "${cfg}" backup --only data --yes
+    expect 0 "${name}_VERIFY_R" "${BS}" --config "${cfg}" verify --snapshot latest --part data
+    mark "${name}_ECHANTILLON=$(wc -l <"${dest}/$(hostname -s)/snapshots/data/$(latest_id "${cfg}")/checksums.sha256" 2>/dev/null)"
+    run_capture_mark "${name}_COUVERTURE" "${BS}" --config "${cfg}" verify --snapshot latest --part data
 
     # --- CHECKSUMS=full : contrôle complet, puis corruption détectée ----------
-    expect 0 "${name}_CKF" "$BS" --config "$cfg" config set CHECKSUMS full
+    expect 0 "${name}_CKF" "${BS}" --config "${cfg}" config set CHECKSUMS full
     sleep 1
-    expect 0 "${name}_B4" "$BS" --config "$cfg" backup --only system,data --yes
-    expect 0 "${name}_VERIFY_F" "$BS" --config "$cfg" verify --snapshot latest
-    id=$(latest_id "$cfg")
-    fautif=$(find "$dest/$(hostname -s)/snapshots/data/$id/data" -type f 2>/dev/null | head -1)
-    if [[ -n $fautif ]]; then
-        printf 'corrompu\n' >>"$fautif"
-        expect 10 "${name}_VERIFY_CORROMPU" "$BS" --config "$cfg" verify --snapshot latest
+    expect 0 "${name}_B4" "${BS}" --config "${cfg}" backup --only system,data --yes
+    expect 0 "${name}_VERIFY_F" "${BS}" --config "${cfg}" verify --snapshot latest
+    id=$(latest_id "${cfg}")
+    fautif=$(find "${dest}/$(hostname -s)/snapshots/data/${id}/data" -type f 2>/dev/null | head -1)
+    if [[ -n ${fautif} ]]; then
+        printf 'corrompu\n' >>"${fautif}"
+        expect 10 "${name}_VERIFY_CORROMPU" "${BS}" --config "${cfg}" verify --snapshot latest
     else
         mark "${name}_VERIFY_CORROMPU=ko(aucun fichier)"
     fi
-    expect 0 "${name}_CKOFF" "$BS" --config "$cfg" config set CHECKSUMS false
+    expect 0 "${name}_CKOFF" "${BS}" --config "${cfg}" config set CHECKSUMS false
 
     # --- chroot dans un système (busybox statique : il ne dépend de rien) -----
     # Prouve la chaîne complète : montage de /proc, entrée, commande, sortie,
@@ -271,30 +271,30 @@ scenario() { # scenario <nom> <transport> <destination>
         # n'existe pas dans les dépôts Rocky/RHEL, et un paquet absent annulerait
         # toute l'installation du seed.
         tree="/tmp/mini-${name}"
-        rm -rf "$tree"
-        mkdir -p "$tree/bin" "$tree/lib" "$tree/lib64" "$tree/etc"
-        cp -f /bin/sh "$tree/bin/sh"
+        rm -rf "${tree}"
+        mkdir -p "${tree}/bin" "${tree}/lib" "${tree}/lib64" "${tree}/etc"
+        cp -f /bin/sh "${tree}/bin/sh"
         ldd /bin/sh 2>/dev/null | grep -oE '/[^ ]+' | while read -r lib; do
-            mkdir -p "$tree$(dirname "$lib")"
-            cp -f "$lib" "$tree$lib" 2>/dev/null || true
+            mkdir -p "${tree}$(dirname "${lib}")"
+            cp -f "${lib}" "${tree}${lib}" 2>/dev/null || true
         done
         # lire /proc/self/mounts depuis l'intérieur PROUVE que /proc a été monté
         printf 'read l </proc/self/mounts && echo CHROOT_INSIDE\n' |
-            expect 0 "${name}_CHROOT" "$BS" chroot --to "$tree" --shell /bin/sh
-        if mountpoint -q "$tree/proc" 2>/dev/null; then
+            expect 0 "${name}_CHROOT" "${BS}" chroot --to "${tree}" --shell /bin/sh
+        if mountpoint -q "${tree}/proc" 2>/dev/null; then
             mark "${name}_CHROOT_UMOUNT=ko"
         else
             mark "${name}_CHROOT_UMOUNT=ok"
         fi
-        rm -rf "$tree"
+        rm -rf "${tree}"
     else
         mark "${name}_CHROOT=ko(/bin/sh absent)"
     fi
 
-    expect 0 "${name}_PRUNE" "$BS" --config "$cfg" prune --keep-system-last 1 --yes
-    mark "${name}_AFTER_PRUNE=$(count_snapshots "$cfg")"
-    expect 0 "${name}_LOGS" "$BS" --config "$cfg" delete logs --yes
-    expect 0 "${name}_DOCTOR" "$BS" --config "$cfg" doctor
+    expect 0 "${name}_PRUNE" "${BS}" --config "${cfg}" prune --keep-system-last 1 --yes
+    mark "${name}_AFTER_PRUNE=$(count_snapshots "${cfg}")"
+    expect 0 "${name}_LOGS" "${BS}" --config "${cfg}" delete logs --yes
+    expect 0 "${name}_DOCTOR" "${BS}" --config "${cfg}" doctor
 }
 
 # ------------------------------------------------------------------------ main
@@ -307,7 +307,7 @@ prepare_fakeroot
 scenario local local /srv/dest-local
 
 # 2. transport mountpoint : refus sur un chemin non monté, succès sur un volume
-expect_fail mountpoint_refus "$BS" --config /root/bs-refus.conf init \
+expect_fail mountpoint_refus "${BS}" --config /root/bs-refus.conf init \
     --destination /srv/pas-monte --transport mountpoint --yes
 prepare_mount
 scenario mountpoint mountpoint /srv/mount

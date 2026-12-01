@@ -7,22 +7,22 @@ run() { local n=$1; shift; "$@" >/tmp/x 2>&1; local rc=$?; mark "${n}_RC=${rc}";
 
 mark "SIMPLE_START"
 df -h / | tail -1 | sed 's/^/MARKER:DF /' > /dev/console
-mkdir -p "$DEST"
-run init "$BS" init --destination "$DEST" --transport local --yes
-run set_free "$BS" config set MIN_FREE 200M
-run backup_system "$BS" backup --only system --yes
+mkdir -p "${DEST}"
+run init "${BS}" init --destination "${DEST}" --transport local --yes
+run set_free "${BS}" config set MIN_FREE 200M
+run backup_system "${BS}" backup --only system --yes
 SNAP=""
-for d in "$DEST"/bs-test/snapshots/*; do
-    if [[ -d $d ]]; then
-        SNAP=$d
+for d in "${DEST}"/bs-test/snapshots/*; do
+    if [[ -d ${d} ]]; then
+        SNAP=${d}
         break
     fi
 done
 mark "SNAP=${SNAP}"
-printf 'MARKER:SNAP_CONTENT %s\n' "$(find "$SNAP" -maxdepth 1 -mindepth 1 -printf '%f ' 2>/dev/null)" > /dev/console
+printf 'MARKER:SNAP_CONTENT %s\n' "$(find "${SNAP}" -maxdepth 1 -mindepth 1 -printf '%f ' 2>/dev/null)" > /dev/console
 du -sh "${SNAP}" 2>/dev/null | sed 's/^/MARKER:SNAP_DU /' > /dev/console
 df -h / | tail -1 | sed 's/^/MARKER:DF2 /' > /dev/console
-run restore_system "$BS" restore --snapshot latest --part system --to /tmp/r-system --mkdir
+run restore_system "${BS}" restore --snapshot latest --part system --to /tmp/r-system --mkdir
 run ls_restore ls /tmp/r-system
 mark "SIMPLE_END"
 sync

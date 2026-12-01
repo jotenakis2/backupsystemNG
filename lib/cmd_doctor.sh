@@ -22,6 +22,7 @@ _doc_row() {
 	case ${level} in
 	FAIL) DOC_FAILS=$((DOC_FAILS + 1)) ;;
 	WARN) DOC_WARNS=$((DOC_WARNS + 1)) ;;
+	*) ;;
 	esac
 }
 
@@ -356,6 +357,7 @@ _doc_print() {
 	# DEBUG passe par la MÊME grille : log_debug_row a la sienne (ui_row), donc
 	# en --verbose le tableau se cassait en deux largeurs de colonne.
 	DEBUG) printf '%s%s%s %s %s\n' "${C_BLUE}" "$(ui_tag_pad DEBUG)" "${C_RESET}" "$(ui_pad "${label}" "${width}")" "${detail}" ;;
+	*) ;;
 	esac
 }
 
@@ -820,6 +822,7 @@ cmd_doctor() {
 				case ${fam} in
 				system) is_true "${CFG[BACKUP_SYSTEM]:-true}" || disabled_key=BACKUP_SYSTEM ;;
 				data) is_true "${CFG[BACKUP_DATA]:-true}" || disabled_key=BACKUP_DATA ;;
+				*) ;;
 				esac
 				if [[ -n ${disabled_key} ]]; then
 					_doc_row OK "${fam} snapshots" "disabled (${disabled_key}=false)"
@@ -880,6 +883,7 @@ cmd_doctor() {
 				_doc_row WARN "email · interface" \
 					"'${CFG[MAIL_COMMAND]:-mail}' does not take '-s <subject> <recipient>' (mail(1) interface): it needs a wrapper — 'bsng-mail' sends through the same msmtprc file without one"
 				;;
+				*) ;;
 			esac
 			# La commande peut porter ses arguments (« msmtp -a mailjet ») : on teste
 			# le premier mot, sinon un outil present est annonce manquant.

@@ -61,13 +61,13 @@ LINT_HARNESS_EXCLUDES=(-e "SC1091")
 # chaque cas de test : 539 occurrences mesurées, 305 d'entre elles sont des
 # assertions. Les modules portent la même tolérance (LINT_MODULE_EXCLUDES).
 LINT_TEST_EXCLUDES=(-e "SC1091,SC2034,SC2154,SC2312,SC2329")
-LINT_MODULE_EXCLUDES=(-e "SC2034,SC2154,SC2329,SC2312,SC2249")
+LINT_MODULE_EXCLUDES=(-e "SC2034,SC2154,SC2329,SC2312")
 LINT_SHARE_EXCLUDES=(-e "SC2034,SC2154,SC1091")
 # Scripts de VM (outils de développement, jamais installés) : mêmes exclusions
 # que les modules, plus SC2250 (accolades autour de toute variable) — purement
 # cosmétique, et 135 occurrences qui masqueraient le reste. Les « ls | grep »
 # ont été corrigés (SC2010/SC2012), eux pouvaient mentir sur un nom exotique.
-LINT_VM_EXCLUDES=(-e "SC2034,SC2154,SC2312,SC2249,SC2250")
+LINT_VM_EXCLUDES=(-e "SC2034,SC2154,SC2312")
 
 set -Eeuo pipefail
 
