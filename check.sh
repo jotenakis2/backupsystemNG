@@ -35,11 +35,13 @@
 #    éviter) : SC2034 (variable posée ici, lue ailleurs), SC2154 (définie
 #    ailleurs), SC1091 (source d'un chemin dynamique), SC2329 (fonction jamais
 #    appelée : les doublures de test, chargées par PATH).
-# 2. Choix de style NON bloquants, mesurés : SC2312 (286), SC2249 (26), SC2016
-#    (2). Ce ne sont pas des faux positifs : la règle machine du dépôt les
-#    revendique pour le point d'entrée, qui les respecte. Ils sont tolérés pour
-#    lib/ parce que les corriger demanderait de réécrire des centaines de
-#    conditions, sans changer un comportement. Assumé, pas caché.
+# 2. Un choix de style NON bloquant, mesuré : SC2312 seul, désormais (1 380
+#    occurrences : 869 dans lib/, 452 dans les cas, 59 dans la VM). Le statut
+#    d'une substitution n'est pas le signal ici, et le dépôt pose `|| true` là
+#    où il compte. Les trois autres ont été traités le 2026-12-01 et n'ont plus
+#    d'exclusion de famille — SC2249 (60 bras `*) ;;`), SC2250 (273 accolades
+#    posées par `shellcheck -f diff`), SC2016 (5 directives de ligne, chacune
+#    motivée). Une occurrence NOUVELLE de ces trois-là rougira donc la porte.
 #
 # Les scripts qui tournent en root sur le NAS (share/nas) sont lintés SANS
 # concession de style : une coquille y coûte l'accès au serveur.
@@ -55,18 +57,39 @@ LINT_ENTRY_EXCLUDES=(-e "SC1091,SC2034")
 # exclusions des cas : il ne définit pas de globales lues ailleurs. Une faute de
 # frappe sur une variable y serait donc un vrai défaut, et doit rester visible.
 LINT_HARNESS_EXCLUDES=(-e "SC1091")
-# SC2312 : le harnais passe des substitutions en argument d'assertion
-# (`assert_eq "0000" "$(umask)" …`) ; le statut de la substitution n'est pas
-# le signal, l'assertion l'est. Toléré ici une fois plutôt qu'en tête de
-# chaque cas de test : 539 occurrences mesurées, 305 d'entre elles sont des
-# assertions. Les modules portent la même tolérance (LINT_MODULE_EXCLUDES).
+# SC2312 : les cas passent des substitutions en argument d'assertion
+# (`assert_eq "0000" "$(umask)" …`) ; le statut de la substitution n'est pas le
+# signal, l'assertion l'est. Toléré ici une fois plutôt qu'en tête de chaque
+# cas : 452 occurrences mesurées le 2026-12-01. Les modules portent la même
+# tolérance (LINT_MODULE_EXCLUDES), pour la même raison.
 LINT_TEST_EXCLUDES=(-e "SC1091,SC2034,SC2154,SC2312,SC2329")
+# Les quatre exclusions des modules, une par une, avec leur mesure du
+# 2026-12-01 — c'est le bloc qui expliquait le moins, alors qu'il tolère le plus.
+# SC2034 (129 sur les 146 du dépôt) : faux positif STRUCTUREL. Chaque module est
+#   linté seul, donc une variable posée dans dest.sh et lue dans cmd_backup.sh
+#   paraît morte. Une dizaine échappent même à un relevé par nom : elles se
+#   lisent indirectement — nom construit (`opt="OPT_KEEP_…"` puis `${!opt}`),
+#   contexte arithmétique (`((OPT_APPLY != 0))`), chaîne de `trap`
+#   (`BSNG_GUEST_DONE`). Restent 15 réellement mortes, relevées ce jour-là
+#   (`BSNG_LOG_LEVEL`, `meta_of`, `UPDATE_CURRENT`, `BACKUP_ATTR_FAILURES`,
+#   `saved_flow`…), à enlever par un lot de ménage. Rétablir la règle ferait
+#   rougir la porte en permanence pour 131 faux positifs.
+# SC2154 (224) : même cause, et SANS remède par -x — mesuré : ShellCheck ne
+#   rapporte pas les remontées d'un fichier sourcé, seulement leurs définitions.
+#   Suivre les sources ne résout donc pas les globales des autres modules.
+# SC2329 : fonction appelée depuis un autre module.
+# SC2312 (869) : voir le point 2 en tête de fichier.
 LINT_MODULE_EXCLUDES=(-e "SC2034,SC2154,SC2329,SC2312")
+# Scripts du NAS et assistants installés (`share/bin`, `share/nas`, complétion
+# bash). Ils reçoivent leurs globales de l'appelant (`BSNG_*`, `CFG`) et
+# sourcent des chemins calculés : mêmes artefacts qu'ailleurs, et mesurés — deux
+# SC2154, aucun SC2034 depuis que `local cur prev words cword` a perdu ses deux
+# variables mortes. Aucune tolérance de style au-delà.
 LINT_SHARE_EXCLUDES=(-e "SC2034,SC2154,SC1091")
 # Scripts de VM (outils de développement, jamais installés) : mêmes exclusions
-# que les modules, plus SC2250 (accolades autour de toute variable) — purement
-# cosmétique, et 135 occurrences qui masqueraient le reste. Les « ls | grep »
-# ont été corrigés (SC2010/SC2012), eux pouvaient mentir sur un nom exotique.
+# que les modules, sans plus — SC2249 et SC2250 y ont été traités le 2026-12-01
+# (bras `*) ;;` et accolades), et les « ls | grep » corrigés bien avant
+# (SC2010/SC2012) : eux pouvaient mentir sur un nom exotique.
 LINT_VM_EXCLUDES=(-e "SC2034,SC2154,SC2312")
 
 set -Eeuo pipefail
