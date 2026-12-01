@@ -1126,17 +1126,20 @@ SAMPLE_COUNT=0
 # de ligne). -xdev : un montage posé sous la source n'est pas parcouru — le NAS
 # monté sous /home coûtait des minutes pour dix fichiers.
 _sample_files_list() {
-	local root=${1%/} n=$2 dest_list=$3 f rel
+	local root=${1%/} n=$2 dest_list=$3 f rel rc_walk=0
 	: >"${dest_list}"
 	[[ -n ${root} ]] || root=/
 	[[ -d ${root} ]] || return 0
+	# Le statut est rendu à l'appelant : une promenade interrompue donne une
+	# liste COURTE, pas une liste vide — et le garde-fou « échantillon vide » ne
+	# la voit pas. Le run la signalait alors comme un échantillon complet.
 	find "${root}" -xdev -type f -size -"${SAMPLE_MAX_BYTES}"c -print0 2>/dev/null |
 		shuf -z -n "${n}" 2>/dev/null |
 		while IFS= read -r -d '' f; do
 			rel=${f#"${root}"}
 			printf '%s\0' "${rel#/}"
-		done >"${dest_list}"
-	return 0
+		done >"${dest_list}" || rc_walk=$?
+	return "${rc_walk}"
 }
 
 # Prépare la liste pour une partie. Sans --sample, ne fait rien (SAMPLE_COUNT
@@ -1148,7 +1151,8 @@ _sample_prepare() {
 	[[ -n ${OPT_SAMPLE_ARG:-} ]] || return 0
 	SAMPLE_LIST=$(mktemp "${TMPDIR:-/tmp}/bsng-sample-XXXXXX") ||
 		die "${EX_BACKUP}" "cannot create the sample list"
-	_sample_files_list "${src}" "${OPT_SAMPLE_ARG}" "${SAMPLE_LIST}"
+	local walk_rc=0
+	_sample_files_list "${src}" "${OPT_SAMPLE_ARG}" "${SAMPLE_LIST}" || walk_rc=$?
 	SAMPLE_COUNT=$(tr -cd '\0' <"${SAMPLE_LIST}" | wc -c)
 	# Sans fichier éligible (tous au-dessus de 10 Mio, arbre de médias…), la
 	# liste vide ne borne RIEN : les deux appels rsync sautent le --files-from
@@ -1156,6 +1160,13 @@ _sample_prepare() {
 	# et en annonçant un échantillon. Mesuré sur un arbre à un fichier de 11 Mio.
 	if ((SAMPLE_COUNT == 0)); then
 		die "${EX_BACKUP}" "--sample drew no eligible file under 10 MiB in ${src}: refusing a full transfer disguised as a sample snapshot."
+	fi
+	if ((walk_rc != 0)); then
+		# Un mode de test ne justifie pas d'arrêter un run : on dit que la
+		# promenade a rapporté une erreur, donc que l'échantillon peut être plus
+		# court qu'annoncé. Le tag « sample » et l'avertissement restent.
+		log_warn_row "sample mode (${label})" \
+			"the file walk reported an error (code ${walk_rc}): the sample may be shorter than ${OPT_SAMPLE_ARG}"
 	fi
 	# Un instantané de dix fichiers ne doit jamais passer pour une sauvegarde :
 	# le dire au moment où il est écrit, et le dire dans son nom (tag « sample »).
@@ -1980,7 +1991,18 @@ _checksums_compute() {
 	local -i budget=${3:-0} cap=33554432 total=0 size=0
 	cd -- "${dir}" || return 1
 	if [[ ${mode} == random ]]; then
-		local path
+		local path candidates rc_walk=0
+		# Les candidats passent par un FICHIER, statut testé : dans
+		# `< <(find … | shuf)`, un find qui échoue en route TRONQUAIT
+		# l'échantillon, et checksums.sha256 restait cohérent avec lui-même —
+		# donc `verify --checksums` passait sur une couverture incomplète.
+		candidates=$(mktemp "${TMPDIR:-/tmp}/bsng-checksums-XXXXXX") || return 1
+		find . -type f ! -name 'checksums.sha256' ! -name '.checksums.*.tmp' \
+			-printf '%s\t%p\0' | shuf -z >"${candidates}" || rc_walk=$?
+		if ((rc_walk != 0)); then
+			rm -f -- "${candidates}"
+			return 1
+		fi
 		{
 			while IFS=$'\t' read -r -d '' size path; do
 				# « ((condition)) && action » rend 1 quand la condition est
@@ -1995,9 +2017,9 @@ _checksums_compute() {
 				fi
 				printf '%s\0' "${path}"
 				total=$((total + size))
-			done < <(find . -type f ! -name 'checksums.sha256' ! -name '.checksums.*.tmp' \
-				-printf '%s\t%p\0' | shuf -z)
+			done <"${candidates}"
 		} | sort -z | xargs -0 -P 0 -n 200 -r sha256sum | LC_ALL=C sort -k2
+		rm -f -- "${candidates}"
 		return
 	fi
 	find . -type f ! -name 'checksums.sha256' ! -name '.checksums.*.tmp' -print0 |
