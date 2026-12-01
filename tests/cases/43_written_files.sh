@@ -54,7 +54,7 @@ fi
 # rsync sépare les milliers selon la LOCALE (virgule en anglais, point en
 # français). Le bilan additionnait les chiffres jusqu'au premier séparateur et
 # annonçait « 6 B » pour six mégaoctets réellement transférés.
-if locale -a 2>/dev/null | grep -qix 'fr_FR.utf8'; then
+if grep -qix 'fr_FR.utf8' < <(locale -a 2>/dev/null); then
 	head -c 4000000 /dev/urandom >"${HOME_SRC}/alice/gros.bin"
 	run_capture env LANG=fr_FR.UTF-8 LC_ALL=fr_FR.UTF-8 "${BSNG_BIN}" --no-color --config "${CONF}" backup --only data
 	assert_eq "0" "${RC}" "backup en locale française : ${OUTPUT}"

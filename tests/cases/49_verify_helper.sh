@@ -52,7 +52,7 @@ assert_contains "motd" "${OUTPUT}" "le fichier fautif est cité"
 # LC_ALL=C, l'assistant perd le nom du fichier et ne rend que son code. Le
 # serveur peut tourner dans n'importe quelle locale, donc on l'éprouve sous une
 # locale française quand la machine en a une — sinon le banc resterait aveugle.
-if locale -a 2>/dev/null | grep -qix 'fr_FR.utf8'; then
+if grep -qix 'fr_FR.utf8' < <(locale -a 2>/dev/null); then
 	run_capture env LANG=fr_FR.UTF-8 LC_ALL=fr_FR.UTF-8 BSNG_VERIFY_ROOT="${ROOT}" \
 		bash "${HELPER}" check "${CIBLE}"
 	assert_contains "FAILED" "${OUTPUT}" "échec nommé sous locale française"

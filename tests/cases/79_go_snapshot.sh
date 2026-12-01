@@ -110,12 +110,12 @@ assert_contains "&& exec " "${last}" "le shell remplace la commande une fois ent
 # `-o BatchMode=yes` interdit à ssh toute question — y compris celle du mot de
 # passe sudo. La seule invocation interactive qui marche dans ce projet
 # (`server-setup`) ne le met pas : on ne le remet pas ici.
-if printf '%s\n' "${out}" | grep -qa 'BatchMode=yes'; then
+if grep -qa 'BatchMode=yes' <<<"${out}"; then
 	fail "BatchMode=yes sur la session interactive : ssh ne pourrait pas demander le mot de passe"
 fi
 assert_contains "-t" "${out}" "le pseudo-terminal est demandé"
 # Un « && » nu arriverait en argument séparé : c'est ce qui cassait la session.
-if printf '%s\n' "${out}" | grep -qa '^ARG\[&&\]$'; then
+if grep -qa '^ARG\[&&\]$' <<<"${out}"; then
 	fail "le « && » est un argument séparé : ssh le ferait interpréter hors de l'élévation"
 fi
 

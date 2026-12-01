@@ -23,7 +23,7 @@ run_capture bsng restore --snapshot "${id_s}" --part system --only etc/motd --to
 assert_eq "0" "${RC}" "fichier system restauré : ${OUTPUT}"
 # Sous --only on redemande UN chemin : l'avertissement « system part only »
 # parlait d'arbres entiers, il n'a pas lieu d'être ici.
-if printf '%s' "${OUTPUT}" | grep -q 'system part only'; then
+if grep -q 'system part only' <<<"${OUTPUT}"; then
 	fail "avertissement de complémentarité émis sous --only"
 fi
 assert_eq "bienvenue" "$(cat "${TS}/s1/etc/motd")" "contenu du fichier"

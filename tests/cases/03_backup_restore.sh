@@ -56,7 +56,7 @@ rlog=$(find "${DEST}/.backupsystem/logs" -maxdepth 1 -name 'restore-*.log' -prin
 dur_row=$(sed -n 's/.*\[INFO\] duration: //p' "${rlog}" 2>/dev/null | head -1)
 [[ ${dur_row} =~ ^([0-9]+s|([0-9]+m)?[0-9]+s|[0-9]+h[0-9]+m)$ ]] ||
 	fail "durée absente ou mal formée dans le journal : '${dur_row}'"
-if printf '%s\n' "${OUTPUT}" | grep -qE '^ *duration '; then
+if grep -qE '^ *duration ' <<<"${OUTPUT}"; then
 	fail "la durée s'affiche encore à l'écran"
 fi
 assert_eq "bienvenue" "$(cat "${TS}/restore-system/etc/motd")" "contenu restauré"

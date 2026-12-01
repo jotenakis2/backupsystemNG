@@ -45,7 +45,7 @@ cmd_config() {
 			config_load
 		fi
 		if [[ -n ${want} ]]; then
-			if ! config_known_keys | grep -qx -- "${want}"; then
+			if ! grep -qx -- "${want}" < <(config_known_keys); then
 				die "${EX_USAGE}" "unknown key: ${want}"
 			fi
 			ui_kv "key" "${want}"

@@ -37,7 +37,7 @@ journal=${SNAPS}/system/$(latest_id system)/logs/rsync.log.gz
 # restauration. Constaté quand la source de données est /home ENTIER
 # (`DATA_PATHS=.`) : l'exclusion portait alors sur le répertoire lui-même.
 assert_contains '--exclude=/home/\*' "$(zcat "${journal}")" "motif sur le contenu, ancré à la racine"
-if zcat "${journal}" | grep -qE -- '--exclude=/home([[:space:]]|$)'; then
+if grep -qE -- '--exclude=/home([[:space:]]|$)' < <(zcat "${journal}"); then
 	fail "le répertoire /home lui-même est exclu de l'arbre système"
 fi
 assert_contains "hiding directory home/" "$(zcat "${journal}")" "le contenu du home est réellement écarté"

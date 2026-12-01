@@ -274,7 +274,7 @@ sample-check)
 	done <"${sub}"
 	printf 'COVERED=%s\n' "${covered}"
 	printf '%s\n' "${out}" | sed -n 's/.*FAILED.*/&/p' | sed 's/^/FAILED /'
-	if ((rc != 0)) && ! printf '%s\n' "${out}" | grep -q 'FAILED'; then
+	if ((rc != 0)) && ! grep -q 'FAILED' <<<"${out}"; then
 		printf 'FAILED (sha256sum failed, code %s)\n' "${rc}"
 	fi
 	printf 'RC=%s\n' "${rc}"
@@ -307,7 +307,7 @@ check)
 	printf '%s\n' "${out}" | sed -n 's/.*FAILED.*/&/p' | sed 's/^/FAILED /'
 	# sha256sum peut échouer sans écrire FAILED (fichier de sommes illisible,
 	# disque en erreur) : le code seul fait alors foi, et il est remonté.
-	if ((rc != 0)) && ! printf '%s\n' "${out}" | grep -q 'FAILED'; then
+	if ((rc != 0)) && ! grep -q 'FAILED' <<<"${out}"; then
 		printf 'FAILED (sha256sum failed, code %s)\n' "${rc}"
 	fi
 	((rc == 0)) && exit 0

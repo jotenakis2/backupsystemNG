@@ -63,12 +63,12 @@ fi
 # que [INFO] et [ERROR] : 7 colonnes, aucun décalage de colonne.
 run_capture bsng backup --dry-run
 assert_eq 0 "${RC}" "backup --dry-run : ${OUTPUT}"
-if printf '%s\n' "${OUTPUT}" | grep -qE '^(DEBUG|\[DEBUG\]) '; then
+if grep -qE '^(DEBUG|\[DEBUG\]) ' <<<"${OUTPUT}"; then
 	ok "les lignes de simulation portent l'étiquette DEBUG"
 else
 	fail "aucune lignes en DEBUG dans la simulation : $(printf '%s' "${OUTPUT}" | head -3 | tr '\n' '|')"
 fi
-if printf '%s\n' "${OUTPUT}" | grep -qE '^(DRY|\[DRY\]) '; then
+if grep -qE '^(DRY|\[DRY\]) ' <<<"${OUTPUT}"; then
 	fail "l'ancienne étiquette DRY traîne encore : $(printf '%s' "${OUTPUT}" | grep -E '^(DRY|\[DRY\]) ' | head -2 | tr '\n' '|')"
 else
 	ok "plus aucune ligne en DRY"
@@ -81,7 +81,7 @@ fi
 coloured=$(TERM=xterm-256color script -qec \
 	"env -u NO_COLOR $(printf '%q ' "${BSNG_BIN}") --config $(printf '%q ' "${CONF}") --verbose backup --dry-run" \
 	/dev/null 2>&1) || true
-if printf '%s\n' "${coloured}" | grep -q 'DBG'; then
+if grep -q 'DBG' <<<"${coloured}"; then
 	fail "l'ancienne étiquette DBG subsiste sous --verbose : $(printf '%s' "${coloured}" | grep -m1 'DBG')"
 else
 	ok "plus aucune étiquette DBG sous --verbose"

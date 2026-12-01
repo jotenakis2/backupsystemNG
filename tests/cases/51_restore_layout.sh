@@ -40,7 +40,8 @@ assert_contains "/boot/efi" "${OUTPUT}" "le point de montage concerné est nomm�
 # Le tableau de la disposition est un bloc : une ligne vide le ferme, sinon
 # l'avertissement d'aplatissement puis le transfert se collent à sa dernière
 # ligne et le run se lit d'un trait.
-if ! printf '%s\n' "${OUTPUT}" | grep -A1 '(vfat)' | tail -n1 | grep -qx ''; then
+apres_vfat=$(printf '%s\n' "${OUTPUT}" | grep -A1 '(vfat)' | tail -n1) || true
+if [[ -n ${apres_vfat} ]]; then
 	fail "pas de ligne vide après le tableau de la disposition d'origine"
 fi
 

@@ -65,10 +65,10 @@ assert_eq "0" "${RC}" "backup avec échantillon d'empreintes : ${OUTPUT}"
 run_capture bsng verify --part system
 assert_eq "0" "${RC}" "verify d'un échantillon : ${OUTPUT}"
 assert_contains "covering" "${OUTPUT}" "la part couverte est nommée"
-if printf '%s' "${OUTPUT}" | grep -q 'covering 0 B'; then
+if grep -q 'covering 0 B' <<<"${OUTPUT}"; then
 	fail "couverture nulle alors que des empreintes existent : ${OUTPUT}"
 fi
-if printf '%s' "${OUTPUT}" | grep -q '(0.0 %)'; then
+if grep -q '(0.0 %)' <<<"${OUTPUT}"; then
 	fail "une couverture infime s'écrit « <0.1 % », pas « 0.0 % » : ${OUTPUT}"
 fi
 printf 'ok: couverture d échantillon chiffrée\n'

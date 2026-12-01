@@ -243,7 +243,7 @@ schedule_archive_calendar() {
 # Le remote rclone est-il connu du fichier par DÉFAUT (celui que lira l'unité) ?
 schedule_rclone_has_remote() {
 	local name=$1
-	rclone listremotes 2>/dev/null | grep -Fxq -- "${name}:"
+	grep -Fxq -- "${name}:" < <(rclone listremotes 2>/dev/null)
 }
 
 # Fichier rclone de l'utilisateur qui a lancé sudo. L'unité, elle, tourne sans
@@ -253,7 +253,7 @@ schedule_archive_remote_conf() {
 	local name=$1 conf
 	conf=$(_rclone_sudo_config) || return 1
 	[[ -n ${conf} ]] || return 1
-	rclone listremotes --config "${conf}" 2>/dev/null | grep -Fxq -- "${name}:" || return 1
+	grep -Fxq -- "${name}:" < <(rclone listremotes --config "${conf}" 2>/dev/null) || return 1
 	printf '%s\n' "${conf}"
 }
 

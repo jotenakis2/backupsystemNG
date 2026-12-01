@@ -103,7 +103,7 @@ for man in "${BSNG_ROOT}/share/man/backupsystem.1" "${BSNG_ROOT}/share/man/backu
 		fail "${man##*/} : en-tête .TH ne porte pas backupsystemNG ${version}"
 done
 for chg in "${BSNG_ROOT}/CHANGELOG.md" "${BSNG_ROOT}/CHANGELOG-fr.md"; do
-	head -n 40 "${chg}" | grep -qE "^## ${version}([^0-9.]|$)" ||
+	grep -qE "^## ${version}([^0-9.]|$)" < <(head -n 40 "${chg}") ||
 		fail "${chg##*/} : l'entrée la plus récente n'est pas ${version}"
 done
 

@@ -39,10 +39,10 @@ run_capture "${BSNG_BIN}" --no-color --config "${cfg}" doctor
 assert_contains "connect to host 192.0.2.1" "${OUTPUT}" "l'échec réseau est nommé"
 # Ligne à LIGNE : un motif qui traverse tout le rapport confondrait la ligne
 # « destination » avec un autre « missing » plus bas.
-if printf '%s\n' "${OUTPUT}" | grep -qE 'destination.*missing'; then
+if grep -qE 'destination.*missing' <<<"${OUTPUT}"; then
 	fail "doctor ne doit pas reprocher une destination absente en transport ssh : ${OUTPUT}"
 fi
-if printf '%s\n' "${OUTPUT}" | grep -qF -- "missing: /srv/backup/ordi"; then
+if grep -qF -- "missing: /srv/backup/ordi" <<<"${OUTPUT}"; then
 	fail "aucun répertoire local ne doit être exigé en transport ssh"
 fi
 

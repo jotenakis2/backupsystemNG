@@ -44,7 +44,7 @@ CFG[DATA_PATHS]="."
 CFG[CAP_ROOTS]=""
 
 found=$(_capability_dirs)
-absent() { printf '%s\n' "${found}" | grep -qxF -- "$1" && fail "ne devrait pas être fouillé : $1"; return 0; }
+absent() { grep -qxF -- "$1" <<<"${found}" && fail "ne devrait pas être fouillé : $1"; return 0; }
 
 assert_contains "/usr/bin" "${found}" "emplacement système"
 assert_contains "${HOME_SRC}/alice/.local/bin" "${found}" "binaires du compte"

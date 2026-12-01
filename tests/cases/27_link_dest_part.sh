@@ -41,7 +41,8 @@ snap_c=$(latest_id)
 # au moins une espace, puis l'identifiant attendu — et rien d'autre ensuite.
 # Comparaison littérale : un identifiant contient « +0100 », et « + » est un
 # opérateur de répétition en expression régulière — d'où deux filtres -F.
-if ! grep -F "system reference" <<<"${OUTPUT}" | grep -Fq -- "${snap_a}"; then
+ligne_ref=$(grep -F "system reference" <<<"${OUTPUT}") || ligne_ref=""
+if [[ ${ligne_ref} != *"${snap_a}"* ]]; then
 	fail "référence = le dernier snapshot qui contient system"
 fi
 assert_contains "--link-dest=${SYSSNAPS}/${snap_a}/system" "$(zcat "$(journal_of "${snap_c}")")" "argv : link-dest vers le bon snapshot"

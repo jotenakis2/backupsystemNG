@@ -34,7 +34,7 @@ sandbox_init
 run_capture bsng -c "${CONF}" backup --only data
 assert_eq 0 "${RC}" "run réel : ${OUTPUT}"
 assert_contains "tail -f " "${OUTPUT}" "le suivi du flux est annoncé"
-if printf '%s\n' "${OUTPUT}" | grep -q 'sudo tail -f'; then
+if grep -q 'sudo tail -f' <<<"${OUTPUT}"; then
 	fail "un run non privilégié annonce « sudo tail -f » : $(printf '%s\n' "${OUTPUT}" | grep 'tail -f')"
 fi
 ok "un run non privilégié n'annonce pas sudo"

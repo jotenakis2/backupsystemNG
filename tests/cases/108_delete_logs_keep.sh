@@ -71,7 +71,7 @@ assert_contains "--keep N" "${OUTPUT}" "l'aide nomme l'option"
 assert_contains "keep the N most recent" "${OUTPUT}" "l'aide dit ce que l'option fait"
 assert_contains "exclude-system.txt" "${OUTPUT}" "l'aide dit ce que 'config' laisse en place"
 assert_contains "'store' plus 'config'" "${OUTPUT}" "l'aide définit 'all' par rapport aux autres cibles"
-if printf '%s\n' "${OUTPUT}" | grep -q 'the repository word'; then
+if grep -q 'the repository word' <<<"${OUTPUT}"; then
 	fail "l'aide parle encore du « repository word » au lieu de dire « type the repository name »"
 fi
 

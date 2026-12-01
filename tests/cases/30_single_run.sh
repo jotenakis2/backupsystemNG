@@ -25,7 +25,7 @@ bsng backup --only data >/dev/null 2>&1 &
 # à simplement lancer le run. Un budget trop court ne testait pas le verrou, il
 # testait la vitesse du disque.
 for i in $(seq 1 200); do
-	find "${DATASNAPS}" -mindepth 1 -maxdepth 1 -type d -print -quit 2>/dev/null | grep -q . && break
+	[[ -n $(find "${DATASNAPS}" -mindepth 1 -maxdepth 1 -type d -print -quit 2>/dev/null) ]] && break
 	sleep 0.1
 done
 # le dossier est créé puis ses droits posés immédiatement : laisser la main au

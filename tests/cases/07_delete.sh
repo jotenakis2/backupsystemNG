@@ -76,7 +76,7 @@ assert_missing "${CONF}"
 assert_exists "${CFG_DIR}/autre.conf"
 assert_exists "${CFG_DIR}/exclude-system.txt"
 assert_exists "${CFG_DIR}/exclude-data.txt"
-if printf '%s\n' "${OUTPUT}" | grep -q "kept (shared by every configuration"; then
+if grep -q "kept (shared by every configuration" <<<"${OUTPUT}"; then
 	ok "les fichiers partagés sont annoncés comme conservés"
 else
 	fail "les fichiers partagés ne sont pas annoncés : ${OUTPUT}"

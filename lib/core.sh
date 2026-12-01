@@ -252,7 +252,7 @@ progress_follow_cmd() {
 	if [[ -n ${group} ]]; then
 		who=${sudo_user}
 		[[ -n ${who} ]] || who=$(id -un 2>/dev/null) || who=""
-		if [[ -n ${who} ]] && id -nG "${who}" 2>/dev/null | tr ' ' '\n' | grep -qx -- "${group}"; then
+		if [[ -n ${who} ]] && grep -qx -- "${group}" < <(id -nG "${who}" 2>/dev/null | tr ' ' '\n'); then
 			printf 'tail -f %s\n' "${file}"
 			return 0
 		fi

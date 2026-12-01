@@ -98,6 +98,6 @@ assert_eq "0" "${RC}" "restauration : ${OUTPUT}"
 rlog=$(find "${DEST}/.backupsystem/logs" -maxdepth 1 -name 'restore-*.log' -printf '%T@ %p\n' 2>/dev/null |
 	sort -n | tail -1 | cut -d' ' -f2-)
 assert_contains "meta/packages/README" "$(cat "${rlog}" 2>/dev/null)" "la restauration cite le relevé (journal)"
-if printf '%s\n' "${OUTPUT}" | grep -q 'meta/packages/README'; then
+if grep -q 'meta/packages/README' <<<"${OUTPUT}"; then
 	fail "le relevé s'affiche encore à l'écran"
 fi

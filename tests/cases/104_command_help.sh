@@ -92,7 +92,7 @@ assert_contains "files [N]" "${OUTPUT}" "list : la limite de 'files'"
 assert_contains "--snapshot REF" "${OUTPUT}" "list : ses options"
 assert_contains "← latest" "${OUTPUT}" "list : le repère du dernier snapshot"
 assert_contains "Exit codes" "${OUTPUT}" "list : les codes de sortie closent la page"
-if printf '%s\n' "${OUTPUT}" | grep -q 'RETENTION'; then
+if grep -q 'RETENTION' <<<"${OUTPUT}"; then
 	fail "list help ne doit pas porter la section d'une autre commande"
 fi
 

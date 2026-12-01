@@ -115,10 +115,17 @@ status=0
 if [[ ${mode} != "tests" ]]; then
 	printf '== shellcheck ==\n'
 	lint_bin=shellcheck
+	# La version est lue UNE fois, hors de la condition : un « cmd | grep -q »
+	# ou une substitution de processus dans un `elif` rend la garde elle-même
+	# fragile (SC2312), et cette garde existe pour attraper les gardes molles.
+	lint_version=""
+	if command -v "${lint_bin}" >/dev/null 2>&1; then
+		lint_version=$("${lint_bin}" --version 2>/dev/null) || lint_version=""
+	fi
 	if ! command -v "${lint_bin}" >/dev/null 2>&1; then
 		printf 'shellcheck absent : lint impossible\n' >&2
 		status=1
-	elif ! "${lint_bin}" --version 2>/dev/null | grep -q 'shell script analysis tool'; then
+	elif [[ ${lint_version} != *"shell script analysis tool"* ]]; then
 		printf 'shellcheck present but not the real ShellCheck (shuck compat mode): refusing to lint\n' >&2
 		status=1
 	else
@@ -169,6 +176,30 @@ if [[ ${mode} != "tests" ]]; then
 				status=1
 			fi
 		done
+	fi
+fi
+
+# --- tubes qui mentent ---------------------------------------------------
+# `producteur | grep -q` sous pipefail rend 141 dès que grep sort au premier
+# résultat : le producteur prend un SIGPIPE et le tube entier est en échec.
+# Un test « présent / absent » répond alors FAUX — vert sur une machine au
+# repos, rouge sur un runner chargé — et dans lib/ l'outil se trompe lui-même
+# (compte absent d'un groupe, clé crue inconnue). Le motif est interdit : un
+# herestring (`grep -q PAT <<<"${var}"`) ou une substitution de processus
+# (`grep -q PAT < <(cmd)`) font le même travail sans tuyau.
+#
+# Le motif est écrit avec une classe d'un caractère pour ne pas se dénoncer
+# lui-même : ce fichier contient « gr[e]p », que l'expression ne reconnaît pas.
+if [[ ${mode} != "tests" ]]; then
+	printf '\n== tubes vers grep -q ==\n'
+	tubes=$(grep -rnE --include='*.sh' --exclude-dir=.git -- "\|[[:space:]]*gr[e]p[[:space:]]+-[a-zA-Z]*q" . 2>/dev/null |
+		grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
+	if [[ -n ${tubes} ]]; then
+		printf '%s\n' "${tubes}"
+		printf 'un tube vers grep -q ment sous pipefail (SIGPIPE, code 141) :\n' >&2
+		printf 'un herestring (<<<) ou une substitution de processus (< <(cmd)) font le même\n' >&2
+		printf 'travail sans tuyau ; le producteur ne meurt plus du SIGPIPE\n' >&2
+		status=1
 	fi
 fi
 

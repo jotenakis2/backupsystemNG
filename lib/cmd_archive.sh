@@ -502,7 +502,7 @@ cmd_push() {
 	local remotes name
 	name=${remote%%:*}
 	remotes=$(rclone listremotes 2>/dev/null) || remotes=""
-	if ! printf '%s\n' "${remotes}" | grep -Fxq -- "${name}:"; then
+	if ! grep -Fxq -- "${name}:" <<<"${remotes}"; then
 		# Sous sudo, rclone ne voit pas le fichier de l'utilisateur qui a lancé
 		# la commande. On ne prend le sien que s'il connaît CE remote : un
 		# fichier racine complet ne doit pas être remplacé par celui d'un
@@ -510,13 +510,13 @@ cmd_push() {
 		local user_conf=""
 		user_conf=$(_rclone_sudo_config) || user_conf=""
 		if [[ -n ${user_conf} ]] &&
-			rclone listremotes --config "${user_conf}" 2>/dev/null | grep -Fxq -- "${name}:"; then
+			grep -Fxq -- "${name}:" < <(rclone listremotes --config "${user_conf}" 2>/dev/null); then
 			export RCLONE_CONFIG=${user_conf}
 			remotes=$(rclone listremotes 2>/dev/null) || remotes=""
 			log_info_row "rclone config" "${user_conf}"
 		fi
 	fi
-	if ! printf '%s\n' "${remotes}" | grep -Fxq -- "${name}:"; then
+	if ! grep -Fxq -- "${name}:" <<<"${remotes}"; then
 		die "${EX_CLOUD}" "unknown rclone remote: ${name}: (configured: $(printf '%s' "${remotes}" | tr '\n' ' '))"
 	fi
 
