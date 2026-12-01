@@ -71,7 +71,11 @@ GUEST_B64=$(base64 -w0 "$GUEST")
     printf '      cd /root/backupsystemNG\n'
     printf '      make install >/root/install.log 2>&1\n'
     printf '      rc=$?\n'
+    # shellcheck disable=SC2016 # fichier qui GÉNÈRE du code pour l'invité :
+    # $rc doit arriver tel quel dans son shell, pas être développé ici.
     printf '      echo MARKER:INSTALL_RC=$rc > /dev/console\n'
+    # shellcheck disable=SC2016 # idem : $rc est celui de l'invité, et ^ doit
+    # rester une ancre de sed côté invité.
     printf '      if [ $rc -ne 0 ]; then tail -25 /root/install.log | sed "s/^/MARKER:INSTLOG /" > /dev/console; fi\n'
     printf '      cp /root/bs-guest.sh /usr/local/sbin/bs-guest.sh && chmod 0755 /usr/local/sbin/bs-guest.sh\n'
     printf '  - path: /root/bs-guest.sh\n'

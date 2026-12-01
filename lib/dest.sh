@@ -232,6 +232,8 @@ dest_shell_in() {
 		# Même mécanique qu'en ssh : le terminal peut être dans le même état,
 		# et un `cd` sans shell interactif ne sert à rien.
 		if command -v python3 >/dev/null 2>&1; then
+			# shellcheck disable=SC2016 # $1 et ${SHELL:-…} appartiennent au bash
+			# qui reçoit ce programme en argument : ils se développent chez lui.
 			_dest_tty_exec bash -c 'cd -- "$1" && exec "${SHELL:-/bin/bash}" -l' _ "${path}"
 			return $?
 		fi

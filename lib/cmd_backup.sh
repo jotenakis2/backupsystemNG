@@ -779,6 +779,9 @@ _backup_shell_env() {
 		home=$(_user_home "${user}") || continue
 		# Marqueurs explicites : un PATH ou un fpath peut contenir n'importe
 		# quoi (et ZDOTDIR peut être vide).
+		# shellcheck disable=SC2016 # le programme entre quotes SIMPLES est celui
+		# que zsh exécute : $PATH, $fpath et ${ZDOTDIR:-} doivent être développés
+		# PAR LUI, dans le shell de l'utilisateur — pas ici, où ils n'ont aucun sens.
 		out=$(_pkg_as_user "${user}" "${home}" timeout 10 zsh -lic \
 			'print -r -- "BSNG_PATH=$PATH"
 			 print -r -- "BSNG_ZDOTDIR=${ZDOTDIR:-}"
@@ -1725,6 +1728,8 @@ _meta_system_do() {
 		mapfile -t capdirs < <(_capability_dirs)
 		if ((${#capdirs[@]} > 0)); then
 			# getcap -r parcourt chaque répertoire en entier : indicateur obligatoire.
+			# shellcheck disable=SC2016 # $@ et $1 sont les arguments que `sh -c`
+			# reçoit : ils se développent DANS l'enfant, pas dans cette ligne.
 			ui_run_with_spinner "file capability survey" \
 				sh -c 'getcap -r "$@" 2>/dev/null | sort -u >"$1"' _ "${meta}/capabilities.txt" "${capdirs[@]}" || true
 		fi
