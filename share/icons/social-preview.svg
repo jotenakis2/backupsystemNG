@@ -1,11 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
   <rect width="1280" height="640" fill="#0f172a"/>
-  <g transform="translate(120,190) scale(0.508)">
+  <g transform="translate(88,206) scale(0.54)">
     <rect x="96" y="96" width="256" height="256" rx="40" fill="none" stroke="#2f9e5b" stroke-width="26"/>
     <rect x="184" y="184" width="256" height="256" rx="40" fill="#1f5fa8"/>
   </g>
-  <text x="470" y="285" font-family="DejaVu Sans, Liberation Sans, Helvetica, Arial, sans-serif" font-size="86" font-weight="bold" fill="#f8fafc">backupsystemNG</text>
-  <text x="472" y="355" font-family="DejaVu Sans, Liberation Sans, Helvetica, Arial, sans-serif" font-size="34" fill="#94a3b8">rsync snapshots of the system and the data</text>
-  <text x="472" y="405" font-family="DejaVu Sans, Liberation Sans, Helvetica, Arial, sans-serif" font-size="30" fill="#64748b">readable trees · no daemon · no database · GPL-3.0</text>
-  <text x="472" y="470" font-family="DejaVu Sans Mono, monospace" font-size="26" fill="#2f9e5b">sudo bsng backup --only system,data</text>
+  <text x="424" y="292" font-family="DejaVu Sans, Liberation Sans, Helvetica, Arial, sans-serif" font-size="78" font-weight="bold" fill="#f8fafc">backupsystemNG</text>
+  <text x="426" y="352" font-family="DejaVu Sans, Liberation Sans, Helvetica, Arial, sans-serif" font-size="31" fill="#94a3b8">rsync snapshots of the system and the data</text>
+  <text x="426" y="396" font-family="DejaVu Sans, Liberation Sans, Helvetica, Arial, sans-serif" font-size="26" fill="#64748b">readable trees · no daemon · no database · GPL-3.0</text>
+  <rect x="424" y="444" width="446" height="60" rx="12" fill="#1e293b"/>
+  <text x="448" y="484" font-family="DejaVu Sans Mono, Liberation Mono, monospace" font-size="26" fill="#7dd3a0">sudo bsng backup</text>
+  <text x="424" y="546" font-family="DejaVu Sans, Liberation Sans, Helvetica, Arial, sans-serif" font-size="24" fill="#475569">two trees, one snapshot — restorable with plain rsync</text>
 </svg>
