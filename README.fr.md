@@ -1,6 +1,12 @@
-# backupsystemNG
+<p align="center">
+  <img src="share/icons/png/backupsystemNG-512.png" alt="backupsystemNG" width="112" height="112">
+</p>
 
-Français | [English](README.md)
+<h1 align="center">backupsystemNG</h1>
+
+<p align="center">
+  Français | <a href="README.md">English</a>
+</p>
 
 Sauvegardes système par **snapshots rsync**. Un seul outil, sans démon, sans
 base de données : les sauvegardes sont des arborescences de fichiers lisibles,

@@ -70,6 +70,10 @@ assert_contains "FAILED (code ${RC})" "$(last_announcement)" \
 	"l'annonce porte le code de sortie réel"
 assert_contains "backup (system)" "$(last_announcement)" \
 	"l'annonce nomme la commande et l'arbre"
+# Sans icône, le démon affiche une cloche générique : l'utilisateur ne
+# reconnaît pas qui lui parle parmi ses notifications.
+assert_contains "--icon=backupsystemNG" "$(last_announcement)" \
+	"l'annonce demande l'icône installée"
 
 # --- 4. always : un run réussi annonce aussi ------------------------------
 bsng config set NOTIFY always >/dev/null
@@ -122,4 +126,43 @@ chmod +x -- "${stub}/loginctl"
 run_capture bsng prune
 assert_eq "0" "${RC}" "un client qui échoue ne change pas le code du run"
 
-ok "annonce de bureau : mode, code, silence sans session, et jamais d'effet sur le run"
+# --- 8. l'icône et l'entrée de bureau, sur les trois clients --------------
+# notify-send est le client courant, couvert plus haut. Les deux autres ne
+# peuvent pas être sélectionnés quand notify-send est installé (le choix se fait
+# par présence dans le PATH) : on appelle donc l'envoi directement pour vérifier
+# ce qu'on leur demande — l'icône et le nom de l'entrée de bureau, ceux que
+# `make install` a posés.
+appel=${TS}/appel.sh
+cat >"${appel}" <<F
+#!/usr/bin/env bash
+set -Eeuo pipefail
+BSNG_APP=backupsystemNG
+source "${BSNG_ROOT}/lib/util.sh"
+source "${BSNG_ROOT}/lib/ui.sh"
+source "${BSNG_ROOT}/lib/core.sh"
+source "${BSNG_ROOT}/lib/notify.sh"
+_notify_call "\$1" "titre" "corps"
+F
+
+mkdir -p -- "${TS}/clients"
+for c in busctl gdbus; do
+	printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s"\n' "${TS}/argv-${c}" >"${TS}/clients/${c}"
+	chmod +x -- "${TS}/clients/${c}"
+done
+
+PATH="${TS}/clients:${PATH}" bash "${appel}" busctl
+assert_contains "desktop-entry" "$(cat "${TS}/argv-busctl")" \
+	"busctl : l'entrée de bureau est passée en indication"
+assert_contains "susssasa{sv}i" "$(cat "${TS}/argv-busctl")" \
+	"busctl : la signature de Notify n'a pas bougé"
+# Trois fois : app_name, app_icon, et la valeur de desktop-entry.
+assert_eq "3" "$(grep -o "backupsystemNG" "${TS}/argv-busctl" | wc -l | tr -d ' ')" \
+	"busctl : app_name, app_icon et desktop-entry nomment l'application"
+
+PATH="${TS}/clients:${PATH}" bash "${appel}" gdbus
+assert_contains "desktop-entry" "$(cat "${TS}/argv-gdbus")" \
+	"gdbus : l'entrée de bureau est passée en indication"
+assert_contains "'backupsystemNG'" "$(cat "${TS}/argv-gdbus")" \
+	"gdbus : l'icône est nommée"
+
+ok "annonce de bureau : mode, code, silence sans session, icône et entrée de bureau, jamais d'effet sur le run"

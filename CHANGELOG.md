@@ -39,6 +39,12 @@ English | [Français](CHANGELOG-fr.md)
   `Terminal=true` because a TUI without a TTY is a window that closes at once,
   and `sudo` because the configuration lives in `/etc` in 750. `make install`
   places both, `uninstall` takes them back.
+- **Notifications and pages carry the mark.** The desktop notification now
+  passes the icon name and the `desktop-entry` hint, so a failure announces
+  itself as backupsystemNG instead of a generic bell — same for the two other
+  D-Bus clients. The READMEs open on the logo rather than a bare `#`, and the
+  two `notify-send`/`busctl`/`gdbus` paths are asserted in case 109 so the hint
+  cannot quietly disappear.
 - **A timer can now speak up on the desktop.** `NOTIFY` takes three values:
   `failure` (default) says nothing when a run succeeds and announces it when it
   fails; `always` announces successful runs too; `off` says nothing. This is a

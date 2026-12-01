@@ -40,6 +40,12 @@
   `Terminal=true` parce qu'une TUI sans TTY est une fenêtre qui se referme
   aussitôt, et `sudo` parce que la configuration vit dans `/etc` en 750.
   `make install` pose les deux, `uninstall` les reprend.
+- **Les notifications et les pages portent la marque.** La notification de
+  bureau passe désormais le nom de l'icône et l'indication `desktop-entry` :
+  un échec s'annonce comme backupsystemNG, pas comme une cloche générique — de
+  même pour les deux autres clients D-Bus. Les README s'ouvrent sur le logo au
+  lieu d'un `#` nu, et les trois chemins (`notify-send`, `busctl`, `gdbus`) sont
+  vérifiés par le cas 109 pour que l'indication ne disparaisse pas en silence.
 - **Un minuteur peut désormais se faire entendre sur le bureau.** `NOTIFY` prend
   trois valeurs : `failure` (défaut) ne dit rien quand un run réussit et
   l'annonce quand il échoue, `always` annonce aussi les runs réussis, `off` se

@@ -87,24 +87,31 @@ notify_session() {
 _notify_call() {
 	local client=$1 title=$2 body=$3
 	shift 3
+	# L'icône et l'entrée de bureau sont nommées par la même chaîne que
+	# l'application : `make install` pose share/icons/…/backupsystemNG.svg et
+	# share/applications/backupsystemNG.desktop. Sans elles, le démon affiche
+	# une cloche générique et le nom du binaire — l'utilisateur ne reconnaît pas
+	# qui lui parle parmi ses notifications.
 	# `timeout` : un démon de notification figé ne doit pas retenir la fin d'un
 	# run. Cinq secondes est large pour un appel D-Bus local.
 	case ${client} in
 	notify-send)
-		timeout 5 "$@" "${client}" --app-name="${BSNG_APP}" \
+		timeout 5 "$@" "${client}" --app-name="${BSNG_APP}" --icon="${BSNG_APP}" \
 			--expire-time=8000 "${title}" "${body}"
 		;;
 	busctl)
 		timeout 5 "$@" "${client}" --user call org.freedesktop.Notifications \
 			/org/freedesktop/Notifications org.freedesktop.Notifications Notify \
-			'susssasa{sv}i' "${BSNG_APP}" 0 "" "${title}" "${body}" 0 0 8000
+			'susssasa{sv}i' "${BSNG_APP}" 0 "${BSNG_APP}" "${title}" "${body}" 0 \
+			1 desktop-entry s "${BSNG_APP}" 8000
 		;;
 	*)
 		timeout 5 "$@" "${client}" call --session \
 			--dest org.freedesktop.Notifications \
 			--object-path /org/freedesktop/Notifications \
 			--method org.freedesktop.Notifications.Notify \
-			"${BSNG_APP}" 0 "" "${title}" "${body}" "[]" "{}" 8000
+			"${BSNG_APP}" 0 "${BSNG_APP}" "${title}" "${body}" "[]" \
+			"{'desktop-entry': <'${BSNG_APP}'>}" 8000
 		;;
 	esac
 }

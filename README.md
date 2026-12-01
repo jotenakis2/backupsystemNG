@@ -1,6 +1,12 @@
-# backupsystemNG
+<p align="center">
+  <img src="share/icons/png/backupsystemNG-512.png" alt="backupsystemNG" width="112" height="112">
+</p>
 
-[Français](README.fr.md) | English
+<h1 align="center">backupsystemNG</h1>
+
+<p align="center">
+  <a href="README.fr.md">Français</a> | English
+</p>
 
 System backups via **rsync snapshots**. A single tool, no daemon, no database:
 backups are readable file trees, restorable with `rsync` even if
