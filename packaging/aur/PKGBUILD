@@ -15,9 +15,15 @@ optdepends=(
 	'libnotify: desktop notification of a failed run'
 	'lvm2: LVM survey, and the tools a restore needs'
 )
+# Source : l'asset de la RELEASE, pas archive/refs/tags/… — les archives de tag
+# que GitHub fabrique ne se comparent pas à elles-mêmes d'un jour à l'autre,
+# celle-ci si (c'est aussi ce que vérifient les .sha256 publiés).
 source=("${pkgname}-${pkgver}.tar.gz::${url}/releases/download/v${pkgver}/backupsystemNG-${pkgver}.tar.gz")
 sha256sums=('b8c64d747f6fbbddf267bbf398648319b92dfb2780c3af6a6730581bffe7ddc1')
 
+# Toute retouche de ce fichier se suit de `makepkg --printsrcinfo > .SRCINFO` :
+# l'AUR refuse un .SRCINFO en retard sur le PKGBUILD, et le refus arrive après
+# le push.
 package() {
 	# L'archive du tag porte le préfixe backupsystemNG-<version>/
 	make -C "${srcdir}/backupsystemNG-${pkgver}" DESTDIR="${pkgdir}" PREFIX=/usr install
