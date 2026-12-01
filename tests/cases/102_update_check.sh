@@ -51,6 +51,7 @@ run_capture bsng list
 assert_eq "0" "${RC}" "list après vérification : ${OUTPUT}"
 assert_contains "update" "${OUTPUT}" "la ligne d'avertissement est émise"
 assert_contains "9.9.9 is available" "${OUTPUT}" "elle nomme la version disponible"
+assert_exists "${FAKE_CURL_LOG}"
 assert_eq "0" "$(wc -l <"${FAKE_CURL_LOG}")" \
 	"aucune commande ordinaire n'appelle le réseau"
 
@@ -100,6 +101,7 @@ fi
 run_capture bsng update
 assert_eq "2" "${RC}" "update sans root : ${OUTPUT}"
 assert_contains "sudo backupsystem update" "${OUTPUT}" "le refus donne la commande exacte"
+assert_exists "${FAKE_CURL_LOG}"
 assert_eq "0" "$(grep -c 'archive/refs/tags' "${FAKE_CURL_LOG}")" \
 	"rien n'est téléchargé quand l'installation est refusée"
 

@@ -29,6 +29,8 @@ sampled=$(find "${REPO}/snapshots/data/${id}/data" -type f 2>/dev/null | wc -l)
 assert_eq "10" "${sampled}" "dix fichiers copiés, pas les trente et un"
 
 # --- 2. aucun fichier au-delà de 10 Mio -----------------------------------
+[[ -d "${REPO}/snapshots/data/${id}/data" ]] ||
+	fail "l'arbre data du snapshot n'existe pas : l'assertion qui suit ne prouverait rien"
 assert_eq "0" "$(find "${REPO}/snapshots/data/${id}/data" -type f -size +10M 2>/dev/null | wc -l)" \
 	"le fichier de 11 Mio est écarté"
 

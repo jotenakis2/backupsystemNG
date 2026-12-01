@@ -52,6 +52,7 @@ assert_contains "${HOME_SRC}/alice/bin" "${found}" "${HOME}/bin du compte"
 assert_contains "${HOME_SRC}/alice/docs" "${found}" "répertoire visible du compte"
 absent "${HOME_SRC}/alice/.cache"
 absent "${HOME_SRC}/alice/.local/share/containers/storage"
+[[ -n ${found} ]] || fail "_capability_dirs n'a rien rendu : l'assertion qui suit ne prouverait rien"
 assert_eq "0" "$(printf '%s\n' "${found}" | grep -c 'containers' || true)" "aucune couche de conteneur"
 
 # CAP_ROOTS : chemins supplémentaires, refusés s'ils n'existent pas

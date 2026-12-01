@@ -23,7 +23,9 @@ run_capture bsng schedule install --dry-run --unit-dir "${units}"
 assert_eq "0" "${RC}" "install --dry-run"
 assert_contains "schedule (dry run)" "${OUTPUT}" "le bilan dit que rien n'a été posé"
 assert_contains "nothing enabled (--dry-run)" "${OUTPUT}" "aucune activation"
-assert_eq "" "$(ls -A "${units}" 2>/dev/null || true)" "aucune unité écrite"
+if [[ -e ${units} ]]; then
+	assert_eq "" "$(ls -A "${units}" 2>/dev/null || true)" "aucune unité écrite"
+fi
 
 # --- 2. un calendrier nommé, vide, retire CETTE unité ----------------------
 run_capture bsng schedule install --dry-run --unit-dir "${units}" --backup-calendar-data ""

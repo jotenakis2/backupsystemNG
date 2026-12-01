@@ -49,6 +49,7 @@ export FAKE_RSYNC_MODE=attrs
 run_capture bsng backup --only system
 assert_eq "5" "${RC}" "un refus de propriété doit faire échouer le run : ${OUTPUT}"
 assert_contains "without their original owner" "${OUTPUT}" "la cause est nommée"
+[[ -d ${SYSSNAPS} ]] || fail "le dépôt de snapshots n'existe pas : « aucun snapshot conservé » ne prouverait rien"
 assert_eq "0" "$(find "${SYSSNAPS}" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)" "aucun snapshot conservé"
 assert_missing "${SYSSNAPS}/latest"
 
