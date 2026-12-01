@@ -5,6 +5,12 @@
 <h1 align="center">backupsystemNG</h1>
 
 <p align="center">
+  <a href="https://github.com/jotenakis2/backupsystemNG/actions/workflows/ci.yml"><img src="https://github.com/jotenakis2/backupsystemNG/actions/workflows/ci.yml/badge.svg?branch=master" alt="ci"></a>
+  <a href="https://github.com/jotenakis2/backupsystemNG/releases"><img src="https://img.shields.io/github/v/release/jotenakis2/backupsystemNG?label=release" alt="release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0--or--later-blue" alt="licence"></a>
+</p>
+
+<p align="center">
   <a href="README.fr.md">Français</a> | English
 </p>
 
