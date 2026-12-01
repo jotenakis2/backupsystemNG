@@ -4,6 +4,14 @@ English | [Français](CHANGELOG-fr.md)
 
 ## 2.2.0 — 2026-12-01
 
+- **The "configuration file not found" message now names the command you can
+  actually type.** On a system install `/etc/backupsystemNG` belongs to root, so
+  the old hint — `(run 'backupsystem init')` — sent a first-time user to a
+  `permission denied`, then to a second error that explained nothing. The hint
+  now carries `sudo` when the configuration directory is not writable by the
+  caller, and drops it when `--config-dir` points somewhere the user owns, so
+  the advice is right in both situations instead of being right in one. `config
+  set` on a missing file gives the same hint instead of a bare path.
 - **A timer can now speak up on the desktop.** `NOTIFY` takes three values:
   `failure` (default) says nothing when a run succeeds and announces it when it
   fails; `always` announces successful runs too; `off` says nothing. This is a

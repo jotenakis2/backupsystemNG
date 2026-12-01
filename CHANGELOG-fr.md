@@ -4,6 +4,15 @@
 
 ## 2.2.0 — 2026-12-01
 
+- **Le message « configuration file not found » nomme désormais la commande
+  qu'on peut réellement taper.** Sur une installation système,
+  `/etc/backupsystemNG` appartient à root : l'ancien conseil — `(run
+  'backupsystem init')` — envoyait le premier venu sur un `permission denied`,
+  puis sur une seconde erreur qui n'expliquait rien. Le conseil porte maintenant
+  `sudo` quand le répertoire de configuration n'est pas inscriptible par
+  l'appelant, et le perd quand `--config-dir` désigne un endroit qui lui
+  appartient : il est juste dans les deux cas au lieu d'un seul. `config set` sur
+  un fichier absent donne le même conseil, au lieu d'un chemin nu.
 - **Un minuteur peut désormais se faire entendre sur le bureau.** `NOTIFY` prend
   trois valeurs : `failure` (défaut) ne dit rien quand un run réussit et
   l'annonce quand il échoue, `always` annonce aussi les runs réussis, `off` se

@@ -126,6 +126,22 @@ _config_fail() {
 	die "${EX_CONFIG}" "${msg}"
 }
 
+# Conseil d'amorçage : `init` écrit dans le répertoire de configuration, qui
+# appartient à root sur une installation système. Suggérer `init` sans `sudo`
+# enverrait l'utilisateur dans un « permission denied » puis dans une seconde
+# erreur, alors que la commande est juste.
+_config_seed_hint() { # $1=chemin du fichier de configuration
+	local dir
+	dir=$(dirname -- "$1")
+	if [[ -w ${dir} ]]; then
+		printf '%s' "backupsystem init"
+	elif [[ ! -e ${dir} && -w $(dirname -- "${dir}") ]]; then
+		printf '%s' "backupsystem init"
+	else
+		printf '%s' "sudo backupsystem init"
+	fi
+}
+
 config_is_known() {
 	_config_known_init
 	in_array "$1" "${CONFIG_KNOWN[@]}"
@@ -464,7 +480,9 @@ config_load() {
 	config_defaults
 
 	if [[ ! -f ${file} ]]; then
-		_config_fail "configuration file not found: ${file} (run 'backupsystem init')" || return 1
+		local hint
+		hint=$(_config_seed_hint "${file}")
+		_config_fail "configuration file not found: ${file} (run '${hint}')" || return 1
 	fi
 	if [[ ! -r ${file} ]]; then
 		_config_fail "configuration file unreadable: ${file}" || return 1
@@ -1015,7 +1033,9 @@ config_set() {
 	if [[ -f ${file} ]]; then
 		:
 	else
-		die "${EX_CONFIG}" "configuration file not found: ${file}"
+		local hint
+		hint=$(_config_seed_hint "${file}")
+		die "${EX_CONFIG}" "configuration file not found: ${file} (run '${hint}')"
 	fi
 	# le format du fichier ne permet pas d'échapper ces caractères
 	if [[ ${value} == *'"'* || ${value} == *$'\n'* ]]; then
