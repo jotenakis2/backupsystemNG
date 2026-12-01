@@ -21,6 +21,11 @@ le `PKGBUILD` reste utilisable tel quel, depuis un clone du dépôt :
 C'est exactement ce que ferait `yay -S backupsystemng` une fois publié : même
 recette, même paquet, seule la distribution manque.
 
+Le paquet construit est aussi **attaché à chaque release** (`pacman -U
+backupsystemng-<version>-1-any.pkg.tar.xz`, avec son `.sha256`), pour les
+machines qui préfèrent ne pas compiler. C'est ce que le README annonce tant que
+les inscriptions à l'AUR sont fermées.
+
 ## Première publication
 
 1. Clé SSH publique enregistrée sur <https://aur.archlinux.org> (My Account →

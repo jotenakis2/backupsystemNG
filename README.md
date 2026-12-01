@@ -113,6 +113,24 @@ cd backupsystemNG
 sudo make install          # /usr/local/{bin,lib,share}
 ```
 
+On Arch (or any `pacman` system), the packaged recipe installs the same thing
+into `/usr`, and depends are pulled by pacman itself:
+
+```bash
+git clone https://github.com/jotenakis2/backupsystemNG.git
+cd backupsystemNG/packaging/aur
+makepkg -si                # builds, then installs; -s pulls the missing deps
+```
+
+That is the AUR recipe, run from the checkout: the package is **not** in the AUR
+yet (registration there is closed at the moment), so there is no `yay -S` line to
+give. A package built this way is attached to each release, for machines that
+would rather not build:
+
+```bash
+sudo pacman -U backupsystemng-<version>-1-any.pkg.tar.xz
+```
+
 Dependencies: bash ≥ 5, rsync, tar, zstd, flock, findmnt, coreutils.
 Optional: rclone (push), an MTA (email), `systemctl` (metadata), curl (release watch).
 
