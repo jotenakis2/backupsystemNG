@@ -480,12 +480,20 @@ config_load() {
 	config_defaults
 
 	if [[ ! -f ${file} ]]; then
-		local hint
+		local hint dir
+		dir=$(dirname -- "${file}")
+		# Un répertoire 750 root cache le fichier autant qu'il l'interdit : `-f`
+		# répond faux, et conseiller `init` enverrait recréer une configuration
+		# qui existe déjà. Le diagnostic porte donc sur le répertoire avant de
+		# conclure à une absence.
+		if [[ -d ${dir} && ! -x ${dir} ]]; then
+			_config_fail "configuration directory unreadable: ${dir} (its file may exist: run with sudo)" || return 1
+		fi
 		hint=$(_config_seed_hint "${file}")
 		_config_fail "configuration file not found: ${file} (run '${hint}')" || return 1
 	fi
 	if [[ ! -r ${file} ]]; then
-		_config_fail "configuration file unreadable: ${file}" || return 1
+		_config_fail "configuration file unreadable: ${file} (run with sudo)" || return 1
 	fi
 
 	_config_alias_init
@@ -1033,7 +1041,13 @@ config_set() {
 	if [[ -f ${file} ]]; then
 		:
 	else
-		local hint
+		local hint dir
+		dir=$(dirname -- "${file}")
+		# Même piège que dans `config_load` : un répertoire 750 root fait
+		# répondre faux à `-f` alors que le fichier est là.
+		if [[ -d ${dir} && ! -x ${dir} ]]; then
+			die "${EX_CONFIG}" "configuration directory unreadable: ${dir} (its file may exist: run with sudo)"
+		fi
 		hint=$(_config_seed_hint "${file}")
 		die "${EX_CONFIG}" "configuration file not found: ${file} (run '${hint}')"
 	fi

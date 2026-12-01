@@ -10,8 +10,12 @@ English | [Français](CHANGELOG-fr.md)
   `permission denied`, then to a second error that explained nothing. The hint
   now carries `sudo` when the configuration directory is not writable by the
   caller, and drops it when `--config-dir` points somewhere the user owns, so
-  the advice is right in both situations instead of being right in one. `config
-  set` on a missing file gives the same hint instead of a bare path.
+  the advice is right in both situations instead of being right in one. A
+  directory that exists but cannot be entered — `/etc/backupsystemNG` in 750 for
+  a non-root caller — used to be reported as a missing file, sending the user to
+  recreate a configuration that was already there: the message now names the
+  directory and stops suggesting `init`. `config set` on a missing file gives
+  the same hint instead of a bare path.
 - **A timer can now speak up on the desktop.** `NOTIFY` takes three values:
   `failure` (default) says nothing when a run succeeds and announces it when it
   fails; `always` announces successful runs too; `off` says nothing. This is a

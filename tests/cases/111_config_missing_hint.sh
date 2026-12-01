@@ -44,3 +44,26 @@ assert_contains "sudo backupsystem init" "${OUTPUT}" \
 	"config set : le conseil porte sudo lui aussi"
 
 chmod 755 -- "${ro}"
+
+# Un répertoire qui existe mais n'est pas traversable — l'équivalent, vu d'un
+# simple utilisateur, d'un /etc/backupsystemNG en 750 root. `-f` ne peut pas
+# répondre : le fichier est pourtant là. Le message doit le dire, et surtout ne
+# pas envoyer recréer une configuration qui existe déjà.
+cache=$(mktemp -d "${TS}/non-traversable.XXXXXX")
+printf 'HOST_LABEL=existant\n' >"${cache}/backupsystemNG.conf"
+chmod 600 -- "${cache}"
+
+run_capture "${BSNG_BIN}" --no-color --config-dir "${cache}" list
+assert_eq "3" "${RC}" "répertoire non traversable : code de configuration attendu — ${OUTPUT}"
+assert_contains "configuration directory unreadable" "${OUTPUT}" \
+	"répertoire non traversable : le diagnostic porte sur le répertoire"
+if [[ ${OUTPUT} == *"backupsystem init"* ]]; then
+	fail "répertoire non traversable : init n'a rien à y faire, le fichier existe"
+fi
+
+run_capture "${BSNG_BIN}" --no-color --config-dir "${cache}" config set HOST_LABEL autre
+assert_eq "3" "${RC}" "config set dans un répertoire non traversable : même diagnostic — ${OUTPUT}"
+assert_contains "configuration directory unreadable" "${OUTPUT}" \
+	"config set : le répertoire est nommé, pas le fichier"
+
+chmod 700 -- "${cache}"
