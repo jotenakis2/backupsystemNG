@@ -33,6 +33,13 @@
   `vgcfgrestore`, `vgchange -ay` : l'UUID du PV est la pièce qui échoue sans un
   mot autrement. Rien n'est écrit quand `vgs` ne répond rien, parce qu'un relevé
   vide se lirait « pas de LVM » au lieu de « rien à décrire ».
+- **L'outil a une marque et un lanceur.** `share/icons/backupsystemNG.svg` :
+  deux carrés décalés — le snapshot précédent tracé, celui qu'on écrit plein —,
+  la même idée que le `⧉` des titres, avec des PNG de 32 à 256 px pour qu'une
+  barre n'ait pas à redimensionner. `backupsystemNG.desktop` ouvre la TUI :
+  `Terminal=true` parce qu'une TUI sans TTY est une fenêtre qui se referme
+  aussitôt, et `sudo` parce que la configuration vit dans `/etc` en 750.
+  `make install` pose les deux, `uninstall` les reprend.
 - **Un minuteur peut désormais se faire entendre sur le bureau.** `NOTIFY` prend
   trois valeurs : `failure` (défaut) ne dit rien quand un run réussit et
   l'annonce quand il échoue, `always` annonce aussi les runs réussis, `off` se

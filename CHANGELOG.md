@@ -32,6 +32,13 @@ English | [Français](CHANGELOG-fr.md)
   the PV UUID is the part that fails without a word otherwise. Nothing is
   written when `vgs` answers nothing, because an empty survey would read as "no
   LVM" instead of "nothing to describe".
+- **The tool has a mark and a launcher.** `share/icons/backupsystemNG.svg`:
+  two offset squares — the previous snapshot outlined, the one being written
+  filled — the same idea the `⧉` in titles carries, with PNGs from 32 to 256 px
+  so a panel does not have to scale. `backupsystemNG.desktop` opens the TUI:
+  `Terminal=true` because a TUI without a TTY is a window that closes at once,
+  and `sudo` because the configuration lives in `/etc` in 750. `make install`
+  places both, `uninstall` takes them back.
 - **A timer can now speak up on the desktop.** `NOTIFY` takes three values:
   `failure` (default) says nothing when a run succeeds and announces it when it
   fails; `always` announces successful runs too; `off` says nothing. This is a

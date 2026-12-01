@@ -43,6 +43,20 @@ install: install-completion
 	install -m 644 share/tui/*.conf $(DESTDIR)$(SHAREDIR)/tui/
 	install -d $(DESTDIR)$(SHAREDIR)/nas
 	install -m 644 share/nas/*.sh $(DESTDIR)$(SHAREDIR)/nas/
+# L'icône et l'entrée de bureau : la TUI se lance depuis le menu, et un lanceur
+# sans icône s'affiche avec un point d'interrogation générique. Le scalable est
+# la source ; les PNG sont là pour les bureaux qui ne lisent pas le SVG.
+	install -d $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps
+	install -m 644 share/icons/backupsystemNG.svg \
+		$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/backupsystemNG.svg
+	for s in 32 48 64 128 256; do \
+		install -d $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${s}x$${s}/apps; \
+		install -m 644 share/icons/png/backupsystemNG-$$s.png \
+			$(DESTDIR)$(PREFIX)/share/icons/hicolor/$${s}x$${s}/apps/backupsystemNG.png; \
+	done
+	install -d $(DESTDIR)$(PREFIX)/share/applications
+	install -m 644 share/applications/backupsystemNG.desktop \
+		$(DESTDIR)$(PREFIX)/share/applications/backupsystemNG.desktop
 	install -d $(DESTDIR)$(PREFIX)/share/man/man1
 	install -m 644 share/man/backupsystem.1 $(DESTDIR)$(PREFIX)/share/man/man1/backupsystem.1
 # Page française : man-db résout la forme « <langue>/man1/<page>.1 », PAS le
@@ -75,6 +89,11 @@ uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/backupsystem
 	rm -f $(DESTDIR)$(BINDIR)/bsng
 	rm -f $(DESTDIR)$(BINDIR)/bsng-mail
+	rm -f $(DESTDIR)$(PREFIX)/share/applications/backupsystemNG.desktop
+	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/backupsystemNG.svg
+	for s in 32 48 64 128 256; do \
+		rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${s}x$${s}/apps/backupsystemNG.png; \
+	done
 	rm -f $(DESTDIR)$(PREFIX)/share/zsh/site-functions/_backupsystem
 	rm -f $(DESTDIR)$(PREFIX)/share/bash-completion/completions/backupsystem
 	rm -rf $(DESTDIR)$(LIBDIR)
