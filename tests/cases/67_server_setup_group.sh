@@ -205,9 +205,14 @@ sim=$(env SUDO_USER="$(id -un)" BSNG_LOG_GROUP="${GNAME}" BSNG_RM_ROOT="${rm_roo
 	bash "${BSNG_ROOT}/share/nas/prepare-nas.sh" 2>&1) || true
 assert_contains "groupadd ${GNAME}" "${sim}" "prepare-nas.sh planifie la création du groupe sur le serveur"
 
-# L'aller ET le retour : sans LOG_GROUP, aucun groupe n'est touché.
-case $(env SUDO_USER="$(id -un)" BSNG_LOG_GROUP="" BSNG_RM_ROOT="${rm_root}" \
-	bash "${BSNG_ROOT}/share/nas/prepare-nas.sh" 2>&1) in
+# L'aller ET le retour : sans LOG_GROUP, aucun groupe n'est touché — et le
+# script doit RÉUSSIR. Son statut était jeté par le `case` sur sa sortie : une
+# mort sur un chemin vide aurait donné un texte sans « groupadd », donc un ok.
+vide_rc=0
+vide=$(env SUDO_USER="$(id -un)" BSNG_LOG_GROUP="" BSNG_RM_ROOT="${rm_root}" \
+	bash "${BSNG_ROOT}/share/nas/prepare-nas.sh" 2>&1) || vide_rc=$?
+assert_eq "0" "${vide_rc}" "sans LOG_GROUP, prepare-nas.sh réussit : ${vide}"
+case ${vide} in
 *groupadd*) fail "prepare-nas.sh touche à un groupe alors que LOG_GROUP est vide" ;;
 *) ok "sans LOG_GROUP, prepare-nas.sh ne crée aucun groupe" ;;
 esac

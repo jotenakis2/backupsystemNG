@@ -26,6 +26,13 @@ keys_of() {
 }
 keys_of "${EN}" >"${TS}/en.keys"
 keys_of "${FR}" >"${TS}/fr.keys"
+# Les deux listes viennent du MÊME sed : une clé qui sort de son format
+# disparaît des deux côtés, la comparaison est vide et les deux assertions
+# passent. La garde de non-vacuité vient donc AVANT (107 clés au catalogue).
+assert_eq "1" "$(( $(wc -l <"${TS}/en.keys") >= 100 ? 1 : 0 ))" \
+	"l'extraction a trouvé les clés anglaises (au moins 100)"
+assert_eq "1" "$(( $(wc -l <"${TS}/fr.keys") >= 100 ? 1 : 0 ))" \
+	"l'extraction a trouvé les clés françaises (au moins 100)"
 assert_eq "" "$(comm -23 "${TS}/en.keys" "${TS}/fr.keys" | tr '\n' ' ')" \
 	"aucune clé anglaise n'est absente du français"
 assert_eq "" "$(comm -13 "${TS}/en.keys" "${TS}/fr.keys" | tr '\n' ' ')" \

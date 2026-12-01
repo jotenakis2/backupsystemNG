@@ -303,8 +303,20 @@ fi
 
 say "5. on the laptop, in /etc/backupsystemNG/backupsystemNG.conf"
 info "DEST_TRANSPORT=\"ssh\""
-nas_ip=$(hostname -I 2>/dev/null | awk '{print $1}')
-info "SSH_HOST=\"${USER_NAME}@${nas_ip}\""
+# `hostname -I` n'existe pas partout (ce inetutils 2.8 d'Arch refuse l'option et
+# rend 64) : sous `set -e`, ce code TERMINAIT le script — après les sections
+# utiles, donc sans que personne ne le remarque, et avec un statut d'échec pour
+# une installation pourtant faite. Deux sources, puis la ligne se tait plutôt
+# que d'écrire une adresse vide.
+nas_ip=$(hostname -I 2>/dev/null | awk '{print $1}') || nas_ip=""
+if [[ -z ${nas_ip} ]]; then
+	nas_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}') || nas_ip=""
+fi
+if [[ -n ${nas_ip} ]]; then
+	info "SSH_HOST=\"${USER_NAME}@${nas_ip}\""
+else
+	info "SSH_HOST=\"${USER_NAME}@<this server's address>\" (not detected here)"
+fi
 info "SSH_RSYNC_PATH=\"sudo ${RSYNC}\""
 
 say "6. for the backup itself"

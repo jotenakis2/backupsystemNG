@@ -68,13 +68,16 @@ fi
 # 4. SUDO_USER: le home de l'appelant, quand cette entrée existe vraiment
 if user_home=$(getent passwd "${USER:-$(id -un)}" | cut -d: -f6) && [[ -n ${user_home} ]]; then
 	mkdir -p -- "${user_home}/.config/msmtp" 2>/dev/null || true
-	if [[ -r ${user_home}/.config/msmtp/config ]]; then
-		out=$(printf 'corps\n' | SUDO_USER="$(id -un)" HOME=/nonexistent \
-			BSNG_MAIL_SCRIPT="${TS}/stub.py" bash "${BSNG_ROOT}/share/bin/bsng-mail" -s t a@b.c 2>&1) || true
-		if [[ ${out} != *"CONFIG=${user_home}/.config/msmtp/config"* ]]; then
-			fail "SUDO_USER n'est pas pris en compte : ${out}"
-		fi
+	if [[ ! -r ${user_home}/.config/msmtp/config ]]; then
+		fail "la section SUDO_USER n'a pas pu être éprouvée : ${user_home}/.config/msmtp/config illisible"
 	fi
+	out=$(printf 'corps\n' | SUDO_USER="$(id -un)" HOME=/nonexistent \
+		BSNG_MAIL_SCRIPT="${TS}/stub.py" bash "${BSNG_ROOT}/share/bin/bsng-mail" -s t a@b.c 2>&1) || true
+	if [[ ${out} != *"CONFIG=${user_home}/.config/msmtp/config"* ]]; then
+		fail "SUDO_USER n'est pas pris en compte : ${out}"
+	fi
+else
+	fail "la section SUDO_USER n'a pas pu être éprouvée : aucun home pour $(id -un)"
 fi
 
 # 5. le fichier système passe AVANT le home de l'utilisateur

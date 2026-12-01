@@ -51,6 +51,9 @@ assert_contains "nothing to rotate" "${OUTPUT}" "la commande dit pourquoi elle n
 run_capture bsng delete logs --keep 0 --yes
 assert_eq "0" "${RC}" "rotation à zéro : ${OUTPUT}"
 assert_eq "0" "$(find "${logs}" -mindepth 1 -maxdepth 1 | wc -l)" "--keep 0 supprime tout"
+# Un répertoire VIDE et un répertoire ABSENT donnent la même réponse ci-dessus :
+# --keep 0 doit vider, pas effacer le dossier où les runs suivants écrivent.
+[[ -d ${logs} ]] || fail "--keep 0 a supprimé le répertoire au lieu de le vider"
 
 # --- 5. --keep refuse ce qui n'est pas un nombre, et les autres cibles ------
 run_capture bsng delete logs --keep abc --yes
