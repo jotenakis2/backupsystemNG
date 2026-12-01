@@ -186,8 +186,18 @@ _restore_flags() {
 		# Attributs nommés seulement à partir de NFS 4.2. La version se lit sur
 		# la monture de la CIBLE : dest_nfs_version interroge DEST_RAW, or une
 		# restauration peut viser un autre montage (dépôt local, cible NFS 4.1).
-		vers=$(findmnt -n -o OPTIONS -T "${path}" 2>/dev/null | tr ',' '\n' |
-			sed -n 's/^vers=//p' | head -1) || vers=""
+		local mnt_opts rc_mnt=0
+		mnt_opts=$(findmnt -n -o OPTIONS -T "${path}" 2>/dev/null) || rc_mnt=$?
+		if ((rc_mnt != 0)); then
+			# Sans la version, on ne peut pas savoir si `-X` est transportable :
+			# le repli est `-aH`, donc des ACL et des attributs étendus RESTENT
+			# sur le poste. Le taire faisait une restauration annoncée fidèle.
+			log_warn_row "nfs options" \
+				"cannot read the mount options of ${path}: restoring with -aH, so ACLs and extended attributes are not carried"
+			vers=""
+		else
+			vers=$(printf '%s\n' "${mnt_opts}" | tr ',' '\n' | sed -n 's/^vers=//p' | head -1) || vers=""
+		fi
 		case ${vers} in
 		4.2 | 4.2.* | 4.[3-9]*) flags="-aHX" ;;
 		*) flags="-aH" ;;
@@ -785,6 +795,12 @@ cmd_restore() {
 		[[ ${need} =~ ^[0-9]+$ ]] || need=0
 		if [[ -n ${OPT_TO:-} && -d ${OPT_TO} ]]; then
 			avail=$(df -P -B1 --output=avail -- "${OPT_TO}" 2>/dev/null | tail -1 | tr -d ' ') || avail=""
+			if [[ ! ${avail} =~ ^[0-9]+$ ]]; then
+				# La garde d'espace ne peut PAS se prononcer. Le dire : sans cela,
+				# « target, size and space ready » s'affichait quand même, et le
+				# manque de place apparaissait en plein rsync, des heures plus tard.
+				log_warn_row "free space" "cannot measure the space left on ${OPT_TO}: restoring without that check"
+			fi
 			if [[ ${avail} =~ ^[0-9]+$ ]] && ((need > avail)); then
 				local msg
 				msg="not enough space in ${OPT_TO}: $(fmt_bytes "${need}") to restore, $(fmt_bytes "${avail}") available"

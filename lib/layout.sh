@@ -98,20 +98,13 @@ _layout_subvol() {
 # l'être aussi) ; elle est écartée sinon, c'est la cible elle-même.
 # Écartés : swap, pseudo-systèmes, réseau, bind.
 layout_entries() {
-	local fstab=$1 real r_fs r_opts
+	local fstab=$1 real r_fs r_opts rows
 	[[ -r ${fstab} ]] || return 0
-	while IFS=$'\t' read -r mp spec fs opts; do
-		[[ -n ${mp} ]] || continue
-		# Les options réelles priment : un fstab peut ne pas porter subvol=,
-		# alors que le montage réel le portait.
-		real=$(_layout_real "${mp}")
-		if [[ -n ${real} ]]; then
-			IFS=$'\t' read -r _ _ r_fs r_opts <<<"${real}"
-			[[ -n ${r_opts} ]] && opts=${r_opts}
-			[[ -z ${fs} || ${fs} == "auto" ]] && fs=${r_fs}
-		fi
-		printf '%s\t%s\t%s\t%s\n' "${mp}" "${spec}" "${fs}" "${opts}"
-	done < <(awk '
+	# La liste est lue d'un coup, statut testé : dans `< <(awk …)`, un awk qui
+	# échoue en route rendait une liste TRONQUÉE que personne ne pouvait
+	# remarquer — le cas est plus bas, et il valait une restauration annoncée
+	# fidèle alors qu'elle ne l'était pas.
+	rows=$(awk '
 		/^[[:space:]]*#/ { next }
 		NF < 3 { next }
 		{
@@ -124,7 +117,19 @@ layout_entries() {
 			if (spec ~ /^(nfs|nfs4|cifs|smb3|sshfs|fuse|server:|\/\/)/) next
 			if (opts ~ /(^|,)bind(,|$)/) next
 			print mp "\t" spec "\t" fs "\t" opts
-		}' "${fstab}")
+		}' "${fstab}") || return 1
+	while IFS=$'\t' read -r mp spec fs opts; do
+		[[ -n ${mp} ]] || continue
+		# Les options réelles priment : un fstab peut ne pas porter subvol=,
+		# alors que le montage réel le portait.
+		real=$(_layout_real "${mp}")
+		if [[ -n ${real} ]]; then
+			IFS=$'\t' read -r _ _ r_fs r_opts <<<"${real}"
+			[[ -n ${r_opts} ]] && opts=${r_opts}
+			[[ -z ${fs} || ${fs} == "auto" ]] && fs=${r_fs}
+		fi
+		printf '%s\t%s\t%s\t%s\n' "${mp}" "${spec}" "${fs}" "${opts}"
+	done <<<"${rows}"
 }
 
 # layout_device SPEC — périphérique correspondant, ou vide.
@@ -249,8 +254,14 @@ layout_scan() {
 	_LAYOUT_REWRITE=()
 	_LAYOUT_ROOT_REWRITTEN=0
 
-	local mp spec fs opts dev need cand n_cand
+	local mp spec fs opts dev need cand n_cand entries rc_entries=0
 	local -i problems=0
+	# Une lecture en échec n'est pas « aucune entrée » : la disposition est alors
+	# INCONNUE. Rendre 1 fait conclure « je ne sais pas », là où une liste
+	# tronquée aurait fait monter moins de systèmes de fichiers que l'original
+	# sans que rien ne le dise.
+	entries=$(layout_entries "${fstab}") || rc_entries=$?
+	((rc_entries == 0)) || return 1
 	while IFS=$'\t' read -r mp spec fs opts; do
 		[[ -n ${mp} ]] || continue
 		# La racine n'est montable qu'en btrfs (sous-volume) : ailleurs elle EST
@@ -303,7 +314,7 @@ layout_scan() {
 			_LAYOUT_STATES+=("ambigu")
 			problems+=1
 		fi
-	done < <(layout_entries "${fstab}")
+	done <<<"${entries}"
 
 	((${#_LAYOUT_MPS[@]})) || return 2
 	((problems)) && return 1
