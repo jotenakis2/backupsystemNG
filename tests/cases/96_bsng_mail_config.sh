@@ -67,15 +67,25 @@ fi
 
 # 4. SUDO_USER: le home de l'appelant, quand cette entrée existe vraiment
 if user_home=$(getent passwd "${USER:-$(id -un)}" | cut -d: -f6) && [[ -n ${user_home} ]]; then
-	mkdir -p -- "${user_home}/.config/msmtp" 2>/dev/null || true
-	if [[ ! -r ${user_home}/.config/msmtp/config ]]; then
-		fail "la section SUDO_USER n'a pas pu être éprouvée : ${user_home}/.config/msmtp/config illisible"
+	# Le fichier est CRÉÉ par le cas quand il n'existe pas, puis retiré : sans
+	# cela le cas ne prouvait rien sur un runner sans msmtp (le `if` d'origine
+	# sautait la section en silence, et l'exiger sans le créer faisait rougir la
+	# CI — les deux sont faux). Ne jamais écraser une configuration réelle.
+	conf_user="${user_home}/.config/msmtp/config"
+	cree=0
+	if [[ ! -e ${conf_user} ]]; then
+		mkdir -p -- "$(dirname -- "${conf_user}")" 2>/dev/null || true
+		printf 'account default\nhost user.example.invalid\nfrom u@b.c\n' >"${conf_user}" 2>/dev/null && cree=1
+	fi
+	if [[ ! -r ${conf_user} ]]; then
+		fail "la section SUDO_USER n'a pas pu être éprouvée : ${conf_user} ni lisible ni créable"
 	fi
 	out=$(printf 'corps\n' | SUDO_USER="$(id -un)" HOME=/nonexistent \
 		BSNG_MAIL_SCRIPT="${TS}/stub.py" bash "${BSNG_ROOT}/share/bin/bsng-mail" -s t a@b.c 2>&1) || true
-	if [[ ${out} != *"CONFIG=${user_home}/.config/msmtp/config"* ]]; then
+	if [[ ${out} != *"CONFIG=${conf_user}"* ]]; then
 		fail "SUDO_USER n'est pas pris en compte : ${out}"
 	fi
+	((cree == 0)) || rm -f -- "${conf_user}"
 else
 	fail "la section SUDO_USER n'a pas pu être éprouvée : aucun home pour $(id -un)"
 fi
