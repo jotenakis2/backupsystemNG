@@ -3,10 +3,18 @@ name: ci
 on:
   push:
     branches: ["**"]
+    # Un tag est une promesse : c'est le commit qui part chez l'utilisateur.
+    # Sans ce déclencheur, `v2.2.0` n'a été vérifié que par le run de son
+    # commit, dans un contexte de branche — la publication reposait sur la gate
+    # locale. Avec lui, chaque tag rejoue la suite complète dans un
+    # environnement neuf, et le badge rouge se voit avant les utilisateurs.
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
 concurrency:
+  # Un tag a son propre groupe (refs/tags/…) : pousser une branche ne l'annule
+  # pas, et deux tags ne s'annulent pas l'un l'autre.
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
