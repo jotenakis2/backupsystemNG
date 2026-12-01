@@ -180,11 +180,64 @@ ui_say() {
 # Titre d'un run : gras + couleur. Aucun caractère n'est ajouté, donc hors TTY
 # ou en --no-color (C_BOLD et C_BLUE vides) la ligne reste exactement le texte,
 # et le journal, qui passe par _log_file, ne reçoit jamais d'échappement.
+# Glyphe du produit — « ⧉ », deux carrés accolés : les deux arbres, system et
+# data, côte à côte.
+#
+# Il n'est PAS dans toutes les polices. Mesuré sur la machine de l'auteur :
+# cinq familles installées le fournissent, et aucune n'est celle du terminal
+# (Maple Mono NF) — le glyphe vient donc d'un repli fontconfig. Sur un système
+# qui n'en a aucune, le terminal dessine un carré vide à chaque titre : un
+# défaut visible en permanence, pire que pas de glyphe du tout. On décide donc
+# une fois par run, et le défaut est le silence :
+#   - locale UTF-8, sinon le caractère n'a pas de sens ;
+#   - pour un titre affiché dans un terminal : un vrai terminal, pas `dumb` et
+#     pas `linux` (la console noyau n'a aucun repli de police, le carré y est
+#     garanti) ;
+#   - une police fournit le caractère, demandé à fontconfig — 8 ms mesurés, une
+#     seule fois par run. Sans fontconfig (serveur), on ne parie pas.
+UI_GLYPH_FONT=""   # "" = pas encore demandé, 1 = oui, 0 = non
+
+_ui_glyph_font() {
+	if [[ -n ${UI_GLYPH_FONT} ]]; then
+		[[ ${UI_GLYPH_FONT} == 1 ]]
+		return
+	fi
+	UI_GLYPH_FONT=0
+	if command -v fc-list >/dev/null 2>&1; then
+		local found
+		# Surtout pas « fc-list | grep -q » : grep sort au premier résultat,
+		# fc-list reçoit SIGPIPE, et `pipefail` rendrait la réponse fausse.
+		found=$(fc-list ':charset=29C9' family 2>/dev/null) || found=""
+		[[ -n ${found} ]] && UI_GLYPH_FONT=1
+	fi
+	[[ ${UI_GLYPH_FONT} == 1 ]]
+}
+
+# $1 = console (défaut) : le titre s'affiche dans un terminal.
+#      desktop : le titre part à un service de notification, qui a ses propres
+#      polices — la condition « vrai terminal » ne s'applique pas.
+# N'écrit rien du tout quand le glyphe n'est pas sûr.
+ui_glyph() {
+	case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
+	*UTF-8* | *utf8* | *UTF8*) ;;
+	*) return 0 ;;
+	esac
+	if [[ ${1:-console} == console ]]; then
+		((UI_TTY != 0)) || return 0
+		case ${TERM:-} in "" | dumb | linux) return 0 ;; esac
+	fi
+	_ui_glyph_font || return 0
+	printf '%s' '⧉'
+	return 0
+}
+
 ui_title() {
 	if ((${OPT_QUIET:-0} != 0)); then
 		return 0
 	fi
-	printf '%s%s%s\n' "${C_BOLD}${C_BLUE}" "$*" "${C_RESET}"
+	local mark
+	mark=$(ui_glyph)
+	printf '%s%s%s%s\n' "${C_BOLD}${C_BLUE}" "${mark:+${mark} }" "$*" "${C_RESET}"
 }
 
 ui_info() {

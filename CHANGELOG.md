@@ -25,6 +25,15 @@ English | [Français](CHANGELOG-fr.md)
   exit status is already decided when the announcement happens. `doctor` says
   which of the three situations you are in (mode off, mode active with a client
   and a session, mode active with nothing to talk to).
+- **Titles carry the product's mark, `⧉`** — two squares side by side: the two
+  trees, `system` and `data`. It is printed only when the terminal can draw it:
+  the glyph is not in every font (measured: five families on the author's
+  machine, none of them the terminal's own), so where no font has it the
+  terminal would draw an empty box at every title — a permanent defect, worse
+  than no glyph. So: UTF-8 locale, a real terminal (not `dumb`, not `linux` —
+  the kernel console has no font fallback), and a font that provides the
+  character, asked of fontconfig (8 ms, once per run). No fontconfig, no glyph.
+  The journal never carries it: decoration stays reserved to the screen.
 - The send is hooked where each command already ends: the backup's exit trap,
   prune's and archive's. A dry run announces nothing, and neither does a run
   cancelled on purpose (code 9) — interrupting a run is not an incident.

@@ -26,6 +26,16 @@
   `timeout`, et le code de sortie est déjà décidé quand l'annonce part.
   `doctor` dit dans laquelle des trois situations on est (mode coupé, mode actif
   avec client et session, mode actif sans personne à qui parler).
+- **Les titres portent la marque du produit, `⧉`** — deux carrés accolés : les
+  deux arbres, `system` et `data`. Elle n'est affichée que si le terminal peut
+  la dessiner : le glyphe n'est pas dans toutes les polices (mesuré : cinq
+  familles sur la machine de l'auteur, dont aucune n'est celle du terminal), et
+  là où aucune ne l'a, le terminal dessine un carré vide à chaque titre — un
+  défaut permanent, pire que pas de glyphe. Donc : locale UTF-8, un vrai
+  terminal (ni `dumb`, ni `linux` — la console noyau n'a aucun repli de police),
+  et une police qui fournit le caractère, demandée à fontconfig (8 ms, une fois
+  par run). Sans fontconfig, pas de glyphe. Le journal ne le porte jamais : la
+  décoration reste réservée à l'écran.
 - L'envoi s'accroche là où chaque commande se termine déjà : le piège EXIT de
   la sauvegarde, celui de `prune`, celui d'`archive`. Une simulation n'annonce
   rien, et un run annulé volontairement (code 9) non plus — interrompre un run

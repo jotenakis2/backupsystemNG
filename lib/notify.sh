@@ -143,12 +143,16 @@ notify_send() {
 notify_run_end() {
 	local rc=$1 what=$2 subject=${3:-}
 	notify_wanted "${rc}" || return 0
-	local title body
+	local title body mark
+	# Même glyphe que le titre du terminal, mais sans la condition « vrai
+	# terminal » : ici c'est le service de notification qui dessine, avec ses
+	# polices. La condition reste celle qui compte — une police le fournit.
+	mark=$(ui_glyph desktop)
 	if ((rc == 0)); then
-		title="${BSNG_APP} — ${what}${subject:+ (${subject})}: ok"
+		title="${mark:+${mark} }${BSNG_APP} — ${what}${subject:+ (${subject})}: ok"
 		body=${BSNG_CONCLUSION:-run finished}
 	else
-		title="${BSNG_APP} — ${what}${subject:+ (${subject})}: FAILED (code ${rc})"
+		title="${mark:+${mark} }${BSNG_APP} — ${what}${subject:+ (${subject})}: FAILED (code ${rc})"
 		body=${BSNG_LAST_ERROR:-code ${rc}}
 	fi
 	[[ -n ${HOST_RAW:-} ]] && body="${HOST_RAW} · ${body}"
