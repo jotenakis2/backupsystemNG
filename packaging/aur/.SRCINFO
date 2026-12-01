@@ -1,0 +1,23 @@
+pkgbase = backupsystemng
+	pkgdesc = System and data backups through rsync snapshots, readable as plain file trees
+	pkgver = 2.2.0
+	pkgrel = 1
+	url = https://github.com/jotenakis2/backupsystemNG
+	arch = any
+	license = GPL-3.0-or-later
+	makedepends = make
+	depends = bash
+	depends = coreutils
+	depends = findutils
+	depends = gawk
+	depends = rsync
+	depends = util-linux
+	optdepends = gum: interactive interface (bsng tui)
+	optdepends = openssh: destination reached over SSH
+	optdepends = rclone: cloud archive destinations
+	optdepends = libnotify: desktop notification of a failed run
+	optdepends = lvm2: LVM survey, and the tools a restore needs
+	source = backupsystemng-2.2.0.tar.gz::https://github.com/jotenakis2/backupsystemNG/releases/download/v2.2.0/backupsystemNG-2.2.0.tar.gz
+	sha256sums = b8c64d747f6fbbddf267bbf398648319b92dfb2780c3af6a6730581bffe7ddc1
+
+pkgname = backupsystemng

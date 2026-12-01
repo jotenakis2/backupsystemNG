@@ -1,0 +1,27 @@
+# Maintainer: Olivier Lorillu <olivier.lorillu@protonmail.com>
+pkgname=backupsystemng
+pkgver=2.2.0
+pkgrel=1
+pkgdesc="System and data backups through rsync snapshots, readable as plain file trees"
+arch=('any')
+url="https://github.com/jotenakis2/backupsystemNG"
+license=('GPL-3.0-or-later')
+depends=('bash' 'coreutils' 'findutils' 'gawk' 'rsync' 'util-linux')
+makedepends=('make')
+optdepends=(
+	'gum: interactive interface (bsng tui)'
+	'openssh: destination reached over SSH'
+	'rclone: cloud archive destinations'
+	'libnotify: desktop notification of a failed run'
+	'lvm2: LVM survey, and the tools a restore needs'
+)
+source=("${pkgname}-${pkgver}.tar.gz::${url}/releases/download/v${pkgver}/backupsystemNG-${pkgver}.tar.gz")
+sha256sums=('b8c64d747f6fbbddf267bbf398648319b92dfb2780c3af6a6730581bffe7ddc1')
+
+package() {
+	# L'archive du tag porte le préfixe backupsystemNG-<version>/
+	make -C "${srcdir}/backupsystemNG-${pkgver}" DESTDIR="${pkgdir}" PREFIX=/usr install
+	# Le Makefile n'installe pas la licence : Arch attend qu'elle soit là.
+	install -Dm644 "${srcdir}/backupsystemNG-${pkgver}/LICENSE" \
+		"${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}
