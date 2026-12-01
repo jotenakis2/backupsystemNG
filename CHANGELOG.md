@@ -2,6 +2,20 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.2.1 — 2026-12-01
+
+- **Restoring a single file no longer talks about layouts and bootloaders.** A
+  path restore — `--only etc/ssh/sshd_config` — copies that one file under the
+  target: nothing is mounted, so nothing can be flattened, and no bootable tree
+  is produced, so no bootloader is missing. The tool nonetheless printed the
+  whole filesystem table, asked "The restore will be FLAT: /home, /boot …
+  become plain directories" with `no` as the default answer, then warned that
+  "GRUB/systemd-boot" had not been restored. Both had no object and could only
+  stop or discourage a restore that was already exact: a path restore now says
+  where the file lands and goes straight to it. Restoring a whole tree still
+  reports the layout, still warns before flattening, and still names the
+  bootloader.
+
 ## 2.2.0 — 2026-12-01
 
 - **The "configuration file not found" message now names the command you can

@@ -14,7 +14,7 @@
 # installé, sinon elle échoue au lieu de se taire.
 
 _backupsystem() {
-	local cur prev words cword
+	local cur prev
 	cur=${COMP_WORDS[COMP_CWORD]}
 	prev=${COMP_WORDS[COMP_CWORD - 1]}
 

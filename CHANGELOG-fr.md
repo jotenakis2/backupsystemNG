@@ -2,6 +2,21 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.2.1 — 2026-12-01
+
+- **Restaurer un seul fichier ne parle plus de disposition ni de chargeur.** Une
+  restauration de chemin — `--only etc/ssh/sshd_config` — copie ce fichier sous
+  la cible : rien n'est monté, donc rien ne peut s'aplatir, et aucun arbre
+  amorçable n'est produit, donc aucun chargeur ne manque. L'outil affichait
+  pourtant tout le tableau des systèmes de fichiers, posait « The restore will
+  be FLAT : /home, /boot… deviennent de simples répertoires » avec `non` pour
+  réponse par défaut, puis avertissait que « GRUB/systemd-boot » n'avait pas été
+  restauré. Ni l'un ni l'autre n'avait d'objet, et les deux ne pouvaient
+  qu'arrêter ou décourager une restauration déjà exacte : une restauration de
+  chemin dit maintenant où le fichier arrive et y va. Restaurer un arbre entier
+  annonce toujours la disposition, avertit toujours avant d'aplatir, et nomme
+  toujours le chargeur.
+
 ## 2.2.0 — 2026-12-01
 
 - **Le message « configuration file not found » nomme désormais la commande

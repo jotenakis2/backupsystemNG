@@ -57,7 +57,10 @@ fi
 if [[ ${OUTPUT} == *"file capabilities reapplied"* ]]; then
 	fail "le compte des capacités est annoncé deux fois (bloc de fin + ligne INFO)"
 fi
-assert_contains "capabilities not reapplied: 1 missing file from the restore" "${OUTPUT}" "fichier manquant signalé"
+# Deux colonnes, comme tout le reste du run : l'étiquette « capabilities », puis
+# le fait. Un fichier manquant reste signalé pour une restauration d'ARBRE.
+assert_contains "not reapplied: 1 missing file from the restore" "${OUTPUT}" "fichier manquant signalé"
+assert_contains "INFO    capabilities" "${OUTPUT}" "le fichier manquant tient dans la grille à deux colonnes"
 
 # --- --no-capabilities : aucune tentative ---------------------------------
 : >"${SETCAP_LOG}"

@@ -363,8 +363,12 @@ restore_capabilities() {
 	if ((failed > 0)); then
 		log_warn_row "capabilities" "$(plural "${applied}" "reapplied" "reapplied"), $(plural "${failed}" "failed" "failed") (target filesystem?)"
 	fi
-	if ((missing > 0)); then
-		log_info "capabilities not reapplied: $(plural "${missing}" "missing file" "missing files") from the restore"
+	if ((missing > 0)) && [[ -z ${OPT_ONLY:-} ]]; then
+		# Deux colonnes, comme tout le reste du run. Et pas pour une sélection
+		# de chemins : restaurer `--only etc/ssh/sshd_config` laisse par
+		# construction onze autres binaires « absents de la restauration », ce
+		# qui n'apprend rien sur la restauration demandée.
+		log_info_row "capabilities" "not reapplied: $(plural "${missing}" "missing file" "missing files") from the restore"
 	fi
 	[[ ${caps} == "${snap}"/* ]] || rm -f -- "${caps}"
 	return 0
@@ -488,7 +492,7 @@ restore_one() {
 	local -a args
 	read -r -a args <<<"$(_restore_flags "${RESTORE_TARGET:-${dest}}")"
 	args+=(--numeric-ids -R)
-	log_info "targeted restore: ${rel} → ${dest}/"
+	log_info_row "targeted restore" "${rel} → ${dest}/"
 	local rc=0
 	local -a netargs=()
 	local src="${part_root}/./${rel}"
@@ -856,23 +860,34 @@ cmd_restore() {
 				# restauration dans un dossier aplatit /boot/efi, /home, /var… On lit
 				# l'fstab du snapshot et on annonce — puis on monte si l'opérateur valide.
 				local fstab_snap mounts_snap storage_snap
-				fstab_snap=$(restore_fstab_of "${snap}")
-				mounts_snap=$(restore_meta_file "${snap}" "meta/mounts.txt")
-				storage_snap=$(restore_meta_file "${snap}" "meta/storage.txt")
 				if ((OPT_IN_PLACE)); then
 					# Restaurer sur / : les partitions de l'fstab sont celles qui sont DÉJÀ
 					# montées. Les remonter n'a pas de sens ; l'arbre est fidèle par
 					# construction puisque rsync écrit au travers des montages.
 					log_info "in-place restore: the layout is already that of the running system, nothing to mount"
-				elif [[ -n ${fstab_snap} ]]; then
-					restore_layout "${fstab_snap}" "${dest_root}" "${snap}/system" "${mounts_snap}" "${storage_snap}" || true
-					rm -f -- "${fstab_snap}" "${mounts_snap}" "${storage_snap}"
-					# Rien n'a été monté : l'arbre est plat, mais son fstab décrit
-					# encore les systèmes de fichiers d'origine. Le dire ici, avant
-					# que l'opérateur ne démarre dessus.
-					if ((${#_LAYOUT_MOUNTS[@]} == 0)) && ((${OPT_DRY_RUN:-0} == 0)); then
-						log_warn_row "flattened restore" \
-							"/etc/fstab still describes the original filesystems — fix it before booting this tree"
+				elif [[ -n ${OPT_ONLY:-} ]]; then
+					# Une sélection de chemins ne reconstitue pas un système : rsync
+					# dépose les fichiers demandés sous la cible, en chemins ordinaires.
+					# Il n'y a donc aucune partition à remonter, aucune disposition à
+					# proposer, et rien qui puisse s'aplatir — la question « the restore
+					# will be FLAT » posée pour un seul fichier n'avait pas d'objet.
+					# Rien à dire ici : la ligne « targeted restore » du transfert nomme
+					# déjà le chemin et la cible. Le silence est la bonne réponse.
+					:
+				else
+					fstab_snap=$(restore_fstab_of "${snap}")
+					mounts_snap=$(restore_meta_file "${snap}" "meta/mounts.txt")
+					storage_snap=$(restore_meta_file "${snap}" "meta/storage.txt")
+					if [[ -n ${fstab_snap} ]]; then
+						restore_layout "${fstab_snap}" "${dest_root}" "${snap}/system" "${mounts_snap}" "${storage_snap}" || true
+						rm -f -- "${fstab_snap}" "${mounts_snap}" "${storage_snap}"
+						# Rien n'a été monté : l'arbre est plat, mais son fstab décrit
+						# encore les systèmes de fichiers d'origine. Le dire ici, avant
+						# que l'opérateur ne démarre dessus.
+						if ((${#_LAYOUT_MOUNTS[@]} == 0)) && ((${OPT_DRY_RUN:-0} == 0)); then
+							log_warn_row "flattened restore" \
+								"/etc/fstab still describes the original filesystems — fix it before booting this tree"
+						fi
 					fi
 				fi
 				if [[ -n ${OPT_ONLY:-} ]]; then
@@ -1095,7 +1110,10 @@ cmd_restore() {
 	# Un système restauré dans un dossier ne démarre pas de lui-même : GRUB ou
 	# systemd-boot vivent dans la partition EFI, et leur entrée NVRAM appartient
 	# à la machine.
-	if ((${OPT_IN_PLACE:-0} == 0)) && [[ -n ${system_dest:-} ]]; then
+	# Une sélection de chemins ne produit pas un arbre amorçable : dire que le
+	# chargeur « n'a pas été restauré » annoncerait un manque là où rien de tel
+	# n'était demandé. L'avertissement ne concerne que la restauration d'un arbre.
+	if ((${OPT_IN_PLACE:-0} == 0)) && [[ -n ${system_dest:-} ]] && [[ -z ${OPT_ONLY:-} ]]; then
 		local boot_hint="not restored: GRUB/systemd-boot lives in the EFI partition and its NVRAM entry is specific to the machine"
 		if [[ -x ${system_dest}/bin/sh ]]; then
 			boot_hint+=" — to reinstall it: backupsystem chroot --to ${system_dest}"

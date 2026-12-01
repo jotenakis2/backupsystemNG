@@ -91,4 +91,33 @@ if mountpoint -q "${TS}/auto2/boot" 2>/dev/null; then
 	fail "un montage a eu lieu sans terminal"
 fi
 
+# --- sélection d'un seul chemin : aucune disposition à proposer ----------
+# Une restauration de chemin ne reconstitue pas un système : rsync dépose le
+# fichier demandé sous la cible, en chemin ordinaire. Il n'y a donc pas de
+# partition à remonter, et rien qui puisse s'aplatir : la question « the
+# restore will be FLAT » posée pour un seul fichier n'avait pas d'objet.
+mkdir -p -- "${SYSSNAPS}/${id}/system/etc/ssh"
+printf 'Port 22\n' >"${SYSSNAPS}/${id}/system/etc/ssh/sshd_config"
+run_capture bsng restore --snapshot "${id}" --to "${TS}/un-seul" --mkdir --part system \
+	--only etc/ssh/sshd_config
+assert_eq "0" "${RC}" "restauration d'un seul fichier : succès"
+assert_exists "${TS}/un-seul/etc/ssh/sshd_config"
+case ${OUTPUT} in
+*"flattened restore"*) fail "l'aplatissement n'a pas d'objet pour un fichier seul" ;;
+*) ;;
+esac
+case ${OUTPUT} in
+*"original layout"*) fail "le tableau des systèmes de fichiers n'a pas d'objet pour un fichier seul" ;;
+*) ;;
+esac
+case ${OUTPUT} in
+*"bootloader"*) fail "le chargeur n'a pas à être regretté pour un fichier seul" ;;
+*) ;;
+esac
+# La disposition et le chargeur restent annoncés dès qu'on restaure un ARBRE :
+# la garde ne doit pas avoir éteint les avertissements pour tout le monde.
+run_capture bsng restore --snapshot "${id}" --to "${TS}/un-arbre" --mkdir --part system
+assert_contains "flattened restore" "${OUTPUT}" "un arbre entier, lui, annonce toujours l'aplatissement"
+assert_contains "bootloader" "${OUTPUT}" "un arbre entier, lui, nomme toujours le chargeur"
+
 printf 'layout : ok\n'
