@@ -16,6 +16,7 @@ Français : [`RESTORE-fr.md`](RESTORE-fr.md).
 
     system/   or data/   the files themselves — an ordinary tree, no format of ours
     meta/                what was collected about the machine (crontabs, packages…)
+    meta/lvm/            volume groups, PVs, LVs and the VG file — only when the system ran on LVM
     logs/                the journal of the run that wrote this snapshot
     manifest.env|json    status, parts, size, file count, checksums
     run-config.env       the settings that produced this snapshot
@@ -99,6 +100,37 @@ the result. A restore into `/` itself is possible and destructive: use
 `fstab.avant-restauration`), and it warns you about the rest — but `root=` in
 the bootloader, the initramfs and `lvm.conf` are not its business. Do *Before
 you boot* below before the first start.
+
+## Rebuilding an LVM volume group
+
+A file-level backup never sees the volumes: the group, the physical volumes and
+the logical volumes are storage underneath the files. What the snapshot does
+carry is everything needed to recreate them — provided the machine had LVM and
+the tools were installed when it was taken:
+
+    meta/lvm/vgs.txt   name, uuid, size, free, extent size, PV and LV counts
+    meta/lvm/pvs.txt   device, uuid, group, size, free, pe_start
+    meta/lvm/lvs.txt   every LV: name, uuid, size, attributes, segment type
+    meta/lvm/backup/   the VG metadata file, in the format vgcfgrestore reads
+                       (the same file also sits in system/etc/lvm/backup/)
+
+The **PV UUID** is the part that decides success: `vgcfgrestore` refuses a group
+whose physical volumes do not carry the UUIDs recorded in that file. On disks
+that are not the old ones, take the UUID from `meta/lvm/pvs.txt` and hand LVM the
+same metadata file it will read afterwards:
+
+    pvcreate --uuid <pv_uuid from pvs.txt> --restorefile meta/lvm/backup/<vg>.conf /dev/sdX
+    vgcfgrestore <vg>            # defaults to the copy in /etc/lvm/backup/
+    vgchange -ay
+
+The group, its extent size and every LV come back with the same names **and the
+same UUIDs**, so the `UUID=` lines already in `/etc/fstab` and `root=` stay valid.
+Recreating the volumes by hand (`vgcreate`/`lvcreate`) works too, but allocates
+new UUIDs: then step 1 below is mandatory, and the sizes have to be read from
+`lvs.txt`.
+
+Whatever the route, the initramfs must know how to activate the group — if the
+layout changed (LVM → plain partition, an extra PV), rebuild it as in step 3.
 
 ## Before you boot — both ways
 

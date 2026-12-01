@@ -574,6 +574,19 @@ restore_layout() {
 		log_warn_row "original storage" "${_LAYOUT_STACK} — recreate the container (cryptsetup luksFormat) and open it BEFORE restoring: the LUKS header is not in the backup"
 	elif ((_LAYOUT_HAS_LVM)); then
 		log_warn_row "original storage" "${_LAYOUT_STACK} — recreate the volumes (vgcreate/lvcreate) and activate them BEFORE restoring"
+		# Le relevé LVM n'existe que dans les snapshots qui le portent : le nommer
+		# seulement quand il est là, et dire à quoi il sert — un fichier de plus
+		# dont personne ne connaît l'usage ne vaut pas mieux que rien.
+		local lvm_txt=""
+		if declare -F restore_meta_file >/dev/null; then
+			# _LAYOUT_SNAPSHOT désigne l'ARBRE (…/<id>/system) ; meta/ est à
+			# côté, dans le dossier du snapshot.
+			lvm_txt=$(restore_meta_file "$(dirname -- "${_LAYOUT_SNAPSHOT}")" "meta/lvm/vgs.txt")
+		fi
+		if [[ -n ${lvm_txt} ]]; then
+			rm -f -- "${lvm_txt}"
+			log_info_row "LVM metadata" "meta/lvm/ (vgs, pvs, lvs, VG file) — vgcfgrestore takes it; see RESTORE.md"
+		fi
 	else
 		log_info_row "original storage" "${_LAYOUT_STACK}"
 	fi

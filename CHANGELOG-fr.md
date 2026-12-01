@@ -22,6 +22,17 @@
   les scripts du NAS) et la documentation écrit `bsng` : le nom court qu'on
   tape vraiment fonctionne. Un lien plutôt qu'un second binaire, donc une
   seule version à tenir. Les deux complétions y répondent.
+- **Un snapshot porte désormais de quoi reconstruire un groupe de volumes LVM.**
+  Le relevé de stockage disait qu'une entrée reposait sur LVM ; il ne disait pas
+  comment le groupe était fait, et c'est précisément ce qui décide du succès de
+  `vgcfgrestore`. Quand `vgs` annonce des groupes, la partie métadonnées gagne
+  `meta/lvm/vgs.txt`, `pvs.txt` et `lvs.txt` — UUID compris — plus une copie du
+  fichier de métadonnées du VG, celui-là même qui est déjà dans l'arbre système
+  et que personne ne penserait à aller y chercher. `restore` nomme ce dossier
+  quand il existe, et RESTORE.md déroule `pvcreate --uuid … --restorefile`,
+  `vgcfgrestore`, `vgchange -ay` : l'UUID du PV est la pièce qui échoue sans un
+  mot autrement. Rien n'est écrit quand `vgs` ne répond rien, parce qu'un relevé
+  vide se lirait « pas de LVM » au lieu de « rien à décrire ».
 - **Un minuteur peut désormais se faire entendre sur le bureau.** `NOTIFY` prend
   trois valeurs : `failure` (défaut) ne dit rien quand un run réussit et
   l'annonce quand il échoue, `always` annonce aussi les runs réussis, `off` se

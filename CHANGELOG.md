@@ -21,6 +21,17 @@ English | [Français](CHANGELOG-fr.md)
   (`bsng-mail`, the NAS scripts) and the documentation writes `bsng`, so the
   short name people actually type now works; a link rather than a second
   binary, so there is one version to keep. Both completions answer to it.
+- **A snapshot now carries what it takes to rebuild an LVM volume group.** The
+  storage survey said an entry lived on LVM; it did not say how the group was
+  made, which is exactly what decides whether `vgcfgrestore` succeeds. When
+  `vgs` reports groups, the metadata part gains `meta/lvm/vgs.txt`, `pvs.txt`
+  and `lvs.txt` — uuids included — plus a copy of the VG metadata file, the same
+  one already sitting in the system tree where nobody would think to look for
+  it. `restore` names that directory when it exists, and RESTORE.md walks
+  through `pvcreate --uuid … --restorefile`, `vgcfgrestore`, `vgchange -ay`:
+  the PV UUID is the part that fails without a word otherwise. Nothing is
+  written when `vgs` answers nothing, because an empty survey would read as "no
+  LVM" instead of "nothing to describe".
 - **A timer can now speak up on the desktop.** `NOTIFY` takes three values:
   `failure` (default) says nothing when a run succeeds and announces it when it
   fails; `always` announces successful runs too; `off` says nothing. This is a

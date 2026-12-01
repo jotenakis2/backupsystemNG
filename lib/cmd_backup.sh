@@ -1640,6 +1640,36 @@ _meta_system_do() {
 		_meta_write "${meta}/storage.txt" lsblk -bno NAME,TYPE,FSTYPE,SIZE,MOUNTPOINT ||
 			log_warn_row "storage stack" "not surveyed: the restore will not know whether the system ran on LVM or LUKS"
 	fi
+	# LVM : storage.txt dit qu'il y a des volumes, pas COMMENT ils sont faits.
+	# Un groupe se reconstruit avec ses UUID — ceux du VG et, surtout, ceux des
+	# PV — et avec le fichier de métadonnées que LVM tient lui-même dans
+	# /etc/lvm/backup : sans l'UUID du PV, `vgcfgrestore` répond « PV not found »
+	# et le volume reste fermé. On relève donc les trois vues et on copie le
+	# fichier du VG, qui est déjà dans l'arbre système mais que personne ne
+	# penserait à aller y chercher.
+	# Le relevé ne se lance que si LVM est là ET qu'il a des groupes à décrire.
+	if have_cmd vgs; then
+		local vglist=""
+		vglist=$(vgs --noheadings -o vg_name 2>/dev/null) || vglist=""
+		if [[ -n ${vglist//[[:space:]]/} ]]; then
+			mkdir -p -- "${meta}/lvm"
+			_meta_write "${meta}/lvm/vgs.txt" vgs --noheadings --units b \
+				-o vg_name,vg_uuid,vg_size,vg_free,vg_extent_size,vg_pv_count,vg_lv_count
+			_meta_write "${meta}/lvm/pvs.txt" pvs --noheadings --units b \
+				-o pv_name,pv_uuid,vg_name,pv_size,pv_free,pe_start
+			_meta_write "${meta}/lvm/lvs.txt" lvs --noheadings --units b -a \
+				-o lv_name,vg_name,lv_uuid,lv_size,lv_attr,lv_layout,segtype
+			# Le fichier du VG est au format que `vgcfgrestore` avale : le copier
+			# ici évite d'avoir à fouiller l'arbre système au moment où ça compte.
+			if [[ -d /etc/lvm/backup ]]; then
+				mkdir -p -- "${meta}/lvm/backup"
+				cp -L -- /etc/lvm/backup/*.conf "${meta}/lvm/backup/" 2>/dev/null || true
+			fi
+			local nvg
+			nvg=$(wc -l <<<"${vglist}")
+			log_info_row "LVM" "$(plural "${nvg}" "volume group" "volume groups") surveyed · meta/lvm/"
+		fi
+	fi
 	# La RÉALITÉ des montages, pas l'intention de l'fstab : c'est elle qui porte
 	# les options qui décident du sous-volume btrfs (subvol=) et de la compression.
 	# Un fstab et un findmnt divergent sans que personne ne s'en aperçoive.
