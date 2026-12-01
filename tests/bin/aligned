@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# shellcheck enable=all
+# shellcheck shell=bash
+#
+# aligned — la colonne d'un tableau est-elle alignée malgré les accents ?
+#
+# $1 : une ligne du tableau doctor.
+# Sortie : 0 si le champ libellé occupe exactement 28 caractères VISUELS suivi
+# d'une espace, 1 sinon. Rien n'est affiché.
+#
+# Le produit remplit `printf '%-28s'` : sous locale C, printf compte des OCTETS,
+# donc un libellé accentué (« Tmpfs dédié ») décalait la colonne d'un cran par
+# accent. La mesure se fait ici en caractères visuels : les octets de
+# continuation UTF-8 (0x80–0xBF) ne comptent pas.
+#
+# Ce programme vit hors du cas de test (tests/bin) pour que shellcheck ne voie
+# pas un corps de fonction appelé dans une condition.
+set -Eeuo pipefail
+
+line=${1-}
+LC_ALL=C
+i=7
+vis=0
+n=${#line}
+
+while ((i < n && vis < 28)); do
+	printf -v b '%d' "'${line:i:1}"
+	i=$((i + 1))
+	if ((b < 128 || b > 191)); then
+		vis=$((vis + 1))
+	fi
+done
+
+((vis == 28)) || exit 1
+[[ ${line:i:1} == " " ]] || exit 1
+exit 0

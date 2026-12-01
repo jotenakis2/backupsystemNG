@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
-# shellcheck disable=SC2310 # prédicats testés dans une condition : set -e n'a pas de prise sur leurs corps
 # shellcheck source=../lib.sh
 #
 # Cas : le transport déclaré décide de ce qu'on exige, et une valeur héritée est
@@ -90,10 +89,6 @@ source "${BSNG_ROOT}/lib/dest.sh"
 declare -A CFG=([DEST_TRANSPORT]=mountpoint [LOG_GROUP]="")
 dest_expect_mounted "$1"
 H
-accepte() { # $1=chemin $2=point de montage $3=source $4=uuid
-	FAKE_TARGET=$2 FAKE_SOURCE=$3 FAKE_UUID=$4 PATH="${stub}:${PATH}" BSNG_ROOT="${BSNG_ROOT}" \
-		bash "${rule}" "$1" >/dev/null 2>&1
-}
 # Le volume du NAS : autre système de fichiers, donc accepté même si le dépôt
 # est un sous-dossier.
 if accepte "/media/NAS/backup" "/media/NAS" "nas.lan:/data" ""; then

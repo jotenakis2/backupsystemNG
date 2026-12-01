@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
-# shellcheck disable=SC2310 # prédicats testés dans une condition : set -e n'a pas de prise sur leurs corps
 # shellcheck source=../lib.sh
 #
 # Cas : DATA_ROOT + DATA_PATHS relatifs — validation et résolution.

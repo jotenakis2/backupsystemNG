@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
-# shellcheck disable=SC2310 # prédicats testés dans une condition : set -e n'a pas de prise sur leurs corps
 # shellcheck source=../lib.sh
 #
 # Cas : -A retiré sur une destination réseau, et relevé des paquets hors pacman.
@@ -49,6 +48,7 @@ assert_eq "-HS" "$(_rsync_flags "-HAS")" "NFS 4.2 : -A retiré, rien d'autre"
 declare -A CFG=()
 CFG[RSYNC_ARGS_SYSTEM]="-HXS"
 CFG[RSYNC_ARGS_DATA]="-H"
+# shellcheck disable=SC2310 # prédicat du produit : son corps n'a pas de set -e à tenir, l'assertion porte le signal
 _rsync_flags_requested A && fail "-HXS ne demande pas A" || true
 _rsync_flags_requested X || fail "-HXS demande X"
 CFG[RSYNC_ARGS_SYSTEM]="-HAXS"

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
-# shellcheck disable=SC2310 # prédicats testés dans une condition : set -e n'a pas de prise sur leurs corps
-# shellcheck disable=SC2016 # expressions évaluées par le bash enfant qui source ui.sh
 # shellcheck source=../lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 ok() { printf 'ok: %s\n' "$*"; }
@@ -14,16 +12,6 @@ sandbox_init
 # seul ne prouve rien — le journal le contient aussi, sans décoration — et ESC[K
 # seul est émis au nettoyage final.
 ESC_K=$(printf '\033')[K
-
-line_seen() {
-	local out=$1 seg
-	local esc
-	esc=$(printf '\033')'[K'
-	while IFS= read -r seg; do
-		[[ ${seg} == *"data backup of"* && ${seg} == *"${esc}"* ]] && return 0
-	done < <(printf '%s' "${out}" | tr '\r' '\n')
-	return 1
-}
 
 # --- hors terminal : aucune décoration ------------------------------------
 run_capture bsng backup --only data

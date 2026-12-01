@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
-# shellcheck disable=SC2310 # prédicats testés dans une condition : set -e n'a pas de prise sur leurs corps
 # shellcheck source=../lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
@@ -108,20 +107,6 @@ sed -i '/^ARCHIVE_COMPRESS=/d' "${CONF}"
 # Le champ libellé doit occuper exactement 28 caractères visuels, suivi d'une
 # espace. Mesure en octets sous locale C : `printf '%-28s'` remplit sur les
 # octets, donc un libellé accentué décalait la colonne d'un cran par accent.
-_aligned() {
-	local line=$1
-	local LC_ALL=C
-	local -i i=7 vis=0 n=${#line} b
-	while ((i < n && vis < 28)); do
-		printf -v b '%d' "'${line:i:1}"
-		i=$((i + 1))
-		if ((b < 128 || b > 191)); then
-			vis=$((vis + 1))
-		fi
-	done
-	((vis == 28)) || return 1
-	[[ ${line:i:1} == " " ]]
-}
 
 run_capture bsng doctor
 while IFS= read -r line; do

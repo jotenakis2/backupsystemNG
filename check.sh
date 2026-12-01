@@ -146,7 +146,7 @@ if [[ ${mode} != "tests" ]]; then
 		# tests/lib.sh figure aussi ici : shellcheck n'évalue SC2311 (set -e
 		# désactivé dans une substitution) qu'en voyant le fichier qui pose
 		# l'errexit. Sans lui, chaque cas isolé produirait cinq faux positifs.
-		run_lint tests "${LINT_TEST_EXCLUDES[@]}" tests/run.sh tests/lib.sh tests/cases/*.sh &
+		run_lint tests "${LINT_TEST_EXCLUDES[@]}" tests/run.sh tests/lib.sh tests/cases/*.sh tests/bin/* &
 		pids+=($!)
 		run_lint modules "${LINT_MODULE_EXCLUDES[@]}" lib/*.sh &
 		pids+=($!)

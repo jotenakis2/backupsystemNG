@@ -11,6 +11,13 @@ set -Eeuo pipefail
 
 TS=$(mktemp -d "${TMPDIR:-/tmp}/bsng-test.XXXXXX")
 
+# Les petits outils des cas (tests/bin) sont des programmes à part : shellcheck
+# ne voit plus un corps de fonction appelé dans une condition, et le cas ne
+# porte plus de fonction locale à côté de ses assertions. TS et BSNG_ROOT sont
+# exportés pour eux (un programme lancé par PATH ne voit que l'environnement).
+PATH="$(dirname -- "${BASH_SOURCE[0]}")/bin:${PATH}"
+export PATH TS BSNG_ROOT BSNG_BIN
+
 # Le bac à sable doit mourir ENTIER. Un faux rsync, un dd bloqué sur un FIFO ou
 # un run laissé en tâche de fond survivent à la fin du cas : ils gardent leur
 # chemin ${TS} en ligne de commande et tournent des jours durant — quatre d'entre
@@ -99,6 +106,7 @@ sandbox_init() {
 	ROOT_SRC=${TS}/root
 	HOME_SRC=${TS}/home
 	CONF=${CFG_DIR}/backupsystemNG.conf
+	export CONF
 
 	mkdir -p -- "${ROOT_SRC}/etc" "${ROOT_SRC}/usr/bin" "${ROOT_SRC}/var/log"
 	printf 'bienvenue\n' >"${ROOT_SRC}/etc/motd"
@@ -174,9 +182,9 @@ conf_put() {
 }
 
 # Lance backupsystemNG avec la configuration du bac à sable.
-bsng() {
-	"${BSNG_BIN}" --no-color --config "${CONF}" "$@"
-}
+# `bsng` n'est plus une fonction mais un programme de tests/bin : appelé depuis
+# une condition ou une substitution (`$(bsng …) || true`), une fonction fait
+# taire set -e dans son corps et shellcheck le signale à chaque site.
 
 # Identifiant du dernier snapshot de l'arbre demandé (system par défaut).
 latest_id() {

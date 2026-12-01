@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck enable=all
 # shellcheck shell=bash
-# shellcheck disable=SC2310 # prédicats testés dans une condition : set -e n'a pas de prise sur leurs corps
 # shellcheck source=../lib.sh
 #
 # Cas : garde-fous issus de l'audit du 20/11.
@@ -11,6 +10,11 @@
 # mourait sur une configuration invalide au lieu de la diagnostiquer, et
 # `config set` acceptait des valeurs que la validation refusera ensuite.
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
+
+# Les substitutions de commande héritent du set -e : un `flags_for` qui
+# s'interromrait à mi-chemin ne peut plus rendre une sortie partielle qu'on
+# comparerait à la valeur attendue.
+shopt -s inherit_errexit
 
 sandbox_init
 
