@@ -37,11 +37,18 @@ mapfile -t help_opts < <(printf '%s\n' "${help_text}" | sed -n 's/^  \(--[a-z][a
 _check_options() {
 	local file=$1 label=$2 o
 	local -a have=() missing=()
+	local -A seen=()
 	[[ -r ${file} ]] || fail "complétion introuvable : ${file}"
 	mapfile -t have < <(grep -oE -- '--[a-z][a-z0-9-]*' "${file}" | sort -u)
 	(( ${#have[@]} >= 40 )) || fail "${label} : ${#have[@]} options lues, extraction cassée"
+	# Comparaison par table, pas par tube : `printf … | grep -q` sous pipefail
+	# rend 141 dès que grep sort en premier (EPIPE), et l'option présente était
+	# déclarée absente — vert sur une machine, rouge sur le runner.
+	for o in "${have[@]}"; do
+		seen["${o}"]=1
+	done
 	for o in "${help_opts[@]}"; do
-		printf '%s\n' "${have[@]}" | grep -qxF -- "${o}" || missing+=("${o}")
+		[[ -n ${seen[${o}]:-} ]] || missing+=("${o}")
 	done
 	if (( ${#missing[@]} > 0 )); then
 		fail "${label} : options de l'aide absentes — ${missing[*]}"
@@ -72,12 +79,18 @@ mapfile -t known < <(bsng config help | sed -n 's/^        \([A-Z][A-Z0-9_]*\).*
 mapfile -t shipped < <(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' \
 	"${BSNG_ROOT}/share/templates/backupsystemNG.conf" | sort -u)
 
+# Deux tables, aucune comparaison par tube : même piège que dans _check_options
+# (grep -q sort en premier, EPIPE, pipefail rend 141, la clé est dite absente).
+declare -A known_seen=() shipped_seen=()
+for k in "${known[@]}"; do known_seen["${k}"]=1; done
+for k in "${shipped[@]}"; do shipped_seen["${k}"]=1; done
+
 for k in "${known[@]}"; do
-	printf '%s\n' "${shipped[@]}" | grep -qxF -- "${k}" ||
+	[[ -n ${shipped_seen[${k}]:-} ]] ||
 		fail "clé connue absente du gabarit livré : ${k} (l'utilisateur ne la découvrira pas)"
 done
 for k in "${shipped[@]}"; do
-	printf '%s\n' "${known[@]}" | grep -qxF -- "${k}" ||
+	[[ -n ${known_seen[${k}]:-} ]] ||
 		fail "clé du gabarit inconnue du binaire : ${k} (elle ne ferait rien)"
 done
 
