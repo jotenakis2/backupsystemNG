@@ -163,7 +163,6 @@ cmd_verify() {
 	# Le préremplissage lit les fichiers de la copie : il doit tourner dans CE
 	# shell, pas dans le sous-shell de la ligne d'avancement.
 	_verify_prefill_manifests "${meta_root}"
-	VERIFY_META_ROOT=${meta_root}
 	need_cmd sha256sum
 	local -a fams=()
 	case ${OPT_PART:-} in

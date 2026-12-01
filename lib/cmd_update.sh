@@ -36,8 +36,6 @@ update_state_file() {
 _update_state_read() {
 	local file=$1 line
 	UPDATE_LATEST=""
-	UPDATE_CHECKED_AT=""
-	UPDATE_CURRENT=""
 	[[ -r ${file} ]] || return 1
 	# Lecture SANS `source` : un fichier d'état n'est pas du code. Deux clés
 	# connues, un jeu de caractères fermé, tout le reste ignoré.
@@ -45,8 +43,6 @@ _update_state_read() {
 		[[ ${line} =~ ^(LATEST|CHECKED_AT|CURRENT)=([0-9A-Za-z._:+-]+)$ ]] || continue
 		case ${BASH_REMATCH[1]} in
 		LATEST) UPDATE_LATEST=${BASH_REMATCH[2]} ;;
-		CHECKED_AT) UPDATE_CHECKED_AT=${BASH_REMATCH[2]} ;;
-		CURRENT) UPDATE_CURRENT=${BASH_REMATCH[2]} ;;
 		*) ;;
 		esac
 	done <"${file}"
@@ -240,16 +236,11 @@ _update_install() {
 }
 
 cmd_update() {
+	# Pas de boucle sur "$@" : le dispatch appelle ce verbe sans argument, les
+	# options (`--check`, `--yes`) étant analysées une fois pour toutes par
+	# parse_args. La boucle qui vivait ici était morte, et le lint du programme
+	# entier le disait (`SC2119` : « function's $1 does not mean script's $1 »).
 	local check=${OPT_CHECK:-0}
-	while (($#)); do
-		case $1 in
-		--check) check=1 ;;
-		--yes) OPT_YES=1 ;;
-		--*) die "${EX_USAGE}" "unknown option for update: $1" ;;
-		*) die "${EX_USAGE}" "update takes no argument (got: $1)" ;;
-		esac
-		shift
-	done
 	if ((check != 0)); then
 		_update_check
 		return 0

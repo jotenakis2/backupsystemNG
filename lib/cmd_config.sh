@@ -20,7 +20,7 @@ cmd_config() {
 		# une grille de 40 laissait un vide inutile dans un tableau de 90 lignes.
 		local -i saved_labelw=${UI_LABELW}
 		UI_LABELW=35
-		local key value def
+		local key value
 		while IFS= read -r key; do
 			[[ -n ${key} ]] || continue
 			value=${CFG[${key}]:-}

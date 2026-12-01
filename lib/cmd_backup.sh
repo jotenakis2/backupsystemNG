@@ -5,10 +5,6 @@
 # fichiers inchangés du snapshot précédent via --link-dest (déduplication).
 
 RSYNC_LOG=""
-# Nombre d'entrées dont la propriété a été refusée par la destination au
-# dernier transfert : 23 ne dit pas si l'échec vient des droits ou de fichiers
-# illisibles, alors que la conséquence n'est pas la même.
-BACKUP_ATTR_FAILURES=0
 # Octets réellement écrits par rsync (somme des « Literal data » des parties) :
 # avec --link-dest, c'est le coût du run, que la taille apparente du snapshot ne
 # montre pas. Zéro est une information (run entièrement dédupliqué).
@@ -288,7 +284,6 @@ _rsync_part() {
 		local -i nattr=0
 		nattr=$(_rsync_attr_failures "${RSYNC_LOG}" "${from}")
 		if ((nattr > 0)); then
-			BACKUP_ATTR_FAILURES=${nattr}
 			# Des droits faux ne se réparent pas à la restauration : le snapshot
 			# n'est pas « cohérent au mieux », il est inutilisable.
 			if is_true "${CFG[ATTR_FAILURES_FATAL]:-true}"; then
@@ -2035,11 +2030,10 @@ backup_checksums() {
 	# Budget d'octets pour l'échantillon : le coût ne dépend ni de la taille du
 	# snapshot ni de ce que le hasard tire. 0 = tout lire, donc « full ».
 	local -i budget=0
-	if mode_is_random=${2:-full}; [[ ${mode} == random ]]; then
+	if [[ ${mode} == random ]]; then
 		budget=$(parse_bytes "${CFG[CHECKSUM_SAMPLE]:-512M}") || budget=0
 		((budget == 0)) && mode=full
 	fi
-	unset -v mode_is_random
 	if dest_is_remote; then
 		# En ssh, le calcul tourne SUR le serveur (bsng-verify) : la lecture se fait
 		# sur son disque, aucune donnée ne remonte. Sans l'assistant, on refuse en
@@ -2736,7 +2730,7 @@ cmd_backup() {
 	# Un compte PAR ARBRE : le manifeste d'un arbre ne décrit que lui. Un
 	# compteur unique y écrivait le total, donc le même chiffre dans les deux
 	# manifestes (constaté : « files 676 514 » identique pour system et data).
-	local -A files_of=() meta_of=() size_of=()
+	local -A files_of=() size_of=()
 	if ((rc == 0)); then
 		# Compter les fichiers et mesurer chaque arbre demande de le PARCOURIR :
 		# deux familles, deux parcours, plus la mesure de chaque arbre pour le
@@ -2761,7 +2755,6 @@ cmd_backup() {
 					files=$((files + cv))
 					;;
 				meta:*)
-					meta_of["${ck#meta:}"]=${cv}
 					meta_file_count=$((meta_file_count + cv))
 					;;
 				size:*) size_of["${ck#size:}"]=${cv} ;;

@@ -992,24 +992,22 @@ _dest_mount_of() { # -> "<point de montage> <source>"
 # destination ou au-dessus ET que ce n'est pas le disque du système, 1 sinon,
 # 2 si la table de montage est illisible. Renseigne DEST_MOUNT_*.
 DEST_MOUNT_TARGET=""
-DEST_MOUNT_SOURCE=""
 DEST_MOUNT_FSTYPE=""
 DEST_MOUNT_SAME_ROOT=0
 dest_on_mounted_volume() {
 	local path=${1:-${DEST_RAW}}
-	DEST_MOUNT_TARGET="" DEST_MOUNT_SOURCE="" DEST_MOUNT_FSTYPE="" DEST_MOUNT_SAME_ROOT=0
+	DEST_MOUNT_TARGET="" DEST_MOUNT_FSTYPE="" DEST_MOUNT_SAME_ROOT=0
 	[[ $(dest_transport) == "mountpoint" ]] || return 0
 	[[ -n ${path} && ${path} != "/" ]] || {
 		DEST_MOUNT_SAME_ROOT=1
 		return 1
 	}
-	local line target source uuid root_line root_target root_source root_uuid
+	local line target uuid root_line root_source root_uuid
 	if ! line=$(_dest_mount_of "${path}"); then
 		return 2
 	fi
-	read -r target source uuid <<<"${line}"
+	read -r target _ uuid <<<"${line}"
 	DEST_MOUNT_TARGET=${target}
-	DEST_MOUNT_SOURCE=${source}
 	DEST_MOUNT_FSTYPE=$(findmnt -no FSTYPE --target "${target}" 2>/dev/null) || DEST_MOUNT_FSTYPE=""
 	# Un volume est monté au-dessus : reste à vérifier que ce n'est pas le même
 	# disque que la racine. /home en sous-volume btrfs est un « point de
@@ -1019,7 +1017,7 @@ dest_on_mounted_volume() {
 	# Même forme de sortie que pour la destination (TARGET,SOURCE,UUID) : une
 	# seule lecture, un seul format à connaître.
 	root_line=$(findmnt -no TARGET,SOURCE,UUID --target / 2>/dev/null) || root_line=""
-	read -r root_target root_source root_uuid <<<"${root_line}"
+	read -r _ root_source root_uuid <<<"${root_line}"
 	if [[ ${target} == "/" ]]; then
 		DEST_MOUNT_SAME_ROOT=1
 	elif [[ -n ${uuid} && -n ${root_uuid} ]]; then

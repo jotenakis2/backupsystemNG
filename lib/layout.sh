@@ -98,7 +98,7 @@ _layout_subvol() {
 # l'être aussi) ; elle est écartée sinon, c'est la cible elle-même.
 # Écartés : swap, pseudo-systèmes, réseau, bind.
 layout_entries() {
-	local fstab=$1 real r_mp r_src r_fs r_opts
+	local fstab=$1 real r_fs r_opts
 	[[ -r ${fstab} ]] || return 0
 	while IFS=$'\t' read -r mp spec fs opts; do
 		[[ -n ${mp} ]] || continue
@@ -106,7 +106,7 @@ layout_entries() {
 		# alors que le montage réel le portait.
 		real=$(_layout_real "${mp}")
 		if [[ -n ${real} ]]; then
-			IFS=$'\t' read -r r_mp r_src r_fs r_opts <<<"${real}"
+			IFS=$'\t' read -r _ _ r_fs r_opts <<<"${real}"
 			[[ -n ${r_opts} ]] && opts=${r_opts}
 			[[ -z ${fs} || ${fs} == "auto" ]] && fs=${r_fs}
 		fi

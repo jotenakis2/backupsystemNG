@@ -279,7 +279,6 @@ restore_tree() {
 	PROGRESS_FLOW_FROM=rsync
 	PROGRESS_COUNT_FROM=rsync
 	PROGRESS_RSYNC_LOG=${RESTORE_LOG}
-	local -i saved_flow=0
 	# LC_ALL=C : les lignes de --stats (« Number of regular files transferred: »)
 	# sont traduites sinon, et le bilan relisait du vide (243 files · 15 B).
 	ui_run_with_spinner "${desc}" run_cmd "${RESTORE_LOG}" "${desc}" \

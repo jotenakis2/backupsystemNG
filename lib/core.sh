@@ -18,7 +18,6 @@ readonly EX_CANCELLED=9
 readonly EX_VERIFY=10
 
 BSNG_LOG_FILE=""
-BSNG_LOG_LEVEL=2 # 0 muet, 1 erreurs+warn, 2 info, 3 debug
 
 # Accès aux journaux : LOG_GROUP rend les fichiers lisibles par un groupe, pour
 # qu'un membre du groupe puisse lire un run sans être root.
@@ -449,7 +448,6 @@ die() {
 	# retenu pour l'alerte d'échec : au moment du piège EXIT, le message n'est
 	# plus dans la portée de la fonction qui a appelé die
 	BSNG_LAST_ERROR="$*"
-	BSNG_LAST_ERROR_CODE=${code}
 	log_error "$@"
 	exit "${code}"
 }
@@ -463,7 +461,6 @@ _on_err() {
 	# Retenu pour l'alerte d'échec (piège EXIT) : sans cela, un échec inattendu
 	# partait avec « message : inconnu » alors que le seul texte utile était ici.
 	BSNG_LAST_ERROR="unexpected failure (code ${rc}, line ${line}): ${cmd}"
-	BSNG_LAST_ERROR_CODE=${rc}
 	ui_err "unexpected failure (code ${rc}, line ${line}): ${cmd}"
 	if [[ -n ${BSNG_LOG_FILE} ]]; then
 		local ts

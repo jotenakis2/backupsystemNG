@@ -16,7 +16,7 @@ _doc_row() {
 	# s'écrit INFO à l'écran.
 	case ${level} in
 	OK | WARN | FAIL | DEBUG) ;;
-	*) die "${EX_UNEXPECTED}" "_doc_row: unknown level '${level}' (OK, WARN, FAIL, DEBUG)" ;;
+	*) die "${EX_FAIL}" "_doc_row: unknown level '${level}' (OK, WARN, FAIL, DEBUG)" ;;
 	esac
 	DOC_ROWS+=("${level}"$'\x1f'"${label}"$'\x1f'"${detail}")
 	case ${level} in
@@ -927,9 +927,9 @@ cmd_doctor() {
 		# Largeur de la colonne : le maximum des libellés RÉELLEMENT présents,
 		# avec un plancher de 28 (l'alignement d'origine) et un plafond à 40.
 		local -i label_w=28
-		local row lv lb ld
+		local row lb
 		for row in "${DOC_ROWS[@]}"; do
-			IFS=$'\x1f' read -r lv lb ld <<<"${row}"
+			IFS=$'\x1f' read -r _ lb _ <<<"${row}"
 			((${#lb} > label_w)) && label_w=${#lb}
 		done
 		((label_w > 40)) && label_w=40

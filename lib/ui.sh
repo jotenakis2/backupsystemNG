@@ -653,7 +653,7 @@ ui_run_with_spinner() {
 			# (--info=progress2) : /proc ne voit ni splice ni copy_file_range, et
 			# une restauration passait donc pour un transfert nul.
 			if [[ ${PROGRESS_FLOW_FROM:-} == rsync && -n ${PROGRESS_RSYNC_LOG:-} ]]; then
-				local p_last p_pct p_rate
+				local p_last p_pct
 				p_last=$(tail -c "+${log_off}" -- "${PROGRESS_RSYNC_LOG}" 2>/dev/null |
 					tail -c 800 | tr '\r' '\n' | grep -E '[0-9]+%' | tail -1) || p_last=""
 				if [[ -n ${p_last} ]]; then

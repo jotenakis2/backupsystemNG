@@ -1,5 +1,12 @@
 # shellcheck enable=all
 # shellcheck shell=bash
+# SC2034 : les OPT_KEEP_SYSTEM_* et OPT_KEEP_DATA_* de ce fichier sont LUES —
+# cmd_prune.sh:353 construit leur nom à l'exécution (`opt="OPT_KEEP_${famu}_${classu}"`
+# puis `${!opt}`). ShellCheck ne suit pas une variable nommée par une chaîne,
+# même avec -a, et chaque option s'affecte deux fois (forme `--x=v` et forme
+# `--x v`) : seize directives de ligne pour un seul fait vérifiable. La
+# tolérance vaut donc pour le fichier, et pour lui seul.
+# shellcheck disable=SC2034
 #
 # Interface en ligne de commande : parsing, aide, dispatch.
 
@@ -1287,12 +1294,6 @@ main() {
 	core_trap_err
 	parse_args "$@"
 	ui_init
-
-	if ((${OPT_VERBOSE:-0} != 0)); then
-		BSNG_LOG_LEVEL=3
-	else
-		BSNG_LOG_LEVEL=2
-	fi
 
 	# `backupsystem <commande> help` : l'aide de CETTE commande. Placé avant le
 	# dispatch des commandes, sinon `backup help` lancerait une sauvegarde — et

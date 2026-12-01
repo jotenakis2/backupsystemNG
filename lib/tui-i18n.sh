@@ -14,6 +14,9 @@
 # la traduction rend l'anglais, jamais la clé nue.
 declare -gA TUI_I18N=()
 declare -gA TUI_I18N_FALLBACK=()
+# Langue effectivement chargée, en anglais par défaut : les cas de test la
+# lisent (cas 85), et un module qui interroge la langue avant l'init obtient
+# une valeur au lieu d'un « unbound variable ».
 TUI_LANG="en"
 
 # Répertoire des catalogues. BSNG_SHARE_DIR désigne .../templates : les
