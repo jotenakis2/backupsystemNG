@@ -224,12 +224,31 @@ except OSError:
 PY
 }
 
+# Un gum resté en vie tient le terminal : c'est lui qui reçoit les touches à
+# notre place, et la console paraît figée alors que l'invite est bien affichée.
+# La TUI n'a jamais deux gum à la fois — au moment d'attendre une touche, tout
+# gum de notre groupe de processus est donc un orphelin (son sous-shell est
+# mort, il a été reparenté, mais il lit encore le terminal). On le retire.
+# $1 = moment, pour le journal de diagnostic.
+_tui_reap_gum() {
+	local p nous
+	nous=$(ps -o pgid= -p "$$" 2>/dev/null | tr -d ' ' || true)
+	[[ -n ${nous} ]] || return 0
+	for p in $(pgrep -x gum 2>/dev/null || true); do
+		[[ $(ps -o pgid= -p "${p}" 2>/dev/null | tr -d ' ') == "${nous}" ]] || continue
+		kill -TERM "${p}" 2>/dev/null || continue
+		printf 'killed stale gum %s (%s)\n' "${p}" "${1:-?}" \
+			>>"${TMPDIR:-/tmp}/backupsystemNG-tui.log" 2>/dev/null || true
+	done
+}
+
 # Attend une touche. Lue sur le TERMINAL, pas sur l'entrée standard : le run
 # lancé juste avant peut l'avoir consommée, et sous sudo (`use_pty` depuis
 # 1.9.14) l'entrée passe par un proxy — /dev/tty est ce que l'utilisateur
 # frappe, dans tous les cas.
 _tui_pause() {
 	printf '\n'
+	_tui_reap_gum pause
 	_tui_tty_claim
 	read -r -p "  ${TUI_INFO}  $(t_t tui.press_enter) " _ </dev/tty || true
 	printf '\n'
