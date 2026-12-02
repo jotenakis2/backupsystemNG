@@ -895,9 +895,16 @@ backupsystem doctor
 .RE
 .SH VOIR AUSSI
 .BR rsync (1),
-.BR systemd.timer (5),
-.BR btrfs (8),
-.BR cryptsetup (8)
+.BR tar (1),
+.BR zstd (1),
+.BR age (1),
+.BR rclone (1),
+.BR systemd.timer (5)
+.PP
+Ce sont les programmes que l'outil LANCE : rsync pour la copie, tar et zstd
+pour les archives, age pour leur chiffrement, rclone pour l'envoi vers un
+service de stockage, systemd pour les minuteries. Leur documentation est la
+référence de ce que fait chaque étape.
 .PP
 Documentation anglaise et française :
 .IR README.md " et " README.fr.md

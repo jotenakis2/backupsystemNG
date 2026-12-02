@@ -864,6 +864,17 @@ Check the installation, transport included:
 .RE
 .SH SEE ALSO
 .BR rsync (1),
-.BR systemd.timer (5),
-.BR btrfs (8),
-.BR cryptsetup (8)
+.BR tar (1),
+.BR zstd (1),
+.BR age (1),
+.BR rclone (1),
+.BR systemd.timer (5)
+.PP
+These are the programs the tool RUNS: rsync for the copy, tar and zstd for the
+archives, age for encrypting them, rclone for sending them to object storage,
+systemd for the timers. Their documentation is the reference for what each step
+does.
+.PP
+English and French documentation:
+.IR README.md " and " README.fr.md
+at the root of the project.
