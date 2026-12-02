@@ -298,18 +298,16 @@ _tui_backup() {
 	_tui_pause
 }
 
-# Liste des snapshots des DEUX arbres : lignes « famille<TAB>identifiant »,
-# system puis data, du plus récent au plus ancien dans chaque arbre. Pose
-# SNAP_FAMILY pour chaque arbre lu (les manifestes en dépendent).
+# Liste des snapshots des DEUX arbres, pour les SÉLECTEURS de la TUI : lignes
+# « famille<TAB>identifiant<TAB>latest », dans l'ordre du CLI. La donnée vient de
+# `list --json`, pas d'une relecture du dépôt par la TUI : c'est la CLI qui sait
+# ce qu'est un snapshot, et deux façons de le lire finissent toujours par
+# diverger (la TUI mesurait chaque arbre par un `du` distant pour un chiffre que
+# `list` lit dans le manifeste).
 _tui_snapshot_rows() {
-	local fam id
-	for fam in "${SNAP_FAMILIES[@]}"; do
-		SNAP_FAMILY=${fam}
-		while IFS= read -r id; do
-			[[ -n ${id} ]] || continue
-			printf '%s\t%s\n' "${fam}" "${id}"
-		done < <(snap_order_newest_first)
-	done
+	"${TUI_BIN}" "${TUI_ARGS[@]}" list --json 2>/dev/null |
+		sed 's/},{/}\n{/g' |
+		sed -n 's/.*"id":"\([^"]*\)","family":"\([^"]*\)".*"latest":\([a-z]*\).*/\2\t\1\t\3/p'
 }
 
 _tui_restore() {
@@ -331,13 +329,11 @@ _tui_restore() {
 	for row in "${rows[@]}"; do
 		fam=${row%%$'\t'*}
 		id=${row#*$'\t'}
-		# Pose explicite : le « latest » annoncé est celui de CET arbre — résolu
-		# une fois par arbre, pas une fois par snapshot.
-		SNAP_FAMILY=${fam}
-		if [[ -z ${latest_of[${fam}]:-} ]]; then
-			latest_of[${fam}]=$(snap_latest) || latest_of[${fam}]=""
-		fi
-		latest=${latest_of[${fam}]}
+		# Le CLI a déjà dit lesquels sont « latest » : la TUI ne le redemande pas.
+		latest=${row##*$'\t'}
+		id=${id%%$'\t'*}
+		# `latest` n'est qu'un témoin pour le libellé : la ligne suivante garde
+		# l'identifiant SEUL, comme avant l'ajout du troisième champ.
 		label=$(tui_item "${TUI_SNAPS}" "${fam}  ${id}")
 		if [[ ${id} == "${latest}" ]]; then
 			label+=" ${latest_mark}"
@@ -417,69 +413,10 @@ _tui_restore() {
 }
 
 _tui_snapshots() {
-	local -a rows=() listing=()
-	# Le listing interroge le DÉPÔT (ssh : un aller-retour par snapshot) : sans
-	# une ligne qui bouge, l'écran reste sur le titre et la TUI paraît figée —
-	# vécu, une minute de silence avant que le tableau n'apparaisse.
-	ui_ticker_start "$(t_t snapshots.reading)"
-	mapfile -t listing < <(_tui_snapshot_rows)
-	ui_ticker_stop
-	local row fam id status size files mark latest
-	# `latest` ne dépend que de l'ARBRE : une résolution par famille, pas une par
-	# snapshot (chacune relisait le dépôt pour un chiffre identique).
-	local -A latest_of=()
-	for row in "${listing[@]}"; do
-		fam=${row%%$'\t'*}
-		id=${row#*$'\t'}
-		SNAP_FAMILY=${fam}
-		if [[ -z ${latest_of[${fam}]:-} ]]; then
-			latest_of[${fam}]=$(snap_latest) || latest_of[${fam}]=""
-		fi
-		latest=${latest_of[${fam}]}
-		status=$(snap_manifest_get "${id}" STATUS) || status="?"
-		# La taille vient du MANIFESTE (`SIZE_BYTES`, écrit par le run), pas
-		# d'un `du` distant par snapshot : c'est ce `du` qui faisait la minute
-		# d'attente, et `list` lit déjà cette clé.
-		size=$(snap_manifest_get "${id}" SIZE_BYTES) || size=""
-		[[ ${size} =~ ^[0-9]+$ ]] || size=0
-		files=$(snap_manifest_get "${id}" FILES) || files="?"
-		mark=""
-		if [[ ${id} == "${latest}" ]]; then
-			mark="yes"
-		fi
-		rows+=("${fam},${id},${status},$(fmt_bytes "${size}"),${files},${mark}")
-	done
-
-	if ((${#rows[@]} == 0)); then
-		_tui_say "$(t_t snapshots.none "${SNAP_ROOT}")"
-		_tui_pause
-		return 0
-	fi
-
-	# Tableau en TEXTE, pas `gum table` : celui-ci est un SÉLECTEUR interactif
-	# (flèches, ENTER) qui redessine en boucle et ne rend la ligne choisie qu'à
-	# ENTER — l'en-tête s'affichait seul, puis les lignes en CSV sortaient après
-	# la touche. Un affichage n'a rien à demander.
-	local out
-	out=$(mktemp) || {
-		_tui_fail "$(t_t snapshots.tmp)"
-		_tui_pause
-		return 0
-	}
-	{
-		printf '%-7s %-34s %-8s %9s %6s  %s\n' \
-			"$(t_t snapshots.col_family)" "$(t_t snapshots.col_snapshot)" \
-			"$(t_t snapshots.col_status)" "$(t_t snapshots.col_size)" \
-			"$(t_t snapshots.col_files)" "$(t_t snapshots.col_latest)"
-		local f i st sz fl mk
-		for row in "${rows[@]}"; do
-			IFS=, read -r f i st sz fl mk <<<"${row}"
-			printf '%-7s %-34s %-8s %9s %6s  %s\n' \
-				"${f}" "${i}" "${st}" "${sz}" "${fl}" "${mk}"
-		done
-	} >"${out}"
-	gum pager <"${out}" || true
-	rm -f -- "${out}"
+	# Rien à redessiner : `list` EST le tableau. La TUI le lance et le page,
+	# comme le ferait l'utilisateur au terminal — mêmes colonnes, mêmes
+	# chiffres, même message quand il n'y a aucun snapshot.
+	_tui_paged list
 	_tui_pause
 }
 
@@ -497,6 +434,7 @@ _tui_verify() {
 	for row in "${rows[@]}"; do
 		fam=${row%%$'\t'*}
 		id=${row#*$'\t'}
+		id=${id%%$'\t'*}
 		items+=("$(tui_item "${TUI_SNAPS}" "${fam}  ${id}")")
 	done
 
@@ -512,10 +450,14 @@ _tui_verify() {
 	# on ne les propose pas — on l'explique et on propose le seul qui peut
 	# tourner. Même critère que verify : la présence du fichier d'empreintes.
 	SNAP_FAMILY=${fam}
+	# La présence des empreintes est une donnée que la CLI sait dire
+	# (`list --snapshot … --json`) : la TUI la lui demande au lieu d'aller sonder
+	# le dépôt elle-même. Même critère que `verify`, une seule source.
 	local -i has_sum=0
-	if repo_file_exists "$(snap_rel "${id}")/checksums.sha256"; then
-		has_sum=1
-	fi
+	case $("${TUI_BIN}" "${TUI_ARGS[@]}" list parts --snapshot "${id}" --part "${fam}" --json 2>/dev/null) in
+	*'"checksums":true'*) has_sum=1 ;;
+	*) ;;
+	esac
 	local -a levels=()
 	if ((has_sum != 0)); then
 		levels=(
@@ -604,6 +546,7 @@ _tui_archive() {
 	for row in "${rows[@]}"; do
 		fam=${row%%$'\t'*}
 		id=${row#*$'\t'}
+		id=${id%%$'\t'*}
 		items+=("$(tui_item "${TUI_SNAPS}" "${fam}  ${id}")")
 	done
 	local choice

@@ -311,7 +311,14 @@ list_parts() {
 			first=0
 			printf '"%s"' "$(_list_json_escape "${part}")"
 		done < <(snap_parts "${id}")
-		printf ']}\n'
+		# Les empreintes sont une donnée DU SNAPSHOT : la dire ici évite à un
+		# appelant (la TUI) d'aller sonder le dépôt de son côté, et garde un seul
+		# critère — le même que `verify`.
+		local has_sum=false
+		if repo_file_exists "$(snap_rel "${id}")/checksums.sha256"; then
+			has_sum=true
+		fi
+		printf '],"checksums":%s}\n' "${has_sum}"
 		return "${EX_OK}"
 	fi
 
