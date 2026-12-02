@@ -314,7 +314,9 @@ _tui_snapshot_rows() {
 
 _tui_restore() {
 	local -a rows=()
+	ui_ticker_start "$(t_t snapshots.reading)"
 	mapfile -t rows < <(_tui_snapshot_rows)
+	ui_ticker_stop
 	if ((${#rows[@]} == 0)); then
 		_tui_fail "$(t_t restore.none)"
 		_tui_pause
@@ -325,12 +327,17 @@ _tui_restore() {
 	latest_mark=$(t_t restore.latest)
 	local -a items=()
 	local row fam id latest label
+	local -A latest_of=()
 	for row in "${rows[@]}"; do
 		fam=${row%%$'\t'*}
 		id=${row#*$'\t'}
-		# Pose explicite : le « latest » annoncé est celui de CET arbre.
+		# Pose explicite : le « latest » annoncé est celui de CET arbre — résolu
+		# une fois par arbre, pas une fois par snapshot.
 		SNAP_FAMILY=${fam}
-		latest=$(snap_latest) || latest=""
+		if [[ -z ${latest_of[${fam}]:-} ]]; then
+			latest_of[${fam}]=$(snap_latest) || latest_of[${fam}]=""
+		fi
+		latest=${latest_of[${fam}]}
 		label=$(tui_item "${TUI_SNAPS}" "${fam}  ${id}")
 		if [[ ${id} == "${latest}" ]]; then
 			label+=" ${latest_mark}"
@@ -411,16 +418,30 @@ _tui_restore() {
 
 _tui_snapshots() {
 	local -a rows=() listing=()
+	# Le listing interroge le DÉPÔT (ssh : un aller-retour par snapshot) : sans
+	# une ligne qui bouge, l'écran reste sur le titre et la TUI paraît figée —
+	# vécu, une minute de silence avant que le tableau n'apparaisse.
+	ui_ticker_start "$(t_t snapshots.reading)"
 	mapfile -t listing < <(_tui_snapshot_rows)
+	ui_ticker_stop
 	local row fam id status size files mark latest
+	# `latest` ne dépend que de l'ARBRE : une résolution par famille, pas une par
+	# snapshot (chacune relisait le dépôt pour un chiffre identique).
+	local -A latest_of=()
 	for row in "${listing[@]}"; do
 		fam=${row%%$'\t'*}
 		id=${row#*$'\t'}
-		# Pose explicite : manifeste, taille et latest de CET arbre.
 		SNAP_FAMILY=${fam}
-		latest=$(snap_latest) || latest=""
+		if [[ -z ${latest_of[${fam}]:-} ]]; then
+			latest_of[${fam}]=$(snap_latest) || latest_of[${fam}]=""
+		fi
+		latest=${latest_of[${fam}]}
 		status=$(snap_manifest_get "${id}" STATUS) || status="?"
-		size=$(snap_size_bytes "${id}") || size=0
+		# La taille vient du MANIFESTE (`SIZE_BYTES`, écrit par le run), pas
+		# d'un `du` distant par snapshot : c'est ce `du` qui faisait la minute
+		# d'attente, et `list` lit déjà cette clé.
+		size=$(snap_manifest_get "${id}" SIZE_BYTES) || size=""
+		[[ ${size} =~ ^[0-9]+$ ]] || size=0
 		files=$(snap_manifest_get "${id}" FILES) || files="?"
 		mark=""
 		if [[ ${id} == "${latest}" ]]; then
