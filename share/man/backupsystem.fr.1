@@ -70,461 +70,295 @@ qui décrivent le run (parties, statut, avertissements, empreintes).
 .SH COMMANDES
 .TP
 .B init
-Initialise la configuration et la destination, et enregistre l'empreinte du
-système de fichiers pour qu'un montage absent ou un autre disque soit refusé
-ensuite. Crée le groupe de
-.B LOG_GROUP
-s'il manque. Ses options
-.B \-\-destination
-et
-.B \-\-transport
-écrivent respectivement
-.B DESTINATION
-et
-.BR DEST_TRANSPORT ,
-et n'écrivent rien quand elles sont omises ;
-.B \-\-reinit
-réenregistre l'empreinte sans écrire de clé.
 .br
-\fIOptions :\fR \-\-destination DIR, \-\-transport MODE, \-\-reinit
+Initialise la configuration et la destination, et enregistre l'empreinte du système de fichiers pour qu'un montage absent ou un autre disque soit refusé ensuite. Crée le groupe LOG_GROUP s'il manque.
+.RS 9
+.TP
+.BR \-\-destination " " \fIDIR\fR
+où vit le dépôt
+.TP
+.BR \-\-transport " " \fIMODE\fR
+local, mountpoint ou ssh
+.TP
+.B \-\-reinit
+réenregistre l'empreinte sans écrire de clé
+.RE
+.RS 7.5
+Les deux premières options écrivent DESTINATION et DEST_TRANSPORT, et n'écrivent rien quand elles sont omises.
+.RE
 .TP
 .B backup
-Crée un snapshot. Options :
-.BR \-\-only
-.IR system " ou " data
-(l'omettre pour les deux ; chaque famille porte ses métadonnées) ;
-.BR \-\-tag
-pour suffixer l'identifiant ;
+.br
+Crée un snapshot par famille demandée, chacun avec son répertoire meta/.
+.RS 9
+.TP
+.BR \-\-only " " \fIFAMILY\fR
+system ou data ; l'omettre sauvegarde les deux
+.TP
+.BR \-\-tag " " \fINAME\fR
+suffixe l'identifiant du snapshot
+.TP
+.BR \-\-sample " " \fIN\fR
+snapshot de TEST : N fichiers ordinaires par arbre, de moins de 10 Mio et tirés au hasard ; l'identifiant porte le tag sample et les empreintes sont calculées — pour éprouver un transport en quelques secondes, jamais pour conserver un système
+.TP
 .B \-\-checksums
-pour calculer des empreintes SHA-256 (lecture complète du snapshot) ;
-.BI \-\-sample " N"
-pour un snapshot de TEST : seulement
-.I N
-fichiers ordinaires par arbre, tirés au hasard et chacun de moins de 10 Mio.
-L'identifiant porte alors le tag
-.I sample
-et l'arbre reçoit ses empreintes complètes, pour que
-.B verify
-et
-.B restore
-aient de quoi lire ; c'est fait pour éprouver un transport en quelques
-secondes, jamais pour conserver un système.
-Exige les droits root : sans eux
-.I /etc/shadow
-est illisible, les capacités et les xattrs ne sont pas relevés, et
-.B btrfs subvolume list
-répond « Operation not permitted » — la sauvegarde serait incomplète sans le
-dire.
-.br
-\fIOptions :\fR \-\-only FAMILY, \-\-tag NAME, \-\-sample N, \-\-checksums, \-\-break\-lock, \-\-go\-snapshot
+calcule les empreintes SHA-256 (lecture complète du snapshot)
+.TP
+.B \-\-break\-lock
+retire un verrou laissé par un run interrompu
+.TP
+.B \-\-go\-snapshot
+ouvre un shell dans le snapshot qui vient d'être écrit
+.RE
+.RS 7.5
+Exige les droits root : sans eux /etc/shadow est illisible, les capacités et les xattrs ne sont pas relevés, et « btrfs subvolume list » répond « Operation not permitted » — la sauvegarde serait incomplète sans le dire.
+.RE
 .TP
 .B restore
-Restaure un snapshot dans un répertoire. Avec
-.B \-\-part data
-il restaure toutes les entrées de données enregistrées par le snapshot ;
-.B \-\-source DIR
-restreint à UNE entrée, donnée en absolu
-.RB ( /home/alice )
-ou relativement à
-.BR DATA_ROOT " (" alice )."
-.SS Options de restore
-Une sauvegarde est une image au niveau fichier : une restauration ordinaire dans
-un répertoire aplatit donc
-.IR /boot/efi ,
-.I /home
-et
-.IR /var .
 .br
-\fIOptions :\fR \-\-snapshot REF, \-\-part PART, \-\-to DIR, \-\-only PATH, \-\-layout MODE, \-\-mkdir, \-\-in\-place
+Restaure un snapshot dans un répertoire. Une sauvegarde est une image au niveau fichier : une restauration ordinaire aplatit donc /boot/efi, /home et /var en simples répertoires.
+.RS 9
 .TP
-.BR \-\-layout= MODE
-Disposition du système de fichiers à la restauration. Une sauvegarde est une
-image au niveau fichier — des fichiers copiés comme des fichiers, pas un
-instantané de système de fichiers, et la copie ne s'arrête pas aux points de
-montage : restaurer dans un répertoire écrit
-.I /boot/efi
-sur le système de fichiers racine et replie
-.I /home
-ou
-.I /var
-dans
-.IR / .
-.B auto
-(défaut) rapporte la disposition lue dans le fstab du snapshot, demande, et
-monte les partitions existantes sous la cible si l'opérateur accepte ;
-.B smart
-l'exige et refuse (code 4) quand un périphérique manque ;
-.B flat
-accepte l'arborescence aplatie, explicitement. Les partitions montées pour la
-restauration sont démontées à la sortie, Ctrl-C compris.
-.PP
-Quand le fstab du snapshot nomme un UUID qui n'existe plus (partition recréée,
-disque remplacé) et que plusieurs partitions conviendraient, la disposition est
-ambiguë et rien n'est monté.
-.BR \-\-layout-map= /boot=/dev/sdb1,/home=/dev/sdc1
-désigne les périphériques à la main, point de montage par point de montage :
-chaque périphérique doit exister à cet instant, et cela fixe ce que dit le
-rapport de disposition et ce qui est monté — jamais les données écrites.
-.PP
-Une partition est acceptée quand elle a le même type de système de fichiers et
-assez de place pour les données à écrire — pas quand elle a la taille d'origine :
-restaurer 10 Gio d'une racine de 100 Gio dans une partition neuve de 20 Gio est
-légitime. Des planchers s'appliquent par point de montage :
-.I /boot
-exige 2 Gio quel que soit son contenu actuel, une ESP sur
-.I /boot/efi
-exige 250 Mio, et une ESP montée sur
-.I /boot
-retombe donc sur 2 Gio. Quand l'UUID a changé, le fstab de la destination est
-réécrit et l'original conservé sous
-.IR fstab.avant\-restauration .
+.BR \-\-snapshot " " \fIREF\fR
+latest (défaut), identifiant exact ou préfixe unique
 .TP
-.BR \-\-layout\-map= LISTE
-Impose les périphériques,
-.RB « par exemple » " /boot=/dev/sdb1,/home=/dev/sdc1" .
-Chaque entrée est vérifiée à l'analyse de la ligne de commande, et un chemin
-.I /dev/…
-explicite dans le fstab n'est jamais substitué : c'est une désignation, pas une
-identité.
+.BR \-\-part " " \fIPART\fR
+system, data ou all ; sans l'option, les deux arbres sont restaurés
+.TP
+.BR \-\-source " " \fIDIR\fR
+avec \-\-part data, restaure UNE entrée seulement, en absolu (/home/alice) ou relativement à DATA_ROOT (alice)
+.TP
+.BR \-\-to " " \fIDIR\fR
+répertoire cible
+.TP
+.BR \-\-only " " \fIPATH\fR
+restaure un seul chemin, relatif à la racine du snapshot : une copie de fichier, pas une restauration de système
+.TP
+.B \-\-mkdir
+crée le répertoire cible s'il manque
+.TP
+.BR \-\-layout " " \fIMODE\fR
+disposition d'origine : auto, smart ou flat
+.TP
+.BR \-\-layout\-map " " \fILIST\fR
+impose le périphérique d'un ou plusieurs points de montage (« /boot=/dev/sdb1,/home=/dev/sdc1 ») quand l'UUID du snapshot n'existe plus et que plusieurs partitions conviendraient
+.TP
+.B \-\-in\-place
+restaure par-dessus le système en cours (la disposition est déjà celle de la machine)
+.TP
+.B \-\-chroot
+après une restauration réussie, entre dans l'arbre restauré pour le réparer
+.TP
+.B \-\-no\-capabilities
+ne repose pas les capacités de fichiers
+.RE
 .TP
 .B list
-Liste les snapshots, parties ou fichiers.
 .br
-\fIOptions :\fR \-\-snapshot REF, \-\-part TREE, \-\-json
+Liste les snapshots, les parties d'un snapshot ou les fichiers d'un arbre.
+.RS 9
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+détaille un snapshot au lieu de les énumérer
+.TP
+.BR \-\-part " " \fITREE\fR
+liste les fichiers d'un arbre (system ou data)
+.TP
+.B \-\-json
+sortie lisible par un programme
+.RE
 .TP
 .B prune
-Applique la politique de rétention de chaque arbre
-.RB ( KEEP_SYSTEM_LAST ,
-.BR KEEP_SYSTEM_DAILY ,
-.BR KEEP_SYSTEM_WEEKLY ,
-.BR KEEP_SYSTEM_MONTHLY
-pour l'arbre système ;
-.BR KEEP_DATA_LAST ,
-.BR KEEP_DATA_DAILY ,
-.BR KEEP_DATA_WEEKLY ,
-.BR KEEP_DATA_MONTHLY
-pour l'arbre des données). Une passe par arbre, chacune avec sa politique et son
-lien
-.B latest
-propre. Sans
-.B \-\-only
-seuls les arbres que cette configuration écrit encore sont élagués
-.RB ( BACKUP_SYSTEM ", " BACKUP_DATA ) ;
-.B \-\-only
-nomme une famille, y compris une famille éteinte, pour en faire le ménage.
-.PP
-Les journaux suivent leur snapshot : celui d'un snapshot supprimé par cette
-passe part avec lui, et un journal orphelin (snapshot absent des deux arbres)
-est retiré aussi. Les journaux de RESTAURATION
-.RB ( restore\-*.log )
-ne font PAS partie de la rétention : ils s'accumulent jusqu'à
-.BR "delete logs" ,
-qui est la commande prévue pour eux.
 .br
-\fIOptions :\fR \-\-only FAMILY, \-\-keep\-* N, \-\-dry\-run
+Applique la politique de rétention et efface les snapshots qu'elle écarte.
+.RS 9
+.TP
+.BR \-\-only " " \fIFAMILY\fR
+system ou data seulement
+.TP
+.BR \-\-keep\-system\-last " " \fIN\fR
+conserve les N derniers snapshots système
+.TP
+.BR \-\-keep\-system\-daily " " \fIN\fR
+conserve N jours distincts
+.TP
+.BR \-\-keep\-system\-weekly " " \fIN\fR
+conserve N semaines distinctes
+.TP
+.BR \-\-keep\-system\-monthly " " \fIN\fR
+conserve N mois distincts
+.TP
+.BR \-\-keep\-data\-last " " \fIN\fR
+idem, pour la famille data
+.TP
+.BR \-\-keep\-data\-daily " " \fIN\fR
+idem, pour la famille data
+.TP
+.BR \-\-keep\-data\-weekly " " \fIN\fR
+idem, pour la famille data
+.TP
+.BR \-\-keep\-data\-monthly " " \fIN\fR
+idem, pour la famille data
+.TP
+.B \-\-dry\-run
+dit ce qui serait effacé, sans effacer
+.RE
 .TP
 .B archive
-Crée une archive
-.B tar.zst
-d'un snapshot ; ACL et xattrs sont préservés. Avec
-.B AGE_KEY
-renseigné (un fichier de clés publiques, une par ligne : un destinataire
-.B age1…
-ou une clé publique SSH), l'archive est chiffrée dans la même passe et nommée
-.BR .tar.zst.age :
-.B tar
-envoie son flux zstd dans
-.BR age ,
-le clair ne touche donc jamais le disque, et le
-.B .sha256
-porte sur le fichier chiffré. La clé privée n'est pas lue ici — elle reste là
-où l'on restaure.
+.br
+Écrit une archive chiffrée d'un snapshot, une par arbre.
+.RS 9
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+snapshot à archiver
+.TP
+.BR \-\-part " " \fIPART\fR
+un seul arbre ; sans l'option, une archive par arbre
+.TP
+.BR \-\-output " " \fIDIR\fR
+où écrire les archives
+.TP
 .B \-\-no\-encrypt
-laisse une archive en clair même quand
-.B AGE_KEY
-est posé, et le dit ; le run suivant rechiffre. Une archive par arbre : sans
-.BR \-\-part ,
-system et data sont tous deux archivés. En transport ssh, le snapshot est
-d'abord rapatrié dans le dossier de sortie — jamais dans
-.B /tmp
-— parce que
-.B tar
-a besoin de l'arbre ; l'espace libre y est comparé à la taille du snapshot
-avant toute copie.
-Le journal du run est écrit à côté de l'archive, jamais
-dans /tmp. L'archive est un fichier local : en transport ssh, la destination
-est un chemin du serveur, donc
-.B ARCHIVE_DIR
-ou
-.B \-\-output
-est requis. Une archive qui existe déjà est refusée, sauf
-.B \-\-force
-qui la réécrit ; avec
-.BR \-\-skip-existing ,
-elle est gardée et la commande réussit — un
-.B archive
-planifié suivi d'un
-.B push
-n'échoue donc pas sur un snapshot déjà exporté.
-.br
-\fIOptions :\fR \-\-snapshot REF, \-\-part PART, \-\-output DIR, \-\-no\-encrypt, \-\-skip\-existing
+écrit l'archive en clair (déconseillé)
+.TP
+.B \-\-skip\-existing
+ne réécrit pas une archive déjà présente
+.RE
+.RS 7.5
+Le chiffrement est celui de age ; sans clé configurée, l'archive est refusée plutôt qu'écrite en clair.
+.RE
 .TP
 .B push
-Envoie une archive vers un dépôt
-.B rclone
-distant. Sans
-.BR \-\-archive ,
-il envoie les archives du snapshot : une par arbre, sauf si
-.B \-\-part
-en restreint une. Sous
-.B sudo
-la configuration rclone de l'utilisateur qui a lancé la commande sert quand
-celle par défaut ne connaît pas le remote.
 .br
-\fIOptions :\fR \-\-snapshot REF, \-\-part PART, \-\-archive FILE, \-\-remote REMOTE
+Envoie une archive vers un service de stockage, par rclone.
+.RS 9
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+snapshot dont on envoie les archives
+.TP
+.BR \-\-part " " \fIPART\fR
+un seul arbre
+.TP
+.BR \-\-archive " " \fIFILE\fR
+une archive précise, au lieu de toutes celles du snapshot
+.TP
+.BR \-\-output " " \fIDIR\fR
+répertoire de travail des archives
+.TP
+.BR \-\-remote " " \fIREMOTE\fR
+destination rclone (nom:chemin)
+.RE
 .TP
 .B delete
-Supprime des snapshots, un dépôt entier, des journaux, des restaurations ou la
-configuration ; chaque cible dit ce qu'elle retire, et rien d'autre n'est touché.
-.B backups
-.I REF
-retire un snapshot (les deux arbres), tandis que
-.B "backups all"
-retire tous les snapshots de cet hôte.
-.B store
-efface le dépôt que cette configuration désigne (snapshots, journaux, identité,
-verrou) et conserve le fichier de configuration ;
-.B config
-ne retire que le fichier de configuration de ce run et laisse les fichiers
-partagés par les autres configurations du même répertoire (listes d'exclusion,
-mail.conf).
-.B logs
-retire les journaux rangés sous
-.IR <destination>/.backupsystem/logs ,
-qui n'apparaissent qu'après un run ÉCHOUÉ ou une restauration (un run réussi
-écrit son journal dans son propre snapshot, et cette cible n'y touche pas).
-.BR "\-\-keep" " N"
-garde les N plus récents d'entre eux et supprime les autres (0 ou sans option :
-tous).
 .br
-\fIOptions :\fR backups | store | logs | config, \-\-snapshot REF, \-\-part TREE, \-\-older\-than AGE, \-\-keep N
+Efface sans retour : un snapshot (backups), les journaux (logs), le dépôt entier (store) ou la configuration (config). Chaque cible pose une question oui/non ; store et all en posent une de plus et demandent de recopier le nom du dépôt — \-\-yes répond aux questions oui/non, jamais à celle-là.
+.RS 9
+.TP
+.BR \-\-part " " \fITREE\fR
+un seul arbre du snapshot
+.TP
+.BR \-\-older\-than " " \fIAGE\fR
+tous les snapshots plus vieux que cette durée
+.TP
+.BR \-\-keep " " \fIN\fR
+conserve les N plus récents des journaux
+.RE
 .TP
 .B verify
-Vérifie l'intégrité d'un snapshot contre ses empreintes enregistrées. Sans
-empreintes il refuse (code 4) et nomme les remèdes
-.RB ( « backup \-\-checksums » ,
-.BR « verify \-\-health » ).
-.B \-\-health
-est le contrôle léger : structure et lisibilité seulement.
-.B \-\-sample
-borne le nombre d'empreintes vérifiées (0 = toutes).
 .br
-\fIOptions :\fR \-\-snapshot REF, \-\-part PART, \-\-health, \-\-sample N
+Contrôle l'intégrité d'un snapshot : chaque fichier est relu et comparé à son empreinte SHA-256.
+.RS 9
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+snapshot à vérifier
+.TP
+.BR \-\-part " " \fIPART\fR
+un seul arbre
+.TP
+.B \-\-health
+état du dépôt (espace, verrou, âge du dernier run) au lieu des empreintes
+.TP
+.BR \-\-sample " " \fIN\fR
+N fichiers par arbre, tirés au hasard
+.RE
+.RS 7.5
+Sans empreintes enregistrées, la vérification le dit au lieu de conclure au succès.
+.RE
 .TP
 .B chroot
-Entre dans un système restauré
-.RB ( \-\-to
-.IR DIR ) :
-monte
-.IR /proc , /sys , /dev
-et
-.I /dev/pts
-pour la session, puis démonte à la sortie. Sert à réparer une arborescence
-restaurée (chargeur d'amorçage, comptes, paquets).
-.B \-\-shell
-choisit l'interpréteur. Refuse la racine, un répertoire sans
-.IR /bin/sh ,
-et une arborescence qui porte déjà des montages sauf avec
-.BR \-\-force .
 .br
-\fIOptions :\fR \-\-to DIR, \-\-shell PATH, \-\-force
+Entre dans un système restauré pour le réparer : monte /proc, /sys et /dev, puis ouvre un shell.
+.RS 9
+.TP
+.BR \-\-to " " \fIDIR\fR
+racine du système restauré
+.TP
+.BR \-\-shell " " \fIPATH\fR
+shell à lancer (défaut : celui du système restauré)
+.TP
+.B \-\-force
+passe outre un refus (verrou, arbre incomplet)
+.RE
 .TP
 .B schedule
-Génère et installe les unités
-.B systemd
-(portée système, lancées en root). Pas de cron. Deux paires, une par famille :
-une unité de sauvegarde et une d'élagage. Une unité n'existe que si SON
-calendrier est renseigné : un calendrier vide veut dire « pas de timer pour ce
-travail » et retire celui qui serait installé. Le nom des unités porte celui du
-fichier de configuration sauf pour la configuration par défaut : avec
-.BR local.conf ,
-.BR backupsystem-backup-system-local.service ,
-si bien que deux configurations peuvent planifier la même famille sans
-s'écraser. Une cinquième paire,
-.BR backupsystem-archive ,
-lance
-.B archive
-puis
-.B push
-sur le dernier snapshot des deux arbres ; elle n'existe que si
-.B ARCHIVE_CALENDAR
-nomme son calendrier (par exemple
-.B "*-*-1,15 04:30"
-pour deux fois par mois), et exige
-.B ARCHIVE_DIR
-et
-.BR RCLONE_REMOTE .
 .br
-\fIOptions :\fR \-\-backup\-calendar\-system EXPR, \-\-prune\-calendar\-system EXPR, \-\-daily HH, \-\-no\-enable, \-\-no\-systemctl
+Génère et installe les minuteries systemd de la sauvegarde et de l'élagage. Réservé à root : les unités vivent sous /etc/systemd/system.
+.RS 9
 .TP
-.B server-setup
-Installe les programmes côté serveur par ssh et la règle sudoers qu'ils exigent,
-et crée le groupe
-.B LOG_GROUP
-sur les deux machines. Un seul mot de passe sudo, sur le serveur, une fois.
+.BR \-\-backup\-calendar\-system " " \fIEXPR\fR
+calendrier de la sauvegarde système
 .TP
-.B "<commande> help"
-N'affiche que les options de cette commande —
-.B "backup help"
-montre
-.BR \-\-only ,
-.B \-\-sample
-et les règles de la famille de données, etc.
-.B "help <commande>"
-et
-.B "<commande> \-\-help"
-sont la même chose. Demander l'aide n'exécute jamais la commande.
+.BR \-\-backup\-calendar\-data " " \fIEXPR\fR
+calendrier de la sauvegarde data
+.TP
+.BR \-\-prune\-calendar\-system " " \fIEXPR\fR
+calendrier de l'élagage système
+.TP
+.BR \-\-daily " " \fIHH:MM\fR
+heure des deux snapshots quotidiens (les deux calendriers de sauvegarde)
+.TP
+.BR \-\-prune\-calendar\-data " " \fIEXPR\fR
+calendrier de l'élagage data
+.TP
+.BR \-\-calendar " " \fIEXPR\fR
+les deux calendriers de sauvegarde d'un coup
+.TP
+.BR \-\-prune\-calendar " " \fIEXPR\fR
+les deux calendriers d'élagage d'un coup
+.TP
+.BR \-\-archive\-calendar " " \fIEXPR\fR
+calendrier de l'archivage
+.TP
+.BR \-\-random\-delay " " \fISPAN\fR
+délai aléatoire (RandomizedDelaySec)
+.TP
+.B \-\-no\-prune
+n'installe pas la minuterie d'élagage
+.TP
+.B \-\-no\-archive
+n'installe pas la minuterie d'archivage
+.TP
+.B \-\-no\-enable
+installe sans activer
+.TP
+.B \-\-no\-systemctl
+écrit les unités sans appeler systemctl
+.TP
+.BR \-\-unit\-dir " " \fIDIR\fR
+où écrire les unités
+.RE
+.RS 7.5
+Les calendriers sont des expressions systemd (OnCalendar) : « daily », « *-*-* 03:00:00 ».
+.RE
 .TP
 .B update
-Compare la version installée à la dernière release et, après confirmation,
-l'installe.
-.B update \-\-check
-compare seulement et enregistre la réponse dans
-.BR /var/lib/backupsystemNG/ ;
-c'est ce que lance le minuteur quotidien installé par
-.BR schedule .
-Chaque commande affiche alors une ligne juste après son titre quand une version
-plus récente existe — aucun run ne va sur le réseau pour cela. L'installation
-télécharge la release officielle, refuse une archive qui ne porte pas la version
-qu'elle annonce, la construit dans un répertoire de travail et ne la copie sous
-.B PREFIX
-qu'ensuite. Elle n'écrit jamais sous
-.BR /etc :
-la configuration reste la tienne. Avec
-.BR UPDATE_CHECK=off ,
-la ligne et le minuteur disparaissent.
-
 .br
-\fIOptions :\fR \-\-check
+Cherche une version plus récente et l'installe dans /usr/local, sans jamais toucher à /etc.
+.RS 9
 .TP
-.B doctor
-Contrôle l'installation, la destination, la chaîne de transport et les
-sous-volumes btrfs. Sort en code 4 quand un contrôle échoue. Avec
-.BR \-\-verbose ,
-il liste aussi chaque commande externe cherchée, avec le binaire trouvé — savoir
-laquelle manque, et laquelle, est la première question sur une autre machine.
-.PP
-Les dépendances forment deux groupes.
-.B "dependencies · core"
-est fatal : sans l'une de ces commandes, aucune sous-commande ne travaille. Toute
-autre ligne nomme une FONCTIONNALITÉ et se contente d'avertir, parce qu'elle dit ce
-qui est perdu :
-.B archive
-demande
-.B tar
-et
-.BR zstd ,
-.B push
-demande
-.BR rclone ,
-.B tui
-demande
-.BR gum ,
-.B "schedule install"
-demande
-.BR systemctl .
-Un
-.B zstd
-.PP
-Quand
-.B MAIL_COMMAND
-remet le message à
-.BR sendmail (1)
-.RB ( mail ,
-.BR msmtp ,
-.BR sendmail ),
-.B doctor
-voit aussi que
-.B msmtp
-lit
-.B /etc/msmtprc
-quand il tourne en root, là où le
-.B ~/.config/msmtp/config
-d'un utilisateur est invisible. Si ce fichier existe et que
-.B /etc/msmtprc
-n'existe pas, il propose de le publier là — il demande d'abord. Un lien garde
-les droits de sa cible : un fichier en
-.B 0600
-reste lisible par root et par son propriétaire seulement, les autres
-obtiennent une erreur de permission. Un
-.B /etc/msmtprc
-existant n'est jamais touché.
-.PP
-Quand
-.B EMAIL
-est renseigné,
-.B doctor
-propose d'envoyer un vrai message de test : il demande d'abord
-.RB ( "[oui/NON]" ),
-ne demande jamais sous
-.B \-\-json
-ni
-.BR \-\-quiet ,
-et n'envoie sans question qu'avec
-.BR \-\-yes .
-La
-.B MAIL_COMMAND
-configurée est essayée d'abord, puis
-.B bsng-mail
-s'il est installé, et chaque issue a sa propre ligne. L'envoi demande un mailer
-qui fonctionne : un
-.B mail
-nu exige un MTA
-.RB ( /usr/sbin/sendmail ),
-.B msmtp
-ne convient pas tel quel :
-.B MAIL_COMMAND
-est appelée en
-.BR "$MAIL_COMMAND -s <sujet> <destinataire>" ,
-l'interface de
-.BR mail (1),
-et msmtp n'a pas d'option
-.B \-s
-— il attend un message complet sur stdin. Pointer
-.B bsng-mail
-à la place, ou l'envelopper. De même
-.B bsng-mail
-s'en passe avec
-.B python3
-et un fichier de compte SMTP au format msmtprc
-.RB ( "~/.config/msmtp/config"
-par défaut), sans MTA ni binaire
-.BR msmtp .
-absent arrête donc
-.BR archive ,
-pas la sauvegarde. Les lignes dont la fonctionnalité n'est pas atteignable depuis la
-configuration courante (ssh sans transport ssh, outils SELinux sur une machine
-sans SELinux, outils btrfs sur un autre système de fichiers) sont omises plutôt
-qu'averties.
-.TP
-.B config
-Affiche, valide ou modifie la configuration.
-.B config help
-.I CLE
-donne le type, les valeurs acceptées, la valeur courante et la documentation de
-cette clé.
-.TP
-.B config edit
-ouvre le fichier de configuration dans
-.IR $EDITOR .
-S'il n'existe pas encore, il est d'abord copié depuis le gabarit livré dans
-.IR share/backupsystemNG/templates ,
-afin qu'une machine jamais initialisée ait quelque chose à régler : l'installation
-n'écrit rien dans
-.IR /etc .
-.TP
-.B tui
-Interface interactive.
+.B \-\-check
+compare seulement, n'installe rien (ce que lance la minuterie)
+.RE
 .SH OPTIONS GLOBALES
 .TP
 .BR \-c ", " \-\-config " " \fIFICHER\fR
@@ -864,15 +698,15 @@ Fichiers de progression des runs en cours (locaux, jetables).
 Créer les deux snapshots :
 .PP
 .RS 4
-.B backupsystem backup
+.B sudo backupsystem backup
 .RE
 .PP
 Simuler, puis appliquer une restauration :
 .PP
 .RS 4
 .nf
-backupsystem restore \-\-snapshot latest \-\-part data \-\-to /mnt/restore \-\-dry\-run
-backupsystem restore \-\-snapshot latest \-\-part data \-\-to /mnt/restore
+sudo backupsystem restore \-\-snapshot latest \-\-part data \-\-to /mnt/restore \-\-dry\-run
+sudo backupsystem restore \-\-snapshot latest \-\-part data \-\-to /mnt/restore
 .fi
 .RE
 .PP
@@ -881,7 +715,7 @@ depuis l'intérieur :
 .PP
 .RS 4
 .nf
-backupsystem restore \-\-snapshot latest \-\-part system \-\-to /mnt/restore \-\-mkdir \-\-layout=smart \-\-chroot
+sudo backupsystem restore \-\-snapshot latest \-\-part system \-\-to /mnt/restore \-\-mkdir \-\-layout=smart \-\-chroot
 .fi
 .RE
 .PP
@@ -889,8 +723,8 @@ Préparer le serveur ssh, puis contrôler l'installation, transport compris :
 .PP
 .RS 4
 .nf
-backupsystem server-setup
-backupsystem doctor
+sudo backupsystem server-setup
+sudo backupsystem doctor
 .fi
 .RE
 .SH VOIR AUSSI

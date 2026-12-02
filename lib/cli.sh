@@ -817,23 +817,23 @@ _help_cont() {
 	printf '  %*s  %s%s%s\n' "$1" '' "${C_DIM}" "$2" "${C_RESET}"
 }
 
-# Options d'un verbe précédées et suivies de DEUX espaces (le séparateur de
-# découpe : « --only FAMILY » doit rester d'un bloc au repli). C'est un résumé :
-# la description de chacune vit dans `backupsystem <verbe> help`, et un cas
-# exige que tout nom cité ici y figure — les deux ne peuvent pas dériver.
+# Options d'un verbe, précédées et suivies de DEUX espaces (le séparateur de
+# découpe : « --only FAMILY » doit rester d'un bloc au repli). Ce résumé est
+# EXTRAIT de `backupsystem <verbe> help` — un cas vérifie que tout nom cité ici
+# y figure, dans les deux sens : la table ne peut pas dériver de l'aide.
 _verb_options() {
 	case $1 in
 	init) printf '%s' '--destination DIR  --transport MODE  --reinit' ;;
 	backup) printf '%s' '--only FAMILY  --tag NAME  --sample N  --checksums  --break-lock  --go-snapshot' ;;
-	restore) printf '%s' '--snapshot REF  --part PART  --to DIR  --only PATH  --layout MODE  --mkdir  --in-place' ;;
+	restore) printf '%s' '--snapshot REF  --part PART  --source DIR  --chroot  --layout-map=LIST  --layout=MODE  --to DIR  --only PATH  --mkdir  --in-place  --no-capabilities' ;;
 	list) printf '%s' '--snapshot REF  --part TREE  --json' ;;
-	prune) printf '%s' '--only FAMILY  --keep-* N  --dry-run' ;;
+	prune) printf '%s' '--only FAMILY  --keep-system-last N  --keep-system-daily N  --keep-system-weekly N  --keep-system-monthly N  --keep-data-last N  --keep-data-daily N  --keep-data-weekly N  --keep-data-monthly N' ;;
 	archive) printf '%s' '--snapshot REF  --part PART  --output DIR  --no-encrypt  --skip-existing' ;;
-	push) printf '%s' '--snapshot REF  --part PART  --archive FILE  --remote REMOTE' ;;
-	delete) printf '%s' 'backups|store|logs|config  --snapshot REF  --part TREE  --older-than AGE  --keep N' ;;
+	push) printf '%s' '--snapshot REF  --part PART  --output DIR  --remote REMOTE  --archive FILE' ;;
+	delete) printf '%s' '--part TREE  --older-than AGE  --keep N' ;;
 	verify) printf '%s' '--snapshot REF  --part PART  --health  --sample N' ;;
-	chroot) printf '%s' '--to DIR  --shell PATH  --force' ;;
-	schedule) printf '%s' '--backup-calendar-system EXPR  --prune-calendar-system EXPR  --daily HH  --no-enable  --no-systemctl' ;;
+	chroot) printf '%s' '--shell PATH  --force' ;;
+	schedule) printf '%s' '--backup-calendar-system EXPR  --backup-calendar-data EXPR  --prune-calendar-system EXPR  --prune-calendar-data EXPR  --daily HH:MM  --calendar EXPR  --prune-calendar EXPR  --archive-calendar EXPR  --random-delay SPAN  --no-prune  --no-archive  --no-enable  --no-systemctl  --unit-dir DIR' ;;
 	update) printf '%s' '--check' ;;
 	*) printf '%s' '' ;;
 	esac
