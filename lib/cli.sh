@@ -817,6 +817,55 @@ _help_cont() {
 	printf '  %*s  %s%s%s\n' "$1" '' "${C_DIM}" "$2" "${C_RESET}"
 }
 
+# Options d'un verbe précédées et suivies de DEUX espaces (le séparateur de
+# découpe : « --only FAMILY » doit rester d'un bloc au repli). C'est un résumé :
+# la description de chacune vit dans `backupsystem <verbe> help`, et un cas
+# exige que tout nom cité ici y figure — les deux ne peuvent pas dériver.
+_verb_options() {
+	case $1 in
+	init) printf '%s' '--destination DIR  --transport MODE  --reinit' ;;
+	backup) printf '%s' '--only FAMILY  --tag NAME  --sample N  --checksums  --break-lock  --go-snapshot' ;;
+	restore) printf '%s' '--snapshot REF  --part PART  --to DIR  --only PATH  --layout MODE  --mkdir  --in-place' ;;
+	list) printf '%s' '--snapshot REF  --part TREE  --json' ;;
+	prune) printf '%s' '--only FAMILY  --keep-* N  --dry-run' ;;
+	archive) printf '%s' '--snapshot REF  --part PART  --output DIR  --no-encrypt  --skip-existing' ;;
+	push) printf '%s' '--snapshot REF  --part PART  --archive FILE  --remote REMOTE' ;;
+	delete) printf '%s' 'backups|store|logs|config  --snapshot REF  --part TREE  --older-than AGE  --keep N' ;;
+	verify) printf '%s' '--snapshot REF  --part PART  --health  --sample N' ;;
+	chroot) printf '%s' '--to DIR  --shell PATH  --force' ;;
+	schedule) printf '%s' '--backup-calendar-system EXPR  --prune-calendar-system EXPR  --daily HH  --no-enable  --no-systemctl' ;;
+	update) printf '%s' '--check' ;;
+	*) printf '%s' '' ;;
+	esac
+}
+
+# Ligne d'options, sous son verbe : même retrait que la description, et une
+# couleur À PART (verbes en bleu, descriptions en gris, options en vert) pour que
+# l'œil sépare les trois colonnes. Repli à 100 colonnes, entre deux options.
+_help_opts() {
+	local w=$1 text=$2
+	[[ -n ${text} ]] || return 0
+	local -a parts=()
+	IFS=$'\x1f' read -r -a parts <<<"${text//  /$'\x1f'}"
+	printf '  %*s  %s' "${w}" '' "${C_GREEN}"
+	local -i largeur=$((2 + w + 2)) ligne=0
+	local part sep
+	for part in "${parts[@]}"; do
+		sep=''
+		((ligne == 0)) || sep='  '
+		if ((ligne > 0 && largeur + ${#part} + 2 > 100)); then
+			printf '\n  %*s  ' "${w}" ''
+			largeur=$((2 + w + 2))
+			ligne=0
+			sep=''
+		fi
+		printf '%s%s' "${sep}" "${part}"
+		largeur=$((largeur + ${#part} + 2))
+		ligne=$((ligne + 1))
+	done
+	printf '%s\n' "${C_RESET}"
+}
+
 usage_main() {
 	_usage_marker PREAMBLE
 	cat <<EOF
@@ -836,22 +885,33 @@ ${C_BOLD}COMMANDS${C_RESET}
 EOF
 	local w=12
 	_help "${w}" init "initialise the configuration and the destination"
+	_help_opts "${w}" "$(_verb_options init)"
 	_help "${w}" backup "create a snapshot (system, data, each with its metadata)"
+	_help_opts "${w}" "$(_verb_options backup)"
 	_help "${w}" restore "restore a snapshot into a directory"
+	_help_opts "${w}" "$(_verb_options restore)"
 	_help "${w}" list "list snapshots, parts or files"
+	_help_opts "${w}" "$(_verb_options list)"
 	_help "${w}" prune "apply the retention policy"
+	_help_opts "${w}" "$(_verb_options prune)"
 	_help "${w}" archive "create a tar.zst archive of a snapshot"
 	_help_cont "${w}" "without --part: one archive per tree"
+	_help_opts "${w}" "$(_verb_options archive)"
 	_help "${w}" push "send an archive to an rclone remote"
 	_help_cont "${w}" "without --archive: that snapshot's archives, one per tree"
+	_help_opts "${w}" "$(_verb_options push)"
 	_help "${w}" delete "delete backups, store, logs or configuration"
 	_help_cont "${w}" "'delete backups REF' one snapshot, 'all' every snapshot"
 	_help_cont "${w}" "(the repository name is typed back; --yes is not enough)"
 	_help_cont "${w}" "'store' erases the repository itself, keeping the configuration file"
+	_help_opts "${w}" "$(_verb_options delete)"
 
 	_help "${w}" verify "check a snapshot's integrity (SHA-256 checksums)"
+	_help_opts "${w}" "$(_verb_options verify)"
 	_help "${w}" chroot "enter a restored system (--to DIR) to repair it"
+	_help_opts "${w}" "$(_verb_options chroot)"
 	_help "${w}" schedule "generate and install the systemd timers (system-wide, root)"
+	_help_opts "${w}" "$(_verb_options schedule)"
 	_help "${w}" server-setup "prepare the ssh server (helpers + sudoers, one sudo prompt)"
 	_help "${w}" doctor "check the installation and the destination"
 	_help "${w}" config "show / check / change the configuration (help <key>: type and values)"

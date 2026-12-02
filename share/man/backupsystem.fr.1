@@ -85,6 +85,8 @@ et
 et n'écrivent rien quand elles sont omises ;
 .B \-\-reinit
 réenregistre l'empreinte sans écrire de clé.
+.br
+\fIOptions :\fR \-\-destination DIR, \-\-transport MODE, \-\-reinit
 .TP
 .B backup
 Crée un snapshot. Options :
@@ -113,6 +115,8 @@ est illisible, les capacités et les xattrs ne sont pas relevés, et
 .B btrfs subvolume list
 répond « Operation not permitted » — la sauvegarde serait incomplète sans le
 dire.
+.br
+\fIOptions :\fR \-\-only FAMILY, \-\-tag NAME, \-\-sample N, \-\-checksums, \-\-break\-lock, \-\-go\-snapshot
 .TP
 .B restore
 Restaure un snapshot dans un répertoire. Avec
@@ -130,6 +134,8 @@ un répertoire aplatit donc
 .I /home
 et
 .IR /var .
+.br
+\fIOptions :\fR \-\-snapshot REF, \-\-part PART, \-\-to DIR, \-\-only PATH, \-\-layout MODE, \-\-mkdir, \-\-in\-place
 .TP
 .BR \-\-layout= MODE
 Disposition du système de fichiers à la restauration. Une sauvegarde est une
@@ -183,6 +189,8 @@ identité.
 .TP
 .B list
 Liste les snapshots, parties ou fichiers.
+.br
+\fIOptions :\fR \-\-snapshot REF, \-\-part TREE, \-\-json
 .TP
 .B prune
 Applique la politique de rétention de chaque arbre
@@ -212,6 +220,8 @@ est retiré aussi. Les journaux de RESTAURATION
 ne font PAS partie de la rétention : ils s'accumulent jusqu'à
 .BR "delete logs" ,
 qui est la commande prévue pour eux.
+.br
+\fIOptions :\fR \-\-only FAMILY, \-\-keep\-* N, \-\-dry\-run
 .TP
 .B archive
 Crée une archive
@@ -256,6 +266,8 @@ elle est gardée et la commande réussit — un
 planifié suivi d'un
 .B push
 n'échoue donc pas sur un snapshot déjà exporté.
+.br
+\fIOptions :\fR \-\-snapshot REF, \-\-part PART, \-\-output DIR, \-\-no\-encrypt, \-\-skip\-existing
 .TP
 .B push
 Envoie une archive vers un dépôt
@@ -268,6 +280,8 @@ en restreint une. Sous
 .B sudo
 la configuration rclone de l'utilisateur qui a lancé la commande sert quand
 celle par défaut ne connaît pas le remote.
+.br
+\fIOptions :\fR \-\-snapshot REF, \-\-part PART, \-\-archive FILE, \-\-remote REMOTE
 .TP
 .B delete
 Supprime des snapshots, un dépôt entier, des journaux, des restaurations ou la
@@ -292,6 +306,8 @@ qui n'apparaissent qu'après un run ÉCHOUÉ ou une restauration (un run réussi
 .BR "\-\-keep" " N"
 garde les N plus récents d'entre eux et supprime les autres (0 ou sans option :
 tous).
+.br
+\fIOptions :\fR backups | store | logs | config, \-\-snapshot REF, \-\-part TREE, \-\-older\-than AGE, \-\-keep N
 .TP
 .B verify
 Vérifie l'intégrité d'un snapshot contre ses empreintes enregistrées. Sans
@@ -302,6 +318,8 @@ empreintes il refuse (code 4) et nomme les remèdes
 est le contrôle léger : structure et lisibilité seulement.
 .B \-\-sample
 borne le nombre d'empreintes vérifiées (0 = toutes).
+.br
+\fIOptions :\fR \-\-snapshot REF, \-\-part PART, \-\-health, \-\-sample N
 .TP
 .B chroot
 Entre dans un système restauré
@@ -318,6 +336,8 @@ choisit l'interpréteur. Refuse la racine, un répertoire sans
 .IR /bin/sh ,
 et une arborescence qui porte déjà des montages sauf avec
 .BR \-\-force .
+.br
+\fIOptions :\fR \-\-to DIR, \-\-shell PATH, \-\-force
 .TP
 .B schedule
 Génère et installe les unités
@@ -344,6 +364,8 @@ pour deux fois par mois), et exige
 .B ARCHIVE_DIR
 et
 .BR RCLONE_REMOTE .
+.br
+\fIOptions :\fR \-\-backup\-calendar\-system EXPR, \-\-prune\-calendar\-system EXPR, \-\-daily HH, \-\-no\-enable, \-\-no\-systemctl
 .TP
 .B server-setup
 Installe les programmes côté serveur par ssh et la règle sudoers qu'ils exigent,
@@ -382,6 +404,8 @@ la configuration reste la tienne. Avec
 .BR UPDATE_CHECK=off ,
 la ligne et le minuteur disparaissent.
 
+.br
+\fIOptions :\fR \-\-check
 .TP
 .B doctor
 Contrôle l'installation, la destination, la chaîne de transport et les

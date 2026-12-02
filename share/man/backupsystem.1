@@ -80,6 +80,8 @@ and
 respectively, and write nothing when omitted;
 .B \-\-reinit
 re-records the fingerprint and writes no key.
+.br
+\fIOptions :\fR \-\-destination DIR, \-\-transport MODE, \-\-reinit
 .TP
 .B backup
 Creates a snapshot. Options:
@@ -108,6 +110,8 @@ is unreadable, capabilities and xattrs are not collected, and
 .B btrfs subvolume list
 answers "Operation not permitted" — the backup would be incomplete without
 saying so.
+.br
+\fIOptions :\fR \-\-only FAMILY, \-\-tag NAME, \-\-sample N, \-\-checksums, \-\-break\-lock, \-\-go\-snapshot
 .TP
 .B restore
 Restores a snapshot into a directory. With
@@ -124,6 +128,8 @@ A backup is a file-level image, so a plain restore into a directory flattens
 .I /home
 and
 .IR /var .
+.br
+\fIOptions :\fR \-\-snapshot REF, \-\-part PART, \-\-to DIR, \-\-only PATH, \-\-layout MODE, \-\-mkdir, \-\-in\-place
 .TP
 .BR \-\-layout= MODE
 Filesystem layout at restore time. A backup is a file-level image — files
@@ -175,6 +181,8 @@ path in the fstab is never substituted: it is a designation, not an identity.
 .TP
 .B list
 Lists snapshots, parts or files.
+.br
+\fIOptions :\fR \-\-snapshot REF, \-\-part TREE, \-\-json
 .TP
 .B prune
 Applies the retention policy of each tree
@@ -203,6 +211,8 @@ too. Restore journals
 are NOT part of the retention — they accumulate until
 .BR "delete logs" ,
 which is the command for them.
+.br
+\fIOptions :\fR \-\-only FAMILY, \-\-keep\-* N, \-\-dry\-run
 .TP
 .B archive
 Creates a
@@ -247,6 +257,8 @@ it is kept and the command succeeds, so a scheduled
 followed by
 .B push
 does not fail on a snapshot it has already exported.
+.br
+\fIOptions :\fR \-\-snapshot REF, \-\-part PART, \-\-output DIR, \-\-no\-encrypt, \-\-skip\-existing
 .TP
 .B push
 Sends an archive to an
@@ -259,6 +271,8 @@ limits it. Under
 .B sudo
 the rclone configuration of the user who invoked it is used when the default
 one does not define the remote.
+.br
+\fIOptions :\fR \-\-snapshot REF, \-\-part PART, \-\-archive FILE, \-\-remote REMOTE
 .TP
 .B delete
 Deletes snapshots, a whole store, logs, restores or the configuration; each
@@ -282,6 +296,8 @@ journal inside its own snapshot, and this target leaves those alone).
 .BR "\-\-keep" " N"
 keeps the N most recent of them and deletes the rest (0 or no option: all of
 them).
+.br
+\fIOptions :\fR backups | store | logs | config, \-\-snapshot REF, \-\-part TREE, \-\-older\-than AGE, \-\-keep N
 .TP
 .B verify
 Checks a snapshot's integrity against its recorded checksums. Without
@@ -292,6 +308,8 @@ checksums it refuses (exit code 4) and names the remedies
 is the light check: structure and readability only.
 .B \-\-sample
 bounds the number of checksums verified (0 = all).
+.br
+\fIOptions :\fR \-\-snapshot REF, \-\-part PART, \-\-health, \-\-sample N
 .TP
 .B chroot
 Enters a restored system
@@ -309,6 +327,8 @@ chooses the interpreter. Refuses the root directory, a directory without
 and a tree that already carries mounts unless
 .B \-\-force
 is given.
+.br
+\fIOptions :\fR \-\-to DIR, \-\-shell PATH, \-\-force
 .TP
 .B schedule
 Generates and installs the
@@ -335,6 +355,8 @@ for twice a month), and needs
 .B ARCHIVE_DIR
 and
 .BR RCLONE_REMOTE .
+.br
+\fIOptions :\fR \-\-backup\-calendar\-system EXPR, \-\-prune\-calendar\-system EXPR, \-\-daily HH, \-\-no\-enable, \-\-no\-systemctl
 .TP
 .B server-setup
 Installs the server-side programs over ssh and the sudoers rule they need, and
@@ -372,6 +394,8 @@ It never writes under
 the configuration is yours. With
 .B UPDATE_CHECK=off
 both the line and the timer are removed.
+.br
+\fIOptions :\fR \-\-check
 .TP
 .B doctor
 Checks the installation, the destination, the transport chain and btrfs
