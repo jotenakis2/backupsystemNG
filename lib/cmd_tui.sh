@@ -29,6 +29,7 @@ _tui_icons() {
 		TUI_CLOCK="[T]"
 		TUI_GEAR="[G]"
 		TUI_DOCTOR="[D]"
+		TUI_FILE="[F]"
 		TUI_EXIT="[Q]"
 		TUI_SYS="[S]"
 		TUI_DATA="[D]"
@@ -50,6 +51,7 @@ _tui_icons() {
 		TUI_CLOCK=$'\uf017'   # clock-o
 		TUI_GEAR=$'\uf013'    # gear
 		TUI_DOCTOR=$'\uf0fa'  # medkit
+		TUI_FILE=$'\uf15b'    # file
 		TUI_EXIT=$'\uf08b'    # sign-out
 		TUI_SYS=$'\uf0a0'     # hdd-o
 		TUI_DATA=$'\uf015'    # home
@@ -83,6 +85,13 @@ _tui_args_render() {
 		esac
 	done
 	printf '%s' "${out% }"
+}
+
+# Écran propre : le menu se redessine sous son en-tête, jamais sous la sortie
+# de l'action précédente. Séquence ANSI plutôt que `clear` : pas de binaire à
+# chercher, et le même effet sur tous les terminaux qui savent effacer.
+_tui_clear() {
+	printf '\033[2J\033[H'
 }
 
 _tui_header() {
@@ -712,19 +721,75 @@ _tui_schedule() {
 	_tui_pause
 }
 
+# Applique un fichier de configuration à toute la session : les commandes
+# lancées ensuite le portent, et l'en-tête dit lequel est en service. La langue
+# de la TUI en vient aussi, donc elle se recharge ici — une configuration
+# française bascule l'interface en français au moment du chargement.
+_tui_conf_set() {
+	TUI_CONF=$1
+	OPT_CONFIG=${TUI_CONF}
+	TUI_ARGS=(--config "${TUI_CONF}")
+	ctx_load
+	tui_i18n_init
+}
+
+# Quel fichier de configuration ? Le défaut d'abord, les autres .conf du même
+# répertoire ensuite, puis un chemin saisi. Le contrôle passe par la CLI : une
+# configuration invalide sortirait la TUI sur son piège d'erreur, donc elle est
+# refusée AVANT de prendre la main, et le message dit sur quoi on reste.
+_tui_config_load() {
+	local dir defaut f
+	dir=$(dirname -- "${TUI_CONF}")
+	defaut="${dir}/backupsystemNG.conf"
+	local -a items=() files=()
+	items+=("$(tui_item "${TUI_FILE}" "$(t_t config.file_default)")")
+	files+=("${defaut}")
+	for f in "${dir}"/*.conf; do
+		[[ -f ${f} && ${f} != "${defaut}" ]] || continue
+		items+=("$(tui_item "${TUI_FILE}" "$(basename -- "${f}")")")
+		files+=("${f}")
+	done
+	local choice idx
+	choice=$(_tui_choose "$(t_t config.file_title)" "${items[@]}" "$(tui_item "${TUI_ARROW}" "$(t_t config.file_other)")") || return 0
+	idx=$(_tui_choice_index "${choice}" "${items[@]}" "$(tui_item "${TUI_ARROW}" "$(t_t config.file_other)")")
+	((idx >= 0)) || return 0
+	local cible
+	if ((idx == ${#files[@]})); then
+		cible=$(_tui_input "$(t_t config.file_path) " "${TUI_CONF}") || return 0
+		[[ -n ${cible} ]] || return 0
+	else
+		cible=${files[${idx}]}
+	fi
+	if [[ ! -f ${cible} ]]; then
+		_tui_fail "$(t_t config.file_missing "${cible}")"
+		return 0
+	fi
+	local sortie rc=0
+	sortie=$("${TUI_BIN}" --config "${cible}" config check 2>&1) || rc=$?
+	if ((rc != 0)); then
+		printf '%s\n' "${sortie}" | gum pager
+		_tui_fail "$(t_t config.file_refused "$(basename -- "${cible}")" "$(basename -- "${TUI_CONF}")")"
+		return 0
+	fi
+	_tui_conf_set "${cible}"
+	_tui_ok "$(t_t config.file_loaded "${cible}")"
+}
+
 _tui_config() {
 	local action
 	local -a actions=(
 		"$(tui_item "${TUI_INFO}" "$(t_t config.show)")"
 		"$(tui_item "${TUI_VERIFY}" "$(t_t config.check)")"
 		"$(tui_item "${TUI_GEAR}" "$(t_t config.edit)")"
+		"$(tui_item "${TUI_FILE}" "$(t_t config.file_load)")"
 	)
-	action=$(_tui_choose "$(t_t config.title)" "${actions[@]}") || return 0
+	action=$(_tui_choose "$(t_t config.title) · $(basename -- "${TUI_CONF}")" "${actions[@]}") || return 0
 
 	case $(_tui_choice_index "${action}" "${actions[@]}") in
 	0) _tui_paged config show ;;
 	1) _tui_run action.config_check config check ;;
 	2) _tui_run action.config_edit config edit ;;
+	3) _tui_config_load ;;
 	*) return 0 ;;
 	esac
 	_tui_pause
@@ -751,7 +816,10 @@ _tui_menu() {
 		"$(tui_item "${TUI_EXIT}" "$(t_t menu.quit)")"
 	)
 	while true; do
-		_tui_header "${BSNG_APP} ${BSNG_VERSION} — ${HOST_SAFE}"
+		# Écran propre à chaque retour : sans cela le menu s'empile sous la
+		# sortie de l'action précédente et l'utilisateur ne voit plus l'en-tête.
+		_tui_clear
+		_tui_header "${BSNG_APP} ${BSNG_VERSION} — ${HOST_SAFE} · $(basename -- "${TUI_CONF}")"
 		local choice idx
 		choice=$(_tui_choose "$(t_t menu.question)" "${items[@]}") || break
 		idx=$(_tui_choice_index "${choice}" "${items[@]}")
@@ -815,6 +883,10 @@ cmd_tui() {
 	if ((${OPT_CONFIG_DIR_SET:-0} != 0)); then
 		TUI_ARGS+=(--config-dir "${BSNG_CONFIG_DIR}")
 	fi
+	# Le fichier en service : celui qu'on a passé, sinon le défaut du
+	# répertoire de configuration. C'est lui que le menu « configuration »
+	# affiche, et celui que les commandes relanceront après un chargement.
+	TUI_CONF=${OPT_CONFIG:-${BSNG_CONFIG_DIR}/backupsystemNG.conf}
 
 	_tui_icons
 	# Les catalogues après ctx_load : TUI_LANGUAGE vient de la configuration.
