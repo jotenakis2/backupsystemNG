@@ -60,7 +60,12 @@ _tui_icons() {
 		TUI_ERR=$'\uf071'     # exclamation-triangle
 		TUI_INFO=$'\uf05a'    # info-circle
 		TUI_ARROW=$'\uf054'   # chevron-right
-		TUI_SHIELD=$'\uf132'  # shield
+		# Le glyphe du produit, le même que la CLI au titre d'un run : « ⧉ »,
+		# deux carrés accolés — les deux arbres, system et data. ui_glyph ne le
+		# rend que s'il est sûr (UTF-8, vrai terminal, police qui le fournit) ;
+		# sinon on garde le bouclier, plutôt qu'un carré vide dans l'en-tête.
+		TUI_SHIELD=$(ui_glyph 2>/dev/null) || TUI_SHIELD=""
+		[[ -n ${TUI_SHIELD} ]] || TUI_SHIELD=$'\uf132'  # shield
 	fi
 }
 
