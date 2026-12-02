@@ -178,9 +178,60 @@ _tui_calendar_input() {
 	done
 }
 
+# Reprend le premier plan du terminal quand il appartient à un groupe MORT.
+# C'est le piège déjà payé par `_dest_tty_exec` (ssh, sudo) : les écritures
+# passent — TOSTOP est éteint — mais la lecture suivante reçoit SIGTTIN, le
+# processus s'arrête, et plus aucune touche n'arrive. La console affiche alors
+# son invite et ne répond plus : c'est exactement « appuyer sur Entrée ne fait
+# rien ». On ne vole le terminal qu'à un groupe disparu, jamais au shell de
+# l'utilisateur.
+_tui_tty_claim() {
+	have_cmd python3 || return 0
+	python3 - 2>/dev/null <<'PY' || true
+import os
+import signal
+
+try:
+    fd = os.open("/dev/tty", os.O_RDWR)
+except OSError:
+    raise SystemExit(0)
+
+pgrp = os.getpgrp()
+try:
+    fg = os.tcgetpgrp(fd)
+except OSError:
+    raise SystemExit(0)
+
+if fg == pgrp:
+    raise SystemExit(0)
+
+# Le groupe de premier plan n'est pas le nôtre : on ne le reprend que s'il a
+# disparu. Vivant, il appartient à un vrai travail au premier plan.
+if os.path.exists("/proc/%d" % fg):
+    raise SystemExit(0)
+
+try:
+    with open(os.path.join(os.environ.get("TMPDIR", "/tmp"), "backupsystemNG-tui.log"), "a") as log:
+        log.write("reclaimed terminal foreground: dead group %d, ours %d\n" % (fg, pgrp))
+except OSError:
+    pass
+
+signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+try:
+    os.tcsetpgrp(fd, pgrp)
+except OSError:
+    pass
+PY
+}
+
+# Attend une touche. Lue sur le TERMINAL, pas sur l'entrée standard : le run
+# lancé juste avant peut l'avoir consommée, et sous sudo (`use_pty` depuis
+# 1.9.14) l'entrée passe par un proxy — /dev/tty est ce que l'utilisateur
+# frappe, dans tous les cas.
 _tui_pause() {
 	printf '\n'
-	read -r -p "  ${TUI_INFO}  $(t_t tui.press_enter) " _ || true
+	_tui_tty_claim
+	read -r -p "  ${TUI_INFO}  $(t_t tui.press_enter) " _ </dev/tty || true
 	printf '\n'
 }
 
@@ -818,6 +869,9 @@ _tui_menu() {
 	while true; do
 		# Écran propre à chaque retour : sans cela le menu s'empile sous la
 		# sortie de l'action précédente et l'utilisateur ne voit plus l'en-tête.
+		# Et le premier plan est repris avant de dessiner : un run qui a laissé
+		# le terminal à un groupe mort figerait le menu suivant.
+		_tui_tty_claim
 		_tui_clear
 		_tui_header "${BSNG_APP} ${BSNG_VERSION} — ${HOST_SAFE} · $(basename -- "${TUI_CONF}")"
 		local choice idx
