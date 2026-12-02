@@ -112,7 +112,7 @@ for page in "${BSNG_ROOT}/share/man/backupsystem.fr.1" "${BSNG_ROOT}/share/man/b
 				fail "${v} : « ${o} » dans l'aide mais pas sous ${v} dans $(basename -- "${page}")"
 			# une description suit le TAG de l'option (et non une mention de
 			# l'option dans la phrase d'une autre) : c'est une liste, pas un renvoi
-			desc=$(T="${tag}" awk 'index($0, ENVIRON["T"]) && /^\.BR? / { getline; print; exit }' <<<"${bloc}")
+			desc=$(T="${tag}" awk 'index($0, ENVIRON["T"]) && /^\.BR? / { getline; while ($0 == ".na") getline; print; exit }' <<<"${bloc}")
 			[[ -n ${desc} && ${desc:0:1} != "." ]] ||
 				fail "${v} : « ${o} » listée sans description dans $(basename -- "${page}")"
 		done <<<"${affichees[${v}]}"
