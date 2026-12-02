@@ -45,11 +45,20 @@ Un run sans
 n'est pas une partie et ne se désactive pas : chaque snapshot porte un
 répertoire
 .B meta/
-pour la famille qu'il décrit — métadonnées reconstituables pour
-.B system
-(paquets installés, capacités de fichiers, état SELinux, pile de stockage,
-table de montage réelle), résumé chiffré pour
-.BR data .
+qui décrit ce que la copie des fichiers ne dit pas.
+Pour
+.BR system ,
+c'est ce qu'un système ne redonne pas de lui-même : paquets installés,
+capacités des fichiers, état SELinux, pile de stockage (LVM, RAID), disques et
+table de montage réelle, crypttab, version du système, tâches planifiées.
+Pour
+.BR data ,
+c'est de quoi replacer les arbres : la racine de données enregistrée
+.RB ( DATA_ROOT= ),
+la liste des arbres copiés
+.RB ( DATA_PATHS= ),
+et un résumé qui dit combien d'arbres ont été vus et si la collecte est
+complète ou partielle.
 .PP
 Le dépôt vit dans
 .IR DESTINATION /\fIHOTE\fR/snapshots/\fIFAMILLE\fR/\fIID\fR ;
@@ -818,6 +827,12 @@ Paquets, capacités, état SELinux, fstab, table de montage réelle
 pile de stockage
 .RB ( storage.txt )
 et liste des sous-volumes btrfs.
+Pour un snapshot
+.BR data ,
+le même répertoire porte la racine de données
+.RB ( root.conf : DATA_ROOT= , DATA_PATHS= )
+et le résumé du relevé
+.RB ( summary.env : nombre d'arbres, collecte complète ou partielle).
 .TP
 .I /tmp/backupsystem/
 Fichiers de progression des runs en cours (locaux, jetables).

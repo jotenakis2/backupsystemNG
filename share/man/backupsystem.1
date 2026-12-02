@@ -43,11 +43,20 @@ writes both: two snapshots, same identifier.
 .B meta
 is not a part and cannot be switched off: every snapshot carries a
 .B meta/
-directory for the family it describes — reconstructible metadata for
-.BR system
-(installed packages, file capabilities, SELinux state, storage stack, real mount
-table), a counted summary for
-.BR data .
+directory describing what copying files alone does not say.
+For
+.BR system ,
+that is what a system does not give back by itself: installed packages, file
+capabilities, SELinux state, storage stack (LVM, RAID), disks and the real mount
+table, crypttab, release, scheduled jobs.
+For
+.BR data ,
+it is what puts the trees back: the recorded data root
+.RB ( DATA_ROOT= ),
+the list of trees that were copied
+.RB ( DATA_PATHS= ),
+and a summary saying how many trees were seen and whether collection was
+complete or partial.
 .PP
 The repository lives in
 .IR DESTINATION /\fIHOST\fR/snapshots/\fIFAMILY\fR/\fIID\fR ;
@@ -791,6 +800,12 @@ Packages, capabilities, SELinux state, fstab, real mount table
 storage stack
 .RB ( storage.txt )
 and btrfs subvolume list.
+For a
+.B data
+snapshot the same directory carries the data root
+.RB ( root.conf : DATA_ROOT= , DATA_PATHS= )
+and the survey summary
+.RB ( summary.env : number of trees, collection complete or partial).
 .TP
 .I /tmp/backupsystem/
 Progress files of running runs (local, disposable).
