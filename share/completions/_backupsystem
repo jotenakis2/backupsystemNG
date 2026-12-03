@@ -228,6 +228,8 @@ _backupsystem() {
 			_arguments -s -S "${common[@]}" "${cmd_help[@]}" \
 				'--destination[backup destination]:directory:_directories' \
 				'--transport[how the destination is reached]:mode:(mountpoint local ssh)' \
+				'--ssh-host[account and server holding the repository]:user@host: ' \
+				'--ssh-path[repository root as the server sees it]:directory: ' \
 				'--reinit[re-record the volume identity]'
 			;;
 		backup)

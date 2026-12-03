@@ -88,7 +88,7 @@ _backupsystem() {
 
 	case ${cmd} in
 	init)
-		COMPREPLY=($(compgen -W "--destination --transport --reinit help ${global[*]}" -- "${cur}"))
+		COMPREPLY=($(compgen -W "--destination --transport --ssh-host --ssh-path --reinit help ${global[*]}" -- "${cur}"))
 		;;
 	backup)
 		COMPREPLY=($(compgen -W "--only --tag --checksums --sample --break-lock --go-snapshot help ${global[*]}" -- "${cur}"))

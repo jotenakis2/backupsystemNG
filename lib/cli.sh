@@ -86,6 +86,11 @@ parse_args() {
 	OPT_KEEP_DATA_MONTHLY=""
 	OPT_DESTINATION=""
 	OPT_TRANSPORT=""
+	# Ce que `init` a besoin de poser pour un dépôt ssh : les deux clés que la
+	# validation exige. Les accepter en option évite l'amorçage en deux temps
+	# (une configuration locale provisoire, puis des `config set`).
+	OPT_SSH_HOST=""
+	OPT_SSH_PATH=""
 	OPT_BREAK_LOCK=0
 	OPT_DAILY="02:00"
 	# 1 quand --daily a été DONNÉ. Sans ce drapeau, la valeur par défaut 02:00
@@ -375,6 +380,24 @@ parse_args() {
 		--transport)
 			_need_value "${arg}" "$#"
 			OPT_TRANSPORT=$2
+			shift 2
+			;;
+		--ssh-host=*)
+			OPT_SSH_HOST=${arg#*=}
+			shift
+			;;
+		--ssh-host)
+			_need_value "${arg}" "$#"
+			OPT_SSH_HOST=$2
+			shift 2
+			;;
+		--ssh-path=*)
+			OPT_SSH_PATH=${arg#*=}
+			shift
+			;;
+		--ssh-path)
+			_need_value "${arg}" "$#"
+			OPT_SSH_PATH=$2
 			shift 2
 			;;
 		--only=*)
@@ -823,7 +846,7 @@ _help_cont() {
 # y figure, dans les deux sens : la table ne peut pas dériver de l'aide.
 _verb_options() {
 	case $1 in
-	init) printf '%s' '--destination DIR  --transport MODE  --reinit' ;;
+	init) printf '%s' '--destination DIR  --transport MODE  --ssh-host USER@HOST  --ssh-path DIR  --reinit' ;;
 	backup) printf '%s' '--only FAMILY  --tag NAME  --sample N  --checksums  --break-lock  --go-snapshot' ;;
 	restore) printf '%s' '--snapshot REF  --part PART  --source DIR  --chroot  --layout-map=LIST  --layout=MODE  --to DIR  --only PATH  --mkdir  --in-place  --no-capabilities' ;;
 	list) printf '%s' '--snapshot REF  --part TREE  --json' ;;
@@ -1032,7 +1055,7 @@ ${C_BOLD}INITIALISATION${C_RESET}
   runs compare against, so an unmounted or swapped disk is noticed before
   anything is written to it.
 EOF
-	w=19
+	w=20
 	_help "${w}" "--destination DIR" "where the backups go; written to the configuration"
 	_help_cont "${w}" "file as DESTINATION"
 	_help "${w}" "--transport MODE" "how that path is reached; written as DEST_TRANSPORT"
@@ -1044,8 +1067,15 @@ EOF
 	_help "${w}" "  local" "an ordinary directory on this machine, mounted or not"
 	_help_cont "${w}" "(a second internal disk, for instance)"
 	_help "${w}" "  ssh" "the path is on a server: nothing is mounted here,"
-	_help_cont "${w}" "rsync runs over ssh. Set SSH_PATH as well:"
-	_help_cont "${w}" "  backupsystem config set SSH_PATH user@host:/path"
+	_help_cont "${w}" "rsync runs over ssh. Give the account and the"
+	_help_cont "${w}" "root in the same command with --ssh-host and"
+	_help_cont "${w}" "--ssh-path"
+	_help "${w}" "--ssh-host USER@HOST" "the account and server holding the repository;"
+	_help_cont "${w}" "written as SSH_HOST"
+	_help "${w}" "--ssh-path DIR" "the repository root as the SERVER sees it, not"
+	_help_cont "${w}" "a local path; written as SSH_PATH. With"
+	_help_cont "${w}" "--transport ssh it is the destination:"
+	_help_cont "${w}" "DESTINATION and any local mount are ignored"
 	_help "${w}" "--reinit" "record the volume's fingerprint again, in"
 	_help_cont "${w}" "<destination>/.backupsystem/identity.json — the disk was"
 	_help_cont "${w}" "replaced or reformatted. Nothing is written to the"

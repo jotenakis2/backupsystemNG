@@ -94,6 +94,14 @@ where the repository lives
 .na
 local, mountpoint or ssh
 .TP
+.BR \-\-ssh\-host " " \fIUSER@HOST\fR
+.na
+the account and server holding the repository (SSH_HOST); required by \-\-transport ssh
+.TP
+.BR \-\-ssh\-path " " \fIDIR\fR
+.na
+the repository root as the server sees it (SSH_PATH); with \-\-transport ssh it is the destination, and DESTINATION and any local mount are ignored
+.TP
 .B \-\-reinit
 .na
 records the fingerprint again without writing a key
@@ -101,7 +109,7 @@ records the fingerprint again without writing a key
 .na
 .RS 7.5
 .na
-The first two options write DESTINATION and DEST_TRANSPORT, and write nothing when omitted.
+These options write DESTINATION, SSH_HOST, SSH_PATH and DEST_TRANSPORT in that order, and write nothing when omitted.
 .RE
 .na
 .TP

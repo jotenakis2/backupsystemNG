@@ -254,54 +254,52 @@ cmd_init() {
 			ui_confirm "Replace destination ${preexisting_dest} with ${OPT_DESTINATION}?" no ||
 				die "${EX_CANCELLED}" "destination unchanged: ${preexisting_dest}"
 		fi
-		if ((dry == 0)); then
-			# Valider AVANT d'écrire : une destination refusée ne doit pas laisser
-			# la configuration dans un état invalide. Constaté en VM : `init
-			# --destination /` sortait en erreur mais avait déjà écrit
-			# DESTINATION="/", et tous les appels suivants échouaient ensuite.
-			local staged=${conf_file}.stage.$$
-			local errs=''
-			if ! cp -- "${conf_file}" "${staged}" 2>/dev/null; then
-				die "${EX_CONFIG}" "cannot prepare a working copy: ${conf_file}"
-			fi
-			if ! errs=$( (config_set DESTINATION "${OPT_DESTINATION}" "${staged}" \
-				&& config_load "${staged}" && config_validate) 2>&1 ); then
-				rm -f -- "${staged}"
-				[[ -n ${errs} ]] && printf '%s\n' "${errs}" >&2
-				die "${EX_CONFIG}" "destination refused: ${OPT_DESTINATION} (configuration unchanged)"
-			fi
-			cp -- "${staged}" "${conf_file}"
-			rm -f -- "${staged}"
-			config_load "${conf_file}"
-			log_info "destination configured: ${OPT_DESTINATION}"
-		else
-			CFG[DESTINATION]="${OPT_DESTINATION}"
-		fi
 	fi
 
-	if [[ -n ${OPT_TRANSPORT:-} ]]; then
-		# Le transport décrit la destination, comme son empreinte : il se fixe à
-		# l'initialisation, et la validation se fait sur une copie de travail pour
-		# qu'un refus ne laisse pas une configuration incohérente derrière lui.
-		if ((dry == 0)); then
-			local tstage=${conf_file}.stage.$$
-			local terrs=''
-			cp -- "${conf_file}" "${tstage}" 2>/dev/null ||
-				die "${EX_CONFIG}" "cannot prepare a working copy: ${conf_file}"
-			if ! terrs=$( (config_set DEST_TRANSPORT "${OPT_TRANSPORT}" "${tstage}" \
-				&& config_load "${tstage}" && config_validate) 2>&1 ); then
-				rm -f -- "${tstage}"
-				[[ -n ${terrs} ]] && printf '%s\n' "${terrs}" >&2
-				die "${EX_CONFIG}" "transport refused: ${OPT_TRANSPORT} (configuration unchanged)"
-			fi
-			cp -- "${tstage}" "${conf_file}"
-			rm -f -- "${tstage}"
-			config_load "${conf_file}"
-			log_info "transport configured: ${CFG[DEST_TRANSPORT]}"
-		else
-			CFG[DEST_TRANSPORT]=${OPT_TRANSPORT}
+	# Les clés que `init` pose, une par une, chacune validée sur une copie de
+	# travail puis publiée : un refus ne doit pas laisser la configuration dans
+	# un état invalide (constaté en VM : `init --destination /` sortait en
+	# erreur mais avait déjà écrit DESTINATION="/", et tous les appels suivants
+	# échouaient). L'ORDRE compte : DESTINATION, puis SSH_HOST et SSH_PATH,
+	# puis DEST_TRANSPORT — la validation refuse le transport ssh sans les deux
+	# clés qu'il désigne, et `init --transport ssh --ssh-host … --ssh-path …`
+	# doit donc pouvoir se faire d'une seule commande.
+	local key value
+	for key in DESTINATION SSH_HOST SSH_PATH DEST_TRANSPORT; do
+		case ${key} in
+		DESTINATION) value=${OPT_DESTINATION:-} ;;
+		SSH_HOST) value=${OPT_SSH_HOST:-} ;;
+		SSH_PATH) value=${OPT_SSH_PATH:-} ;;
+		DEST_TRANSPORT) value=${OPT_TRANSPORT:-} ;;
+		*) ;; # la liste ci-dessus est fermée : aucun autre cas n'arrive ici
+		esac
+		[[ -n ${value} ]] || continue
+		if ((dry != 0)); then
+			CFG[key]=${value}
+			continue
 		fi
-	fi
+		local stage=${conf_file}.stage.$$
+		local errs=''
+		if ! cp -- "${conf_file}" "${stage}" 2>/dev/null; then
+			die "${EX_CONFIG}" "cannot prepare a working copy: ${conf_file}"
+		fi
+		if ! errs=$( (config_set "${key}" "${value}" "${stage}" &&
+			config_load "${stage}" && config_validate) 2>&1 ); then
+			rm -f -- "${stage}"
+			[[ -n ${errs} ]] && printf '%s\n' "${errs}" >&2
+			die "${EX_CONFIG}" "${key} refused: ${value} (configuration unchanged)"
+		fi
+		cp -- "${stage}" "${conf_file}"
+		rm -f -- "${stage}"
+		config_load "${conf_file}"
+		case ${key} in
+		DESTINATION) log_info "destination configured: ${value}" ;;
+		SSH_HOST) log_info "ssh host configured: ${value}" ;;
+		SSH_PATH) log_info "ssh path configured: ${value}" ;;
+		DEST_TRANSPORT) log_info "transport configured: ${value}" ;;
+		*) ;; # idem : la boucle ne produit que ces quatre clés
+		esac
+	done
 
 	# En ssh, DESTINATION est ignoré : la destination est la racine du serveur
 	# (SSH_PATH), et il n'y a aucune vue locale à créer ni à interroger.

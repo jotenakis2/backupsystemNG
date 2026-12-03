@@ -2,6 +2,19 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.4.0 — non publiée
+
+- **`init` sets up an ssh repository in one command.** `--ssh-host` and
+  `--ssh-path` write `SSH_HOST` and `SSH_PATH` during the same run, in the order
+  the validation needs — destination, account, root, then transport — so
+  `sudo backupsystem init --transport ssh --ssh-host backup@nas.lan --ssh-path
+  /srv/backup` works on a machine that has no configuration yet. Until now the
+  only way was a provisional local initialisation followed by three `config
+  set`, and the manual described that detour as if a local mount were required
+  with the ssh transport. It is not: nothing is mounted, `DESTINATION` is not
+  consulted, and `init` writes the identity and the repository directories on
+  the server through the ssh channel.
+
 ## 2.3.0 — 2026-12-03
 
 - **A command that fails is no longer read as an empty answer.** `set -e`

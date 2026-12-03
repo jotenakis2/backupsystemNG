@@ -2,6 +2,19 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.4.0 — non publiée
+
+- **`init` monte un dépôt ssh en une seule commande.** `--ssh-host` et
+  `--ssh-path` écrivent `SSH_HOST` et `SSH_PATH` pendant le même appel, dans
+  l'ordre qu'exige la validation — destination, compte, racine, puis transport —
+  donc `sudo backupsystem init --transport ssh --ssh-host backup@nas.lan
+  --ssh-path /srv/backup` fonctionne sur une machine qui n'a encore aucune
+  configuration. Jusqu'ici il fallait une initialisation locale provisoire puis
+  trois `config set`, et le manuel présentait ce détour comme si un montage
+  local était nécessaire en transport ssh. Il ne l'est pas : rien n'est monté,
+  `DESTINATION` n'est pas consulté, et `init` écrit l'identité et les
+  répertoires du dépôt sur le serveur par le canal ssh.
+
 ## 2.3.0 — 2026-12-03
 
 - **Une commande qui échoue ne se lit plus comme une réponse vide.** `set -e`

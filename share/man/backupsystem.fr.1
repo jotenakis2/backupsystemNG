@@ -97,6 +97,14 @@ où vit le dépôt
 .na
 local, mountpoint ou ssh
 .TP
+.BR \-\-ssh\-host " " \fIUSER@HOST\fR
+.na
+le compte et le serveur qui portent le dépôt (SSH_HOST) ; exigé par \-\-transport ssh
+.TP
+.BR \-\-ssh\-path " " \fIDIR\fR
+.na
+la racine du dépôt telle que le serveur la voit (SSH_PATH) ; avec \-\-transport ssh c'est la destination, et DESTINATION comme tout montage local sont ignorés
+.TP
 .B \-\-reinit
 .na
 réenregistre l'empreinte sans écrire de clé
@@ -104,7 +112,7 @@ réenregistre l'empreinte sans écrire de clé
 .na
 .RS 7.5
 .na
-Les deux premières options écrivent DESTINATION et DEST_TRANSPORT, et n'écrivent rien quand elles sont omises.
+Ces options écrivent DESTINATION, SSH_HOST, SSH_PATH et DEST_TRANSPORT dans cet ordre, et n'écrivent rien quand elles sont omises.
 .RE
 .na
 .TP
