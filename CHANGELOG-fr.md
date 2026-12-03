@@ -2,6 +2,51 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.3.0 — 2026-12-03
+
+- **Une commande qui échoue ne se lit plus comme une réponse vide.** `set -e`
+  arrête un script sur erreur, mais bash ne le fait pas traverser une
+  substitution de commande : un relevé mort à mi-chemin rendait une chaîne vide,
+  et l'appelant la prenait pour une lecture. Une liste de paquets coupée entre
+  deux fichiers, un snapshot dont `latest` ne résolvait rien, une crontab « qui
+  n'existe pas » pouvaient ainsi finir dans une copie qui a l'air complète. Les
+  sous-shells héritent désormais du réglage : l'échec arrête le run et nomme sa
+  vraie cause, au lieu de produire en silence une copie incomplète.
+
+- **La TUI choisit son fichier de configuration.** Le sous-menu configuration
+  gagne une entrée « Charger » : elle propose le fichier par défaut, les autres
+  `.conf` du même répertoire, et la saisie d'un chemin. Le choix vaut pour la
+  session — l'en-tête nomme le fichier en service, les commandes suivantes
+  portent `--config`, et la langue de l'interface suit. Un fichier que le
+  contrôle refuse ne prend pas la main : le diagnostic est affiché et le fichier
+  qui fonctionnait reste chargé. Le menu se redessine aussi sur un écran propre :
+  après trois allers-retours, l'en-tête ne quitte plus l'écran.
+
+- **La liste des snapshots lit le manifeste, et le dit pendant qu'elle lit.** Sur
+  un dépôt joint en ssh, le tableau restait figé sur son titre une minute : il
+  demandait un `du` distant pour chaque snapshot et résolvait `latest` à chaque
+  ligne. Elle lance maintenant le même relevé que la CLI — taille lue dans le
+  manifeste, un seul `latest` par arbre — derrière une ligne « lecture des
+  instantanés dans le dépôt » : l'écran dit ce qu'il attend.
+
+- **« Appuyez sur Entrée » répond de nouveau après une sauvegarde.** L'invite lit
+  le terminal lui-même, et non l'entrée standard qu'un run terminé a pu
+  consommer ; le premier plan est repris quand il appartient à un groupe de
+  processus disparu. Un `gum` resté d'un menu est retiré avant l'invite, sans
+  quoi il lit la touche à notre place. L'en-tête porte en outre la même marque
+  que le titre d'un run, avec les mêmes replis quand le terminal ne peut pas la
+  dessiner.
+
+- **L'aide et les manuels placent les options de chaque verbe sous ce verbe.**
+  L'aide générale listait les verbes, puis reléguait toutes les options dans un
+  bloc à la fin : pour savoir ce que prend `backup`, il fallait lancer
+  `backup help`, et rien ne le disait. Chaque verbe affiche désormais ses
+  options, alignées et d'une troisième couleur. Les manuels suivent, une option
+  par ligne avec sa phrase (67 options, les deux langues), les exemples portent
+  `sudo`, la section `meta/` dit ce que le répertoire contient plutôt que ce
+  qu'il n'est pas, et VOIR AUSSI nomme les programmes que l'outil lance
+  réellement : rsync, tar, zstd, age, rclone, systemd.
+
 ## 2.2.1 — 2026-12-01
 
 - **Restaurer un seul fichier ne parle plus de disposition ni de chargeur.** Une

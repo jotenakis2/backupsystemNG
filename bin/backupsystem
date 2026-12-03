@@ -13,7 +13,7 @@ set -Eeuo pipefail
 shopt -s inherit_errexit
 
 BSNG_APP="backupsystemNG"
-BSNG_VERSION="2.2.1"
+BSNG_VERSION="2.3.0"
 # Deux contrats distincts, deux numéros distincts. Le schéma de SNAPSHOT décrit
 # la disposition d'un snapshot ; celui de la DESTINATION décrit identity.json.
 # Les confondre ferait refuser un dépôt vivant au seul motif qu'on change la

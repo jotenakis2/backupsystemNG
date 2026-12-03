@@ -2,6 +2,49 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.3.0 — 2026-12-03
+
+- **A command that fails is no longer read as an empty answer.** `set -e`
+  stops a script on error, but bash does not carry it into a command
+  substitution: a probe that died halfway returned an empty string, and the
+  caller took that for a reading. A package list cut between two files, a
+  snapshot whose `latest` resolved to nothing, a crontab "that does not exist" —
+  each could end up in a snapshot that looks complete. Subshells now inherit the
+  errexit setting, so the failure stops the run and names its real cause instead
+  of quietly producing an incomplete copy.
+
+- **The TUI chooses its configuration file.** The configuration submenu gained a
+  "Load" entry: it offers the default file, the other `.conf` files of the same
+  directory, and a path typed in. The choice holds for the session — the header
+  names the file in use, the following commands carry `--config`, and the
+  interface language follows it. A file the check refuses never takes over: the
+  diagnosis is shown and the file that worked stays loaded. The menu also
+  redraws on a clean screen, so three round trips no longer leave the header
+  off-screen.
+
+- **The snapshot list reads the manifest, and says so while it reads.** On a
+  repository reached over ssh, the table froze on its title for a minute: it
+  asked a remote `du` for every snapshot and resolved `latest` once per row. It
+  now runs the same listing as the CLI — size from the manifest, one `latest` per
+  tree — behind a "reading snapshots from the repository" line, so the screen
+  says what it is waiting for.
+
+- **"Press Enter" answers again after a backup.** The prompt reads the terminal
+  itself rather than standard input, which a finished run may have consumed, and
+  the foreground is reclaimed when it belongs to a process group that is gone.
+  A `gum` left over from a menu is reaped before the prompt, since it would
+  otherwise read the keystroke in our place. The header also carries the same
+  mark as a run title, with the same fallbacks when the terminal cannot draw it.
+
+- **The help and the manuals put each verb's options under that verb.** The
+  general help listed the verbs, then parked every option in one block at the
+  end: to learn what `backup` takes, you had to run `backup help`, and nothing
+  said so. Each verb now shows its own options, aligned and in a third colour.
+  The manuals follow with one option per line and its sentence (67 options, both
+  languages), the examples carry `sudo`, the `meta/` section says what that
+  directory holds rather than what it is not, and SEE ALSO points to the programs
+  the tool actually runs — rsync, tar, zstd, age, rclone, systemd.
+
 ## 2.2.1 — 2026-12-01
 
 - **Restoring a single file no longer talks about layouts and bootloaders.** A
