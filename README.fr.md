@@ -203,22 +203,36 @@ système restauré, `chroot --to DIR` monte `/proc`, `/sys` et `/dev`.
 
 ### Initialisation avec le transport SSH
 
-`init` ne se lance pas « via SSH » : `DESTINATION` doit rester un chemin
-**local**, c'est-à-dire le montage du NAS ou du disque, même avec
-`DEST_TRANSPORT="ssh"`. L'initialisation y écrit l'identité du dépôt et
-l'empreinte du système de fichiers ; SSH ne change ensuite que **qui écrit les
-données**.
+Rien n'est monté, et `DESTINATION` n'est pas consulté : avec
+`DEST_TRANSPORT="ssh"`, le dépôt vit sur le serveur, à `SSH_PATH` tel que le
+**serveur** le voit. `init` ouvre lui-même le canal ssh — il y lit l'empreinte
+du système de fichiers, y écrit l'identité et y crée les répertoires du dépôt —
+donc un chemin local (un montage NFS, par exemple) n'est ni exigé ni lu.
 
 ```bash
-sudo mount /mnt/backup
-sudo backupsystem init --destination /mnt/backup
-sudo backupsystem config set SSH_HOST backup@nas.lan
-sudo backupsystem config set DEST_TRANSPORT ssh   # en dernier : la validation exige SSH_HOST
-sudo backupsystem doctor                          # montage, SSH et rsync distant
+sudo backupsystem init --transport ssh \
+    --ssh-host backup@nas.lan \
+    --ssh-path /media/diskusb/data/backup/machine
+sudo backupsystem doctor
 ```
 
-Avec `DEST_TRANSPORT="ssh"`, `SSH_PATH` est **obligatoire** : c'est la seule
-racine, et `DESTINATION` est ignoré (voir « Transport »).
+`--ssh-host` est le compte et le serveur (`SSH_HOST`) ; `--ssh-path` est la
+racine sur ce serveur (`SSH_PATH`), pas un chemin local. Les options s'écrivent
+dans l'ordre qu'exige la validation — destination, compte, racine, puis
+transport — donc la commande ci-dessus fonctionne sur une machine qui n'a encore
+aucune configuration. Là où une configuration existe déjà, `config set` fait la
+même chose, dans le même ordre :
+
+```bash
+sudo backupsystem config set SSH_HOST backup@nas.lan
+sudo backupsystem config set SSH_PATH /media/diskusb/data/backup/machine
+sudo backupsystem config set DEST_TRANSPORT ssh   # en dernier : les deux clés doivent exister
+```
+
+Le serveur a besoin de `rsync`, et le compte ssh doit pouvoir écrire `SSH_PATH`.
+Les propriétaires et les modes ne traversent que par les assistants que
+`prepare-nas.sh` installe (`SSH_RSYNC_PATH`, `sudo rsync` par défaut) — voir
+« Transport ».
 
 ## Commandes
 
