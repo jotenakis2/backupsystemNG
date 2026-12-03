@@ -78,9 +78,9 @@ if command -v script >/dev/null 2>&1; then
 		# l'en-tête. On retire d'abord les effacements de ligne (« ESC [ K »)
 		# puis les retours chariot, et l'en-tête doit commencer la ligne.
 		clean=$(printf '%s\n' "${tty_out}" | tr '\r' '\n' | sed 's/\x1b\[K//g')
-		header=$(printf '%s\n' "${clean}" | grep -m1 '^NUM ' || true)
+		header=$(grep -m1 '^NUM ' <<<"${clean}" || true)
 		assert_eq "NUM" "${header%% *}" "en-tête du tableau sur une ligne propre"
-		assert_contains "1 " "$(printf '%s\n' "${clean}" | grep -m1 '^ *1 ' || true)" "la première ligne est numérotée"
+		assert_contains "1 " "$(grep -m1 '^ *1 ' <<<"${clean}" || true)" "la première ligne est numérotée"
 		ok "sur terminal : attentes annoncées, tableau intact"
 	fi
 fi
@@ -91,7 +91,7 @@ fi
 bsng backup --only system --sample 5 >/dev/null 2>&1
 bsng backup --only data --sample 5 >/dev/null 2>&1
 table=$(bsng list 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
-cols_of() { printf '%s\n' "$1" | grep -m1 "$2" | awk -v w="$3" '{ print index($0, w) }'; }
+cols_of() { grep -m1 "$2" <<<"$1" | awk -v w="$3" '{ print index($0, w) }'; }
 for word in FAMILY STATUS SIZE PARTS; do
 	h=$(printf '%s\n' "${table}" | awk -v w="${word}" '$0 ~ "^NUM " && index($0, w) { print index($0, w); exit }')
 	r=$(printf '%s\n' "${table}" | awk -v w="${word}" 'NR>2 && index($0, w) { print index($0, w); exit }')

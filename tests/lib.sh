@@ -5,6 +5,10 @@
 # lib.sh — aide commune aux cas de test (sourcée par chaque cas).
 
 set -Eeuo pipefail
+# Même choix que bin/backupsystem : un échec dans `x=$(f)` remonte. Sans cela,
+# une commande morte rendrait une valeur vide que l'assertion prendrait pour
+# une réponse — et, côté lint, SC2311 signale chaque site.
+shopt -s inherit_errexit
 
 : "${BSNG_BIN:?BSNG_BIN must be set by run.sh}"
 : "${BSNG_ROOT:?BSNG_ROOT must be set by run.sh}"

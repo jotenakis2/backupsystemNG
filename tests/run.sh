@@ -17,6 +17,8 @@
 # La sortie est réaffichée dans l'ordre des fichiers, pas dans l'ordre d'arrivée.
 
 set -Eeuo pipefail
+# Comme bin/backupsystem : un échec dans une substitution de commande remonte.
+shopt -s inherit_errexit
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 BSNG_ROOT=$(cd -- "${here}/.." && pwd -P)

@@ -61,6 +61,20 @@
 #    positif. Ne pas rouvrir la chasse au zéro sans une mesure qui contredise
 #    celle-ci.
 #
+# ShellCheck 0.12 (2026-12-03) a ajouté trois règles ; aucune n'est exclue :
+#   - SC2311 (1 251 sites) est corrigé à la SOURCE par `shopt -s inherit_errexit`
+#     dans bin/backupsystem, tests/run.sh et tests/lib.sh. Une substitution
+#     `x=$(f)` ne masque plus l'échec de f. Les sites ne sont pas rustinés un à
+#     un : le problème était que `set -e` ne traversait pas la substitution, et
+#     il ne le traverse plus.
+#   - SC2337 (4 sites) : les `cmd | grep -m1` des cas 70 et 76 sont passés en
+#     here-string. Sous pipefail, `grep -m1` ferme le tube, le producteur meurt
+#     de SIGPIPE, et le statut du pipeline dépendait de l'ordonnancement.
+#   - SC2336 (1 site) : `cp -rL` → `cp -RL` pour /etc/cron.d. `-r` n'est pas
+#     spécifié par POSIX ; `-L` reste, on veut le contenu des fichiers pointés,
+#     pas des liens morts dans le snapshot. Ne pas suivre la suggestion
+#     `cp -R` de ShellCheck, qui change le comportement.
+#
 # Les scripts qui tournent en root sur le NAS (share/nas) sont lintés SANS
 # concession de style : une coquille y coûte l'accès au serveur.
 #

@@ -1738,7 +1738,7 @@ _meta_system_do() {
 	fi
 	[[ -f /etc/crontab ]] && cp -L -- /etc/crontab "${meta}/cron/crontab-system.txt" 2>/dev/null || true
 	if [[ -d /etc/cron.d ]]; then
-		cp -rL -- /etc/cron.d "${meta}/cron/cron.d" 2>/dev/null || true
+		cp -RL -- /etc/cron.d "${meta}/cron/cron.d" 2>/dev/null || true
 	fi
 	local user
 	while IFS= read -r user; do

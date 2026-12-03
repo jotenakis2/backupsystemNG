@@ -82,7 +82,7 @@ coloured=$(TERM=xterm-256color script -qec \
 	"env -u NO_COLOR $(printf '%q ' "${BSNG_BIN}") --config $(printf '%q ' "${CONF}") --verbose backup --dry-run" \
 	/dev/null 2>&1) || true
 if grep -q 'DBG' <<<"${coloured}"; then
-	fail "l'ancienne étiquette DBG subsiste sous --verbose : $(printf '%s' "${coloured}" | grep -m1 'DBG')"
+	fail "l'ancienne étiquette DBG subsiste sous --verbose : $(grep -m1 'DBG' <<<"${coloured}")"
 else
 	ok "plus aucune étiquette DBG sous --verbose"
 fi

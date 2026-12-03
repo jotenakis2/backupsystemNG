@@ -6,6 +6,11 @@
 # backupsystemNG — sauvegardes système par snapshots rsync.
 # Point d'entrée : localise les modules puis délègue à lib/cli.sh.
 set -Eeuo pipefail
+# `set -e` ne traverse pas une substitution de commande (`x=$(f)`) : un échec
+# au milieu de f passait inaperçu et rendait une valeur vide, que l'appelant
+# prenait pour une réponse. inherit_errexit (bash ≥ 4.4) rend la propagation
+# normale, et c'est aussi ce que demande SC2311.
+shopt -s inherit_errexit
 
 BSNG_APP="backupsystemNG"
 BSNG_VERSION="2.2.1"
