@@ -31,6 +31,35 @@ export NO_COLOR=1
 _tmp_private=$(mktemp -d "${TMPDIR:-/tmp}/bsng-run.XXXXXX")
 export TMPDIR=${_tmp_private}
 
+# Isolation des EFFETS EXTÉRIEURS : une passe de tests ne doit rien afficher sur
+# le bureau de la personne qui travaille, ni envoyer de courriel à un vrai
+# compte. Mesuré le 2026-12-03 : chaque cas d'échec passait par notify_run_end
+# et faisait apparaître une notification de bureau parmi celles du vrai
+# service ; le compte msmtp de l'utilisateur était, lui, joignable par repli.
+#   1. le bus de session est remplacé par une adresse morte : le démon de
+#      notification de la session réelle est hors d'atteinte, notify-send ou
+#      busctl échouent et le code prend la branche « rien à annoncer » ;
+#   2. bsng-mail et msmtp, les deux seuls chemins qui savent parler à un vrai
+#      compte, sont doublés par des gardes en tête de PATH : toute tentative
+#      est refusée en le disant (les cas qui les éprouvent posent leurs propres
+#      doublures dans $TS/bin, qui passe avant) ;
+#   3. le /etc de référence des comptes est un répertoire vide du bac à sable.
+_iso=${_tmp_private}/isolation
+mkdir -p -- "${_iso}/bin" "${_iso}/etc"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=${_iso}/no-session-bus"
+export BSNG_ETC_DIR="${_iso}/etc"
+for _c in bsng-mail msmtp; do
+	{
+		printf '%s\n' '#!/bin/sh'
+		printf '%s\n' '# Doublure du harnais : aucun envoi réel pendant les tests.'
+		printf '%s\n' "printf 'test isolation: ${_c} refused\\n' >&2"
+		printf '%s\n' 'exit 1'
+	} >"${_iso}/bin/${_c}"
+	chmod +x -- "${_iso}/bin/${_c}"
+done
+unset _c
+export PATH="${_iso}/bin:${PATH}"
+
 # Sortie des cas en échec, pour la CI : le bac à sable est supprimé en sortie de
 # passe, donc un artefact qui lirait TMPDIR ne trouverait rien. Vide = pas
 # d'artefact (exécution locale).
