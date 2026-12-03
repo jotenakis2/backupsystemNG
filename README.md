@@ -66,7 +66,7 @@ another window or a phone.
 
 ## Installation
 
-`make install` installs **on the machine being backed up**:
+`sudo make install` installs **on the machine being backed up**:
 
 - the `backupsystem` binary and `bsng-mail` (optional email) in
   `/usr/local/bin`;
