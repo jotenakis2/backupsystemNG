@@ -2516,17 +2516,34 @@ cmd_backup() {
 			# la seule façon de lire un journal — mesuré sur le NAS comme en
 			# local, quel que soit le groupe de l'utilisateur. Le CONTENU d'un
 			# snapshot reste fermé : `<id>/<arbre>` est créé en 700 plus bas.
+			# Seulement les arbres de CE run : un run --user n'écrit que data, et
+			# un `system/` vide dans le dépôt se lisait comme un arbre oublié.
+			local -a tree_dirs=() tf
+			for tf in ${OPT_PARTS}; do
+				tree_dirs+=("${SNAP_ROOT}/${tf}")
+			done
 			repo_mkdir_many 700 share "${DEST_META}" "${DEST_REPO}" "${LOG_DIR}" \
-				"${SNAP_ROOT}" "${SNAP_ROOT}/system" "${SNAP_ROOT}/data" ||
+				"${SNAP_ROOT}" "${tree_dirs[@]}" ||
 				die "${EX_BACKUP}" "cannot create the repository skeleton: $(dest_path "${DEST_REPO}")"
 		else
-			mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}" "${SNAP_ROOT}/system" "${SNAP_ROOT}/data"
+			local -a tree_dirs=() tf
+			for tf in ${OPT_PARTS}; do
+				tree_dirs+=("${SNAP_ROOT}/${tf}")
+			done
+			mkdir -p -- "${LOG_DIR}" "${SNAP_ROOT}" "${tree_dirs[@]}"
 			# Rien en 700 ici : même raison qu'en ssh, les arbres doivent être
 			# traversables jusqu'aux journaux.
 			# le groupe doit pouvoir TRAVERSER jusqu'aux journaux : .backupsystem en
 			# 700 root bloquait l'accès même quand logs/ était en 2750
 			log_share "${DEST_META}" "${DEST_REPO}" "${SNAP_ROOT}" "${LOG_DIR}" \
-				"${SNAP_ROOT}/system" "${SNAP_ROOT}/data" "${LOG_DIR}"/*.log
+				"${tree_dirs[@]}" "${LOG_DIR}"/*.log
+		fi
+		# Un dépôt --user n'a pas d'arbre système : un `snapshots/system` vide,
+		# laissé par une version antérieure du run, se lit comme un arbre oublié
+		# plutôt que comme une absence voulue.
+		if user_mode_on && ! dest_is_remote && [[ -d ${SNAP_ROOT}/system ]] &&
+			[[ -z $(find "${SNAP_ROOT}/system" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null) ]]; then
+			rmdir -- "${SNAP_ROOT}/system" 2>/dev/null || true
 		fi
 		: >>"${RSYNC_LOG}" 2>/dev/null || true
 		_run_file_share "${RSYNC_LOG}"
@@ -2866,12 +2883,17 @@ cmd_backup() {
 	fi
 
 	local status="success"
+	BACKUP_STATUS=""
 	local warnings_flag="" warning_codes=""
 	if [[ -n ${BACKUP_WARNING_CODES} ]]; then
 		status="success_warnings"
 		warnings_flag="1"
 		warning_codes=${BACKUP_WARNING_CODES}
 	fi
+	# Le verdict est connu ici et livré par _flush_logs_do, qui tourne après le
+	# résumé : chaque arbre reçoit la ligne dans SA tranche de journal, sans
+	# embarquer le récit de l'autre partie.
+	BACKUP_STATUS=${status}
 
 	# Un manifeste et un lien `latest` PAR ARBRE : les deux snapshots du run se
 	# terminent ensemble mais se lisent, s'élaguent et se restaurent séparément.
@@ -2945,12 +2967,15 @@ cmd_backup() {
 		# n'apparaît nulle part ailleurs.
 		ui_kv "metadata" "$(fmt_bytes "${BACKUP_META_BYTES}")"
 	fi
+	# Le statut est TOUJOURS dit. Un run propre qui n'affichait rien laissait
+	# déduire le succès de l'absence de lignes d'échec, et deux résumés ne se
+	# comparaient pas ; le manifeste le portait, l'écran et le journal non.
+	ui_kv "status" "${status}"
 	if [[ ${status} == "success_warnings" ]]; then
 		# Nombre ET codes : « avertissements 24 » se lisait comme vingt-quatre
 		# avertissements alors qu'il n'y avait qu'un code, le 24.
 		local -a wcodes=()
 		IFS=, read -r -a wcodes <<<"${warning_codes}"
-		ui_kv "status" "success_warnings"
 		ui_kv "warnings" "$(printf '%s — code%s %s' \
 			"$(plural "${#wcodes[@]}" warning warnings)" \
 			"$( (( ${#wcodes[@]} > 1 )) && printf 's')" "${warning_codes//,/ }")"
@@ -3212,6 +3237,13 @@ _flush_logs_do() {
 		# Récit du run : la fenêtre de CETTE partie (transfert, relevé
 		# d'exclusions, métadonnées), pas celui des deux.
 		_slice_bytes "${BSNG_LOG_LOCAL}" "${BACKUP_WIN_FROM[${fam}]:-0}" "${BACKUP_WIN_TO[${fam}]:-0}" >"${slice}"
+		# Le statut du run n'est connu qu'après la dernière partie : il est donc
+		# hors des fenêtres de tranche, et on l'ajoute à chacune. Sans lui, le
+		# journal livré se terminait sur les faits du transfert, et le lecteur
+		# devait déduire le succès de l'absence de lignes d'échec.
+		if [[ -n ${BACKUP_STATUS:-} ]]; then
+			printf '%s [INFO] status=%s\n' "$(now_local)" "${BACKUP_STATUS}" >>"${slice}"
+		fi
 		_deliver_file "${slice}" "${dir}/logs/backup.log" || rc=1
 		if [[ -n ${RSYNC_LOG:-} ]]; then
 			# La tranche de CET arbre, pas le journal entier : il contient la

@@ -69,6 +69,21 @@ assert_exists "${newest}/manifest.env"
 assert_exists "${newest}/data/notes.txt"
 assert_exists "${newest}/meta/summary.env"
 assert_contains "COLLECTED=ok" "$(cat -- "${newest}/meta/summary.env")" "les métadonnées data sont complètes"
+# Le mode d'emploi du snapshot est celui du MODE : un dépôt de compte ne remet
+# pas un document qui raconte la reconstruction d'une machine sans prévenir.
+doc_fr=$(cat -- "${newest}/RESTORE-fr.md")
+assert_contains "dépôt de compte" "${doc_fr}" "le mode d'emploi parle du mode --user"
+assert_contains "rsync -aHAX --no-owner --no-group" "${doc_fr}" "la voie sans l'outil est exacte"
+if [[ ${doc_fr} == *"<!--"* ]]; then
+	fail "marqueur de gabarit laissé dans RESTORE-fr.md"
+fi
+# Le statut est TOUJOURS dit, à l'écran comme dans le journal livré : un run
+# propre qui ne disait rien laissait déduire le succès de l'absence d'échecs.
+if ! grep -qE '^ +status +success$' <<<"${OUTPUT}"; then
+	fail "le résumé ne porte pas « status success » : ${OUTPUT}"
+fi
+assert_contains "status=success" "$(tail -n 1 -- "${newest}/logs/backup.log")" \
+	"le journal livré se termine par le statut"
 # Le journal annonce la famille écrite : un run --user ne doit jamais dire system.
 assert_contains "data" "${OUTPUT}" "le bilan nomme la famille data"
 if [[ ${OUTPUT} == *"system backup"* ]]; then
@@ -81,6 +96,10 @@ assert_eq "$(id -u)" "$(stat -c '%u' "${newest}")" "le snapshot appartient au co
 run_capture ub list
 assert_eq "0" "${RC}" "list --user lit le dépôt — ${OUTPUT}"
 assert_contains "data" "${OUTPUT}" "le snapshot data est listé"
+# Aucun arbre système n'est créé : un `snapshots/system` vide se lisait comme un
+# arbre oublié, et le mode n'en écrit jamais.
+assert_is_dir "${snap_data}"
+assert_missing "${dest}/${host_label}/snapshots/system"
 
 # --- 4. les refus, chacun nommé --------------------------------------------
 # 4a. famille system : erreur d'usage, pas un silence

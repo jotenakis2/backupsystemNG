@@ -704,6 +704,21 @@ snap_write_docs() {
 		doc=${doc//@@FILES@@/$(plural "${files}" file)}
 		doc=${doc//@@CHECKSUMS@@/${checksums}}
 		doc=${doc//@@DATA_ROOT@@/${CFG[DATA_ROOT]:-?}}
+		# Deux blocs de gabarit qui ne concernent qu'un mode : `user-only` est
+		# rendu en --user, `system-only` disparaît. Retirés côté shell, pas par
+		# substitution (le texte est dans le gabarit, une fois par langue — une
+		# phrase écrite ici serait à traduire deux fois).
+		local um=0
+		if user_mode_on; then
+			um=1
+		fi
+		doc=$(printf '%s\n' "${doc}" | awk -v um="${um}" '
+			/<!-- user-only -->/    { u=1; next }
+			/<!-- \/user-only -->/  { u=0; next }
+			/<!-- system-only -->/   { s=1; next }
+			/<!-- \/system-only -->/ { s=0; next }
+			{ if ((um && s) || (!um && u)) next; print }
+		')
 		printf '%s\n' "${doc}" >"${stage}/${nom}" && rendered+=("${nom}")
 	done
 	# RESTORE*.md en 600 comme le manifeste (640 avec LOG_GROUP, par repo_put) ;
