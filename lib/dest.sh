@@ -837,10 +837,16 @@ dest_write_view() { # $1 kind (mounted|local)
 }
 EOF
 	dir=$(dest_views_dir)
+	# `mkdir` prendrait le umask du run (077 en root) : le dossier sortait en 2700
+	# alors que le dépôt est en 2750, et le groupe logbkp ne pouvait plus y entrer.
+	# On copie le mode du dépôt — sa propriété, son groupe et son setgid — plutôt
+	# que de le deviner. Idempotent : refait à chaque écriture.
 	if dest_is_remote; then
-		dest_rsh_quiet "mkdir -p $(printf '%q' "$(dest_path "${dir}")")" >/dev/null 2>&1 || true
+		dest_rsh_quiet "mkdir -p $(printf '%q' "$(dest_path "${dir}")") && chmod --reference=$(printf '%q' "$(dest_path "${DEST_META}")") $(printf '%q' "$(dest_path "${dir}")")" >/dev/null 2>&1 || true
 	else
-		mkdir -p -- "${dir}" 2>/dev/null || true
+		if mkdir -p -- "${dir}" 2>/dev/null; then
+			chmod --reference="${DEST_META}" -- "${dir}" 2>/dev/null || true
+		fi
 	fi
 	if ! repo_put "${stage}" "$(dest_view_file)" 600; then
 		rm -f -- "${stage}"
