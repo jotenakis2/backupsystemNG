@@ -141,6 +141,36 @@ _warning_code_text() {
 # Refus de propriété relevés dans un journal rsync, à partir d'un décalage en
 # octets. rsync écrit une ligne par entrée refusée et sort en 23, sans dire
 # laquelle des deux causes l'a produit : le journal, lui, le dit.
+# Extrait du journal rsync les lignes qui disent CE QUI a posé problème : un
+# refus de propriétaire ou de droits, un fichier illisible ou disparu, une erreur
+# d'E/S. Le journal complet reste livré (compressé) ; celui-ci évite d'avoir à
+# dézipper 4 Mio pour répondre à « quels fichiers ? ». Doublons retirés, ordre
+# d'apparition conservé, plafonné : au-delà, c'est un motif, pas une liste.
+# $1 journal, $2 octet de départ, $3 octet de fin, $4 fichier de sortie.
+# Rend le nombre de lignes écrites.
+_rsync_issues_extract() {
+	local log=$1 from=${2:-} to=${3:-0} out=$4 n=0
+	: >"${out}"
+	[[ -r ${log} ]] || { printf '0\n' ; return 0 ; }
+	_slice_bytes "${log}" "${from}" "${to}" 2>/dev/null |
+		grep -aE 'rsync: .*(failed|refused)|file has vanished|send_files failed|read errors|IO error|Operation not permitted|Permission denied|failed to set times' |
+		awk '!seen[$0]++' | head -400 >"${out}" || true
+	n=$(grep -c . -- "${out}" 2>/dev/null) || n=0
+	printf '%s\n' "${n:-0}"
+}
+
+# Combien de lignes de problème dans une tranche du journal rsync. Sert au
+# bilan, qui s'écrit AVANT la livraison des journaux : compter ici plutôt que
+# lire un tableau rempli plus tard.
+# $1 journal, $2 octet de départ, $3 octet de fin.
+_rsync_issues_count() {
+	local log=$1 from=${2:-} to=${3:-0} n=0
+	[[ -r ${log} ]] || { printf '0\n' ; return 0 ; }
+	n=$(_slice_bytes "${log}" "${from}" "${to}" 2>/dev/null |
+		grep -acE 'rsync: .*(failed|refused)|file has vanished|send_files failed|read errors|IO error|Operation not permitted|Permission denied|failed to set times' || true)
+	printf '%s\n' "${n:-0}"
+}
+
 _rsync_attr_failures() {
 	local log=$1 from=${2:-0} n=0
 	if [[ -r ${log} ]]; then
@@ -2991,6 +3021,12 @@ cmd_backup() {
 			for fam_log in "${fams[@]}"; do
 				ui_kv "rsync log (${fam_log})" "${SNAP_ROOT}/${fam_log}/${id}/logs/rsync.log.gz"
 				_log_file INFO "rsync log (${fam_log}): ${SNAP_ROOT}/${fam_log}/${id}/logs/rsync.log.gz"
+				local inum
+				inum=$(_rsync_issues_count "${RSYNC_LOG}" "${BACKUP_RSYNC_FROM[${fam_log}]:-}" "${BACKUP_RSYNC_TO[${fam_log}]:-0}")
+				if ((inum > 0)); then
+					ui_kv "rsync issues (${fam_log})" "${SNAP_ROOT}/${fam_log}/${id}/logs/rsync-issues.txt (${inum} lines)"
+					_log_file INFO "rsync issues (${fam_log}): ${SNAP_ROOT}/${fam_log}/${id}/logs/rsync-issues.txt"
+				fi
 			done
 		fi
 	fi
@@ -3262,6 +3298,29 @@ _flush_logs_do() {
 			fi
 			_deliver_file "${gz}" "${dir}/logs/rsync.log.gz" || rc=1
 			rm -f -- "${gz}"
+			# Quels fichiers ont posé problème, sans dézipper le journal : la même
+			# tranche, filtrée, livrée à côté du journal complet.
+			local issues cnt
+			issues=$(mktemp) || issues=""
+			if [[ -n ${issues} ]]; then
+				cnt=$(_rsync_issues_extract "${RSYNC_LOG}" "${from}" "${to}" "${issues}")
+				if [[ ${cnt} != 0 ]]; then
+					local hdr
+					hdr=$(mktemp) || hdr=""
+					if [[ -n ${hdr} ]]; then
+						{
+							printf '# backupsystemNG — rsync issues (%s)\n' "${fam}"
+							printf '# %s lines, from the transfer log of this part\n' "${cnt}"
+							printf '# attribute failures (owner, group, ACL, times), unreadable or\n'
+							printf '# vanished files, I/O errors\n\n'
+							cat -- "${issues}"
+						} >"${hdr}"
+						_deliver_file "${hdr}" "${dir}/logs/rsync-issues.txt" || rc=1
+						rm -f -- "${hdr}"
+					fi
+				fi
+				rm -f -- "${issues}"
+			fi
 		fi
 		if [[ -n ${BSNG_PROGRESS_LOCAL:-} ]]; then
 			local tfrom=${BACKUP_TIME_FROM[${fam}]:-} tto=${BACKUP_TIME_TO[${fam}]:-}
