@@ -155,6 +155,111 @@ cd -- "${here}"
 # demandent nommément : --only 03,55,58.
 FAST_CASES="07 26 38 43 54"
 
+# --- --changed : les cas qui touchent ce qu'on vient de modifier ------------
+# Un fichier modifié → les mots cherchés dans les NOMS de cas. Le choix se fait
+# par nom, jamais par numéro : un cas ajouté reste couvert, une table de numéros
+# vieillit en silence.
+#
+# Un fichier ABSENT de cette table fait tomber --changed sur la suite complète :
+# un choix trop étroit rend un vert qui ne veut rien dire, et personne ne le
+# remarque. C'est la seule règle acceptable ici.
+declare -A CHANGED_TOKENS=(
+	[lib/cmd_backup.sh]="backup snapshot two_trees data_root cache exclusions progress rsync metadata go_snapshot single guards sample"
+	[lib/cmd_restore.sh]="restore layout"
+	[lib/cmd_prune.sh]="prune retention"
+	[lib/cmd_delete.sh]="delete remove"
+	[lib/cmd_schedule.sh]="schedule calendar"
+	[lib/cmd_doctor.sh]="doctor"
+	[lib/cmd_init.sh]="init depot destination guards"
+	[lib/cmd_verify.sh]="verify health"
+	[lib/cmd_archive.sh]="archive push dryrun"
+	[lib/cmd_config.sh]="config"
+	[lib/cmd_update.sh]="update"
+	[lib/cmd_list.sh]="list"
+	[lib/cmd_tui.sh]="tui language"
+	[lib/cmd_chroot.sh]="chroot"
+	[lib/cmd_server.sh]="server"
+	[lib/user.sh]="user"
+	[lib/dest.sh]="dest transport mount restore ssh lock cifs nfs autofs"
+	[lib/ui.sh]="ui help grid report title align completion"
+	[lib/notify.sh]="notify mail"
+	[lib/repo.sh]="repo depot lock"
+	[lib/snapshot.sh]="snapshot metadata two_trees schema"
+	[lib/layout.sh]="layout restore"
+	[lib/util.sh]="util"
+	[share/templates/backupsystemNG.conf]="init config restore"
+	[share/templates/RESTORE.md]="restore snapshot_docs"
+	[share/templates/RESTORE-fr.md]="restore snapshot_docs"
+	[share/completions/_backupsystem]="completion help contracts"
+	[share/completions/backupsystem.bash]="completion help contracts"
+	[share/man/backupsystem.1]="help contracts"
+	[share/man/backupsystem.fr.1]="help contracts"
+	[Makefile]="make install"
+)
+
+# Fichiers centraux : les toucher demande la suite entière, et le dire.
+CHANGED_FULL=(
+	bin/backupsystem lib/core.sh lib/cli.sh lib/config.sh
+	tests/lib.sh tests/run.sh check.sh
+)
+
+# Remplit SELECTED_CASES (numéros) et SELECTED_REASON (pourquoi la suite
+# complète). Pas de sortie sur stdout : un appel dans une substitution de
+# commande désactive set -e pour tout le corps de la fonction, et cette fonction
+# doit pouvoir mourir.
+SELECTED_CASES=()
+SELECTED_REASON=""
+changed_selection() {
+	local line path tokens num base c tok n
+	local -a files=() seed=()
+	local status_out=""
+	SELECTED_CASES=()
+	SELECTED_REASON=""
+	read -r -a seed <<<"${FAST_CASES}"
+	SELECTED_CASES=("${seed[@]}")
+	status_out=$(git status --porcelain 2>/dev/null) || status_out=""
+	while IFS= read -r line; do
+		[[ -n ${line} ]] || continue
+		files+=("${line:3}")
+	done <<<"${status_out}"
+	for path in "${files[@]}"; do
+		case ${path} in
+		tests/cases/*.sh)
+			base=${path##*/}
+			num=${base%%_*}
+			[[ ${num} =~ ^[0-9]+$ ]] && SELECTED_CASES+=("${num}")
+			continue
+			;;
+		*) : ;;
+		esac
+		for c in "${CHANGED_FULL[@]}"; do
+			if [[ ${path} == "${c}" ]]; then
+				SELECTED_REASON="suite complète : ${path} est central"
+				return 0
+			fi
+		done
+		tokens=${CHANGED_TOKENS[${path}]:-}
+		if [[ -z ${tokens} ]]; then
+			case ${path} in
+			*.md | docs/* | .github/*) continue ;;
+			*) : ;;
+			esac
+			SELECTED_REASON="suite complète : ${path} n'est pas dans la table"
+			return 0
+		fi
+		for c in tests/cases/*.sh; do
+			base=${c##*/}
+			for tok in ${tokens}; do
+				if [[ ${base} == *${tok}* ]]; then
+					SELECTED_CASES+=("${base%%_*}")
+					break
+				fi
+			done
+		done
+	done
+	return 0
+}
+
 mode=all
 fast_cases=""
 case ${1:-} in
@@ -165,6 +270,31 @@ case ${1:-} in
 	mode=all
 	fast_cases=${FAST_CASES}
 	;;
+--changed)
+	mode=all
+	changed_selection
+	if [[ -n ${SELECTED_REASON} ]]; then
+		printf '%s\n' "${SELECTED_REASON}" >&2
+		fast_cases=""
+	else
+		# Déduplication sans sous-shell : « mapfile < <(…) » masque le code de
+		# retour de la substitution.
+		declare -A seen=()
+		listed=""
+		n=""
+		for n in "${SELECTED_CASES[@]}"; do
+			[[ -n ${seen[${n}]:-} ]] && continue
+			seen[${n}]=1
+			listed+="${listed:+ }${n}"
+		done
+		fast_cases=${listed}
+		printf 'cas choisis : %s\n' "${fast_cases}" >&2
+		if [[ -z ${fast_cases} ]]; then
+			printf 'aucun cas ne correspond : rien à jouer\n' >&2
+			fast_cases=${FAST_CASES}
+		fi
+	fi
+	;;
 --only)
 	mode=all
 	fast_cases=${2:-}
@@ -174,11 +304,11 @@ case ${1:-} in
 	fi
 	;;
 -h | --help)
-	printf 'usage : %s [--lint|--tests|--fast|--only LIST]\n' "${0##*/}" >&2
+	printf 'usage : %s [--lint|--tests|--fast|--changed|--only LIST]\n' "${0##*/}" >&2
 	exit 0
 	;;
 *)
-	printf 'argument inconnu : %s (attendu --lint, --tests, --fast, --only)\n' "$1" >&2
+	printf 'argument inconnu : %s (attendu --lint, --tests, --fast, --changed, --only)\n' "$1" >&2
 	exit 2
 	;;
 esac
