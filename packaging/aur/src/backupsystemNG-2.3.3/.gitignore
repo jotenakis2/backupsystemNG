@@ -1,0 +1,6 @@
+*~
+*.tar.gz
+*.tar.zst
+*.sha256
+__pycache__/
+*.pyc

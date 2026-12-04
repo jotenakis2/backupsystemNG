@@ -1,0 +1,929 @@
+.\" Man page for backupsystemNG
+.\" Written by hand: keep it in sync with `backupsystem --help`.
+.TH BACKUPSYSTEM 1 "2026-12-04" "backupsystemNG 2.3.3" "User commands"
+.ss 12 0
+.SH NAME
+.na
+backupsystem \- system backups through rsync snapshots
+.SH SYNOPSIS
+.na
+.B backupsystem
+.I command
+.RI [ options ]
+.SH DESCRIPTION
+.na
+.B backupsystemNG
+creates snapshots of a filesystem with
+.BR rsync (1),
+as a tree of successive snapshots. Unchanged files are shared between snapshots
+through hard links
+.RB ( \-\-link\-dest ),
+so a snapshot only costs the difference from the previous one.
+.PP
+.na
+A snapshot is one FAMILY at one instant. There are two:
+.RS 4
+.na
+.TP
+.B system
+.na
+the whole system, excluding the
+.B DATA_PATHS
+trees. Bootable machine.
+.TP
+.B data
+.na
+the trees listed in
+.BR DATA_PATHS ,
+relative to
+.BR DATA_ROOT
+(defaults:
+.B DATA_ROOT=/home
+and
+.BR DATA_PATHS=. ,
+the whole of
+.IR /home ).
+.RE
+.na
+.PP
+.na
+A run without
+.B \-\-only
+writes both: two snapshots, same identifier.
+.PP
+.na
+Every snapshot also saves metadata describing what the copy of the files does
+not say.
+.RS 4
+.na
+.TP
+.B system
+.na
+installed packages, file capabilities, SELinux state, storage stack (LVM, RAID),
+disks and the real mount table, crypttab, release, scheduled jobs.
+.TP
+.B data
+.na
+users' scheduled jobs, users' applications (mise, flatpak, npm, cargo, …).
+.RE
+.na
+.PP
+.na
+The repository lives in
+.IR DESTINATION /\fIHOST\fR/snapshots/\fIFAMILY\fR/\fIID\fR ;
+each snapshot carries a
+.B manifest.env
+and a
+.B manifest.json
+describing the run (parts, status, warnings, checksums).
+.SH COMMANDS
+.na
+.TP
+.B init
+.na
+.br
+Initialises the configuration and the destination, and records the filesystem fingerprint so that a missing mount or another disk is refused afterwards. Creates the LOG_GROUP group when missing.
+.RS 9
+.na
+.TP
+.BR \-\-destination " " \fIDIR\fR
+.na
+where the repository lives
+.TP
+.BR \-\-transport " " \fIMODE\fR
+.na
+local, mountpoint or ssh
+.TP
+.BR \-\-ssh\-host " " \fIUSER@HOST\fR
+.na
+the account and server holding the repository (SSH_HOST); required by \-\-transport ssh
+.TP
+.BR \-\-ssh\-path " " \fIDIR\fR
+.na
+the repository root as the server sees it (SSH_PATH); with \-\-transport ssh it is the destination, and DESTINATION and any local mount are ignored
+.TP
+.B \-\-reinit
+.na
+records the fingerprint again without writing a key
+.RE
+.na
+.RS 7.5
+.na
+These options write DESTINATION, SSH_HOST, SSH_PATH and DEST_TRANSPORT in that order, and write nothing when omitted.
+.RE
+.na
+.TP
+.B backup
+.na
+.br
+Creates one snapshot per requested family, each with its own meta/ directory.
+.RS 9
+.na
+.TP
+.BR \-\-only " " \fIFAMILY\fR
+.na
+system or data; omit it to back up both
+.TP
+.BR \-\-tag " " \fINAME\fR
+.na
+suffixes the snapshot identifier
+.TP
+.BR \-\-sample " " \fIN\fR
+.na
+TEST snapshot: N regular files per tree, under 10 MiB, drawn at random; the identifier carries the tag sample and checksums are computed — to test a transport in seconds, never to keep a system
+.TP
+.B \-\-checksums
+.na
+computes the SHA-256 checksums (reads the whole snapshot)
+.TP
+.B \-\-break\-lock
+.na
+removes a lock left by an interrupted run
+.TP
+.B \-\-go\-snapshot
+.na
+opens a shell inside the snapshot just written
+.RE
+.na
+.RS 7.5
+.na
+Needs root: without it /etc/shadow is unreadable, capabilities and xattrs are not collected, and « btrfs subvolume list » answers « Operation not permitted » — the backup would be incomplete without saying so.
+.RE
+.na
+.TP
+.B restore
+.na
+.br
+Restores a snapshot into a directory. A backup is a file-level image: an ordinary restore therefore flattens /boot/efi, /home and /var into plain directories.
+.RS 9
+.na
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+.na
+latest (default), exact identifier or unique prefix
+.TP
+.BR \-\-part " " \fIPART\fR
+.na
+system, data or all; without it both trees are restored
+.TP
+.BR \-\-source " " \fIDIR\fR
+.na
+with \-\-part data, restores ONE recorded entry only, absolute (/home/alice) or relative to DATA_ROOT (alice)
+.TP
+.BR \-\-to " " \fIDIR\fR
+.na
+target directory
+.TP
+.BR \-\-only " " \fIPATH\fR
+.na
+restores a single path, relative to the snapshot root: a file copy, not a system restore
+.TP
+.B \-\-mkdir
+.na
+creates the target directory when missing
+.TP
+.BR \-\-layout " " \fIMODE\fR
+.na
+original layout: auto, smart or flat
+.TP
+.BR \-\-layout\-map " " \fILIST\fR
+.na
+forces the device of one or more mountpoints (« /boot=/dev/sdb1,/home=/dev/sdc1 ») when the snapshot's UUID no longer exists and several partitions would fit
+.TP
+.B \-\-in\-place
+.na
+restores over the running system (the layout is already that of this machine)
+.TP
+.B \-\-chroot
+.na
+after a successful restore, enters the restored tree to repair it
+.TP
+.B \-\-no\-capabilities
+.na
+does not reapply file capabilities
+.RE
+.na
+.TP
+.B list
+.na
+.br
+Lists snapshots, the parts of a snapshot, or the files of a tree.
+.RS 9
+.na
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+.na
+details one snapshot instead of listing them
+.TP
+.BR \-\-part " " \fITREE\fR
+.na
+lists the files of a tree (system or data)
+.TP
+.B \-\-json
+.na
+machine-readable output
+.RE
+.na
+.TP
+.B prune
+.na
+.br
+Applies the retention policy and erases the snapshots it rules out.
+.RS 9
+.na
+.TP
+.BR \-\-only " " \fIFAMILY\fR
+.na
+system or data only
+.TP
+.BR \-\-keep\-system\-last " " \fIN\fR
+.na
+keeps the last N system snapshots
+.TP
+.BR \-\-keep\-system\-daily " " \fIN\fR
+.na
+keeps N distinct days
+.TP
+.BR \-\-keep\-system\-weekly " " \fIN\fR
+.na
+keeps N distinct weeks
+.TP
+.BR \-\-keep\-system\-monthly " " \fIN\fR
+.na
+keeps N distinct months
+.TP
+.BR \-\-keep\-data\-last " " \fIN\fR
+.na
+same, for the data family
+.TP
+.BR \-\-keep\-data\-daily " " \fIN\fR
+.na
+same, for the data family
+.TP
+.BR \-\-keep\-data\-weekly " " \fIN\fR
+.na
+same, for the data family
+.TP
+.BR \-\-keep\-data\-monthly " " \fIN\fR
+.na
+same, for the data family
+.TP
+.B \-\-dry\-run
+.na
+says what would be erased, without erasing
+.RE
+.na
+.TP
+.B archive
+.na
+.br
+Writes an encrypted archive of a snapshot, one per tree.
+.RS 9
+.na
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+.na
+snapshot to archive
+.TP
+.BR \-\-part " " \fIPART\fR
+.na
+one tree only; without it, one archive per tree
+.TP
+.BR \-\-output " " \fIDIR\fR
+.na
+where to write the archives
+.TP
+.B \-\-no\-encrypt
+.na
+writes the archive in the clear (not advised)
+.TP
+.B \-\-skip\-existing
+.na
+does not rewrite an archive that already exists
+.RE
+.na
+.RS 7.5
+.na
+Encryption is age's; without a configured key the archive is refused rather than written in the clear.
+.RE
+.na
+.TP
+.B push
+.na
+.br
+Sends an archive to object storage, through rclone.
+.RS 9
+.na
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+.na
+snapshot whose archives are sent
+.TP
+.BR \-\-part " " \fIPART\fR
+.na
+one tree only
+.TP
+.BR \-\-archive " " \fIFILE\fR
+.na
+one precise archive instead of all of the snapshot's
+.TP
+.BR \-\-output " " \fIDIR\fR
+.na
+working directory for the archives
+.TP
+.BR \-\-remote " " \fIREMOTE\fR
+.na
+rclone destination (name:path)
+.RE
+.na
+.TP
+.B delete
+.na
+.br
+Erases without return: a snapshot (backups), the journals (logs), the whole repository (store) or the configuration (config). Each target asks a yes/no question; store and all add one more and ask you to retype the repository name — \-\-yes answers the yes/no questions, never that one.
+.RS 9
+.na
+.TP
+.BR \-\-part " " \fITREE\fR
+.na
+one tree of the snapshot only
+.TP
+.BR \-\-older\-than " " \fIAGE\fR
+.na
+every snapshot older than that age
+.TP
+.BR \-\-keep " " \fIN\fR
+.na
+keeps the N most recent journals
+.RE
+.na
+.TP
+.B verify
+.na
+.br
+Checks a snapshot's integrity: every file is read again and compared with its SHA-256 checksum.
+.RS 9
+.na
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+.na
+snapshot to check
+.TP
+.BR \-\-part " " \fIPART\fR
+.na
+one tree only
+.TP
+.B \-\-health
+.na
+repository health (space, lock, age of the last run) instead of checksums
+.TP
+.BR \-\-sample " " \fIN\fR
+.na
+N files per tree, drawn at random
+.RE
+.na
+.RS 7.5
+.na
+Without recorded checksums, the check says so instead of concluding success.
+.RE
+.na
+.TP
+.B chroot
+.na
+.br
+Enters a restored system to repair it: mounts /proc, /sys and /dev, then opens a shell.
+.RS 9
+.na
+.TP
+.BR \-\-to " " \fIDIR\fR
+.na
+root of the restored system
+.TP
+.BR \-\-shell " " \fIPATH\fR
+.na
+shell to run (default: the restored system's)
+.TP
+.B \-\-force
+.na
+overrides a refusal (lock, incomplete tree)
+.RE
+.na
+.TP
+.B schedule
+.na
+.br
+Generates and installs the systemd timers for backup and pruning. Root only: the units live under /etc/systemd/system.
+.RS 9
+.na
+.TP
+.BR \-\-backup\-calendar\-system " " \fIEXPR\fR
+.na
+calendar of the system backup
+.TP
+.BR \-\-backup\-calendar\-data " " \fIEXPR\fR
+.na
+calendar of the data backup
+.TP
+.BR \-\-prune\-calendar\-system " " \fIEXPR\fR
+.na
+calendar of the system pruning
+.TP
+.BR \-\-daily " " \fIHH:MM\fR
+.na
+time of both daily snapshots (both backup calendars)
+.TP
+.BR \-\-prune\-calendar\-data " " \fIEXPR\fR
+.na
+calendar of the data pruning
+.TP
+.BR \-\-calendar " " \fIEXPR\fR
+.na
+both backup calendars at once
+.TP
+.BR \-\-prune\-calendar " " \fIEXPR\fR
+.na
+both pruning calendars at once
+.TP
+.BR \-\-archive\-calendar " " \fIEXPR\fR
+.na
+calendar of the archiving
+.TP
+.BR \-\-random\-delay " " \fISPAN\fR
+.na
+random delay (RandomizedDelaySec)
+.TP
+.B \-\-no\-prune
+.na
+does not install the pruning timer
+.TP
+.B \-\-no\-archive
+.na
+does not install the archiving timer
+.TP
+.B \-\-no\-enable
+.na
+installs without enabling
+.TP
+.B \-\-no\-systemctl
+.na
+writes the units without calling systemctl
+.TP
+.BR \-\-unit\-dir " " \fIDIR\fR
+.na
+where to write the units
+.RE
+.na
+.RS 7.5
+.na
+Calendars are systemd OnCalendar expressions: « daily », « *-*-* 03:00:00 ».
+.RE
+.na
+.TP
+.B update
+.na
+.br
+Looks for a newer release and installs it under /usr/local, never touching /etc.
+.RS 9
+.na
+.TP
+.B \-\-check
+.na
+only compares, installs nothing (what the timer runs)
+.RE
+.na
+.SH GLOBAL OPTIONS
+.na
+.TP
+.BR \-c ", " \-\-config " " \fIFILE\fR
+.na
+Configuration file (default
+.IR /etc/backupsystemNG/backupsystemNG.conf ).
+.TP
+.BR \-\-config\-dir " " \fIDIR\fR
+.na
+Configuration directory.
+.TP
+.BR \-n ", " \-\-dry\-run
+.na
+Change nothing.
+.TP
+.BR \-y ", " \-\-yes
+.na
+Answer yes to confirmations (mandatory outside a terminal).
+.TP
+.BR \-q ", " \-\-quiet
+.na
+One line on standard output: the conclusion of the run
+.RB ( "backupsystemNG: backup (data) 2026-11-26T18-08-37+0100 \(en success: 6 files \(en" ),
+which is what journalctl keeps for a timer.
+.TP
+.BR \-v ", " \-\-verbose
+.na
+Detailed output.
+.TP
+.B \-\-json
+.na
+JSON output for
+.B list
+and
+.BR doctor .
+.TP
+.B \-\-no\-color
+.na
+Disables colours.
+.TP
+.B \-\-ascii
+.na
+ASCII icons instead of Nerd Font glyphs (TUI).
+.TP
+.B \-\-progress
+.na
+rsync progress (terminal only).
+.TP
+.B \-\-apply
+.na
+Really installs on the server
+.RB ( server-setup ;
+it is the default without
+.BR \-\-dry\-run ).
+.SH CONFIGURATION
+.na
+The configuration is a
+.IR KEY="value"
+file, one per line, parsed rather than evaluated as shell. A missing key takes
+the value from the code; a key present but empty means "disabled".
+.PP
+.na
+Keys are documented in the installed template and can be queried with
+.BR "backupsystem config help" .
+The most structural ones:
+.TP
+.B DESTINATION
+.na
+Repository root.
+.TP
+.B DEST_TRANSPORT
+.na
+.BR mountpoint " (default), " local " or " ssh .
+.I mountpoint
+requires a volume mounted at
+.B DESTINATION
+or above it, on a filesystem other than the system's, checked before the lock.
+.I local
+accepts any path on this system, mounted or not.
+.I ssh
+writes the data from the server.
+.TP
+.B DATA_ROOT
+.na
+Absolute root of the data trees (default
+.IR /home ).
+It must exist and can never be
+.IR / .
+.TP
+.B DATA_PATHS
+.na
+Trees of the data family, named RELATIVE to
+.BR DATA_ROOT ,
+space-separated (default
+.BR "." ,
+the root itself, so the whole of
+.IR /home ).
+The
+.B ./
+prefix and a trailing
+.B /
+are optional:
+.BR alice ,
+.B ./alice
+and
+.B alice/
+are the same entry. An entry must exist, must stay inside
+.BR DATA_ROOT ,
+must not use
+.BR .. ,
+and no entry may contain another. A directory name containing a space cannot
+be expressed; the refusal says so.
+There is no source key for the system family: it is always
+.IR / .
+.TP
+.B WARN_UNCOVERED_HOME
+.na
+Name the accounts of
+.B /home
+that neither the system part (which excludes
+.BR /home )
+nor the data part covers (default
+.BR true ).
+Never fatal, one line per account.
+.TP
+.B RSYNC_ARGS_SYSTEM ", " RSYNC_ARGS_DATA
+.na
+Extra rsync options. The base options
+.RB ( \-a ", " \-\-delete ", " \-\-numeric\-ids ", " \-\-link\-dest )
+are always passed.
+.TP
+.B LOG_GROUP
+.na
+Group allowed to read logs and manifests (never the data). Default
+.IR logbkp ;
+an empty value restores the original behaviour (root:root 600). The group is
+created by
+.B init
+when it is missing, and by
+.B server-setup
+on both machines with the ssh transport.
+.TP
+.B ATTR_FAILURES_FATAL
+.na
+When true, a destination refusing an owner makes the run fail and deletes the
+snapshot: a snapshot that does not give permissions back does not restore a
+system.
+.TP
+.B NOTIFY
+.na
+Desktop announcement at the end of a run:
+.BR failure " (default), " always " or " off .
+.I failure
+says nothing when a run succeeds — a timer that works teaches nothing — and
+announces the run when it fails, which is when nobody is at the screen.
+.PP
+.na
+The announcement goes through the freedesktop notification service of the
+session, so it is not distribution-specific: the first client found is used
+.RB ( notify-send ,
+.BR busctl ,
+.BR gdbus ).
+A timer runs as root and has no session of its own: the graphical session is
+found with
+.BR loginctl (1)
+and spoken to as its owner. With no graphical session open — a server, a
+logged-out machine — nothing is sent, and that is not a failure.
+.SH LOCK
+.na
+One run at a time per repository. With the
+.BR local " or " mountpoint
+transport the lock is a
+.BR flock :
+the kernel releases it when the process dies, so nothing can be left behind.
+.PP
+.na
+With the
+.B ssh
+transport it is a directory created on the server
+.RB ( mkdir
+is created in one step): it does not clear itself. Reclaiming it is therefore a decision:
+automatic in exactly one case — the holder is on this machine and its pid is
+gone — refused otherwise, naming the host, the pid and the time.
+.PP
+.na
+.B \-\-break\-lock
+clears the lock without deleting anything else. Use it only when no backup can
+be running: a run killed by a hard shutdown, a rebooted machine, an abandoned
+backup.
+.SH TRANSPORT
+.na
+.B DEST_TRANSPORT
+says how the destination is reached.
+.PP
+.na
+With
+.BR mountpoint ,
+.B DESTINATION
+may live inside a volume
+.RB ( /media/NAS/backup
+when the volume is
+.IR /media/NAS ).
+What is required is a volume mounted there or above it, and a filesystem other
+than the system's: a subvolume of the root filesystem is a mount point and still
+the same disk, so it is refused. A missing volume therefore stops the run
+instead of writing into the empty directory left on the root disk. This is the
+NAS and external-disk mode.
+.PP
+.na
+With
+.BR local ,
+.B DESTINATION
+is a path on this system, mounted or not; a warning flags a destination on the
+root filesystem.
+.PP
+.na
+In both cases rsync writes from this machine: every attribute is a request to
+the server, refusable on a network mount.
+.PP
+.na
+With
+.BR ssh ,
+the data is written by an rsync running on the server
+.RB ( SSH_HOST ),
+with local system calls. Owners, groups, ACLs and xattrs are then set normally,
+and the per-file cost disappears. The server must allow
+.B rsync
+in root without a password, and the
+.B bsng\-rmtree
+program for deletions.
+.PP
+.na
+Nothing has to be mounted locally, and there is no local view at all:
+.B DESTINATION
+is ignored, and
+.B SSH_PATH
+is the root as the SERVER sees it
+.RB ( /srv/backups/ordi , for instance). It is required: with no
+local view there is no "same path" to fall back on. The preflight checks that
+the server reaches that root and that
+.B SSH_RSYNC_PATH
+runs there.
+.PP
+.na
+Best first: the
+.B ssh
+transport (rsync runs on the server, so owners, modes, ACLs and hard links are
+its own system calls and the network carries only the stream), then
+.B mountpoint
+on NFS (complete, but one round trip per attribute, and the export needs
+.BR no_root_squash ),
+then
+.B local
+for a disk attached here. The filesystem holding the repository must store
+owners, modes and extended attributes:
+.BR ext4 ,
+.BR xfs ,
+.B zfs
+or
+.BR btrfs .
+.BR NTFS ,
+.B exFAT
+and
+.B FAT
+are refused for a repository, like
+.BR CIFS/SMB :
+use them as the output of
+.BR "archive --output" .
+.PP
+.na
+A
+.B CIFS/SMB
+share cannot host the repository, whatever its options say. SMB2 carries no
+POSIX metadata: the server attributes each object to the session user and stores
+the modes of its
+.B force create mode
+and
+.B force directory mode
+instead of the ones rsync set. Measured on Samba 4.x, a file created at 0640 is
+stored 0666 without
+.BR modefromsid ,
+0766 with it, and 0666 again with
+.BR "vfs objects = acl_xattr" ;
+in the last case no
+.B security.NTACL
+was written at all. The client reads back 0640 every time, so no check run on
+this machine can detect the difference, and a restored
+.B ~/.ssh/id_ed25519
+would be world-readable. The preflight therefore refuses it before any write,
+and
+.B init
+refuses the configuration outright. Use
+.B DEST_TRANSPORT=ssh
+(rsync then runs on the server) or a NFS mount; a share is still fine as the
+output of
+.BR "archive --output" .
+.SH EXIT STATUS
+.na
+.RS 4
+.na
+.nf
+0   success
+1   unexpected failure
+2   usage
+3   configuration
+4   preflight (including doctor failures)
+5   backup
+6   restore
+7   archive / cloud
+8   lock held
+9   cancelled
+10  verification failed
+.fi
+.RE
+.na
+.SH ENVIRONMENT
+.na
+.TP
+.B BSNG_TESTING
+.na
+Set by the project's test suite, and by nothing else. Set to 1 on a real
+machine, it lifts the root requirement, and the backups it then writes are not
+trustworthy: never set it in production.
+.TP
+.B BSNG_SYSTEM_SOURCE
+.na
+Only meaningful with
+.BR BSNG_TESTING=1 :
+the temporary directory the suite backs up instead of
+.IR / .
+Ignored in production, where the system part is
+.I /
+by definition.
+.SH FILES
+.na
+.TP
+.I /etc/backupsystemNG/backupsystemNG.conf
+.na
+Main configuration.
+.TP
+.I /etc/backupsystemNG/exclude\-system.txt ", " /etc/backupsystemNG/exclude\-data.txt
+.na
+rsync exclusion lists.
+.TP
+.IR DESTINATION /.backupsystem/
+.na
+Destination identity, logs, lock.
+.TP
+.IR DESTINATION /\fIHOST\fR/snapshots/\fIFAMILY\fR/\fIID\fR/meta/
+.na
+Packages, capabilities, SELinux state, fstab, real mount table
+.RB ( mounts.txt ),
+storage stack
+.RB ( storage.txt )
+and btrfs subvolume list.
+For a
+.B data
+snapshot the same directory carries the accounts' scheduled jobs and
+applications
+.RB ( cron/ ", " packages/ ),
+the data root
+.RB ( root.conf : DATA_ROOT= , DATA_PATHS= )
+and the survey summary
+.RB ( summary.env : number of trees, collection complete or partial).
+.TP
+.I /tmp/backupsystem/
+.na
+Progress files of running runs (local, disposable).
+.SH EXAMPLES
+.na
+Create both snapshots:
+.PP
+.na
+.RS 4
+.na
+.B sudo backupsystem backup
+.RE
+.na
+.PP
+.na
+Simulate, then apply a restore:
+.PP
+.na
+.RS 4
+.na
+.nf
+sudo backupsystem restore \-\-snapshot latest \-\-part data \-\-to /mnt/restore \-\-dry\-run
+sudo backupsystem restore \-\-snapshot latest \-\-part data \-\-to /mnt/restore
+.fi
+.RE
+.na
+.PP
+.na
+Restore into the original layout, then repair the bootloader from inside:
+.PP
+.na
+.RS 4
+.na
+.nf
+sudo backupsystem restore \-\-snapshot latest \-\-part system \-\-to /mnt/restore \-\-mkdir \-\-layout=smart \-\-chroot
+.fi
+.RE
+.na
+.PP
+.na
+Prepare the ssh server, then check the installation, transport included:
+.PP
+.na
+.RS 4
+.na
+.nf
+sudo backupsystem server-setup
+sudo backupsystem doctor
+.fi
+.RE
+.na
+.SH SEE ALSO
+.na
+.BR rsync (1),
+.BR tar (1),
+.BR zstd (1),
+.BR age (1),
+.BR rclone (1),
+.BR systemd.timer (5)
+.PP
+.na
+These are the programs the tool RUNS: rsync for the copy, tar and zstd for the
+archives, age for encrypting them, rclone for sending them to object storage,
+systemd for the timers. Their documentation is the reference for what each step
+does.
+.PP
+.na
+English and French documentation:
+.IR README.md " and " README.fr.md
+at the root of the project.

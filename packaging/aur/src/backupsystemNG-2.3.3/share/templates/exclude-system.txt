@@ -1,0 +1,135 @@
+# Exclusions for the SYSTEM part (the running system's root: "/").
+# One entry per line, rsync pattern syntax.
+# A pattern with a leading "/" is anchored at the transfer root.
+# A pattern without it matches the end of the path, at any depth.
+
+# --- Always included, before anything else ---------------------------------
+# Order matters: an include rule must come before the exclusion patterns.
+# A cache pattern catches every name that ENDS in "cache":
+#   bcache, dm-pcache        → kernel modules: without them, no boot
+#   propcache, discovery_cache, elasticache → real Python packages
+#   /boot/***                → kernel and initramfs, never skipped
+# Caches stay excluded everywhere else: they rebuild themselves.
++ /usr/lib/modules/***
++ /usr/lib/python3*/***
++ /usr/lib/python3/dist-packages/***
++ /**/site-packages/***
++ /**/venv/***
++ /**/.venv/***
++ /boot/***
+
+# Virtual filesystems
+/dev/*
+/proc/*
+/sys/*
+/run/*
+/tmp/*
+/var/tmp/*
+
+# Mount points: never backed up, and above all not the destination
+/mnt/*
+/media/*
+/lost+found
+
+# The DATA_PATHS trees (for instance /home) are NOT listed here: the code
+# excludes them from the system part itself, always. A `backup --only system`
+# therefore backs up none of those trees, and says so instead of doing it
+# silently.
+
+# System caches and reconstructible data
+/var/cache/*
+/var/log/journal/*
+/var/lib/systemd/coredump/*
+# A "+" line is an INCLUDE. rsync applies these rules in order, and the first
+# one that matches wins: the container VOLUMES come before the line below that
+# hides /var/lib/docker/*. An image layer is rebuilt by `docker pull`, a volume
+# (a database, files a container wrote) is not.
++ /var/lib/docker/volumes/***
+/var/lib/docker/*
+/var/lib/containers/*
+/var/lib/libvirt/images/*
+
+# Swap files and disk images
+# *.img is NOT excluded: that pattern also covers the initramfs
+# (/boot/initramfs-linux.img), without which the machine does not boot.
+# Exclude it explicitly if you keep raw disk images.
+swapfile
+/swapfile
+*.tmp
+*.iso
+*.qcow2
+
+# --- Application caches: reconstructible, never needed ---------------------
+# Without a leading "/", these patterns apply to the NAME of the directory, at
+# any depth. The trailing wildcard covers .cache, GPUCache, GpuCache,
+# Code Cache, ShaderCache, GrShaderCache, DawnCache, shadercache,
+# startupCache, GLCache, _cacache, sccache, ccache, mesa_shader_cache,
+# gpu_cache, Cache, caches… in one go.
+*[Cc]ache/
+*[Cc]aches/
+*CACHE/
+# Glued variants that do not end in "cache"
+Cache_Data/
+CacheStorage/
+CachedData/
+[Cc]ache2/
+# Thumbnails and display caches
+.thumbnails/
+thumbnails/
+
+# --- Dependency stores: mirrors and extracted sources ----------------------
+# Recreated by 'cargo fetch' / 'go mod download'. Cargo marks
+# ~/.cargo/registry itself with a CACHEDIR.TAG. Installed binaries
+# (~/.cargo/bin) stay backed up: those do not download themselves again.
+.cargo/registry/
+go/pkg/mod/
+
+# --- Build artifacts -------------------------------------------------------
+# No "target/" pattern here: "target" is a common word, and excluding it by
+# name would skip a directory called target that holds real data. backup
+# excludes instead the target/ directories carrying a CACHEDIR.TAG — the ones
+# cargo created itself (Rust, Maven). A target/ without the marker is backed up
+# as usual. Setting: EXCLUDE_BUILD_DIRS="false" in backupsystemNG.conf restores
+# a full backup, the lines below then deciding alone.
+
+# --- Podman / Buildah (rootless) -------------------------------------------
+# Image layers download themselves again ('podman pull'). On the other hand
+# storage/volumes/ holds DATA and db.sql is its index: neither is excluded.
+# After a restore, images stripped of their layers are replaced with
+# 'podman rmi -a' followed by a re-pull.
+.local/share/containers/storage/overlay/
+
+# --- Installed tools: your call --------------------------------------------
+# These trees are NOT caches: they are installed runtimes. Leaving the lines
+# commented keeps an offline restore possible. Uncommenting lightens the backup
+# by as much, at the price of a 'rustup toolchain install' / 'mise install'
+# after the restore (the version files — Cargo.toml, .tool-versions,
+# ~/.config/mise — stay backed up). Measured: ~2.8 GB of rustup toolchains,
+# ~3.9 GB of mise runtimes.
+#.rustup/toolchains/
+#.local/share/mise/installs/
+
+# --- git repositories: deliberately BACKED UP ------------------------------
+# A .git holds the history: local branches, stash, unpushed commits. Nothing
+# rebuilds it — unlike a cache. Its objects are immutable, so the following
+# snapshots deduplicate them through hard links (--link-dest) and the marginal
+# cost becomes almost nil. To lighten a busy machine, exclude precise paths
+# (cloned plugins, third-party clones) rather than ".git".
+
+# --- Trash -----------------------------------------------------------------
+.local/share/Trash/
+.Trash-*/
+
+# --- System snapshots (snapper, btrfs) -------------------------------------
+# /.snapshots/<n>/snapshot is a COMPLETE snapshot of the root: copying it would
+# back up N copies of the system (N = number of snapshots), in files as well as
+# in bytes. A backup snapshot already holds the current state; its own
+# snapshots have no reason to be duplicated.
+# Seen for real: 5.6 GB copied from /.snapshots/25/snapshot/usr/bin at the same
+# time as /usr/bin — the run would have taken days.
+/.snapshots/*
+
+# --- Dependencies ----------------------------------------------------------
+.gvfs/
+node_modules/
+.steam/steam/steamapps/
