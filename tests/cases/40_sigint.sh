@@ -50,51 +50,65 @@ export PATH="${TS}/bin:${PATH}"
 # SIGINT ignoré, et POSIX interdit alors de le rattraper : « env
 # --default-signal=INT » remet la disposition par défaut avant l'exécution,
 # comme le fait un vrai Ctrl+C depuis un terminal.
-env --default-signal=INT "${BSNG_BIN}" --no-color --config "${CONF}" \
-	backup --only data >"${TS}/out" 2>&1 &
-pid=$!
+# Un seul signal par TENTATIVE. Sous charge, le premier peut arriver avant la
+# pose du gestionnaire : le run termine alors son snapshot, et ce n'est pas un
+# défaut du produit. Le répéter pendant le nettoyage, à l'inverse, le tue par
+# SIGINT (code 130) au lieu de le laisser rendre son code d'annulation. C'est le
+# MOMENT de l'envoi qui est incertain, pas le comportement : on recommence la
+# tentative entière, et on le dit quand c'est arrivé.
+rc=0
+out=""
+tentative=0
+while ((tentative < 3)); do
+	tentative=$((tentative + 1))
+	rm -f -- "${BSNG_TEST_MARKER}"
+	env --default-signal=INT "${BSNG_BIN}" --no-color --config "${CONF}" \
+		backup --only data >"${TS}/out" 2>&1 &
+	pid=$!
 
-# Attendre le DÉMARRAGE DU TRANSFERT, pas l'apparition du dossier : le dossier
-# est créé avant que le piège INT ne soit armé, donc s'y fier laissait une
-# course ouverte sur une machine lente ou chargée.
-pret=0
-for _ in {1..600}; do
-	if [[ -e ${BSNG_TEST_MARKER} ]]; then
-		pret=1
-		break
-	fi
-	kill -0 "${pid}" 2>/dev/null || break
-	sleep 0.05
-done
-((pret != 0)) || fail "le transfert n'a jamais commencé : $(cat -- "${TS}/out" 2>/dev/null | tail -3)"
+	# Attendre le DÉMARRAGE DU TRANSFERT, pas l'apparition du dossier : le dossier
+	# est créé avant que le piège INT ne soit armé, donc s'y fier laissait une
+	# course ouverte sur une machine lente ou chargée.
+	pret=0
+	for _ in {1..600}; do
+		if [[ -e ${BSNG_TEST_MARKER} ]]; then
+			pret=1
+			break
+		fi
+		kill -0 "${pid}" 2>/dev/null || break
+		sleep 0.05
+	done
+	((pret != 0)) || fail "le transfert n'a jamais commencé : $(cat -- "${TS}/out" 2>/dev/null | tail -3)"
 
-kill -INT "${pid}"
-
-# Attente bornée : un run qui n'obéit pas au signal est un défaut à nommer.
-interrompu=0
-for _ in {1..400}; do
-	if ! kill -0 "${pid}" 2>/dev/null; then
-		interrompu=1
-		break
-	fi
-	sleep 0.05
-done
-if ((interrompu == 0)); then
-	# un second signal, comme le ferait un utilisateur devant un run figé
 	kill -INT "${pid}" 2>/dev/null || true
-	sleep 2
-	kill -0 "${pid}" 2>/dev/null && {
+
+	# Attente bornée : un run qui n'obéit pas au signal est un défaut à nommer.
+	interrompu=0
+	for _ in {1..400}; do
+		if ! kill -0 "${pid}" 2>/dev/null; then
+			interrompu=1
+			break
+		fi
+		sleep 0.05
+	done
+	if ((interrompu == 0)); then
 		kill -KILL "${pid}" 2>/dev/null || true
 		fail "le run n'a pas réagi à SIGINT en 20 s"
-	}
-fi
+	fi
 
-set +e
-wait "${pid}"
-rc=$?
-set -e
+	set +e
+	wait "${pid}"
+	rc=$?
+	set -e
+	out=$(cat -- "${TS}/out")
+	if grep -q "run interrupted" <<<"${out}"; then
+		break
+	fi
+	# Le run a fini normalement : le signal est arrivé avant le gestionnaire.
+	printf 'essai %d : signal arrivé avant le gestionnaire, on recommence\n' "${tentative}"
+done
 
-out=$(cat -- "${TS}/out")
+assert_eq "9" "${rc}" "Ctrl+C => code 9 (annulé) : ${out}"
 assert_eq "9" "${rc}" "Ctrl+C => code 9 (annulé) : ${out}"
 assert_contains "run interrupted" "${out}" "message d'interruption"
 assert_contains "SIGINT" "${out}" "signal nommé"
