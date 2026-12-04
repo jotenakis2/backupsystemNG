@@ -312,22 +312,56 @@ schedule_validate() {
 	schedule_validate_archive
 }
 
+# En-tête commun des unités. Dans une unité UTILISATEUR, After/Wants sur
+# network-online.target n'ont pas de sens (cible système, hors de la portée du
+# gestionnaire de session) : on les omet, et le mode est dans la ligne de
+# commande pour que le run sache sous quelle identité il tourne.
+_schedule_unit_head() {
+	local what=$1 doc=''
+	doc=$(schedule_doc_url)
+	printf '[Unit]\nDescription=backupsystemNG — %s\n' "${what}"
+	[[ -z ${doc} ]] || printf 'Documentation=%s\n' "${doc}"
+	if ! user_mode_on; then
+		printf 'After=network-online.target\nWants=network-online.target\n'
+	fi
+}
+
+# `--user` en tête de chaque ExecStart d'un dépôt de compte : le minuteur doit
+# tourner dans le mode, pas dans celui de la machine.
+schedule_exec_mode_flag() {
+	if user_mode_on; then
+		printf '%s\n' '--user'
+	fi
+}
+
+# Documentation= pointe le README installé. Un compte a le sien sous
+# ${XDG_DATA_HOME:-~/.local/share} ; vide = pas de ligne, une URL morte ne
+# documente rien.
+schedule_doc_url() {
+	local doc
+	for doc in /usr/local/share/doc/backupsystemNG/README.md \
+		"${XDG_DATA_HOME:-${HOME}/.local/share}/doc/backupsystemNG/README.md"; do
+		[[ -f ${doc} ]] || continue
+		printf 'file://%s\n' "${doc}"
+		return 0
+	done
+	return 0
+}
+
 _schedule_common_service() {
 	local what=$1 bin=$2 conf=$3 args=$4 niceness=$5
-	cat <<EOF
-[Unit]
-Description=backupsystemNG — ${what}
-Documentation=file:///usr/local/share/doc/backupsystemNG/README.md
-After=network-online.target
-Wants=network-online.target
+	{
+		_schedule_unit_head "${what}"
+		cat <<EOF
 
 [Service]
 Type=oneshot
-ExecStart="${bin}" --config "${conf}" ${args}
+ExecStart="${bin}" $(schedule_exec_mode_flag) --config "${conf}" ${args}
 Nice=${niceness}
 IOSchedulingClass=idle
 TimeoutStartSec=infinity
 EOF
+	}
 }
 
 schedule_emit_service_backup() {
@@ -357,21 +391,19 @@ schedule_emit_service_archive() {
 	# Environment se collait au premier ExecStart.
 	env=$(schedule_archive_env)
 	[[ -z ${env} ]] || env_line="${env}"$'\n' 
-	cat <<EOF
-[Unit]
-Description=backupsystemNG — archive + cloud upload
-Documentation=file:///usr/local/share/doc/backupsystemNG/README.md
-After=network-online.target
-Wants=network-online.target
+	{
+		_schedule_unit_head "archive + cloud upload"
+		cat <<EOF
 
 [Service]
 Type=oneshot
-${env_line}ExecStart="${bin}" --config "${conf}" archive --quiet --skip-existing
-ExecStart="${bin}" --config "${conf}" push --quiet
+${env_line}ExecStart="${bin}" $(schedule_exec_mode_flag) --config "${conf}" archive --quiet --skip-existing
+ExecStart="${bin}" $(schedule_exec_mode_flag) --config "${conf}" push --quiet
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=infinity
 EOF
+	}
 }
 
 # `--check` seulement : le service compare et écrit l'état, il n'installe
@@ -381,23 +413,21 @@ schedule_emit_service_update() {
 	local bin conf
 	bin=$(schedule_binary)
 	conf=$(schedule_conf_path)
-	cat <<EOF
-[Unit]
-Description=backupsystemNG — release watch
-Documentation=file:///usr/local/share/doc/backupsystemNG/README.md
-After=network-online.target
-Wants=network-online.target
+	{
+		_schedule_unit_head "release watch"
+		cat <<EOF
 
 [Service]
 Type=oneshot
-# Pas de --quiet : un service qui n'écrit rien ne se diagnostique pas. Le
-# journal du minuteur doit dire, chaque jour, ce qu'il a vu (version
-# disponible, à jour, ou pas de réponse) — c'est trois lignes par jour, pas du bruit.
-ExecStart="${bin}" --config "${conf}" update --check
+# Pas de --quiet : un service qui n'écrit rien ne se diagnostique pas. Le journal
+# du minuteur doit dire, chaque jour, ce qu'il a vu (version disponible, à jour,
+# ou pas de réponse) — c'est trois lignes par jour, pas du bruit.
+ExecStart="${bin}" $(schedule_exec_mode_flag) --config "${conf}" update --check
 Nice=19
 IOSchedulingClass=idle
 TimeoutStartSec=120
 EOF
+	}
 }
 
 schedule_emit_update_timer() {
@@ -485,7 +515,14 @@ schedule_remove_unit() {
 }
 
 schedule_systemd_available() {
-	[[ -d /run/systemd/system ]] && have_cmd systemctl
+	[[ -d /run/systemd/system ]] && have_cmd systemctl || return 1
+	# En --user il faut en plus un gestionnaire de session joignable : sans
+	# session ni linger, `systemctl --user` répond « Failed to connect to bus »,
+	# et les minuteurs ne tournent pas.
+	if user_mode_on; then
+		systemctl --user show-environment >/dev/null 2>&1 || return 1
+	fi
+	return 0
 }
 
 # systemctl, dont la sortie n'a d'intérêt qu'en cas d'échec : « Created symlink
@@ -498,10 +535,16 @@ schedule_systemctl() {
 		ui_dry "${description} (systemctl skipped)"
 		return 0
 	fi
+	# En --user, tout passe par le gestionnaire du compte : c'est lui qui possède
+	# les unités écrites dans ~/.config/systemd/user.
+	local -a base=(systemctl)
+	if user_mode_on; then
+		base+=(--user)
+	fi
 	local quoted out rc=0
-	printf -v quoted '%q ' systemctl "$@"
+	printf -v quoted '%q ' "${base[@]}" "$@"
 	log_debug "${description} : ${quoted}"
-	out=$(systemctl "$@" 2>&1) || rc=$?
+	out=$("${base[@]}" "$@" 2>&1) || rc=$?
 	if ((rc != 0)); then
 		[[ -n ${out} ]] && printf '%s\n' "${out}" >&2
 		return "${rc}"
@@ -528,6 +571,18 @@ schedule_end_title() {
 	log_title "${BSNG_APP} ${BSNG_VERSION} — end $(now_local)"
 }
 
+# Répertoire des unités. Un compte écrit les SIENNES, dans son home, et les
+# pilote par `systemctl --user` : /etc/systemd/system lui est fermé, et y écrire
+# demanderait précisément le root que le mode supprime. --unit-dir (ou
+# BSNG_UNIT_DIR) reste prioritaire quand il est donné.
+schedule_unit_dir() {
+	if user_mode_on && ((${OPT_UNIT_DIR_SET:-0} == 0)); then
+		printf '%s/systemd/user\n' "${XDG_CONFIG_HOME:-${HOME}/.config}"
+		return 0
+	fi
+	printf '%s\n' "${OPT_UNIT_DIR}"
+}
+
 schedule_install() {
 	# --json décrit un PLAN : sans --dry-run il faudrait rendre compte de chaque
 	# écriture et de chaque activation, ce qu'un objet unique ne ferait pas
@@ -539,7 +594,8 @@ schedule_install() {
 	schedule_load_config
 	schedule_validate
 
-	local unit_dir=${OPT_UNIT_DIR}
+	local unit_dir
+	unit_dir=$(schedule_unit_dir)
 	if [[ ! -d ${unit_dir} ]]; then
 		if ((${OPT_DRY_RUN:-0} != 0)); then
 			ui_dry "mkdir -p ${unit_dir}"
@@ -753,8 +809,13 @@ schedule_install() {
 	# à voir. Les deux conseils ne servent que s'il y a quelque chose à regarder.
 	if ((installed > 0)); then
 		ui_say ""
-		ui_say "Check:  backupsystem schedule status"
-		ui_say "Next runs:  systemctl list-timers 'backupsystem-*'"
+		if user_mode_on; then
+			ui_say "Check:  backupsystem --user schedule status"
+			ui_say "Next runs:  systemctl --user list-timers 'backupsystem-*'"
+		else
+			ui_say "Check:  backupsystem schedule status"
+			ui_say "Next runs:  systemctl list-timers 'backupsystem-*'"
+		fi
 	fi
 	schedule_end_title
 	return "${EX_OK}"
@@ -762,7 +823,8 @@ schedule_install() {
 
 schedule_remove() {
 	schedule_start_title
-	local unit_dir=${OPT_UNIT_DIR}
+	local unit_dir
+	unit_dir=$(schedule_unit_dir)
 	local -a timers=() files=()
 	local fam unit
 	for fam in "${SCHEDULE_FAMILIES[@]}"; do
@@ -821,7 +883,8 @@ schedule_show() {
 	schedule_load_config
 	schedule_validate
 
-	local unit_dir=${OPT_UNIT_DIR}
+	local unit_dir
+	unit_dir=$(schedule_unit_dir)
 	local fam backup_unit prune_unit archive_unit archive_cal
 	for fam in "${SCHEDULE_FAMILIES[@]}"; do
 		backup_unit=$(schedule_backup_unit "${fam}")
@@ -876,7 +939,8 @@ schedule_show() {
 
 schedule_status() {
 	schedule_start_title
-	local unit_dir=${OPT_UNIT_DIR}
+	local unit_dir
+	unit_dir=$(schedule_unit_dir)
 	local -a files=()
 	local fam unit
 	for fam in "${SCHEDULE_FAMILIES[@]}"; do
@@ -915,30 +979,53 @@ schedule_status() {
 		return "${EX_OK}"
 	fi
 	local timer
+	# Même gestionnaire qu'à l'installation : le système pour un run root, la
+	# session du compte pour --user. Sans le préfixe, un run de compte lisait
+	# l'état d'unités système qui portent le même nom et annonçait « enabled »
+	# pour des minuteurs que le compte n'a jamais activés.
+	local -a sc=(systemctl)
+	if user_mode_on; then
+		sc+=(--user)
+	fi
 	for timer in "${files[@]}"; do
 		[[ ${timer} == *.timer ]] || continue
 		if [[ -f ${unit_dir}/${timer} ]]; then
 			local enabled active
-			enabled=$(systemctl is-enabled "${timer}" 2>/dev/null) || enabled="not installed"
-			active=$(systemctl is-active "${timer}" 2>/dev/null) || active="inactive"
+			enabled=$("${sc[@]}" is-enabled "${timer}" 2>/dev/null) || enabled="not installed"
+			active=$("${sc[@]}" is-active "${timer}" 2>/dev/null) || active="inactive"
 			ui_kv "${timer}" "${enabled} / ${active}"
 		fi
 	done
 	ui_say ""
-	systemctl list-timers --all --no-pager 'backupsystem-*' 2>/dev/null || true
+	# Le gestionnaire du compte en mode --user : lister les minuteries système
+	# y montrerait celles de la machine, pas celles que ce run vient d'écrire.
+	if user_mode_on; then
+		systemctl --user list-timers --all --no-pager 'backupsystem-*' 2>/dev/null || true
+	else
+		systemctl list-timers --all --no-pager 'backupsystem-*' 2>/dev/null || true
+	fi
 	schedule_end_title
 	return "${EX_OK}"
 }
 
 cmd_schedule() {
+	# Familles planifiables, décidées à l'APPEL : les modules sont sourcés avant
+	# l'analyse des options, donc une décision prise au chargement ignorerait
+	# --user. Un compte ne crée pas d'unité système ; l'écrire quand même
+	# produirait un minuteur qui échoue chaque nuit.
+	if user_mode_on; then
+		SCHEDULE_FAMILIES=(data)
+	else
+		SCHEDULE_FAMILIES=(system data)
+	fi
 	local action=${ARGS[0]:-status}
 	case ${action} in
 	install)
-		require_root
+		require_admin_or_user
 		schedule_install
 		;;
 	remove | uninstall)
-		require_root
+		require_admin_or_user
 		schedule_remove
 		;;
 	show)

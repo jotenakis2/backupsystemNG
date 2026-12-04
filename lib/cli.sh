@@ -110,6 +110,10 @@ parse_args() {
 	OPT_NO_ENABLE=0
 	OPT_NO_SYSTEMCTL=0
 	OPT_UNIT_DIR=${BSNG_UNIT_DIR:-/etc/systemd/system}
+	# --unit-dir posé à la main, ou BSNG_UNIT_DIR : le mode --user ne remplace
+	# alors pas le répertoire par celui des unités du compte.
+	OPT_UNIT_DIR_SET=0
+	[[ -n ${BSNG_UNIT_DIR:-} ]] && OPT_UNIT_DIR_SET=1
 	OPT_CHECKSUMS=0
 	OPT_HEALTH=0
 	OPT_SAMPLE_ARG=""
@@ -327,11 +331,13 @@ parse_args() {
 			;;
 		--unit-dir=*)
 			OPT_UNIT_DIR=${arg#*=}
+			OPT_UNIT_DIR_SET=1
 			shift
 			;;
 		--unit-dir)
 			_need_value "${arg}" "$#"
 			OPT_UNIT_DIR=$2
+			OPT_UNIT_DIR_SET=1
 			shift 2
 			;;
 		--checksums)
