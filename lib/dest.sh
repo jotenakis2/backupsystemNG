@@ -781,10 +781,25 @@ dest_view_file() {
 
 _DEST_VIEW_CACHE=""
 
+# Le dossier des vues doit porter le mode du dépôt : un `views/` créé avant ce
+# correctif est resté en 2700 (mkdir sous umask 077), et le groupe ne peut pas y
+# entrer. Réparation au premier contact, silencieuse et sans effet si c'est déjà
+# juste — best-effort : une destination en lecture seule échoue sans bruit.
+dest_views_mode_fix() {
+	local dir want have
+	dir=$(dest_views_dir)
+	[[ -d ${dir} && -d ${DEST_META} ]] || return 0
+	want=$(stat -c '%a' -- "${DEST_META}" 2>/dev/null) || return 0
+	have=$(stat -c '%a' -- "${dir}" 2>/dev/null) || return 0
+	[[ ${want} == "${have}" ]] && return 0
+	chmod --reference="${DEST_META}" -- "${dir}" 2>/dev/null || true
+}
+
 dest_view_load() {
 	if ! dest_is_remote; then
-		[[ -f $(dest_view_file) ]]
-		return
+		[[ -f $(dest_view_file) ]] || return 1
+		dest_views_mode_fix
+		return 0
 	fi
 	if [[ -n ${_DEST_VIEW_CACHE} && -f ${_DEST_VIEW_CACHE} ]]; then
 		return 0
