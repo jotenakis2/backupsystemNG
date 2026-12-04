@@ -53,27 +53,32 @@ kill "${holder}" 2>/dev/null || true
 wait "${holder}" 2>/dev/null || true
 
 # --- empreinte du système de fichiers ------------------------------------
+# Depuis 2.3.8, ce que le contrôle lit est la VUE de cette machine
+# (views/<hôte>.json), pas l'empreinte unique de l'identité du dépôt.
 IDENTITY="${DEST}/.backupsystem/identity.json"
-cp -a -- "${IDENTITY}" "${TS}/identity.bak"
-fs_uuid=$(sed -n 's/.*"fs_uuid": "\(.*\)".*/\1/p' "${IDENTITY}")
+VIEW=$(find "${DEST}/.backupsystem/views" -name '*.json' | head -1)
+[[ -n ${VIEW} ]] || fail "aucune vue enregistrée pour cette machine"
+cp -a -- "${VIEW}" "${TS}/vue.bak"
+fs_uuid=$(sed -n 's/.*"fs_uuid": "\(.*\)".*/\1/p' "${VIEW}")
 
 if [[ -n ${fs_uuid} ]]; then
-	sed -i 's/"fs_uuid": "[^"]*"/"fs_uuid": "deadbeef-0000"/' "${IDENTITY}"
+	sed -i 's/"fs_uuid": "[^"]*"/"fs_uuid": "deadbeef-0000"/' "${VIEW}"
 	run_capture bsng backup --only system
 	assert_eq "4" "${RC}" "empreinte fs modifiée => code 4"
 	assert_contains "wrong filesystem" "${OUTPUT}" "message système de fichiers"
 	assert_contains "--reinit" "${OUTPUT}" "message de remise à zéro"
 else
 	# systèmes de fichiers sans uuid (tmpfs, NFS/CIFS, exFAT) : device + montage
-	sed -i 's/"device": "[^"]*"/"device": "faux-device"/' "${IDENTITY}"
+	sed -i 's/"device": "[^"]*"/"device": "faux-device"/' "${VIEW}"
 	run_capture bsng backup --only system
 	assert_eq "4" "${RC}" "device modifié => code 4"
 	assert_contains "wrong filesystem" "${OUTPUT}" "message système de fichiers"
 fi
-cp -a -- "${TS}/identity.bak" "${IDENTITY}"
+cp -a -- "${TS}/vue.bak" "${VIEW}"
 
 # --- init --reinit réenregistre l'empreinte ------------------------------
-sed -i 's/"device": "[^"]*"/"device": "faux-device"/;s/"fs_uuid": "[^"]*"/"fs_uuid": "deadbeef-0000"/' "${IDENTITY}"
+sed -i 's/"device": "[^"]*"/"device": "faux-device"/;s/"fs_uuid": "[^"]*"/"fs_uuid": "deadbeef-0000"/' "${VIEW}"
+sed -i 's/"device": "[^"]*"/"device": "faux-device"/' "${IDENTITY}"
 run_capture bsng init --reinit
 assert_eq "0" "${RC}" "init --reinit"
 run_capture bsng backup --only system

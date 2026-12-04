@@ -1,56 +1,53 @@
 #!/usr/bin/env bash
-# 135 — une vue par machine, et la migration des dépôts existants
+# shellcheck enable=all
+# shellcheck shell=bash
+# shellcheck source=../lib.sh
 #
-# Un dépôt créé avant les vues n'a qu'une empreinte, dans identity.json : celle
-# de la machine qui l'a créé. À la première visite, elle est recopiée dans
-# views/<étiquette>.json — sans jamais réécrire identity.json, qu'un binaire
-# 2.3.x doit encore pouvoir lire.
+# Cas 135 — une vue d'identité par machine, et la migration des dépôts anciens.
+#
+# Avant 2.3.8, l'empreinte du système de fichiers était unique : celle de la
+# machine qui avait créé le dépôt. Un dépôt atteint en ssh (disque du serveur,
+# avec UUID) puis en NFS (export, sans UUID) refusait la seconde machine.
+# Elle vit maintenant dans .backupsystem/views/<hôte>.json, et l'ancienne
+# empreinte d'identity.json est migrée au premier contact.
 set -uo pipefail
 
-source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
+sandbox_init
 
-work=$(mktemp -d)
-trap 'rm -rf -- "${work}"' EXIT
-DEST="${work}/depot"
-mkdir -p -- "${DEST}"
+IDENTITY="${DEST}/.backupsystem/identity.json"
+VIEWS="${DEST}/.backupsystem/views"
 
-bsng --no-color init --transport mountpoint >/dev/null 2>&1 ||
-	_fail "init : ${OUTPUT}"
-
-label=$(basename "$(find "${DEST}/.backupsystem/views" -name '*.json' | head -1)" .json 2>/dev/null)
-assert_matches "${label}" '.+' "une vue est écrite par init"
+label=$(find "${VIEWS}" -name '*.json' -printf '%f\n' 2>/dev/null | head -1 | sed 's/\.json$//')
+[[ -n ${label} ]] || fail "init n'a pas enregistré de vue pour cette machine"
+grep_avant=$(grep '"fs_uuid"' "${IDENTITY}")
+dev_avant=$(sed -n 's/.*"device": "\(.*\)",/\1/p' "${VIEWS}/${label}.json")
 
 # --- 1. dépôt d'avant les vues : l'empreinte de l'identité est migrée ------
-rm -rf -- "${DEST}/.backupsystem/views"
-assert_contains "$(grep -c '"fs_uuid"' "${DEST}/.backupsystem/identity.json")" "1" \
-	"l'identité porte encore l'empreinte (forme ancienne)"
+rm -rf -- "${VIEWS}"
 run_capture bsng --no-color backup --only data
 assert_eq "0" "${RC}" "première visite d'un dépôt ancien : ${OUTPUT}"
 assert_contains "migrated from the repository identity" "${OUTPUT}" "la migration est nommée"
-assert_exists "${DEST}/.backupsystem/views/${label}.json" "la vue a été créée"
+assert_exists "${VIEWS}/${label}.json" "la vue a été recréée"
 
-# identity.json n'est pas réécrit par la migration : même empreinte, même uuid.
-assert_contains "$(grep '"fs_uuid"' "${DEST}/.backupsystem/identity.json")" \
-	"$(grep '"fs_uuid"' "${DEST}/.backupsystem/identity.json")" \
+# identity.json n'est pas réécrit par la migration.
+assert_eq "${grep_avant}" "$(grep '"fs_uuid"' "${IDENTITY}")" \
 	"l'identité garde son empreinte d'origine"
 
-# --- 2. la vue d'une machine est celle de CETTE machine -------------------
-# Une seconde machine enregistre la sienne sans toucher à la première.
-cp "${DEST}/.backupsystem/views/${label}.json" "${DEST}/.backupsystem/views/autre-machine.json"
+# --- 2. chaque machine a la sienne, sans toucher aux autres ----------------
+cp "${VIEWS}/${label}.json" "${VIEWS}/autre-machine.json"
 bsng --no-color config set HOST_LABEL "autre-machine" >/dev/null 2>&1
 run_capture bsng --no-color backup --only data
-assert_eq "0" "${RC}" "seconde machine connue : ${OUTPUT}"
+assert_eq "0" "${RC}" "seconde machine déjà connue : ${OUTPUT}"
 
-# --- 3. vue altérée : refus ----------------------------------------------
-sed -i 's/"device": "[^"]*"/"device": "\/dev\/fauxdisque"/' \
-	"${DEST}/.backupsystem/views/autre-machine.json"
+# --- 3. vue altérée : refus -----------------------------------------------
+sed -i 's/"fs_uuid": "[^"]*"/"fs_uuid": "deadbeef-0000"/' "${VIEWS}/autre-machine.json"
 run_capture bsng --no-color backup --only data
 assert_eq "4" "${RC}" "vue altérée : refus (${RC})"
 assert_contains "wrong filesystem" "${OUTPUT}" "le refus nomme le contrôle"
 
-# --- 4. l'autre vue est intacte ------------------------------------------
-assert_contains "$(grep '"device"' "${DEST}/.backupsystem/views/${label}.json")" \
-	"$(grep '"device"' "${DEST}/.backupsystem/views/${label}.json")" \
-	"la vue de la première machine n'a pas bougé"
+# --- 4. la vue de la première machine n'a pas bougé -----------------------
+assert_eq "${dev_avant}" "$(sed -n 's/.*"device": "\(.*\)",/\1/p' "${VIEWS}/${label}.json")" \
+	"la vue de la première machine est intacte"
 
 exit 0

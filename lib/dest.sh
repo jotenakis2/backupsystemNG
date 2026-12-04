@@ -743,8 +743,8 @@ dest_is_initialized() {
 _json_field() {
 	local file=$1 key=$2 value
 	[[ -f ${file} ]] || return 1
-	value=$(awk -v k="\"${key}\"" '
-		index($0, k) {
+	value=$(awk -v k="${key}" '
+		$0 ~ "^[[:space:]]*\"" k "\"[[:space:]]*:" {
 			line = $0
 			sub(/^[^:]*:[[:space:]]*/, "", line)
 			sub(/,[[:space:]]*$/, "", line)
@@ -864,8 +864,8 @@ dest_identity_value() {
 	# valeur = tout ce qui suit le premier ':' (les valeurs peuvent contenir
 	# elles-mêmes des ':', ex. device NFS "serveur:/export"), puis on retire
 	# la virgule finale et les guillemets englobants.
-	value=$(awk -v k="\"${key}\"" '
-		index($0, k) {
+	value=$(awk -v k="${key}" '
+		$0 ~ "^[[:space:]]*\"" k "\"[[:space:]]*:" {
 			line = $0
 			sub(/^[^:]*:[[:space:]]*/, "", line)
 			sub(/,[[:space:]]*$/, "", line)
