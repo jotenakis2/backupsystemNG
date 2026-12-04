@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# shellcheck enable=all
+# shellcheck shell=bash
+# shellcheck source=../lib.sh
+#
+# Cas : le mode --user, de bout en bout et sans root.
+#
+# Le mode n'est pas « backup sans sudo » : c'est un mode nommé, avec cinq
+# conditions vérifiées avant la première écriture, un dépôt marqué pour de bon,
+# et une seule famille. Ce cas les éprouve une par une, puis sauvegarde un home
+# factice et vérifie ce que le dépôt contient.
+source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
+
+# Pas de sandbox_init : il initialise un dépôt SYSTÈME, que le mode refuse — et
+# c'est précisément l'un des refus à prouver.
+home=${TS}/home/alice
+mkdir -p -- "${home}/docs" "${home}/.cache"
+printf 'notes\n' >"${home}/notes.txt"
+printf 'doc\n' >"${home}/docs/a.txt"
+printf 'cache\n' >"${home}/.cache/junk.bin"
+
+export BSNG_TEST_HOME=${home}
+export XDG_CONFIG_HOME=${TS}/xdg
+center=${XDG_CONFIG_HOME}/backupsystemNG
+dest=${TS}/repo
+mkdir -p -- "${dest}"
+
+# Le produit, en mode --user. `--config` n'est pas nécessaire après l'init :
+# le centre est calculé depuis XDG_CONFIG_HOME.
+ub() { "${BSNG_BIN}" --no-color --user "$@"; }
+
+# --- 1. init --user : centre, marque, et racine de données ------------------
+run_capture ub init --destination "${dest}" --transport local
+assert_eq "0" "${RC}" "init --user réussit sans root — ${OUTPUT}"
+CONF=${center}/backupsystemNG.conf
+export CONF
+assert_exists "${CONF}"
+config=$(cat -- "${CONF}")
+assert_contains "DATA_ROOT=\"${home}\"" "${config}" "DATA_ROOT est le home du compte"
+assert_contains 'LOG_GROUP=""' "${config}" "aucun groupe de journaux (le compte n'en crée pas)"
+identity=${dest}/.backupsystem/identity.json
+assert_exists "${identity}"
+mark=$(cat -- "${identity}")
+assert_contains '"mode": "user"' "${mark}" "le dépôt est marqué user"
+assert_contains '"owner_uid": "'"$(id -u)"'"' "${mark}" "le propriétaire est enregistré"
+
+# --- 2. backup --user : une famille, la bonne ------------------------------
+run_capture ub backup
+assert_eq "0" "${RC}" "backup --user réussit — ${OUTPUT}"
+# L'étiquette est celle qu'a écrite init ; la reconstruire depuis `uname -n`
+# demande le même nettoyage à l'identique, et un underscore de trop suffit à
+# chercher dans un répertoire qui n'existe pas.
+host_label=$(sed -n 's/.*"host_label": "\([^"]*\)".*/\1/p' -- "${identity}")
+snap_data=${dest}/${host_label}/snapshots/data
+newest=$(find "${snap_data}" -mindepth 1 -maxdepth 1 -type d | sort | tail -1)
+assert_exists "${newest}/manifest.env"
+assert_exists "${newest}/data/notes.txt"
+assert_exists "${newest}/meta/summary.env"
+assert_contains "COLLECTED=ok" "$(cat -- "${newest}/meta/summary.env")" "les métadonnées data sont complètes"
+# Le journal annonce la famille écrite : un run --user ne doit jamais dire system.
+assert_contains "data" "${OUTPUT}" "le bilan nomme la famille data"
+if [[ ${OUTPUT} == *"system backup"* ]]; then
+	fail "un run --user a écrit une famille system : ${OUTPUT}"
+fi
+# Rien n'a été écrit en root, et le compte est bien le propriétaire du snapshot.
+assert_eq "$(id -u)" "$(stat -c '%u' "${newest}")" "le snapshot appartient au compte"
+
+# --- 3. list --user : la lecture marche aussi ------------------------------
+run_capture ub list
+assert_eq "0" "${RC}" "list --user lit le dépôt — ${OUTPUT}"
+assert_contains "data" "${OUTPUT}" "le snapshot data est listé"
+
+# --- 4. les refus, chacun nommé --------------------------------------------
+# 4a. famille system : erreur d'usage, pas un silence
+run_capture ub backup --only system
+assert_eq "2" "${RC}" "--only system en --user : erreur d'usage"
+assert_contains "--only data is implied" "${OUTPUT}" "le refus dit ce que le mode écrit"
+
+# 4b. configuration hors du centre
+run_capture "${BSNG_BIN}" --no-color --user --config "${TS}/ailleurs.conf" list
+assert_eq "3" "${RC}" "configuration hors du centre : refus de configuration"
+assert_contains "outside it" "${OUTPUT}" "le refus nomme le centre"
+
+# 4c. dépôt marqué système : une initialisation ordinaire a déjà un
+# identity.json sans clé mode, c'est-à-dire « system ».
+systemrepo=${TS}/systemrepo
+mkdir -p -- "${systemrepo}/.backupsystem"
+# Le lecteur d'identité lit un fichier LIGNE À LIGNE (format de l'outil) : un
+# JSON compact sur une seule ligne lui ferait avaler les clés suivantes.
+{
+	printf '{\n'
+	printf '  "schema": 2,\n'
+	printf '  "uuid": "00000000-0000-0000-0000-000000000000",\n'
+	printf '  "hostname": "h",\n'
+	printf '  "host_label": "h"\n'
+	printf '}\n'
+} >"${systemrepo}/.backupsystem/identity.json"
+# `--destination` n'existe que pour init : c'est la configuration qui désigne le
+# dépôt, donc on la pointe le temps du contrôle, puis on la remet.
+run_capture ub config set DESTINATION "${systemrepo}"
+assert_eq "0" "${RC}" "configuration pointée sur le dépôt système — ${OUTPUT}"
+run_capture ub list
+assert_eq "3" "${RC}" "dépôt système ouvert en --user : refus"
+assert_contains "mode=system" "${OUTPUT}" "le refus nomme la marque"
+run_capture ub config set DESTINATION "${dest}"
+assert_eq "0" "${RC}" "destination du compte rétablie — ${OUTPUT}"
+
+# 4d. --user en root : le mode est celui du compte
+if [[ $(id -u) == 0 ]]; then
+	run_capture ub list
+	assert_eq "3" "${RC}" "--user en root : refus"
+else
+	: # le cas tourne en compte simple, comme le mode l'exige
+fi
+
+# --- 5. les empreintes, calculées par le compte ----------------------------
+# C'est la décision du design : le même calcul que l'assistant root, mais par
+# l'appelant (transport local : c'est le binaire qui hache, sans privilège).
+run_capture ub backup --checksums
+assert_eq "0" "${RC}" "backup --checksums en --user — ${OUTPUT}"
+signed=$(find "${snap_data}" -mindepth 1 -maxdepth 1 -type d | sort | tail -1)
+assert_exists "${signed}/checksums.sha256"
+run_capture ub verify
+assert_eq "0" "${RC}" "verify --user passe avec les empreintes — ${OUTPUT}"
+
+ok "mode --user : init, backup, list, verify, et les refus qui vont avec"

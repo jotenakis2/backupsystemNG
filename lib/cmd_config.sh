@@ -111,7 +111,7 @@ cmd_config() {
 		local key=${ARGS[1]:-}
 		local value=${ARGS[2]:-}
 		[[ -n ${key} ]] || die "${EX_USAGE}" "missing key (config set KEY VALUE)"
-		require_root
+		require_admin_or_user
 		config_key_refuse_alias "${key}"
 		config_is_known "${key}" || die "${EX_USAGE}" "unknown key: ${key}"
 		if ((${OPT_DRY_RUN:-0} != 0)); then
@@ -123,7 +123,7 @@ cmd_config() {
 		return "${EX_OK}"
 		;;
 	edit)
-		require_root
+		require_admin_or_user
 		local editor=${EDITOR:-vi}
 		have_cmd "${editor}" || die "${EX_CONFIG}" "editor not found: ${editor}"
 		local file

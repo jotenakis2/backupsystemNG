@@ -70,7 +70,7 @@ _init_ensure_log_group() {
 }
 
 cmd_init() {
-	require_root
+	require_admin_or_user
 	# `init` écrit la configuration : c'est l'endroit pour convertir une fois un
 	# ancien DEST_TRANSPORT=local (voir config_migrate_transport).
 	export BSNG_CONFIG_MIGRATE=1
@@ -173,8 +173,28 @@ cmd_init() {
 		return "${EX_OK}"
 	fi
 
+	# En mode --user le gabarit nomme un groupe de journaux (LOG_GROUP="logbkp")
+	# qu'un compte ne peut ni posséder ni créer : le mode n'en veut pas, les
+	# journaux sont ceux du compte dans son dépôt.
+	if user_mode_on && ((dry == 0)) && [[ -f ${conf_file} ]] &&
+		grep -q '^LOG_GROUP="logbkp"' -- "${conf_file}" 2>/dev/null; then
+		config_set LOG_GROUP "" "${conf_file}"
+		log_info "LOG_GROUP cleared (--user: the journal belongs to the account)"
+	fi
+
 	# --- destination ---------------------------------------------------
 	config_load "${conf_file}"
+	# En --user, DATA_ROOT est le home du compte par construction : le gabarit
+	# propose /home, qui n'est pas un home mais un parent. Posé ici, une fois,
+	# puis relu comme n'importe quelle clé.
+	if user_mode_on && ((dry == 0)) && [[ ${CFG[DATA_ROOT]:-} == "/home" ]]; then
+		config_set DATA_ROOT "$(user_home)" "${conf_file}"
+		config_load "${conf_file}"
+		log_info "DATA_ROOT set to $(user_home) (--user)"
+	fi
+	if user_mode_on; then
+		user_refuse_ssh_transport
+	fi
 	_init_ensure_log_group
 	if ((${_INIT_GROUP_PENDING:-0} != 0)); then
 		# Simulation : le groupe n'existe pas encore, donc le refus

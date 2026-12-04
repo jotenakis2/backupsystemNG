@@ -234,6 +234,32 @@ Les propriétaires et les modes ne traversent que par les assistants que
 `prepare-nas.sh` installe (`SSH_RSYNC_PATH`, `sudo rsync` par défaut) — voir
 « Transport ».
 
+### Sans root : `--user`
+
+Un compte personnel peut sauvegarder son propre home dans un dépôt qui lui
+appartient, sans sudo nulle part :
+
+```bash
+backupsystem --user init --destination /run/media/backup/alice --transport local
+backupsystem --user doctor
+backupsystem --user backup
+backupsystem --user list
+```
+
+Le mode est explicite et fermé. Il ne tourne que sous le compte (jamais en
+root), lit sa configuration dans `${XDG_CONFIG_HOME:-~/.config}/backupsystemNG`
+(jamais `/etc`, et `--config` doit désigner un fichier dedans), n'écrit que la
+famille data (`--only data` est implicite, `--only system` est une erreur
+d'usage), exige que `DATA_ROOT` soit le home du compte avec chaque entrée de
+`DATA_PATHS` qui y résout, et que le dépôt porte la marque `mode=user`.
+
+Cette marque est définitive. Un dépôt créé ainsi n'est jamais écrit par root, et
+un dépôt de machine ne s'ouvre jamais en `--user` : une sauvegarde de home qui
+devient une sauvegarde de machine, c'est un nouveau dépôt, pas une conversion.
+Les commandes ouvertes sont `init`, `config`, `backup`, `list`, `verify`,
+`archive`, `delete`, `prune`, `restore` et `doctor` ; `schedule`, `chroot`,
+`server-setup`, `push` et `tui` exigent root.
+
 ## Commandes
 
 | Commande | Rôle |

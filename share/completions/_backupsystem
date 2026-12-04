@@ -204,6 +204,7 @@ _backupsystem() {
 		'(-v --verbose)'{-v,--verbose}'[detailed output]'
 		'--json[JSON output (list, doctor, prune)]'
 		'--no-color[disable colours]'
+		'--user[the calling account'"'"'s own home, without root]'
 		'--ascii[ASCII icons (TUI)]'
 		'--progress[rsync progress (terminal)]'
 		'(-c --config)'{-c,--config}'[configuration file]:file:_files'

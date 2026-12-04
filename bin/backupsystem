@@ -78,6 +78,8 @@ source "${BSNG_LIB_DIR}/repo.sh"
 source "${BSNG_LIB_DIR}/snapshot.sh"
 # shellcheck source=../lib/notify.sh
 source "${BSNG_LIB_DIR}/notify.sh"
+# shellcheck source=../lib/user.sh
+source "${BSNG_LIB_DIR}/user.sh"
 # shellcheck source=../lib/cli.sh
 source "${BSNG_LIB_DIR}/cli.sh"
 # shellcheck source=../lib/cmd_init.sh

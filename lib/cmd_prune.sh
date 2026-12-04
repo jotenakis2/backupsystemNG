@@ -377,7 +377,7 @@ cmd_prune() {
 	# prune SUPPRIME des snapshots : sans le verrou, il décide sur une liste
 	# pendant qu'une sauvegarde écrit, et peut effacer le snapshot qui vient de
 	# se terminer. Même verrou que backup, même code de sortie en cas de conflit.
-	require_root
+	require_admin_or_user
 	# Hors simulation seulement : prendre le verrou RÉÉCRIT son fichier (mesuré :
 	# le pid changeait après un dry-run) et un dry-run était refusé en 8 parce
 	# qu'un run tenait le verrou — un plan n'a rien à verrouiller.

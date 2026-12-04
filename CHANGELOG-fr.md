@@ -2,6 +2,24 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.4.0 — non publiée
+
+- **Un compte personnel sauvegarde son home sans root.** `--user` est un mode
+  explicite et fermé : il ne tourne que sous le compte, lit sa configuration dans
+  `${XDG_CONFIG_HOME:-~/.config}/backupsystemNG` au lieu de `/etc`, n'écrit que
+  la famille data (`--only data` est implicite, `--only system` est une erreur
+  d'usage), exige que `DATA_ROOT` soit le home du compte avec chaque entrée de
+  `DATA_PATHS` qui y résout, et que le dépôt porte la marque `mode=user`. Chaque
+  condition est vérifiée avant la première écriture, et refusée en la nommant.
+  `init`, `config`, `backup`, `list`, `verify`, `archive`, `delete`, `prune`,
+  `restore` et `doctor` fonctionnent dans le mode ; `schedule`, `chroot`,
+  `server-setup`, `push` et `tui` exigent toujours root, parce qu'ils écrivent
+  des unités système ou pilotent des opérations privilégiées. Un dépôt créé
+  ainsi appartient au compte pour de bon — root ne l'écrit jamais, `--user`
+  n'ouvre jamais un dépôt de machine, et il n'existe aucune conversion dans un
+  sens ou dans l'autre. L'identité du dépôt gagne `mode` et `owner_uid`, lues
+  comme `system` quand elles manquent : les dépôts existants ne bougent pas.
+
 ## 2.3.1 — 2026-12-04
 
 - **`init` monte un dépôt ssh en une seule commande.** `--ssh-host` et

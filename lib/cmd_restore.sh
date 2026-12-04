@@ -560,7 +560,7 @@ restore_data_entries() {
 }
 
 cmd_restore() {
-	require_root
+	require_admin_or_user
 	need_cmd rsync
 	need_cmd findmnt
 

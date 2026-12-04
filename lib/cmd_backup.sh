@@ -2300,7 +2300,10 @@ cmd_backup() {
 	# « btrfs subvolume list » répond « Operation not permitted ». La sauvegarde
 	# serait alors incomplète SANS le dire — exactement ce que ce dépôt refuse.
 	# Chaque famille en dépend, et ses métadonnées avec elle.
-	if ((EUID != 0)) && [[ ${BSNG_TESTING:-0} != 1 ]]; then
+	# Root, ou le mode --user. Dans ce mode les quatre raisons ci-dessus ne
+	# tiennent pas : le home du compte n'a ni /etc/shadow, ni capacités, ni
+	# sous-volumes btrfs à décrire, et ses xattrs se lisent sans privilège.
+	if ((EUID != 0)) && [[ ${BSNG_TESTING:-0} != 1 ]] && ! user_mode_on; then
 		die "${EX_CONFIG}" "backup must run as root: without it /etc/shadow, capabilities, xattrs and the btrfs topology are not collected (sudo or pkexec)."
 	fi
 	need_cmd rsync
@@ -2315,6 +2318,36 @@ cmd_backup() {
 		export BSNG_CONFIG_MIGRATE=1
 	fi
 	ctx_load
+	if user_mode_on; then
+		# Ce que le mode a le droit d'écrire : data, et rien d'autre. Le mode ne
+		# sauvegarde pas la machine, donc `system` et `all` sont des erreurs
+		# d'usage — pas des silences qui produiraient un snapshot incomplet.
+		local fam
+		for fam in ${OPT_ONLY_RAW:-}; do
+			case ${fam} in
+			data) ;;
+			system | all)
+				die "${EX_USAGE}" "--user saves the calling account's home: --only data is implied (got --only ${fam})."
+				;;
+			*) ;; # une valeur inconnue est refusée par la validation, plus loin
+			esac
+		done
+		is_true "${CFG[BACKUP_DATA]:-true}" ||
+			die "${EX_USAGE}" "--user: BACKUP_DATA=false leaves nothing to save (set it to true)."
+		if [[ -z ${OPT_ONLY_RAW:-} ]]; then
+			# Sans --only, la configuration décide des familles — mais le mode
+			# --user n'en connaît qu'une. Les deux variables sont posées : la
+			# première empêche le bloc « interrupteurs de la configuration » de
+			# remettre system, la seconde est ce que le run lit vraiment.
+			OPT_ONLY_RAW="data"
+			OPT_PARTS="data"
+			log_debug "user mode: only the data family is written"
+		fi
+		# DATA_ROOT = home de l'appelant, DATA_PATHS dedans : vérifié ici, avant
+		# la première écriture, comme le reste des conditions du mode.
+		user_validate_sources
+		user_refuse_ssh_transport
+	fi
 	# Une sauvegarde ratée ne se signalait que par un code de sortie : personne
 	# ne le lit quand le run est lancé par un minuteur. Le piège est armé dès
 	# que la configuration est connue (donc EMAIL), pour couvrir aussi les

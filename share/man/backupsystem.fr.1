@@ -549,6 +549,49 @@ Installe réellement sur le serveur
 .RB ( server-setup ;
 c'est le comportement par défaut sans
 .BR \-\-dry\-run ).
+.TP
+.B \-\-user
+.na
+le home du compte qui appelle, sans root : la configuration est lue dans
+~/.config/backupsystemNG, la famille data est implicite, et le dépôt est marqué
+comme celui du compte, pour de bon. Voir MODE UTILISATEUR.
+.SH MODE UTILISATEUR
+.na
+Avec
+.BR \-\-user ,
+l'outil sauvegarde le home du compte qui appelle dans un dépôt qui lui
+appartient, sans root nulle part : rien sous
+.I /etc
+n'est lu ni écrit, la configuration vit dans
+.IR ~/.config/backupsystemNG ,
+et seule la famille data est produite. Cinq conditions sont vérifiées avant la
+première écriture : pas root, configuration venue de ce répertoire, data seule,
+DATA_ROOT égal au home du compte avec chaque entrée de DATA_PATHS dedans, et un
+dépôt marqué
+.IR mode=user .
+La marque est définitive : un dépôt créé ainsi n'est jamais écrit par root, et un
+dépôt de machine ne s'ouvre jamais en
+.BR \-\-user .
+Les commandes ouvertes sont
+.IR init ,
+.IR config ,
+.IR backup ,
+.IR list ,
+.IR verify ,
+.IR archive ,
+.IR delete ,
+.IR prune ,
+.IR restore ,
+.IR doctor
+et
+.IR update ;
+.IR schedule ,
+.IR chroot ,
+.IR server-setup ,
+.I push
+et
+.I tui
+exigent root.
 .SH CONFIGURATION
 .na
 La configuration est un fichier

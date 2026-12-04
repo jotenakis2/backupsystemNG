@@ -91,6 +91,9 @@ parse_args() {
 	# (une configuration locale provisoire, puis des `config set`).
 	OPT_SSH_HOST=""
 	OPT_SSH_PATH=""
+	# --user : le mode « le compte sauvegarde son home », sans root. Explicitement
+	# demandé, jamais déduit de l'uid (voir lib/user.sh).
+	OPT_USER=0
 	OPT_BREAK_LOCK=0
 	OPT_DAILY="02:00"
 	# 1 quand --daily a été DONNÉ. Sans ce drapeau, la valeur par défaut 02:00
@@ -225,6 +228,10 @@ parse_args() {
 			;;
 		--reinit)
 			OPT_REINIT=1
+			shift
+			;;
+		--user)
+			OPT_USER=1
 			shift
 			;;
 		--no-prune)
@@ -963,6 +970,11 @@ EOF
 	_help "${w}" "--progress" "rsync progress (terminal only)"
 	_help "${w}" "--apply" "really install on the server (server-setup; this is the"
 	_help_cont "${w}" "default without --dry-run)"
+	_help "${w}" "--user" "the calling account's own home, without root: the"
+	_help_cont "${w}" "configuration comes from ~/.config/backupsystemNG,"
+	_help_cont "${w}" "the data family is implied, and the repository stays"
+	_help_cont "${w}" "the account's (init, config, backup, list, verify,"
+	_help_cont "${w}" "archive, delete, prune, restore, doctor, update)"
 
 	_usage_marker BACKUP
 	cat <<EOF
@@ -1384,6 +1396,9 @@ main() {
 	core_trap_err
 	parse_args "$@"
 	ui_init
+	# --user fixe la source de la configuration et refuse tôt ce que le mode
+	# n'ouvre pas : un refus qui tombe après trois minutes de rsync ne vaut rien.
+	user_mode_bootstrap
 
 	# `backupsystem <commande> help` : l'aide de CETTE commande. Placé avant le
 	# dispatch des commandes, sinon `backup help` lancerait une sauvegarde — et

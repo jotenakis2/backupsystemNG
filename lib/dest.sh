@@ -1067,6 +1067,13 @@ dest_verify_identity() {
 	if [[ -n ${host} && ${host} != "${HOST_RAW}" ]]; then
 		log_warn_row "host" "the destination was initialized by '${host}', current host '${HOST_RAW}'."
 	fi
+	# La marque du dépôt, dans les deux sens : un dépôt --user n'est écrit que
+	# par son compte, et un dépôt système ne s'ouvre pas en --user (lib/user.sh).
+	if user_mode_on; then
+		user_mark_check "${DEST_META}"
+	else
+		user_mark_assert_system
+	fi
 	# L'étiquette nomme le dépôt : si elle a changé, l'outil ne travaille plus dans
 	# le même répertoire, et le dire est la seule façon d'éviter un dépôt neuf créé
 	# en silence à côté de l'ancien.
@@ -1122,6 +1129,8 @@ dest_write_identity() {
   "mountpoint": "$(json_escape "${DEST_FS_MOUNT}")",
   "device": "$(json_escape "${DEST_FS_DEVICE}")",
   "kind": "$(json_escape "${kind}")",
+  "mode": "$(user_mode_on && printf user || printf system)",
+  "owner_uid": "$(id -u)",
   "tool": "$(json_escape "${BSNG_APP}")",
   "version": "$(json_escape "${BSNG_VERSION}")"
 }

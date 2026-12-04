@@ -221,6 +221,32 @@ The server needs `rsync`, and the ssh account must be able to write `SSH_PATH`.
 Owners and modes travel only through the helpers that `prepare-nas.sh` installs
 (`SSH_RSYNC_PATH`, `sudo rsync` by default) — see "Transport".
 
+### Running without root: `--user`
+
+A personal account can back up its own home into a repository that belongs to
+it, with no sudo anywhere:
+
+```bash
+backupsystem --user init --destination /run/media/backup/alice --transport local
+backupsystem --user doctor
+backupsystem --user backup
+backupsystem --user list
+```
+
+The mode is explicit and closed. It runs only as the account (never as root),
+reads its configuration from `${XDG_CONFIG_HOME:-~/.config}/backupsystemNG`
+(never from `/etc`, and `--config` must point inside it), writes only the data
+family (`--only data` is implied; `--only system` is a usage error), requires
+`DATA_ROOT` to be the account's home with every `DATA_PATHS` entry resolving
+inside it, and requires the repository to carry the mark `mode=user`.
+
+That mark is final. A repository created this way is never written by root, and
+a machine repository is never opened with `--user`: a home backup that becomes a
+machine backup is a new repository, not a conversion. The commands the mode
+opens are `init`, `config`, `backup`, `list`, `verify`, `archive`, `delete`,
+`prune`, `restore` and `doctor`; `schedule`, `chroot`, `server-setup`, `push` and
+`tui` need root.
+
 ## Commands
 
 | Command | Purpose |

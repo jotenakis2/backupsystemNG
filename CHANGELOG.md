@@ -2,6 +2,24 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.4.0 — non publiée
+
+- **A personal account can back up its own home without root.** `--user` is an
+  explicit, closed mode: it runs only as the account, reads its configuration
+  from `${XDG_CONFIG_HOME:-~/.config}/backupsystemNG` instead of `/etc`, writes
+  only the data family (`--only data` is implied, `--only system` is a usage
+  error), requires `DATA_ROOT` to be the calling account's home with every
+  `DATA_PATHS` entry resolving inside it, and requires the repository to carry
+  the mark `mode=user`. Each condition is checked before the first write and
+  refused by name. `init`, `config`, `backup`, `list`, `verify`, `archive`,
+  `delete`, `prune`, `restore` and `doctor` work in the mode; `schedule`,
+  `chroot`, `server-setup`, `push` and `tui` still need root, because they write
+  system units or drive privileged operations. A repository created this way is
+  the account's for good — root never writes it, `--user` never opens a machine
+  repository, and there is no conversion in either direction. Identity files gain
+  `mode` and `owner_uid`, read as `system` when absent, so existing repositories
+  are untouched.
+
 ## 2.3.1 — 2026-12-04
 
 - **`init` sets up an ssh repository in one command.** `--ssh-host` and

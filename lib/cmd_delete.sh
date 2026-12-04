@@ -552,7 +552,7 @@ _delete_end_title() {
 cmd_delete() {
 	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
 	ui_blank
-	require_root
+	require_admin_or_user
 	local what=${ARGS[0]:-}
 	if [[ -z ${what} ]]; then
 		die "${EX_USAGE}" "missing target: backups, system, data, restore, logs, config, store, all"

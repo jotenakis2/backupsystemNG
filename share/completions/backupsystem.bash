@@ -77,7 +77,7 @@ _backupsystem() {
 
 	# Options globales reconnues partout.
 	local -a global=(-c --config --config-dir -n --dry-run -y --yes -q --quiet
-		-v --verbose --json --no-color --ascii --progress --apply --help --version)
+		-v --verbose --json --no-color --ascii --progress --apply --user --help --version)
 
 	if [[ -z ${cmd} ]]; then
 		COMPREPLY=($(compgen -W "init backup restore list prune archive push delete
