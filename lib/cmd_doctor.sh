@@ -81,8 +81,10 @@ _doctor_mount_row() {
 	dest_on_mounted_volume "${path}" || rc=$?
 	case ${rc} in
 	0)
-		_doc_row OK "destination · volume" \
-			"${DEST_MOUNT_TARGET} (${DEST_MOUNT_FSTYPE:-?}) — not the system disk"
+			# Valeur courte : « — not the system disk » répétait ce que dit déjà le
+			# statut OK, et allongeait la ligne au point d'être coupée par un terminal
+			# étroit (constaté : « /mnt/serverNFS (autofs » sans parenthèse fermante).
+			_doc_row OK "destination · volume" "${DEST_MOUNT_TARGET} (${DEST_MOUNT_FSTYPE:-?})"
 		;;
 	2)
 		_doc_row WARN "destination · volume" "mount table unreadable (findmnt): not checked"
@@ -381,6 +383,7 @@ _doc_btrfs_snapshots() {
 	fi
 	local mnt list
 	mnt=$(findmnt -n -o TARGET -T "${src}" 2>/dev/null) || mnt=""
+	mnt=$(_last_line "${mnt}")
 	[[ -n ${mnt} ]] || return 0
 	if ! list=$(btrfs subvolume list -- "${mnt}" 2>/dev/null); then
 		# En --user, l'arbre système n'est pas sauvegardé : l'absence de la liste
@@ -391,8 +394,10 @@ _doc_btrfs_snapshots() {
 	local -a pending=()
 	local path abs rel fsroot mntsrc
 	fsroot=$(findmnt -n -o FSROOT -T "${src}" 2>/dev/null) || fsroot=""
+	fsroot=$(_last_line "${fsroot}")
 	fsroot=${fsroot%/}
 	mntsrc=$(findmnt -n -o TARGET -T "${src}" 2>/dev/null) || mntsrc=""
+	mntsrc=$(_last_line "${mntsrc}")
 	while IFS= read -r path; do
 		[[ -n ${path} ]] || continue
 		# « btrfs subvolume list » donne des chemins depuis la RACINE du système

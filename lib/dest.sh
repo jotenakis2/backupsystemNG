@@ -1257,7 +1257,10 @@ dest_on_mounted_volume() {
 	# « ${source} : unbound variable ».
 	read -r target source uuid <<<"${line}"
 	DEST_MOUNT_TARGET=${target}
+	# Dernière ligne, comme partout : sur un automontage réveillé, findmnt décrit
+	# la porte puis l'export posé dessus.
 	DEST_MOUNT_FSTYPE=$(findmnt -no FSTYPE --target "${target}" 2>/dev/null) || DEST_MOUNT_FSTYPE=""
+	DEST_MOUNT_FSTYPE=$(_last_line "${DEST_MOUNT_FSTYPE}")
 	# Un volume est monté au-dessus : reste à vérifier que ce n'est pas le même
 	# disque que la racine. /home en sous-volume btrfs est un « point de
 	# montage » — et pourtant le MÊME système de fichiers, avec une source
