@@ -408,6 +408,14 @@ cmd_init() {
 			ui_dry "writing the identity (${kind}, uuid ${fs_uuid:-none}, ${fs_device:-?} on ${fs_mount:-?})"
 		else
 			dest_write_identity "${DEST_META}" "${kind}" "${force}"
+			if user_mode_on && [[ -n ${CFG[DATA_ROOT]:-} ]] &&
+				user_path_within_home "${CFG[DESTINATION]:-}" "${CFG[DATA_ROOT]}"; then
+				# Un dépôt posé dans l'arbre sauvegardé est écarté du transfert
+				# par un motif forcé (dest_self_exclusion) : ça marche, mais un
+				# dépôt sur le disque qu'il sauvegarde reste une copie. Le dire
+				# ici, quand déplacer le répertoire est encore indolore.
+				log_warn_row "destination inside the saved home" "excluded from the transfer; a repository on the disk it backs up is a copy, not a backup"
+			fi
 		fi
 	fi
 

@@ -240,6 +240,11 @@ family (`--only data` is implied; `--only system` is a usage error), requires
 `DATA_ROOT` to be the account's home with every `DATA_PATHS` entry resolving
 inside it, and requires the repository to carry the mark `mode=user`.
 
+Keep the repository outside the trees it saves. A destination sitting inside
+them is excluded from the transfer by a forced pattern — it works, and the run
+says so — but a repository on the disk it backs up is a copy, not a backup:
+point it at another disk.
+
 That mark is final. A repository created this way is never written by root, and
 a machine repository is never opened with `--user`: a home backup that becomes a
 machine backup is a new repository, not a conversion. The commands the mode

@@ -113,6 +113,38 @@ else
 	: # le cas tourne en compte simple, comme le mode l'exige
 fi
 
+# --- 4e. un dépôt posé DANS l'arbre sauvegardé : écarté, pas refusé --------
+# C'est le comportement voulu : le motif forcé de dest_self_exclusion sort la
+# destination du transfert, et le disque partagé est signalé comme une copie.
+inside=${TS}/home/bob
+mkdir -p -- "${inside}/docs"
+printf 'bob\n' >"${inside}/notes.txt"
+printf 'b\n' >"${inside}/docs/b.txt"
+export BSNG_TEST_HOME=${inside}
+XDG_CONFIG_HOME=${TS}/xdg-bob
+export XDG_CONFIG_HOME
+run_capture ub init --destination "${inside}/.backup" --transport local
+assert_eq "0" "${RC}" "init d'un dépôt dans le home : accepté — ${OUTPUT}"
+assert_contains "destination inside the saved home" "${OUTPUT}" "le dépôt dans le home est signalé"
+
+run_capture ub backup
+assert_eq "0" "${RC}" "backup avec un dépôt dans le home : accepté — ${OUTPUT}"
+assert_contains "destination excluded (forced)" "${OUTPUT}" "la destination est écartée du transfert"
+# Le chemin COMPLET, pas le motif ancré : `/.backup/` se lit comme un chemin
+# depuis la racine du système, alors qu'il est relatif à la racine du transfert.
+if [[ ${OUTPUT} == *" /.backup/ "* ]]; then
+	fail "le motif ancré est affiché au lieu du chemin complet : ${OUTPUT}"
+fi
+bob_label=$(sed -n 's/.*"host_label": "\([^"]*\)".*/\1/p' -- "${inside}/.backup/.backupsystem/identity.json")
+bob_snap=${inside}/.backup/${bob_label}/snapshots/data
+bob_newest=$(find "${bob_snap}" -mindepth 1 -maxdepth 1 -type d | sort | tail -1)
+assert_exists "${bob_newest}/data/notes.txt"
+assert_missing "${bob_newest}/data/.backup"
+assert_contains "same disk as source" "${OUTPUT}" "le disque partagé est dit pour ce qu'il est"
+
+export BSNG_TEST_HOME=${home}
+export XDG_CONFIG_HOME=${TS}/xdg
+
 # --- 5. les empreintes, calculées par le compte ----------------------------
 # C'est la décision du design : le même calcul que l'assistant root, mais par
 # l'appelant (transport local : c'est le binaire qui hache, sans privilège).

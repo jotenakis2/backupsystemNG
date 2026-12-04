@@ -1209,7 +1209,7 @@ backup_system() {
 		self_excl=$(dest_self_exclusion "${src}")
 		if [[ -n ${self_excl} ]]; then
 			args+=("--exclude=${self_excl}")
-			_run_ctx "destination excluded (forced)" "${self_excl}"
+			_run_ctx "destination excluded (forced)" "${DEST_RAW}"
 		fi
 	fi
 	args+=("--exclude-from=${CFG[EXCLUDE_SYSTEM]}")
@@ -1336,15 +1336,14 @@ backup_data() {
 			# --from0 : liste séparée par des NUL (voir la partie system).
 			args+=(--from0 "--files-from=${SAMPLE_LIST}")
 		fi
-		# Même verrou côté données, ancré sur la racine de CE transfert : c'est
-		# le seul cas où la destination peut être sous une source sans que
-		# `dest_check_overlap` n'ait refusé (entrée ajoutée après coup, lien
-		# symbolique, montage qui change de place).
+		# Même verrou côté données, ancré sur la racine de CE transfert : une
+		# destination posée sous une source n'est pas un refus, c'est un motif
+		# d'exclusion — sans lui, le rsync se recopierait lui-même.
 		if ! dest_is_remote; then
 			self_excl=$(dest_self_exclusion "${src}")
 			if [[ -n ${self_excl} ]]; then
 				args+=("--exclude=${self_excl}")
-				_run_ctx "destination excluded (forced)" "${self_excl}"
+				_run_ctx "destination excluded (forced)" "${DEST_RAW}"
 			fi
 		fi
 		if [[ -f ${CFG[EXCLUDE_DATA]} ]]; then
@@ -2304,7 +2303,15 @@ cmd_backup() {
 	# tiennent pas : le home du compte n'a ni /etc/shadow, ni capacités, ni
 	# sous-volumes btrfs à décrire, et ses xattrs se lisent sans privilège.
 	if ((EUID != 0)) && [[ ${BSNG_TESTING:-0} != 1 ]] && ! user_mode_on; then
-		die "${EX_CONFIG}" "backup must run as root: without it /etc/shadow, capabilities, xattrs and the btrfs topology are not collected (sudo or pkexec)."
+		# Une configuration venue du centre utilisateur est la signature d'un run
+		# --user : le rappeler ici évite de chercher pourquoi le root manque,
+		# alors que le mode existe justement pour ne pas en avoir.
+		local hint=""
+		case ${BSNG_CONFIG_FILE:-} in
+		"$(user_config_dir)"/*) hint=" This configuration lives in $(user_config_dir): add --user to run it as the account." ;;
+		*) ;;
+		esac
+		die "${EX_CONFIG}" "backup must run as root: without it /etc/shadow, capabilities, xattrs and the btrfs topology are not collected (sudo or pkexec).${hint}"
 	fi
 	need_cmd rsync
 	need_cmd findmnt

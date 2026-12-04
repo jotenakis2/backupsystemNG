@@ -1569,13 +1569,20 @@ dest_warn_same_device() {
 }
 
 # Refuse les configurations qui se copieraient elles-mêmes.
+#
+# Une destination POSÉE DANS la source n'est pas refusée : `dest_self_exclusion`
+# l'écarte du transfert, avec un motif ancré sur la racine — c'est déjà ce qui
+# laissait passer la racine « / », et il n'y a pas de raison de traiter un home
+# autrement qu'un système. Restent deux cas impossibles : la destination EST la
+# source (aucun motif ne peut l'écarter, le rsync se recopierait à l'infini et
+# le motif serait vide), et la source est dans la destination.
 dest_check_overlap() {
 	local src=$1
 	if [[ ${src} == "/" ]]; then
 		return 0
 	fi
-	if [[ ${DEST_RAW} == "${src}" || ${DEST_RAW} == "${src}/"* ]]; then
-		die "${EX_PREFLIGHT}" "destination ${DEST_RAW} is inside source ${src}: refusal (recursion)."
+	if [[ ${DEST_RAW%/} == "${src%/}" ]]; then
+		die "${EX_PREFLIGHT}" "destination and source are the same directory (${DEST_RAW}): refusal (recursion)."
 	fi
 	if [[ ${src} == "${DEST_RAW}/"* ]]; then
 		die "${EX_PREFLIGHT}" "source ${src} is inside destination ${DEST_RAW}: refusal."

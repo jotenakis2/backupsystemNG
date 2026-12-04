@@ -253,6 +253,11 @@ famille data (`--only data` est implicite, `--only system` est une erreur
 d'usage), exige que `DATA_ROOT` soit le home du compte avec chaque entrée de
 `DATA_PATHS` qui y résout, et que le dépôt porte la marque `mode=user`.
 
+Le dépôt vit hors des arbres qu'il sauvegarde. Une destination posée dedans est
+écartée du transfert par un motif forcé — ça marche, et le run le dit — mais un
+dépôt sur le disque qu'il sauvegarde est une copie, pas une sauvegarde : visez
+un autre disque.
+
 Cette marque est définitive. Un dépôt créé ainsi n'est jamais écrit par root, et
 un dépôt de machine ne s'ouvre jamais en `--user` : une sauvegarde de home qui
 devient une sauvegarde de machine, c'est un nouveau dépôt, pas une conversion.
