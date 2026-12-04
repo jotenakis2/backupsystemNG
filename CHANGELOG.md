@@ -2,6 +2,18 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.3.4 — 2026-12-04
+
+- **The automount fix of 2.3.3 actually works now.** Three reasons it changed
+  nothing on the machine that needed it: the filesystem probe memoised its
+  answer, so an `autofs` result was served from the cache to the re-read that was
+  supposed to follow the wake-up; the wake-up assumed an instant mount instead of
+  re-reading for a bounded time; and `dest_fs_type` asked `findmnt` directly, so
+  `doctor` described the door and the checksum cost was computed on it.
+  `doctor` now names the export, and the identity check stops blaming the disk.
+- **The last line of `bsng update` is back on the two-column grid**: `update
+  installed` is the label, the versions are the value.
+
 ## 2.3.3 — 2026-12-04
 
 - **A shared export can be mounted anywhere, and autofs is now handled.** Two

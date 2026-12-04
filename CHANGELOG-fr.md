@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.3.4 — 2026-12-04
+
+- **Le correctif d'automontage de la 2.3.3 fonctionne enfin.** Trois raisons pour
+  lesquelles il ne changeait rien sur la machine qui l'attendait : la sonde du
+  système de fichiers mémoïsait sa réponse, donc un « autofs » était resservi
+  depuis le cache à la relecture censée suivre le réveil ; le réveil supposait un
+  montage instantané au lieu de relire pendant un temps borné ; et
+  `dest_fs_type` interrogeait `findmnt` directement, si bien que `doctor`
+  décrivait la porte et que le coût des empreintes était calculé sur elle.
+  `doctor` nomme maintenant l'export, et le contrôle d'identité cesse d'accuser
+  le disque.
+- **La dernière ligne de `bsng update` revient sur la grille à deux colonnes** :
+  « update installed » est le libellé, les versions sont la valeur.
+
 ## 2.3.3 — 2026-12-04
 
 - **Un export partagé peut être monté n'importe où, et autofs est géré.** Deux
