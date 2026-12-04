@@ -96,6 +96,19 @@ assert_eq "0" "${RC}" "init avec un export qui expose un UUID : ${OUTPUT}"
 run_capture bsng --no-color backup --only data
 assert_eq "0" "${RC}" "sauvegarde après redémarrage, UUID enregistré : ${OUTPUT}"
 assert_contains "snapshot created" "${OUTPUT}" "le snapshot écrit malgré la porte autofs"
+
+# La capture qui a motivé le cas : `doctor` après redémarrage. La première sonde
+# peut avoir mémoïsé la porte ; la ligne « filesystem » doit quand même décrire
+# l'export, et jamais reprocher un disque changé.
+: >"${compteur}"
+run_capture bsng --no-color doctor
+if [[ ${OUTPUT} == *"found none (autofs"* ]]; then
+	fail "doctor accuse encore le disque alors que seul l'automontage n'était pas réveillé"
+fi
+if [[ ${OUTPUT} == *"destination · filesystem"*"autofs"* ]]; then
+	fail "doctor décrit encore la porte, pas le système de fichiers du dépôt"
+fi
+ok "doctor : export décrit après réveil, aucune erreur de disque"
 unset FAKE_UUID
 
 # --- 2. même chose sans UUID (export qui n'en expose aucun) ----------------

@@ -794,6 +794,16 @@ dest_fs_read() {
 	# lecture distante est une session ssh. Mesuré sur une sauvegarde système :
 	# trois sessions identiques pour la même question.
 	if [[ ${DEST_FS_CACHE_PATH:-} == "${path}" && -n ${DEST_FS_MOUNT:-} ]]; then
+		# Une réponse « autofs » n'est jamais définitive : c'est une porte qui
+		# s'ouvre au premier accès. La mémoïser faisait relire le cache après le
+		# réveil — le run ne voyait jamais l'export, et accusait le disque.
+		if [[ ${DEST_FS_TYPE} == autofs ]]; then
+			# Une porte mémoïsée n'est pas une réponse : on repasse par la sonde
+			# complète, qui réveille et relit.
+			DEST_FS_CACHE_PATH=""
+			dest_fs_read "${path}"
+			return $?
+		fi
 		return 0
 	fi
 	DEST_FS_MOUNT=""
@@ -829,14 +839,23 @@ dest_fs_read() {
 	DEST_FS_DEVICE=$(findmnt -n -o SOURCE -T "${path}" 2>/dev/null) || DEST_FS_DEVICE=""
 	DEST_FS_TYPE=$(findmnt -n -o FSTYPE -T "${path}" 2>/dev/null) || DEST_FS_TYPE=""
 	[[ -n ${DEST_FS_MOUNT} ]] || return 1
-	# « autofs » n'est pas le système de fichiers du dépôt, c'est la porte. On
-	# réveille une fois, puis on relit : une seconde réponse autofs est un vrai
-	# automontage en panne, et doit rester une erreur.
-	if [[ ${DEST_FS_TYPE} == autofs && ${_DEST_AUTOMOUNT_TRIED:-0} == 0 ]]; then
-		_DEST_AUTOMOUNT_TRIED=1
+	# « autofs » n'est pas le système de fichiers du dépôt, c'est la porte. Un
+	# accès l'ouvre, mais le montage n'est pas instantané : on réveille puis on
+	# relit pendant deux secondes au plus. Une réponse encore autofs au bout du
+	# compte est un vrai automontage en panne, et reste une erreur.
+	if [[ ${DEST_FS_TYPE} == autofs ]]; then
 		dest_wake_automount "${path}"
-		dest_fs_read "${path}"
-		return $?
+		local i
+		for ((i = 0; i < 10; i++)); do
+			sleep 0.2
+			DEST_FS_MOUNT=$(findmnt -n -o TARGET -T "${path}" 2>/dev/null) || DEST_FS_MOUNT=""
+			DEST_FS_TYPE=$(findmnt -n -o FSTYPE -T "${path}" 2>/dev/null) || DEST_FS_TYPE=""
+			[[ ${DEST_FS_TYPE} == autofs ]] || break
+		done
+		if [[ ${DEST_FS_TYPE} != autofs ]]; then
+			DEST_FS_UUID=$(findmnt -n -o UUID -T "${path}" 2>/dev/null) || DEST_FS_UUID=""
+			DEST_FS_DEVICE=$(findmnt -n -o SOURCE -T "${path}" 2>/dev/null) || DEST_FS_DEVICE=""
+		fi
 	fi
 	DEST_FS_CACHE_PATH=${path}
 	return 0
@@ -845,10 +864,13 @@ dest_fs_read() {
 # Type de système de fichiers qui porte la destination (nfs4, cifs, ext4…).
 dest_fs_type() {
 	[[ -n ${DEST_RAW:-} ]] || return 1
-	local t
-	t=$(findmnt -n -o FSTYPE -T "${DEST_RAW}" 2>/dev/null) || return 1
-	[[ -n ${t} ]] || return 1
-	printf '%s\n' "${t}"
+	# Passe par la sonde complète : elle seule sait qu'un automontage n'est pas
+	# une réponse définitive. En lisant findmnt directement, `doctor` annonçait
+	# « autofs » comme système de fichiers du dépôt, et le coût des empreintes
+	# était calculé sur la porte.
+	dest_fs_read "${DEST_RAW}" || return 1
+	[[ -n ${DEST_FS_TYPE} ]] || return 1
+	printf '%s\n' "${DEST_FS_TYPE}"
 }
 
 # Vrai si la destination ne peut pas stocker d'ACL POSIX.
