@@ -98,6 +98,12 @@ assert_contains "nfs4" "${OUTPUT}" "doctor nomme l'export empilé"
 run_capture bsng --no-color backup --only data
 assert_eq "0" "${RC}" "sauvegarde avec deux montages empilés : ${OUTPUT}"
 assert_contains "snapshot created" "${OUTPUT}" "le snapshot est écrit"
+# La ligne « transport (mountpoint) » tient sur UNE ligne : avec deux montages
+# empilés, findmnt -o TARGET en rend deux et la seconde arrivait nue, sans
+# étiquette, juste sous le bilan.
+if grep -qx "/mnt/nas" <<<"${OUTPUT}"; then
+	fail "la ligne de transport déborde sur une seconde ligne sans étiquette"
+fi
 unset FAKE_STACKED
 
 # --- 2. rien de monté : le réveil amène l'export ---------------------------

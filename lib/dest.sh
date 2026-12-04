@@ -1459,9 +1459,14 @@ dest_verify_identity() {
 	if [[ -z ${uuid} ]]; then
 		die "${EX_PREFLIGHT}" "destination identity unreadable (${DEST_META}/identity.json)."
 	fi
+	# Une machine qui a déjà sa vue dans ce dépôt y est chez elle : l'identité a
+	# été écrite par une autre machine, et c'est normal (chaque hôte a son
+	# sous-arbre). L'avertissement ne vaut que pour la PREMIÈRE visite.
+	local view_known=0
+	dest_view_value host_label >/dev/null 2>&1 && view_known=1
 	# Différé : le contrôle tourne avant le bandeau de démarrage, et il tourne
 	# deux fois (préflight puis run). Une seule ligne, sous le titre.
-	if [[ -n ${host} && ${host} != "${HOST_RAW}" && -z ${_DEST_HOST_WARNED:-} ]]; then
+	if ((view_known == 0)) && [[ -n ${host} && ${host} != "${HOST_RAW}" && -z ${_DEST_HOST_WARNED:-} ]]; then
 		_DEST_HOST_WARNED=1
 		log_defer_warn "host" "the destination was initialized by '${host}', current host '${HOST_RAW}'."
 	fi
@@ -1481,7 +1486,7 @@ dest_verify_identity() {
 	# cohabitent légitimement (deux racines de données, un même disque). On nomme
 	# donc l'écart sans refuser — sinon la seconde configuration serait impossible,
 	# et un refus ferait chercher une panne là où il n'y a qu'un choix.
-	if [[ -n ${label} && ${label} != "${HOST_SAFE}"  && -z ${_DEST_LABEL_WARNED:-} ]]; then
+	if ((view_known == 0)) && [[ -n ${label} && ${label} != "${HOST_SAFE}" && -z ${_DEST_LABEL_WARNED:-} ]]; then
 		_DEST_LABEL_WARNED=1
 		log_defer_warn "host label" "this destination was initialized under the label '${label}'; this run uses '${HOST_SAFE}', so it works in ${DEST_RAW}/${HOST_SAFE}. Set HOST_LABEL=\"${label}\" to reach the other repository."
 	fi
@@ -1916,7 +1921,11 @@ dest_mount_target() {
 	local path=$1 target
 	target=$(findmnt -n -o TARGET -T "${path}" 2>/dev/null) || return 1
 	[[ -n ${target} ]] || return 1
-	printf '%s\n' "${target}"
+	# `findmnt -T` imprime CHAQUE montage qui contient le chemin : sur un
+	# automontage réveillé, la porte (autofs) puis l'export posé dessus. C'est la
+	# dernière qui décrit le dépôt — et une seule valeur, sinon la ligne
+	# « transport » du bilan déborde sur une deuxième ligne sans étiquette.
+	_last_line "${target}"
 }
 
 dest_free_bytes() {
