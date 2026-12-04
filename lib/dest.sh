@@ -101,7 +101,114 @@ dest_is_remote() { [[ $(dest_transport) == ssh ]]; }
 # en root par sudo. Il lit le disque du NAS, donc rien ne traverse le reseau.
 readonly DEST_VERIFY_HELPER=/usr/local/sbin/bsng-verify
 
+# Répertoire des trois assistants côté client (share/nas du paquet).
+_dest_helper_src_dir() {
+	local base=${BSNG_SHARE_DIR:-}
+	base=${base%/templates}
+	local d
+	for d in "${base}/nas" "${BSNG_ROOT:-}/share/nas"; do
+		[[ -n ${d} && ${d} != /nas ]] || continue
+		[[ -f ${d}/bsng-verify.sh ]] || continue
+		printf '%s\n' "${d}"
+		return 0
+	done
+	return 1
+}
+
+# Ligne de commande distante d'un assistant, selon le mode.
+#
+# Mode système : l'assistant est installé par `server-setup` dans
+# /usr/local/sbin et passe par une règle sudoers. Mode --user : il vit dans
+# ~/.local/bin du compte ssh, s'appelle sans sudo, et la RACINE AUTORISÉE vient
+# de l'appelant (BSNG_<OUTIL>_ROOT) au lieu de /etc/bsng-rmtree.root — le
+# contrôle reste, sa source change. `$HOME` est laissé littéral : il est développé
+# par le shell du serveur, seule façon d'écrire un chemin absolu dans le home
+# d'un compte dont on ne connaît pas le nom d'utilisateur.
+dest_helper_cmd() {
+	local name=$1
+	shift
+	local -a q=()
+	local a
+	for a in "$@"; do
+		# Quoté SEULEMENT quand c'est nécessaire : un chemin ordinaire part tel
+		# quel, lisible dans le journal et dans les doubles de test qui rejouent
+		# la ligne ; un chemin avec espace ou métacaractère est protégé.
+		case ${a} in
+		*[!A-Za-z0-9._/+=,:@%-]* | "") q+=("$(printf '%q' "${a}")") ;;
+		*) q+=("${a}") ;;
+		esac
+	done
+	local qargs=""
+	((${#q[@]} > 0)) && qargs="${q[*]}"
+	if user_mode_on; then
+		local env
+		case ${name} in
+		bsng-verify) env=BSNG_VERIFY_ROOT ;;
+		bsng-rmtree) env=BSNG_RMTREE_ROOT ;;
+		bsng-lock) env=BSNG_LOCK_ROOT ;;
+		*) env="" ;;
+		esac
+		# shellcheck disable=SC2016 # $HOME appartient au shell du SERVEUR
+		printf '%s=%s "$HOME/.local/bin/%s"%s\n' \
+			"${env}" "$(printf '%q' "$(dest_remote_root)")" "${name}" "${qargs:+ ${qargs}}"
+	else
+		printf 'sudo /usr/local/sbin/%s%s\n' "${name}" "${qargs:+ ${qargs}}"
+	fi
+}
+
+# Pousse les trois assistants dans ~/.local/bin du compte ssh, à CHAQUE run,
+# empreintes comparées. Un `make install` côté client laisserait sinon une copie
+# périmée sur le serveur, et le format des empreintes dériverait en silence —
+# on ne remplace donc que ce qui a changé, et on le dit en une ligne.
+# Une seule poussée par run, quelle que soit la première commande qui a besoin
+# d'un assistant : `delete` ou `verify` lancés sur une machine neuve doivent
+# poser les trois avant de les appeler, sans dépendre d'un `backup` préalable.
+_DEST_HELPERS_READY=0
+dest_helpers_ensure() {
+	[[ ${_DEST_HELPERS_READY} == 1 ]] && return 0
+	dest_helpers_push
+	_DEST_HELPERS_READY=1
+	return 0
+}
+
+dest_helpers_push() {
+	dest_is_remote && user_mode_on || return 0
+	local dir name src lsum rsum
+	dir=$(_dest_helper_src_dir) || {
+		log_warn_row "helpers" "local helpers not found (share/nas): nothing pushed to ${CFG[SSH_HOST]}"
+		return 0
+	}
+	# shellcheck disable=SC2016 # $HOME appartient au shell du SERVEUR
+	if ! dest_rsh 'mkdir -p "$HOME/.local/bin" && chmod 700 "$HOME/.local/bin"' 2>/dev/null; then
+		log_warn_row "helpers" "cannot create ~/.local/bin on ${CFG[SSH_HOST]}: the run will fail at the first helper"
+		return 0
+	fi
+	for name in bsng-verify bsng-rmtree bsng-lock; do
+		src=${dir}/${name}.sh
+		[[ -f ${src} ]] || continue
+		lsum=$(sha256sum -- "${src}" 2>/dev/null | awk '{print $1}') || lsum=""
+		rsum=$(dest_rsh "sha256sum \"\$HOME/.local/bin/${name}\" 2>/dev/null" 2>/dev/null |
+			awk '{print $1}') || rsum=""
+		[[ -n ${lsum} && ${rsum} == "${lsum}" ]] && continue
+		if dest_rsh_stdin "cat > \"\$HOME/.local/bin/${name}\" && chmod 700 \"\$HOME/.local/bin/${name}\"" \
+			<"${src}" 2>/dev/null; then
+			log_info_row "helper pushed" "${name} → ${CFG[SSH_HOST]}:~/.local/bin/"
+		else
+			log_warn_row "helper" "cannot push ${name} to ${CFG[SSH_HOST]}"
+		fi
+	done
+	return 0
+}
+
+# En mode système, l'appel reste celui d'avant : argv séparés, sudo. En --user
+# il devient un SCRIPT (préfixe d'environnement + $HOME littéral), ce qu'un
+# argv ne sait pas exprimer.
 dest_verify_helper() {
+	if user_mode_on; then
+		dest_helpers_ensure
+		dest_rsh_quiet "$(dest_helper_cmd bsng-verify "$@")"
+		return $?
+	fi
 	dest_rsh_quiet_q sudo "${DEST_VERIFY_HELPER}" "$@"
 }
 
@@ -258,7 +365,13 @@ dest_shell_in() {
 	#
 	# `-t` force un pseudo-terminal : sans lui, l'élévation n'a pas de quoi
 	# demander le mot de passe et ssh ne transmet pas les touches.
-	sh_l="sudo -v && exec sudo -n sh -c 'cd ${q} && exec \"\${SHELL:-/bin/bash}\" -i'"
+	if user_mode_on; then
+		# Le snapshot appartient au compte : rien à élever, et `sudo -v`
+		# demanderait un mot de passe que le mode n'a pas.
+		sh_l="exec sh -c 'cd ${q} && exec \"\${SHELL:-/bin/bash}\" -i'"
+	else
+		sh_l="sudo -v && exec sudo -n sh -c 'cd ${q} && exec \"\${SHELL:-/bin/bash}\" -i'"
+	fi
 	log_debug "session ssh: ssh -t -o BatchMode=no ${opts[*]} ${CFG[SSH_HOST]} -- ${sh_l}"
 
 	if command -v python3 >/dev/null 2>&1; then
@@ -330,6 +443,11 @@ dest_shell_hint() {
 	q=${path//\'/\'\\\'\'}
 	printf 'ssh -t -o BatchMode=no'
 	((${#opts[@]})) && printf ' %q' "${opts[@]}"
+	if user_mode_on; then
+		printf ' %q -- %q\n' "${CFG[SSH_HOST]}" \
+			"sh -c 'cd ${q} && exec \"\${SHELL:-/bin/bash}\" -i'"
+		return 0
+	fi
 	printf ' %q -- %q\n' "${CFG[SSH_HOST]}" \
 		"sudo sh -c 'cd ${q} && exec \"\${SHELL:-/bin/bash}\" -i'"
 }
@@ -372,7 +490,16 @@ dest_rsh_quiet() {
 	return "${rc}"
 }
 
-dest_rsync_path() { printf '%s\n' "${CFG[SSH_RSYNC_PATH]:-sudo rsync}"; }
+# Le rsync distant. En mode --user il n'y a aucune élévation : le compte ssh
+# écrit dans son dépôt avec ses propres droits, et SSH_RSYNC_PATH est ignoré —
+# une règle sudoers côté serveur est exactement ce que le mode supprime.
+dest_rsync_path() {
+	if user_mode_on; then
+		printf '%s\n' "rsync"
+		return 0
+	fi
+	printf '%s\n' "${CFG[SSH_RSYNC_PATH]:-sudo rsync}"
+}
 
 # Argument de destination pour rsync.
 dest_target() {
@@ -394,10 +521,16 @@ dest_rm_tree() {
 	*) ;;
 	esac
 	if dest_is_remote; then
-		# Le rsync distant tourne en root, mais un rm lancé par ssh le ferait avec
-		# l'identité de l'utilisateur : un snapshot appartient à root. L'assistant
+		# Un rm lancé par ssh prendrait l'identité de l'utilisateur, qui ne
+		# possède pas les fichiers écrits par le rsync root. L'assistant
 		# bsng-rmtree est le seul binaire autorisé en plus de rsync, et il refuse
-		# tout chemin hors de la racine de sauvegarde.
+		# tout chemin hors de la racine de sauvegarde. En mode --user, c'est le
+		# même assistant, poussé chez le compte et appelé sans sudo.
+		if user_mode_on; then
+			dest_helpers_ensure
+			dest_rsh_quiet "$(dest_helper_cmd bsng-rmtree "$(dest_path "${target}")")"
+			return $?
+		fi
 		dest_rsh_quiet_q sudo /usr/local/sbin/bsng-rmtree "$(dest_path "${target}")"
 		return $?
 	fi
@@ -411,6 +544,10 @@ dest_rm_tree() {
 dest_rm_preview() {
 	local target=$1
 	if dest_is_remote; then
+		if user_mode_on; then
+			printf 'on %s: %s' "${CFG[SSH_HOST]}" "$(dest_helper_cmd bsng-rmtree "$(dest_path "${target}")")"
+			return 0
+		fi
 		printf 'on %s: sudo /usr/local/sbin/bsng-rmtree %s' \
 			"${CFG[SSH_HOST]}" "$(dest_path "${target}")"
 		return 0
@@ -537,8 +674,18 @@ dest_check_transport() {
 	rver=$(dest_rsh "$(dest_rsync_path)" --version 2>/dev/null |
 		awk '/^rsync/{for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit }}') || rver=''
 	if [[ -z ${rver} ]]; then
+		if user_mode_on; then
+			die "${EX_CONFIG}" "ssh transport: rsync not found on ${CFG[SSH_HOST]} under the ssh account (it is the only privilege the --user mode needs on the server)"
+		fi
 		die "${EX_CONFIG}" "ssh transport: \"$(dest_rsync_path)\" not found or not permitted on ${CFG[SSH_HOST]} (sudo NOPASSWD rule?)"
 	fi
+	# Mode --user : les trois assistants sont poussés chez le compte, à chaque
+	# run, empreintes comparées (section 7 du document de conception). Ici pour
+	# qu'ils soient en place avant la première ligne qui en parle ; les appels
+	# eux-mêmes passent par dest_helpers_ensure, pour les commandes qui ne
+	# passent pas par cette sonde (delete, verify).
+	dest_helpers_push
+	_DEST_HELPERS_READY=1
 	# --mkpath (création du chemin distant) demande rsync 3.2.3 : un serveur plus
 	# ancien répond à `--version`, passe le doctor, puis casse au premier
 	# transfert. Debian 11 et Ubuntu 22.04 sont au-dessus, Debian 10 en dessous.

@@ -169,6 +169,73 @@ _doc_notify() {
 	_doc_row OK "notifications" "${mode} via ${client}, session of ${sess[1]}"
 }
 
+# Contrôles du canal ssh en mode --user : la seule permission nécessaire côté
+# serveur est l'écriture dans le dépôt, et les trois assistants doivent être la
+# bonne version dans ~/.local/bin du compte (le run les pousse, et cette ligne
+# dit s'il y a quelque chose à pousser).
+_doc_user_ssh_helpers() {
+	if ! have_cmd ssh; then
+		_doc_row FAIL "ssh transport" "ssh is missing on this machine"
+		return 0
+	fi
+	local root=${CFG[SSH_PATH]:-}
+	if dest_rsh "test -d $(printf '%q' "${root}") && test -w $(printf '%q' "${root}")" >/dev/null 2>&1; then
+		_doc_row OK "ssh transport · repository" "${root} writable by the ssh account"
+	else
+		_doc_row FAIL "ssh transport · repository" "${root} is not a directory writable by the ssh account on ${CFG[SSH_HOST]}: every run will fail"
+	fi
+	local dir name src lsum rsum
+	dir=$(_dest_helper_src_dir) || {
+		_doc_row WARN "ssh transport · helpers" "local helpers not found (share/nas): nothing will be pushed"
+		return 0
+	}
+	local -a missing=() stale=()
+	for name in bsng-verify bsng-rmtree bsng-lock; do
+		src=${dir}/${name}.sh
+		[[ -f ${src} ]] || continue
+		lsum=$(sha256sum -- "${src}" 2>/dev/null | awk '{print $1}') || lsum=""
+		rsum=$(dest_rsh "sha256sum \"\$HOME/.local/bin/${name}\" 2>/dev/null" 2>/dev/null |
+			awk '{print $1}') || rsum=""
+		if [[ -z ${rsum} ]]; then
+			missing+=("${name}")
+		elif [[ ${rsum} != "${lsum}" ]]; then
+			stale+=("${name}")
+		fi
+	done
+	if ((${#missing[@]} > 0)) && ((${#stale[@]} > 0)); then
+		_doc_row WARN "ssh transport · helpers" "absent (${missing[*]}) or outdated (${stale[*]}): the next run pushes them into ~/.local/bin"
+	elif ((${#missing[@]} > 0)); then
+		_doc_row WARN "ssh transport · helpers" "not pushed yet (${missing[*]}): the next run installs them in ~/.local/bin"
+	elif ((${#stale[@]} > 0)); then
+		_doc_row WARN "ssh transport · helpers" "outdated (${stale[*]}): the next run replaces them"
+	else
+		_doc_row OK "ssh transport · helpers" "bsng-verify, bsng-rmtree and bsng-lock match share/nas"
+	fi
+	return 0
+}
+
+# Un minuteur UTILISATEUR ne part que si le gestionnaire de session du compte
+# tourne : soit le compte est ouvert, soit loginctl a autorisé le linger. Sans
+# cette ligne, « mes timers n'ont jamais tourné » se découvre des semaines plus
+# tard, et le run manuel qui marchait ne dit rien de la cause.
+_doc_user_linger() {
+	have_cmd loginctl || {
+		_doc_row WARN "user timers · lingering" "loginctl missing: timers will only fire while the account is logged in"
+		return 0
+	}
+	local linger=''
+	linger=$(loginctl show-user "$(id -un)" -p Linger 2>/dev/null) || linger=""
+	case ${linger} in
+	Linger=yes)
+		_doc_row OK "user timers · lingering" "enabled for $(id -un)"
+		;;
+	*)
+		_doc_row WARN "user timers · lingering" "not enabled: 'schedule install' timers fire only while $(id -un) is logged in (an administrator can run 'loginctl enable-linger $(id -un)')"
+		;;
+	esac
+	return 0
+}
+
 _doc_ssh_chain() {
 	if [[ $(dest_transport) != ssh ]]; then
 		# Nommer le MODE configuré, pas « local » : en `mountpoint` la
@@ -202,7 +269,11 @@ _doc_ssh_chain() {
 		# `--version` répond, mais --mkpath (3.2.3) échouerait au premier transfert.
 		_doc_row FAIL "ssh transport · rsync" "${rver} on ${CFG[SSH_HOST]} is too old for --mkpath (3.2.3 required): every backup will fail"
 	else
-		_doc_row OK "ssh transport · rsync" "${rver}, available as root"
+		if user_mode_on; then
+			_doc_row OK "ssh transport · rsync" "${rver}, available to the ssh account (no sudo)"
+		else
+			_doc_row OK "ssh transport · rsync" "${rver}, available as root"
+		fi
 	fi
 
 	local remote l r
@@ -233,6 +304,15 @@ _doc_ssh_chain() {
 		fi
 	fi
 	rm -f -- "${err}"
+
+	# En --user, il n'y a pas de /etc/bsng-rmtree.root à lire : la racine
+	# autorisée EST le dépôt, passée par l'appelant, et les trois assistants
+	# vivent dans ~/.local/bin du compte, poussés par le run. On contrôle donc
+	# ce qui existe vraiment dans ce mode.
+	if user_mode_on; then
+		_doc_user_ssh_helpers
+		return 0
+	fi
 
 	# La racine autorisée est un ÉTAT installé, pas un réglage : sans
 	# /etc/bsng-rmtree.root, les trois aides refusent (code 4) et le verrou comme
@@ -303,7 +383,9 @@ _doc_btrfs_snapshots() {
 	mnt=$(findmnt -n -o TARGET -T "${src}" 2>/dev/null) || mnt=""
 	[[ -n ${mnt} ]] || return 0
 	if ! list=$(btrfs subvolume list -- "${mnt}" 2>/dev/null); then
-		_doc_row WARN "btrfs subvolumes" "list unreadable (root required)"
+		# En --user, l'arbre système n'est pas sauvegardé : l'absence de la liste
+		# n'est pas un défaut à signaler, c'est une information hors sujet.
+		user_mode_on || _doc_row WARN "btrfs subvolumes" "list unreadable (root required)"
 		return 0
 	fi
 	local -a pending=()
@@ -759,7 +841,10 @@ cmd_doctor() {
 		else
 			_doc_row WARN "free space" "unreadable"
 		fi
-		if [[ -f ${CFG[EXCLUDE_SYSTEM]} ]]; then
+		# En --user il n'y a pas d'arbre système : pas de liste à vouloir.
+		if user_mode_on; then
+			:
+		elif [[ -f ${CFG[EXCLUDE_SYSTEM]} ]]; then
 			_doc_row OK "system exclusions" "${CFG[EXCLUDE_SYSTEM]}"
 			# /.snapshots copié, c'est N copies du système (snapper) : coût et
 			# durée multipliés sans le moindre avertissement.
@@ -798,7 +883,10 @@ cmd_doctor() {
 		# Nommer ce qui n'est PAS couvert sous /home — compter « /home non couvert »
 		# annonçait « rien ne sauvegarde /home » alors que le compte du seul
 		# utilisateur l'était, et apprenait à ignorer la ligne.
-		if [[ $(system_source) == "/" ]] && is_true "${CFG[BACKUP_SYSTEM]}" && [[ -d /home ]]; then
+		# En --user il n'y a pas de partie système : la question « /home est-il
+		# couvert autrement » ne se pose pas pour un compte qui n'écrit que son
+		# propre home.
+		if ! user_mode_on && [[ $(system_source) == "/" ]] && is_true "${CFG[BACKUP_SYSTEM]}" && [[ -d /home ]]; then
 			local -a uncovered=() ent
 			while IFS= read -r ent; do
 				[[ -n ${ent} ]] || continue
@@ -832,7 +920,9 @@ cmd_doctor() {
 				SNAP_FAMILY=${fam}
 				id=$(snap_latest) || id=""
 				if [[ -z ${id} ]]; then
-					_doc_row WARN "${fam} latest snapshot" "none"
+					# Le mode --user n'écrit pas d'arbre système : « aucun snapshot
+					# système » y est une absence voulue, pas un défaut à signaler.
+					user_mode_on || _doc_row WARN "system latest snapshot" "none"
 					continue
 				fi
 				_doc_row OK "${fam} latest snapshot" "${id}"
@@ -899,6 +989,11 @@ cmd_doctor() {
 
 	_doc_notify
 	_doc_ssh_chain
+	# Vivre hors session est une propriété du mode, pas du transport : le
+	# contrôle vaut aussi en local et en mountpoint.
+	if user_mode_on; then
+		_doc_user_linger
+	fi
 	_doc_btrfs_snapshots
 
 	# Le chrono « checking » tourne PENDANT les contrôles, et son dessinateur

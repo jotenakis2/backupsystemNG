@@ -20,10 +20,13 @@ if [ -z "${target}" ]; then
 	exit 2
 fi
 
-# BSNG_RMTREE_ROOT existe pour les tests, comme BSNG_LOCK_ROOT : sans lui, le
-# script ne peut pas être exercé sans écrire dans /etc.
+# BSNG_RMTREE_ROOT vient de l'APPELANT : c'est lui qui fixe la racine autorisée
+# en mode --user, où il n'y a ni root ni /etc. Il gagne sur le fichier — un
+# serveur qui a déjà reçu `server-setup` garde /etc/bsng-rmtree.root, et la
+# version qui relisait /etc malgré la variable refusait alors le dépôt du
+# compte (« outside /media/… », constaté sur un vrai run).
 root=${BSNG_RMTREE_ROOT:-}
-if [ -r /etc/bsng-rmtree.root ]; then
+if [ -z "${root}" ] && [ -r /etc/bsng-rmtree.root ]; then
 	# `|| :` : à EOF sans saut de ligne, read renvoie 1 mais affecte la ligne.
 	read -r root < /etc/bsng-rmtree.root || :
 fi

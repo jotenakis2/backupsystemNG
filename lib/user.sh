@@ -57,7 +57,7 @@ user_home() {
 # nature, et le disent.
 user_mode_command_allowed() {
 	case ${1:-} in
-	init | backup | restore | list | verify | archive | delete | prune | config | doctor | update | help | version)
+	init | backup | restore | list | verify | archive | delete | prune | config | schedule | doctor | update | help | version)
 		return 0
 		;;
 	*) return 1 ;;
@@ -75,7 +75,7 @@ user_mode_bootstrap() {
 	fi
 
 	if ! user_mode_command_allowed "${CMD:-}"; then
-		die "${EX_USAGE}" "'${CMD}' is not available in --user mode: it needs root (commands it opens: init, config, backup, list, verify, archive, delete, prune, restore, doctor, update)."
+		die "${EX_USAGE}" "'${CMD}' is not available in --user mode: it needs root (commands it opens: init, config, backup, list, verify, archive, delete, prune, restore, schedule, doctor, update)."
 	fi
 
 	local center
@@ -153,15 +153,6 @@ user_validate_sources() {
 		fi
 	done
 	return 0
-}
-
-# Le transport ssh reste fermé au mode tant que la poussée des assistants
-# (bsng-verify, bsng-rmtree, bsng-lock) n'est pas livrée : les trois sont
-# appelés aujourd'hui via sudo sur le serveur, et un refus explicite vaut mieux
-# qu'un run qui casse à la première empreinte.
-user_refuse_ssh_transport() {
-	[[ ${CFG[DEST_TRANSPORT]:-} == ssh ]] || return 0
-	die "${EX_CONFIG}" "--user does not support the ssh transport yet: use --transport local or mountpoint (the server helpers are still called through sudo)."
 }
 
 # --- marque du dépôt -------------------------------------------------------

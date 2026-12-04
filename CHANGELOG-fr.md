@@ -26,6 +26,32 @@
   écraserait les snapshots qu'on lit. Les fichiers restaurés appartiennent au
   compte : un run `--user` ne peut pas donner un fichier à root, et le transfert
   retire propriétaire et groupe au lieu d'annoncer une fidélité qu'il n'a pas.
+- **Le transport ssh fonctionne en mode `--user`.** Le rsync distant tourne sous
+  le compte ssh (`rsync`, jamais `sudo rsync`), et les trois assistants —
+  `bsng-verify`, `bsng-rmtree`, `bsng-lock` — sont poussés dans `~/.local/bin`
+  du compte à chaque run, par chemin absolu, empreintes comparées : un `make
+  install` côté client ne peut plus laisser de copie périmée. La racine
+  autorisée vient de l'appelant (`BSNG_VERIFY_ROOT`, `BSNG_RMTREE_ROOT`,
+  `BSNG_LOCK_ROOT`) au lieu de `/etc/bsng-rmtree.root`, qui n'existe pas pour un
+  compte. Aucune règle sudoers, aucun `server-setup`, aucun export NFS : la
+  seule permission côté serveur est l'écriture du compte dans SSH_PATH. `doctor`
+  contrôle cet accès et les empreintes des assistants au lieu de chercher des
+  règles sudo.
+- **`schedule` en mode `--user`.** Les unités du compte vont dans
+  `${XDG_CONFIG_HOME:-~/.config}/systemd/user` et sont pilotées par
+  `systemctl --user` : minuteurs data seulement (une unité système dans un dépôt
+  de compte échouerait chaque nuit), chaque `ExecStart` portant `--user` pour
+  que le minuteur tourne dans le mode, et aucun ordre sur les cibles système.
+  `schedule status` interroge le gestionnaire du compte : il ne présente plus un
+  minuteur système homonyme comme celui du compte. Tourner compte déconnecté
+  demande `loginctl enable-linger`, ce que la documentation dit clairement.
+- **Le reste du mode cesse de faire semblant.** `prune` sans `--only` élaguait
+  une famille `system` qu'un dépôt de compte n'a pas (et affichait « nothing to
+  prune (system) »), `delete system` répondait « no snapshot » pour un arbre que
+  le mode n'écrit jamais, et `update --check` écrivait son état sous `/var/lib`,
+  où le compte ne peut pas écrire. L'élagage est data-only dans ce mode,
+  `--only system` est une erreur d'usage, `delete system` est refusé, et l'état
+  de version vit dans `${XDG_STATE_HOME:-~/.local/state}/backupsystemNG`.
 - **Le mode d'emploi du snapshot suit le mode.** `RESTORE-fr.md` rendu pour un
   dépôt `--user` le dit en tête, décrit la restauration de compte (`--part
   data`, cible, propriétaires) et la voie `rsync` nue qui y correspond, et ne

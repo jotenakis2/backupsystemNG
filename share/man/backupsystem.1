@@ -1,6 +1,6 @@
 .\" Man page for backupsystemNG
 .\" Written by hand: keep it in sync with `backupsystem --help`.
-.TH BACKUPSYSTEM 1 "2026-12-04" "backupsystemNG 2.3.1" "User commands"
+.TH BACKUPSYSTEM 1 "2026-12-04" "backupsystemNG 2.4.0" "User commands"
 .ss 12 0
 .SH NAME
 .na
@@ -594,6 +594,32 @@ stays the data family's: the system tree and
 .B \-\-in\-place
 are refused, the target must be writable by the account and outside the
 repository, and restored files belong to the account.
+.PP
+.na
+The ssh transport needs nothing installed by an administrator: the remote rsync
+runs as the ssh account (no sudo), and the three helpers are copied into
+~/.local/bin of that account at every run, compared by hash, with the allowed
+root passed by the caller through
+.IR BSNG_VERIFY_ROOT ,
+.I BSNG_RMTREE_ROOT
+and
+.IR BSNG_LOCK_ROOT .
+The only server-side permission that matters is the account's write access to
+SSH_PATH.
+.PP
+.na
+.I schedule
+writes the account's units to
+.I ${XDG_CONFIG_HOME:-~/.config}/systemd/user
+and drives them with
+.BR "systemctl --user" :
+data timers only, each
+.I ExecStart
+carrying
+.BR \-\-user .
+Timers that must fire while the account is logged out need lingering, enabled
+once by an administrator
+.RB ( "loginctl enable-linger" ).
 .SH CONFIGURATION
 .na
 The configuration is a

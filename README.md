@@ -233,6 +233,11 @@ backupsystem --user backup
 backupsystem --user list
 ```
 
+The `ssh` transport belongs to the mode: the remote rsync runs as the ssh
+account, without sudo, and the three helpers (`bsng-verify`, `bsng-rmtree`,
+`bsng-lock`) are pushed into the account's `~/.local/bin` at every run, compared
+by hash — no sudoers rule, no `server-setup`, no NFS.
+
 The mode is explicit and closed. It runs only as the account (never as root),
 reads its configuration from `${XDG_CONFIG_HOME:-~/.config}/backupsystemNG`
 (never from `/etc`, and `--config` must point inside it), writes only the data
@@ -249,6 +254,12 @@ point it at another disk.
 `--part all` are refused), into a directory the account can write and outside
 the repository, and the files come back owned by the account — a `--user` run
 cannot give a file to root, and it says so instead of pretending otherwise.
+
+`schedule` writes the account's own units, under
+`${XDG_CONFIG_HOME:-~/.config}/systemd/user`, and drives them with
+`systemctl --user` — data timers only, each `ExecStart` carrying `--user` so the
+timer runs in the mode. To have them fire while the account is logged out, an
+administrator must allow lingering once: `loginctl enable-linger <user>`.
 
 That mark is final. A repository created this way is never written by root, and
 a machine repository is never opened with `--user`: a home backup that becomes a

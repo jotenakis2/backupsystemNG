@@ -246,6 +246,11 @@ backupsystem --user backup
 backupsystem --user list
 ```
 
+Le transport `ssh` appartient au mode : le rsync distant tourne sous le compte
+ssh, sans sudo, et les trois assistants (`bsng-verify`, `bsng-rmtree`,
+`bsng-lock`) sont poussés dans `~/.local/bin` du compte à chaque run, empreintes
+comparées — aucune règle sudoers, aucun `server-setup`, aucun NFS.
+
 Le mode est explicite et fermé. Il ne tourne que sous le compte (jamais en
 root), lit sa configuration dans `${XDG_CONFIG_HOME:-~/.config}/backupsystemNG`
 (jamais `/etc`, et `--config` doit désigner un fichier dedans), n'écrit que la
@@ -262,6 +267,13 @@ un autre disque.
 `--part all` sont refusés), dans un répertoire que le compte peut écrire et hors
 du dépôt, et les fichiers reviennent au compte — un run `--user` ne peut pas
 donner un fichier à root, et il le dit au lieu de le laisser croire.
+
+`schedule` écrit les unités du compte, sous
+`${XDG_CONFIG_HOME:-~/.config}/systemd/user`, et les pilote par
+`systemctl --user` — minuteurs data seulement, chaque `ExecStart` portant
+`--user` pour que le minuteur tourne dans le mode. Pour qu'ils partent même
+compte déconnecté, un administrateur doit autoriser le linger une fois :
+`loginctl enable-linger <compte>`.
 
 Cette marque est définitive. Un dépôt créé ainsi n'est jamais écrit par root, et
 un dépôt de machine ne s'ouvre jamais en `--user` : une sauvegarde de home qui

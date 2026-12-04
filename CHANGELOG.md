@@ -26,6 +26,31 @@ English | [Français](CHANGELOG-fr.md)
   the snapshots being read. Restored files belong to the account: a `--user` run
   cannot hand a file to root, and the transfer drops owner and group instead of
   reporting a fidelity it does not have.
+- **The ssh transport works in `--user` mode.** The remote rsync runs as the
+  ssh account (`rsync`, never `sudo rsync`), and the three helpers —
+  `bsng-verify`, `bsng-rmtree`, `bsng-lock` — are pushed into the account's
+  `~/.local/bin` at every run, by absolute path, with a hash comparison so a
+  client `make install` cannot leave a stale copy behind. The allowed root comes
+  from the caller (`BSNG_VERIFY_ROOT`, `BSNG_RMTREE_ROOT`, `BSNG_LOCK_ROOT`)
+  instead of `/etc/bsng-rmtree.root`, which does not exist for an account. No
+  sudoers rule, no `server-setup`, no NFS export: the only server-side
+  permission is the account's write access to SSH_PATH. `doctor` checks that
+  access and the helper hashes instead of looking for sudo rules.
+- **`schedule` in `--user` mode.** The account's units go to
+  `${XDG_CONFIG_HOME:-~/.config}/systemd/user` and are driven with
+  `systemctl --user`: data timers only (a system unit in an account repository
+  would just fail every night), each `ExecStart` carrying `--user` so the timer
+  runs in the mode, and no ordering on system targets. `schedule status` reads
+  the account's manager, so it no longer reports a system timer with the same
+  name as if it were the account's. Running while logged out needs
+  `loginctl enable-linger`, which the documentation states plainly.
+- **The rest of the mode stops pretending.** `prune` without `--only` pruned a
+  `system` family that an account repository does not have (and said "nothing to
+  prune (system)"), `delete system` answered "no snapshot" for a tree the mode
+  never writes, and `update --check` wrote its state under `/var/lib` where the
+  account cannot write. Prune is data-only in this mode, `--only system` is a
+  usage error, `delete system` is refused, and the version state lives in
+  `${XDG_STATE_HOME:-~/.local/state}/backupsystemNG`.
 - **The snapshot's own manual follows the mode.** `RESTORE.md` rendered for a
   `--user` repository says so at the top, describes the account restore
   (`--part data`, target, owners) and the bare `rsync` path that matches it,

@@ -1,7 +1,7 @@
 .\" Page de manuel de backupsystemNG — version française.
 .\" Écrite à la main : à tenir en phase avec `backupsystem --help` ET avec
 .\" backupsystem.1 (l'anglais fait référence, les deux disent la même chose).
-.TH BACKUPSYSTEM 1 "2026-12-04" "backupsystemNG 2.3.1" "Commandes utilisateur"
+.TH BACKUPSYSTEM 1 "2026-12-04" "backupsystemNG 2.4.0" "Commandes utilisateur"
 .ss 12 0
 .SH NOM
 .na
@@ -597,6 +597,32 @@ reste du ressort de la famille data : l'arbre système et
 .B \-\-in\-place
 sont refusés, la cible doit être inscriptible par le compte et hors du dépôt, et
 les fichiers restaurés lui appartiennent.
+.PP
+.na
+Le transport ssh ne demande rien d'installé par un administrateur : le rsync
+distant tourne sous le compte ssh (sans sudo), et les trois assistants sont
+recopiés dans ~/.local/bin de ce compte à chaque run, empreintes comparées, la
+racine autorisée étant passée par l'appelant via
+.IR BSNG_VERIFY_ROOT ,
+.I BSNG_RMTREE_ROOT
+et
+.IR BSNG_LOCK_ROOT .
+La seule permission qui compte côté serveur est l'écriture du compte dans
+SSH_PATH.
+.PP
+.na
+.I schedule
+écrit les unités du compte dans
+.I ${XDG_CONFIG_HOME:-~/.config}/systemd/user
+et les pilote par
+.BR "systemctl --user" :
+minuteurs data seulement, chaque
+.I ExecStart
+portant
+.BR \-\-user .
+Un minuteur qui doit partir compte déconnecté exige le linger, autorisé une fois
+par un administrateur
+.RB ( "loginctl enable-linger" ).
 .SH CONFIGURATION
 .na
 La configuration est un fichier
