@@ -738,6 +738,119 @@ dest_is_initialized() {
 	dest_identity_load
 }
 
+# Lit « clé » dans un JSON plat (une paire par ligne) : identité du dépôt ou vue
+# d'une machine. Même lecture que dest_identity_value, sur un autre fichier.
+_json_field() {
+	local file=$1 key=$2 value
+	[[ -f ${file} ]] || return 1
+	value=$(awk -v k="\"${key}\"" '
+		index($0, k) {
+			line = $0
+			sub(/^[^:]*:[[:space:]]*/, "", line)
+			sub(/,[[:space:]]*$/, "", line)
+			gsub(/^"|"$/, "", line)
+			print line
+			exit
+		}' "${file}")
+	if [[ -z ${value} && ${key} != "fs_uuid" && ${key} != "device" ]]; then
+		return 1
+	fi
+	printf '%s\n' "${value}"
+}
+
+# ---------------------------------------------------------------------------
+# Vues par machine
+#
+# L'identité décrit le DÉPÔT ; la vue décrit ce que CETTE machine voit du
+# système de fichiers qui le porte. Un dépôt atteint en ssh (le serveur répond
+# /dev/sdb1, avec son UUID) et en NFS (le client répond « serveur:/export », sans
+# UUID) n'a pas deux identités mais deux vues — et les comparer entre elles
+# refusait la seconde machine alors que rien n'avait changé.
+#
+# Première visite d'une machine : sa vue est enregistrée, et on le dit. Ensuite
+# c'est STRICT : une vue qui change est un refus, sans exception de transport.
+# ---------------------------------------------------------------------------
+
+dest_views_dir() {
+	printf '%s/views\n' "${DEST_META}"
+}
+
+dest_view_file() {
+	printf '%s/%s.json\n' "$(dest_views_dir)" "${HOST_SAFE}"
+}
+
+_DEST_VIEW_CACHE=""
+
+dest_view_load() {
+	if ! dest_is_remote; then
+		[[ -f $(dest_view_file) ]]
+		return
+	fi
+	if [[ -n ${_DEST_VIEW_CACHE} && -f ${_DEST_VIEW_CACHE} ]]; then
+		return 0
+	fi
+	local tmp rc=0
+	tmp=$(mktemp)
+	repo_get "$(dest_view_file)" "${tmp}" || rc=$?
+	if ((rc != 0)); then
+		rm -f -- "${tmp}"
+		return 1
+	fi
+	_DEST_VIEW_CACHE=${tmp}
+	return 0
+}
+
+# Lit un champ de la vue de cette machine. Rend 1 quand la machine n'a pas encore
+# de vue — c'est un état, pas une erreur : l'appelant décide d'enregistrer.
+dest_view_value() {
+	local key=$1 file
+	dest_view_load || return 1
+	if dest_is_remote; then
+		file=${_DEST_VIEW_CACHE}
+	else
+		file=$(dest_view_file)
+	fi
+	_json_field "${file}" "${key}"
+}
+
+# Écrit (ou met à jour) la vue de cette machine. Best-effort assumé : une
+# commande en lecture seule peut ne pas pouvoir écrire dans le dépôt, et cela ne
+# doit pas la faire échouer — la vue sera enregistrée au premier run qui écrit.
+dest_write_view() { # $1 kind (mounted|local)
+	local kind=${1:-mounted} stage dir
+	dest_fs_read "${DEST_RAW}" || return 1
+	stage=$(mktemp) || return 1
+	cat >"${stage}" <<EOF
+{
+  "schema": ${BSNG_DEST_SCHEMA},
+  "host_label": "$(json_escape "${HOST_SAFE}")",
+  "hostname": "$(json_escape "${HOST_RAW}")",
+  "transport": "$(json_escape "$(dest_transport)")",
+  "fs_uuid": "$(json_escape "${DEST_FS_UUID}")",
+  "mountpoint": "$(json_escape "${DEST_FS_MOUNT}")",
+  "device": "$(json_escape "${DEST_FS_DEVICE}")",
+  "fstype": "$(json_escape "${DEST_FS_TYPE}")",
+  "kind": "$(json_escape "${kind}")",
+  "updated_utc": "$(now_utc)",
+  "tool": "$(json_escape "${BSNG_APP}")",
+  "version": "$(json_escape "${BSNG_VERSION}")"
+}
+EOF
+	dir=$(dest_views_dir)
+	if dest_is_remote; then
+		dest_rsh_quiet "mkdir -p $(printf '%q' "$(dest_path "${dir}")")" >/dev/null 2>&1 || true
+	else
+		mkdir -p -- "${dir}" 2>/dev/null || true
+	fi
+	if ! repo_put "${stage}" "$(dest_view_file)" 600; then
+		rm -f -- "${stage}"
+		return 1
+	fi
+	rm -f -- "${stage}"
+	_DEST_VIEW_CACHE=""
+	return 0
+}
+
 dest_identity_value() {
 	local key=$1 file
 	dest_identity_load || return 1
@@ -1103,21 +1216,39 @@ dest_verify_fs() {
 	# passer : mesuré, identité OLD-UUID contre serveur qui répond NEW-UUID, et
 	# le run continuait en 0. Il n'existe aucun autre contrôle (dest_check_transport
 	# ne compare pas d'inode) — le commentaire qui l'affirmait était faux.
-	local rec_uuid=${ID_FS_UUID} rec_mount=${ID_FS_MOUNT} rec_dev=${ID_FS_DEVICE} rec_desc=""
+	local rec_uuid="" rec_mount="" rec_dev=""
 	if ! dest_fs_read "${DEST_RAW}"; then
 		die "${EX_PREFLIGHT}" "destination unreachable: ${DEST_RAW} (mount missing?)."
 	fi
 
-	# Un export réseau vu depuis un AUTRE transport ne se compare pas à une vue
-	# locale : le portable lit /dev/sdb1 et son UUID (transport ssh, disque du
-	# serveur), la seconde machine lit « serveur:/export » sans UUID. Ce qui
-	# prouve qu'il s'agit du même dépôt, c'est l'identité qu'on vient de lire
-	# sur ce chemin. On le dit, et on continue — un disque LOCAL qui change de
-	# fingerprint reste un refus, plus bas.
-	if dest_is_network_fs "${DEST_FS_TYPE}" && [[ ${rec_dev} != "${DEST_FS_DEVICE}" ]]; then
-		rec_desc=${rec_dev}
-	[[ -z ${rec_uuid} ]] || rec_desc+=" (uuid ${rec_uuid})"
-	log_warn_row "filesystem" "${DEST_FS_TYPE} ${DEST_FS_DEVICE} on ${DEST_FS_MOUNT}, recorded as ${rec_desc}: same repository through another transport; the identity read on this path is the proof"
+	# Ce qu'on compare est la vue de CETTE machine, jamais celle du créateur du
+	# dépôt : en ssh on lit le disque DU SERVEUR (/dev/sdb1, avec son UUID), en
+	# NFS on lit un export (sans UUID). Deux transports, deux points de vue sur
+	# le même dépôt — les comparer entre eux refusait la seconde machine.
+	if dest_view_value fs_uuid >/dev/null 2>&1; then
+		rec_uuid=$(dest_view_value fs_uuid) || rec_uuid=""
+		rec_mount=$(dest_view_value mountpoint) || rec_mount=""
+		rec_dev=$(dest_view_value device) || rec_dev=""
+	elif dest_identity_fs && [[ $(dest_identity_value hostname 2>/dev/null || true) == "${HOST_RAW}" ]]; then
+		# Dépôt d'avant les vues : son empreinte EST celle de cette machine.
+		# Migration : on la recopie telle quelle, sans rien réécrire dans
+		# identity.json (un binaire 2.3.x doit continuer à lire ce dépôt).
+		rec_uuid=${ID_FS_UUID}
+		rec_mount=${ID_FS_MOUNT}
+		rec_dev=${ID_FS_DEVICE}
+		if ((${OPT_DRY_RUN:-0} == 0)) && dest_write_view mounted 2>/dev/null; then
+			log_info_row "filesystem view" "recorded for '${HOST_SAFE}' (migrated from the repository identity)"
+		fi
+	else
+		# Première visite de cette machine sur ce dépôt : on enregistre sa vue et
+		# on le dit. Ensuite, ce sera strict — une vue qui change est un refus.
+		local vkind="mounted"
+		[[ $(dest_transport) == local ]] && vkind="local"
+		if ((${OPT_DRY_RUN:-0} == 0)) && dest_write_view "${vkind}" 2>/dev/null; then
+			log_warn_row "filesystem view" "first run from '${HOST_SAFE}' on this repository: its view is recorded (${DEST_FS_TYPE} ${DEST_FS_DEVICE}); later runs compare against it"
+		else
+			log_warn_row "filesystem view" "first run from '${HOST_SAFE}', and its view could not be recorded (read-only destination?): not checked this run"
+		fi
 		return 0
 	fi
 	if [[ -n ${rec_uuid} ]]; then

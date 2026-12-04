@@ -423,6 +423,12 @@ cmd_init() {
 			ui_dry "writing the identity (${kind}, uuid ${fs_uuid:-none}, ${fs_device:-?} on ${fs_mount:-?})"
 		else
 			dest_write_identity "${DEST_META}" "${kind}" "${force}"
+			# L'identité décrit le DÉPÔT ; la vue décrit ce que CETTE machine voit du
+			# système de fichiers qui le porte. Un dépôt partagé entre un accès ssh et un
+			# accès NFS a deux vues, légitimes, du même disque.
+			if ! dest_write_view "${kind}"; then
+				log_warn_row "filesystem view" "not recorded for '${HOST_SAFE}': it will be on the first run that can write"
+			fi
 			if user_mode_on && [[ -n ${CFG[DATA_ROOT]:-} ]] &&
 				user_path_within_home "${CFG[DESTINATION]:-}" "${CFG[DATA_ROOT]}"; then
 				# Un dépôt posé dans l'arbre sauvegardé est écarté du transfert

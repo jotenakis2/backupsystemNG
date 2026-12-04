@@ -778,10 +778,30 @@ cmd_doctor() {
 			esac
 		fi
 		if dest_is_initialized; then
-			dest_identity_fs
-			# `kind` n'est plus lu : il recopiait le transport, et la relation au
-			# disque système se mesure (plus bas), elle ne se déclare pas.
-			local rec_uuid=${ID_FS_UUID} rec_dev=${ID_FS_DEVICE} rec_mount=${ID_FS_MOUNT}
+			# La vue de CETTE machine, pas celle du créateur du dépôt : en ssh on lit le
+			# disque du serveur (/dev/sdb1 + UUID), en NFS un export sans UUID. Deux
+			# transports, deux points de vue légitimes sur le même dépôt.
+			local rec_uuid="" rec_dev="" rec_mount=""
+			if dest_view_value fs_uuid >/dev/null 2>&1; then
+				rec_uuid=$(dest_view_value fs_uuid) || rec_uuid=""
+				rec_dev=$(dest_view_value device) || rec_dev=""
+				rec_mount=$(dest_view_value mountpoint) || rec_mount=""
+			elif dest_identity_fs && [[ $(dest_identity_value hostname 2>/dev/null || true) == "${HOST_RAW}" ]]; then
+				# Dépôt d'avant les vues : son empreinte est celle de cette machine.
+				rec_uuid=${ID_FS_UUID}
+				rec_dev=${ID_FS_DEVICE}
+				rec_mount=${ID_FS_MOUNT}
+				_doc_row INFO "filesystem view" "taken from the repository identity (recorded for this host)"
+			else
+				# Première visite : rien d'enregistré pour cette machine, donc rien à
+				# comparer. Le premier run qui écrit enregistrera sa vue.
+				if dest_fs_read "${DEST_RAW}"; then
+					rec_uuid=${DEST_FS_UUID}
+					rec_dev=${DEST_FS_DEVICE}
+					rec_mount=${DEST_FS_MOUNT}
+					_doc_row WARN "filesystem view" "none recorded for '${HOST_SAFE}' yet: this run's view (${DEST_FS_TYPE} ${DEST_FS_DEVICE}) will be recorded by the first run that writes"
+				fi
+			fi
 			# Le dépôt de CET hôte peut ne pas exister encore (première
 			# sauvegarde) : lire le système de fichiers de la racine de la
 			# destination, sinon findmnt remonte jusqu'à « / » et compare un

@@ -2,6 +2,24 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.3.8 — 2026-12-04
+
+- **One view per machine, strictly checked.** A repository reached over `ssh`
+  (the server answers `/dev/sdb1` and its UUID) and over NFS (the client answers
+  `server:/export`, no UUID) is one repository seen from two places. The
+  fingerprint is no longer stored once for the repository: the repository
+  identity keeps what belongs to it (schema, uuid, creator), and each machine
+  records its own view in `.backupsystem/views/<host>.json`.
+
+  First visit from a machine: its view is recorded, and a warning names it. From
+  then on the check is strict — a view that changes is a refusal, whatever the
+  transport. This replaces the 2.3.7 transport tolerance, which let an export
+  substituted at the same path go through.
+
+  Migration is automatic: a repository created before the views keeps its
+  fingerprint in `identity.json`, and the machine that created it copies it into
+  its view on first contact — `identity.json` is never rewritten, so a 2.3.x
+  binary can still read the destination.
 ## 2.4.0 — non publiée
 
 

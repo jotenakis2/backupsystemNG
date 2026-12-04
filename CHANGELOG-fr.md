@@ -2,6 +2,24 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.3.8 — 2026-12-04
+
+- **Une vue par machine, contrôlée strictement.** Un dépôt atteint en `ssh` (le
+  serveur répond `/dev/sdb1` et son UUID) et en NFS (le client répond
+  `serveur:/export`, sans UUID) est un seul dépôt vu de deux endroits.
+  L'empreinte n'est plus stockée une fois pour le dépôt : l'identité du dépôt
+  garde ce qui lui appartient (schéma, uuid, créateur), et chaque machine
+  enregistre sa vue dans `.backupsystem/views/<hôte>.json`.
+
+  Première visite d'une machine : sa vue est enregistrée, et un avertissement la
+  nomme. Ensuite le contrôle est strict — une vue qui change est un refus, quel
+  que soit le transport. Cela remplace la tolérance de transport de la 2.3.7,
+  qui laissait passer un export substitué au même chemin.
+
+  La migration est automatique : un dépôt créé avant les vues garde son empreinte
+  dans `identity.json`, et la machine qui l'a créé la recopie dans sa vue au
+  premier contact — `identity.json` n'est jamais réécrit, un binaire 2.3.x peut
+  donc toujours lire la destination.
 ## 2.4.0 — non publiée
 
 
