@@ -2,6 +2,33 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.3.9 — 2026-12-04
+
+- **Diagnostics that stay readable.** Every line about the destination now waits
+  for the session banner and is printed **once**: the identity and view checks run
+  before the session opens, and twice (preflight, then the run), so warnings used
+  to appear above the `⧉` line and the host ones twice. A machine that already has
+  its view in the repository is at home there (each host has its subtree), so its
+  two lines drop from WARN to INFO; the first visit keeps the warning.
+- **`transport (mountpoint)` fits on one line.** `findmnt -T` prints *every* mount
+  containing the path — on a woken automount, the autofs door and then the export
+  laid over it. The summary printed the second value bare, on its own line.
+- **`doctor` no longer stops on a repository written before the views.** A row
+  level outside `OK/WARN/FAIL/DEBUG` aborts the run; the migration branch used
+  `INFO` and died before the first check. It now says where the fingerprint comes
+  from instead.
+- **`views/` takes the repository's mode.** `mkdir` under sudo (umask 077) created
+  it `2700` while `.backupsystem` is `2750`: the `logbkp` group could read a view
+  file without being able to enter its directory.
+
+### Update
+
+```bash
+sudo bsng update
+```
+
+An already-created `views/` keeps its mode; fix it once with
+`sudo chmod 2750 <destination>/.backupsystem/views`.
 ## 2.3.8 — 2026-12-04
 
 - **One view per machine, strictly checked.** A repository reached over `ssh`

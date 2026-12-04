@@ -2,6 +2,35 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.3.9 — 2026-12-04
+
+- **Des diagnostics lisibles.** Toutes les lignes sur la destination attendent
+  désormais le bandeau de session et ne sortent **qu'une fois** : les contrôles
+  d'identité et de vue tournent avant l'ouverture, et deux fois (préflight puis
+  run), si bien que les avertissements apparaissaient au-dessus du `⧉` et ceux
+  d'hôte en double. Une machine qui a déjà sa vue dans le dépôt y est chez elle
+  (chaque hôte a son sous-arbre) : ses deux lignes passent de WARN à INFO ; la
+  première visite garde l'avertissement.
+- **`transport (mountpoint)` tient sur une ligne.** `findmnt -T` imprime *chaque*
+  montage contenant le chemin — sur un automontage réveillé, la porte autofs puis
+  l'export posé dessus. Le bilan affichait la seconde valeur nue, sur sa propre
+  ligne.
+- **`doctor` ne s'arrête plus sur un dépôt écrit avant les vues.** Un niveau de
+  ligne hors de `OK/WARN/FAIL/DEBUG` interrompt le rapport ; la branche de
+  migration écrivait `INFO` et mourait avant le premier contrôle. Elle dit
+  maintenant d'où vient l'empreinte.
+- **`views/` prend le mode du dépôt.** `mkdir` sous sudo (umask 077) le créait en
+  `2700` alors que `.backupsystem` est en `2750` : le groupe `logbkp` pouvait lire
+  un fichier de vue sans pouvoir entrer dans son dossier.
+
+### Mise à jour
+
+```bash
+sudo bsng update
+```
+
+Un `views/` déjà créé garde son mode ; le corriger une fois avec
+`sudo chmod 2750 <destination>/.backupsystem/views`.
 ## 2.3.8 — 2026-12-04
 
 - **Une vue par machine, contrôlée strictement.** Un dépôt atteint en `ssh` (le

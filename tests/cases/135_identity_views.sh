@@ -50,4 +50,14 @@ assert_contains "wrong filesystem" "${OUTPUT}" "le refus nomme le contrôle"
 assert_eq "${dev_avant}" "$(sed -n 's/.*"device": "\(.*\)",/\1/p' "${VIEWS}/${label}.json")" \
 	"la vue de la première machine est intacte"
 
+# --- 5. doctor sur un dépôt d'avant les vues -----------------------------
+# Il lit la même empreinte migrée, et ne meurt pas sur un niveau de ligne.
+rm -rf -- "${VIEWS}"
+run_capture bsng --no-color doctor
+if grep -q "unknown level" <<<"${OUTPUT}"; then
+	fail "doctor refuse un niveau de ligne : ${OUTPUT}"
+fi
+assert_contains "taken from the repository identity" "${OUTPUT}" \
+	"doctor nomme la source de la vue (empreinte du dépôt)"
+
 exit 0
