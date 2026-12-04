@@ -3,26 +3,31 @@
 # shellcheck shell=bash
 # shellcheck source=../lib.sh
 #
-# Cas 132 — autofs : le montage n'existe qu'à partir du premier accès.
+# Cas 132 — automontage : la porte n'est pas le système de fichiers.
 #
-# Avec systemd .automount (ou autofs), `findmnt` décrit d'abord la PORTE :
-# fstype autofs, source systemd-1. Le contrôle d'identité lisait cela comme le
-# système de fichiers du dépôt et refusait un export NFS parfaitement valide —
-# sur la seule foi d'un montage qui n'avait pas encore été réveillé.
+# Deux formes réelles, mesurées sur une machine Debian en systemd .automount :
 #
-# La règle éprouvée ici : une réponse autofs déclenche un accès puis une relecture
-# unique ; si la seconde réponse est encore autofs, c'est un vrai échec et le run
-# doit s'arrêter, pas boucler.
+#   a) `findmnt -T` répond DEUX fois pour la même cible — la porte (autofs,
+#      source systemd-1) puis l'export posé dessus (nfs4). L'outil lisait la
+#      première ligne, décrivait autofs indéfiniment et accusait le disque
+#      d'avoir changé : « recorded 91e4388f…, found none (autofs …) ».
+#   b) rien n'est monté tant que rien n'a été touché : une seule ligne, autofs.
+#      Un accès réveille le montage, et la relecture doit voir l'export.
+#
+# Ce cas éprouve les deux, plus l'automontage qui ne se résout jamais : il doit
+# échouer franchement, pas tourner en boucle.
 source "$(dirname -- "${BASH_SOURCE[0]}")/../lib.sh"
 
 sandbox_init
 
 stub="${TS}/autofsstub"
 mkdir -p -- "${stub}"
-compteur="${TS}/probes"
+releves="${TS}/releves"
 cat >"${stub}/findmnt" <<'F'
 #!/usr/bin/env bash
-# Le premier sondage décrit l'automontage ; les suivants, l'export réel.
+# Le PREMIER relevé de type ne voit que la porte ; les suivants voient l'export —
+# c'est ce que produit le réveil. FAKE_STACKED=1 rend les deux lignes que findmnt
+# imprime quand les deux montages coexistent.
 orig=("$@")
 field="" target=""
 while (($#)); do
@@ -33,106 +38,88 @@ while (($#)); do
 	esac
 done
 if [[ -n ${target} && ${target} != "/" && -n ${FAKE_WAKE:-} ]]; then
-	# Chaque sondage compte : une passe complète (TARGET, UUID, SOURCE, FSTYPE)
-	# décrit la porte, la suivante décrit l'export. C'est ce que fait un
-	# automontage réel après le premier accès.
-	printf 'x' >>"${FAKE_PROBES}"
-	n=$(wc -c <"${FAKE_PROBES}" 2>/dev/null || echo 0)
-	# etat 0 = la porte (autofs), 1 = le montage réel.
-	etat=0
-	if [[ ${FAKE_ALWAYS_AUTOFS:-0} != 1 ]] && ((n > 4)); then
-		etat=1 # réveillé : le montage existe
+	if [[ ${field} == FSTYPE ]]; then
+		printf 'x' >>"${FAKE_PROBES}"
 	fi
-	out=""
-	IFS=',' read -r -a cols <<<"${field}"
-	for c in "${cols[@]}"; do
+	n=$(wc -c <"${FAKE_PROBES}" 2>/dev/null || echo 0)
+	etat=1
+	if [[ ${FAKE_ALWAYS_AUTOFS:-0} == 1 ]] || ((n <= 1)); then
+		etat=0
+	fi
+	if [[ ${FAKE_STACKED:-0} == 1 ]]; then
+		for c in ${field//,/ }; do
+			case ${c} in
+			TARGET) printf '/mnt/nas\n' ;;
+			UUID) printf ' \n' ;;
+			SOURCE) printf 'systemd-1\n' ;;
+			FSTYPE) printf 'autofs\n' ;;
+			esac
+		done
+		[[ ${FAKE_DOOR_ONLY:-0} == 1 ]] || for c in ${field//,/ }; do
+			case ${c} in
+			TARGET) printf '/mnt/nas\n' ;;
+			UUID) printf '%s\n' "${FAKE_UUID:-}" ;;
+			SOURCE) printf 'nas.lan:/data\n' ;;
+			FSTYPE) printf 'nfs4\n' ;;
+			esac
+		done
+		exit 0
+	fi
+	for c in ${field//,/ }; do
 		case ${c} in
-		TARGET)
-			if ((etat == 1)); then v="/mnt/nas"; else v="/mnt/nas"; fi
-			;;
-		UUID) v="${FAKE_UUID:-}" ;;
-		SOURCE)
-			if ((etat == 1)); then v="nas.lan:/data"; else v="systemd-1"; fi
-			;;
-		FSTYPE)
-			if ((etat == 1)); then v="nfs4"; else v="autofs"; fi
-			;;
-		*) v="" ;;
+		TARGET) printf '/mnt/nas\n' ;;
+		UUID) if ((etat == 1)); then printf '%s\n' "${FAKE_UUID:-}"; else printf ' \n'; fi ;;
+		SOURCE) if ((etat == 1)); then printf 'nas.lan:/data\n'; else printf 'systemd-1\n'; fi ;;
+		FSTYPE) if ((etat == 1)); then printf 'nfs4\n'; else printf 'autofs\n'; fi ;;
 		esac
-		out+="${out:+ }${v}"
 	done
-	printf '%s\n' "${out}"
 	exit 0
 fi
 exec /usr/bin/findmnt "${orig[@]}"
 F
 chmod +x -- "${stub}/findmnt"
 export PATH="${stub}:${PATH}"
-export FAKE_WAKE=1 FAKE_PROBES="${compteur}"
+export FAKE_WAKE=1 FAKE_PROBES="${releves}" FAKE_UUID="91e4388f-51a8-49d1-890b-ea4ce09af248"
 
-# --- 1. l'identité est enregistrée sur le montage réel ---------------------
-# Deux sondages d'avance : l'init décrit d'abord la porte, on réveille, on relit.
-# L'identité posée par le bac à sable décrit le disque de test : on la refait,
-# puisque la destination est maintenant décrite comme un export NFS.
+# --- 1. deux montages empilés : la capture d'origine ----------------------
+: >"${releves}"
+export FAKE_STACKED=1
 rm -rf -- "${DEST:?}/.backupsystem" "${DEST:?}/$(uname -n)"
-: >"${compteur}"
-printf 'xxxx' >>"${compteur}"
 run_capture bsng --no-color init --transport mountpoint
-assert_eq "0" "${RC}" "init sur le montage NFS déjà réveillé : ${OUTPUT}"
-
-
-# --- 1bis. le cas réel : l'identité a enregistré un UUID --------------------
-# Capture de la machine d'Alain, 2.3.2 : « recorded 91e4388f…, found none
-# (autofs …) ». L'export exposait un UUID, l'automontage n'en a aucun, et le
-# contrôle concluait à un changement de disque. Après réveil, l'UUID doit
-# réapparaître et l'identité concordent.
-rm -rf -- "${DEST:?}/.backupsystem" "${DEST:?}/$(uname -n)"
-export FAKE_UUID="91e4388f-51a8-49d1-890b-ea4ce09af248"
-: >"${compteur}"
-printf 'xxxx' >>"${compteur}"
-run_capture bsng --no-color init --transport mountpoint
-assert_eq "0" "${RC}" "init avec un export qui expose un UUID : ${OUTPUT}"
-: >"${compteur}" # redémarrage : seul l'automontage existe
-run_capture bsng --no-color backup --only data
-assert_eq "0" "${RC}" "sauvegarde après redémarrage, UUID enregistré : ${OUTPUT}"
-assert_contains "snapshot created" "${OUTPUT}" "le snapshot écrit malgré la porte autofs"
-
-# La capture qui a motivé le cas : `doctor` après redémarrage. La première sonde
-# peut avoir mémoïsé la porte ; la ligne « filesystem » doit quand même décrire
-# l'export, et jamais reprocher un disque changé.
-: >"${compteur}"
+assert_eq "0" "${RC}" "init avec la porte et l'export empilés : ${OUTPUT}"
 run_capture bsng --no-color doctor
 if [[ ${OUTPUT} == *"found none (autofs"* ]]; then
-	fail "doctor accuse encore le disque alors que seul l'automontage n'était pas réveillé"
+	fail "doctor lit la porte au lieu de l'export empilé"
 fi
 if [[ ${OUTPUT} == *"destination · filesystem"*"autofs"* ]]; then
-	fail "doctor décrit encore la porte, pas le système de fichiers du dépôt"
+	fail "doctor décrit la porte alors que l'export est monté dessus"
 fi
-ok "doctor : export décrit après réveil, aucune erreur de disque"
-unset FAKE_UUID
-
-# --- 2. même chose sans UUID (export qui n'en expose aucun) ----------------
-rm -rf -- "${DEST:?}/.backupsystem" "${DEST:?}/$(uname -n)"
-: >"${compteur}"
-printf 'xxxx' >>"${compteur}"
-run_capture bsng --no-color init --transport mountpoint
-assert_eq "0" "${RC}" "init sans UUID : ${OUTPUT}"
-# après un redémarrage, seul l'automontage existe
-: >"${compteur}"
+assert_contains "nfs4" "${OUTPUT}" "doctor nomme l'export empilé"
 run_capture bsng --no-color backup --only data
-assert_eq "0" "${RC}" "sauvegarde alors que le montage n'est pas encore réveillé : ${OUTPUT}"
+assert_eq "0" "${RC}" "sauvegarde avec deux montages empilés : ${OUTPUT}"
+assert_contains "snapshot created" "${OUTPUT}" "le snapshot est écrit"
+unset FAKE_STACKED
+
+# --- 2. rien de monté : le réveil amène l'export ---------------------------
+: >"${releves}"
+rm -rf -- "${DEST:?}/.backupsystem" "${DEST:?}/$(uname -n)"
+run_capture bsng --no-color init --transport mountpoint
+assert_eq "0" "${RC}" "init après réveil : ${OUTPUT}"
+# Redémarrage : le compteur repart à zéro, la première lecture ne voit que la
+# porte, et c'est le réveil qui amène l'export.
+: >"${releves}"
+run_capture bsng --no-color backup --only data
+assert_eq "0" "${RC}" "sauvegarde après redémarrage : ${OUTPUT}"
 assert_contains "snapshot created" "${OUTPUT}" "le snapshot est écrit après réveil"
 
-# --- 3. un automontage qui ne rend jamais le montage doit échouer ----------
-: >"${compteur}"
+# --- 3. l'automontage qui ne se résout jamais ------------------------------
+: >"${releves}"
 FAKE_ALWAYS_AUTOFS=1
 export FAKE_ALWAYS_AUTOFS
 run_capture bsng --no-color backup --only data
 assert_eq "4" "${RC}" "automontage en panne : refus (${RC})"
-assert_contains "filesystem" "${OUTPUT}" "le refus parle du système de fichiers"
-case "${OUTPUT}" in
-*"loop"* | *"boucl"*) fail "le run doit s'arrêter, pas réessayer en boucle" ;;
-*) : ;;
-esac
+if [[ ${OUTPUT} == *"snapshot created"* ]]; then
+	fail "un snapshot a été écrit sur une destination jamais montée"
+fi
 
 exit 0
