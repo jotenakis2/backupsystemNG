@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md) | Français
 
-## 2.4.0 — non publiée
+## 2.3.1 — non publiée
 
 - **`init` monte un dépôt ssh en une seule commande.** `--ssh-host` et
   `--ssh-path` écrivent `SSH_HOST` et `SSH_PATH` pendant le même appel, dans

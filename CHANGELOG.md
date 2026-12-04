@@ -2,7 +2,7 @@
 
 English | [Français](CHANGELOG-fr.md)
 
-## 2.4.0 — non publiée
+## 2.3.1 — non publiée
 
 - **`init` sets up an ssh repository in one command.** `--ssh-host` and
   `--ssh-path` write `SSH_HOST` and `SSH_PATH` during the same run, in the order
