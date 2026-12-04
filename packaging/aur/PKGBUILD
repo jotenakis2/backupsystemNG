@@ -1,6 +1,6 @@
 # Maintainer: Olivier Lorillu <olivier.lorillu@protonmail.com>
 pkgname=backupsystemng
-pkgver=2.3.8
+pkgver=2.3.9
 pkgrel=1
 pkgdesc="System and data backups through rsync snapshots, readable as plain file trees"
 arch=('any')
@@ -23,7 +23,7 @@ source=("${pkgname}-${pkgver}.tar.gz::${url}/releases/download/v${pkgver}/backup
 # copie de ce fichier embarquée DANS le tarball ne peut pas, elle, être juste par
 # construction : la corriger changerait le tarball. C'est donc celle du dépôt —
 # celle qui part vers l'AUR — qui fait foi, et elle se recalcule à chaque release.
-sha256sums=('f5e92f32e9b1eb34326781bc852fa0401c781baf9920d0c515a738fdeea54e8c')
+sha256sums=('ae46c66eeb67590e40ebcc7ff9eddab7abaf6ede796b65011fec23ebbf4c6d6c')
 
 # Toute retouche de ce fichier se suit de `makepkg --printsrcinfo > .SRCINFO` :
 # l'AUR refuse un .SRCINFO en retard sur le PKGBUILD, et le refus arrive après
