@@ -238,7 +238,7 @@ _update_install() {
 	local got
 	got=$("${prefix}/bin/backupsystem" --version 2>/dev/null | awk '{print $NF}')
 	if [[ ${got} == "${latest}" ]]; then
-		log_ok "update installed ${latest} (was ${BSNG_VERSION}) — configuration in /etc untouched"
+		log_ok_row "update installed" "${latest} (was ${BSNG_VERSION}) — configuration in /etc untouched"
 		_update_state_write "${latest}" || true
 		return 0
 	fi
