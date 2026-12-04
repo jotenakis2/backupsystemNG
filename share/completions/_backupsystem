@@ -321,6 +321,7 @@ _backupsystem() {
 		schedule)
 			_arguments -s -S "${common[@]}" \
 				'1:action:(help install remove show status)' \
+				'--backend[which scheduler to write to]:backend:(systemd cron auto)' \
 				'--backup-calendar-system[system backup calendar (empty = no timer)]:calendar: ' \
 				'--backup-calendar-data[data backup calendar (empty = no timer)]:calendar: ' \
 				'--prune-calendar-system[system prune calendar (empty = no timer)]:calendar: ' \

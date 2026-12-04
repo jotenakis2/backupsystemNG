@@ -26,7 +26,7 @@ _backupsystem() {
 		-c | --config | --config-dir | --unit-dir | --output | --archive | \
 			--remote | --tag | --snapshot | --source | --to | --only | \
 			--destination | --transport | --layout | --layout-map | --shell | \
-			--daily | --calendar | --prune-calendar | --archive-calendar | --random-delay | \
+			--daily | --calendar | --prune-calendar | --archive-calendar | --random-delay | --backend | \
 			--backup-calendar-system | --backup-calendar-data | --prune-calendar-system | --prune-calendar-data | \
 			--keep-system-last | --keep-system-daily | --keep-system-weekly | \
 			--keep-system-monthly | --keep-data-last | --keep-data-daily | \
