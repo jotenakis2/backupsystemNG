@@ -2,6 +2,26 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.3.2 — 2026-12-04
+
+- **`doctor` ne meurt plus sur un système de fichiers sans UUID.** `dest_on_mounted_volume`
+  utilisait `${source}` sans la déclarer : la valeur venait de l'appelant par la portée
+  dynamique de bash, donc tout appelant qui ne la posait pas — `doctor`, précisément —
+  s'arrêtait sous `set -u` sur `source : variable sans liaison`, juste après
+  `INFO checking`. Une destination NFS ou CIFS prenait toujours ce chemin, et c'est le
+  cas que la commande existe pour décrire. Les trois colonnes de `findmnt` sont
+  maintenant lues localement.
+- **`doctor` ne prétend plus qu'un second disque est celui du système.** L'identité
+  écrite par `init` porte un champ `kind`, et ce champ recopiait le transport :
+  `DEST_TRANSPORT=local` donnait `kind=local`, que `doctor` lisait comme « backup on the
+  same filesystem as / ». Une destination sur son propre disque, simplement déclarée
+  `local` — déclaration qui ne dit que « je n'exige pas de volume monté » — recevait donc
+  un avertissement faux, alors que la ligne `filesystem` juste au-dessus comparait les
+  UUID et disait vrai. La relation se mesure maintenant sur les systèmes de fichiers
+  réels : même disque → l'alerte, avec le périphérique et le point de montage nommés ;
+  disque propre → une ligne `ok` qui le nomme. `kind` n'est plus lu, donc un dépôt
+  initialisé par une version antérieure n'a pas besoin de `--reinit`.
+
 ## 2.3.1 — 2026-12-04
 
 - **`init` monte un dépôt ssh en une seule commande.** `--ssh-host` et

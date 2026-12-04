@@ -692,7 +692,9 @@ cmd_doctor() {
 		fi
 		if dest_is_initialized; then
 			dest_identity_fs
-			local rec_uuid=${ID_FS_UUID} rec_dev=${ID_FS_DEVICE} rec_mount=${ID_FS_MOUNT} rec_kind=${ID_KIND}
+			# `kind` n'est plus lu : il recopiait le transport, et la relation au
+			# disque système se mesure (plus bas), elle ne se déclare pas.
+			local rec_uuid=${ID_FS_UUID} rec_dev=${ID_FS_DEVICE} rec_mount=${ID_FS_MOUNT}
 			# Le dépôt de CET hôte peut ne pas exister encore (première
 			# sauvegarde) : lire le système de fichiers de la racine de la
 			# destination, sinon findmnt remonte jusqu'à « / » et compare un
@@ -728,8 +730,28 @@ cmd_doctor() {
 						_doc_row FAIL "filesystem" "recorded ${rec_dev} on ${rec_mount}, found ${cur_type} ${cur_dev} on ${cur_mount}${hint}"
 					fi
 				fi
-				if [[ ${rec_kind} == "local" ]]; then
-					_doc_row WARN "local destination" "backup on the same filesystem as /"
+				if [[ $(dest_transport) == local ]] && ! dest_is_remote; then
+					# Le transport ne dit RIEN du disque : « local » signifie
+					# seulement qu'on n'exige pas de volume monté. Une
+					# destination sur un second disque déclarée « local » est
+					# donc normale — et l'identité enregistrée par init, elle,
+					# recopiait le transport dans un champ « kind », d'où un
+					# avertissement sur le disque système alors que le disque
+					# était un autre. La relation est recalculée ici, sur les
+					# systèmes de fichiers réels.
+					local root_uuid="" root_dev="" same_root=0
+					root_uuid=$(findmnt -no UUID --target / 2>/dev/null) || root_uuid=""
+					if [[ -n ${cur_uuid} && -n ${root_uuid} ]]; then
+						[[ ${cur_uuid} == "${root_uuid}" ]] && same_root=1
+					else
+						root_dev=$(findmnt -no SOURCE --target / 2>/dev/null) || root_dev=""
+						[[ -n ${cur_dev} && ${cur_dev} == "${root_dev}" ]] && same_root=1
+					fi
+					if ((same_root != 0)); then
+						_doc_row WARN "local destination" "on the same filesystem as / (${cur_type} ${cur_dev} on ${cur_mount}): a system disk failure takes the backups with it"
+					else
+						_doc_row OK "local destination" "own filesystem (${cur_type} ${cur_dev} on ${cur_mount}), distinct from /: DEST_TRANSPORT=local suits it"
+					fi
 				fi
 			else
 				_doc_row FAIL "filesystem" "unreadable for ${dest}"
