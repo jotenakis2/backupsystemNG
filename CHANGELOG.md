@@ -5,6 +5,16 @@ English | [Français](CHANGELOG-fr.md)
 ## 2.4.0 — non publiée
 
 
+- **One repository, several transports: the identity is the proof.** A repository
+  initialised over `ssh` records the *server's* disk (`/dev/sdb1`, with its UUID);
+  the same repository reached over NFS shows the client an export
+  (`server:/export`, no UUID). The two views can never match, and re-running
+  `init --reinit` only moves the problem to the other machine. When the current
+  view is a network filesystem and the device differs, the check now warns —
+  naming both views — instead of refusing: the identity read on that path is
+  already the proof it is the same repository. A local disk with another
+  fingerprint is still refused.
+
 - **A network export may be mounted anywhere.** The repository identity records
   the filesystem it lives on, and for a filesystem without UUID (NFS, CIFS) that
   meant the device *and* the mount point. On a shared export the mount point is a

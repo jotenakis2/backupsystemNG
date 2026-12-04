@@ -5,6 +5,16 @@
 ## 2.4.0 — non publiée
 
 
+- **Un dépôt, plusieurs transports : c'est l'identité qui fait foi.** Un dépôt
+  initialisé en `ssh` enregistre le disque *du serveur* (`/dev/sdb1`, avec son
+  UUID) ; le même dépôt atteint en NFS montre au client un export
+  (`serveur:/export`, sans UUID). Ces deux vues ne peuvent jamais concorder, et un
+  `init --reinit` ne fait que déplacer le problème vers l'autre machine. Quand la
+  vue courante est un système de fichiers réseau et que le device diffère, le
+  contrôle avertit désormais — en nommant les deux vues — au lieu de refuser :
+  l'identité lue sur ce chemin est déjà la preuve que c'est le même dépôt. Un
+  disque local avec une autre empreinte reste refusé.
+
 - **Un export réseau peut être monté n'importe où.** L'identité du dépôt
   enregistre le système de fichiers qui le porte, et pour un système sans UUID
   (NFS, CIFS) cela voulait dire le device *et* le point de montage. Sur un export
