@@ -412,9 +412,13 @@ overrides a refusal (lock, incomplete tree)
 .B schedule
 .na
 .br
-Generates and installs the systemd timers for backup and pruning. Root only: the units live under /etc/systemd/system.
+Generates and installs the schedule for backup, pruning, archiving and the release watch. systemd timers when systemd runs here, a managed cron block otherwise (Devuan, Gentoo, Alpine, containers): the calendar is the same, only the scheduler changes. Root only.
 .RS 9
 .na
+.TP
+.BR \-\-backend " " \fIsystemd|cron|auto\fR
+.na
+which scheduler to write to; auto (the default) uses whichever one is actually installed
 .TP
 .BR \-\-backup\-calendar\-system " " \fIEXPR\fR
 .na

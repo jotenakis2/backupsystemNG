@@ -295,7 +295,7 @@ Les commandes ouvertes sont `init`, `config`, `backup`, `list`, `verify`,
 | `archive` | `tar.zst` + `.sha256` d'un snapshot — les **deux** arbres sauf `--part` |
 | `push` | envoie les archives d'un snapshot vers un remote rclone — une par arbre sauf `--part` |
 | `delete` | supprime sauvegardes, dépôt entier, logs, restaurations ou configuration (`store` conserve le fichier) |
-| `schedule` | génère et installe les timers systemd (système, root) |
+| `schedule` | installe l'ordonnancement — timers systemd, ou bloc cron là où systemd manque (système, root) |
 | `doctor` | diagnostic complet (`--json`, `--strict`) |
 | `config` | `path`, `show`, `check`, `get`, `set`, `edit` |
 | `tui` | interface interactive Gum (menus, actions, planification) |

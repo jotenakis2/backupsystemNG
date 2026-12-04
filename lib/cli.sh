@@ -104,6 +104,7 @@ parse_args() {
 	OPT_PRUNE_CALENDAR=""
 	OPT_ARCHIVE_CALENDAR=""
 	OPT_RANDOM_DELAY="15m"
+	OPT_SCHEDULE_BACKEND="auto"
 	OPT_NO_PRUNE=0
 	OPT_NO_ARCHIVE=0
 	OPT_NO_CAPABILITIES=0
@@ -327,6 +328,15 @@ parse_args() {
 		--random-delay)
 			_need_value "${arg}" "$#"
 			OPT_RANDOM_DELAY=$2
+			shift 2
+			;;
+		--backend=*)
+			OPT_SCHEDULE_BACKEND=${arg#*=}
+			shift
+			;;
+		--backend)
+			_need_value "${arg}" "$#"
+			OPT_SCHEDULE_BACKEND=$2
 			shift 2
 			;;
 		--unit-dir=*)
@@ -869,7 +879,7 @@ _verb_options() {
 	delete) printf '%s' '--part TREE  --older-than AGE  --keep N' ;;
 	verify) printf '%s' '--snapshot REF  --part PART  --health  --sample N' ;;
 	chroot) printf '%s' '--shell PATH  --force' ;;
-	schedule) printf '%s' '--backup-calendar-system EXPR  --backup-calendar-data EXPR  --prune-calendar-system EXPR  --prune-calendar-data EXPR  --daily HH:MM  --calendar EXPR  --prune-calendar EXPR  --archive-calendar EXPR  --random-delay SPAN  --no-prune  --no-archive  --no-enable  --no-systemctl  --unit-dir DIR' ;;
+	schedule) printf '%s' '--backend systemd|cron|auto  --backup-calendar-system EXPR  --backup-calendar-data EXPR  --prune-calendar-system EXPR  --prune-calendar-data EXPR  --daily HH:MM  --calendar EXPR  --prune-calendar EXPR  --archive-calendar EXPR  --random-delay SPAN  --no-prune  --no-archive  --no-enable  --no-systemctl  --unit-dir DIR' ;;
 	update) printf '%s' '--check' ;;
 	*) printf '%s' '' ;;
 	esac

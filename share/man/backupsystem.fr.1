@@ -415,9 +415,13 @@ passe outre un refus (verrou, arbre incomplet)
 .B schedule
 .na
 .br
-Génère et installe les minuteries systemd de la sauvegarde et de l'élagage. Réservé à root : les unités vivent sous /etc/systemd/system.
+Génère et installe l'ordonnancement de la sauvegarde, de l'élagage, de l'archive et de la veille des releases. Minuteries systemd quand systemd tourne ici, bloc cron géré sinon (Devuan, Gentoo, Alpine, conteneurs) : le calendrier est le même, seul l'ordonnanceur change. Réservé à root.
 .RS 9
 .na
+.TP
+.BR \-\-backend " " \fIsystemd|cron|auto\fR
+.na
+ordonnanceur à écrire ; auto (défaut) prend celui qui est réellement installé
 .TP
 .BR \-\-backup\-calendar\-system " " \fIEXPR\fR
 .na

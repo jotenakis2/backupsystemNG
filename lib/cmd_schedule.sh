@@ -553,6 +553,377 @@ schedule_systemctl() {
 	return 0
 }
 
+# ---------------------------------------------------------------------------
+# Ordonnanceur de repli : cron
+#
+# systemd n'est pas partout — Devuan, une partie de Gentoo, Alpine, les
+# conteneurs. Le calendrier demandé reste le même ; ce qui change est qui
+# réveille le binaire. La traduction est volontairement PARTIELLE : une
+# expression qu'on ne sait pas écrire en cron est refusée en la nommant, jamais
+# approximée. Un cron décalé sauvegarde à la mauvaise heure sans le dire, et
+# personne ne s'en aperçoit avant d'avoir besoin du snapshot.
+# ---------------------------------------------------------------------------
+
+CRON_BEGIN="# BEGIN backupsystemNG — managed by 'bsng schedule install'; edits inside are lost"
+CRON_END='# END backupsystemNG'
+
+# Le backend est décidé UNE fois par exécution, puis relu partout. Deux tests
+# indépendants finissent par répondre différemment après une mise à jour du
+# système, et l'utilisateur cherche alors pourquoi `schedule status` parle de
+# minuteries que `install` n'a jamais écrites.
+SCHEDULE_BACKEND=""
+schedule_backend() {
+	if [[ -z ${SCHEDULE_BACKEND} ]]; then
+		case ${OPT_SCHEDULE_BACKEND:-auto} in
+		systemd)
+			schedule_systemd_available ||
+				die "${EX_PREFLIGHT}" "--backend systemd was asked for, but systemd is not active here (no /run/systemd/system, or no reachable manager)."
+			SCHEDULE_BACKEND=systemd
+			;;
+		cron)
+			schedule_cron_target >/dev/null ||
+				die "${EX_PREFLIGHT}" "--backend cron was asked for, but no crontab was found (looked for /etc/crontabs, /etc/cron.d, /var/spool/cron/crontabs)."
+			SCHEDULE_BACKEND=cron
+			;;
+		*)
+			# auto : ce qui est INSTALLÉ d'abord. Sur une machine à systemd où
+			# l'on a posé le repli cron (ou l'inverse d'un conteneur migré),
+			# répondre par l'autre ordonnanceur ferait écrire ailleurs que là où
+			# le run tourne — et `status` mentirait sur ce qui existe.
+			if schedule_cron_installed; then
+				SCHEDULE_BACKEND=cron
+				printf '%s\n' "${SCHEDULE_BACKEND}"
+				return 0
+			fi
+			if schedule_systemd_available; then
+				SCHEDULE_BACKEND=systemd
+			elif schedule_cron_target >/dev/null; then
+				SCHEDULE_BACKEND=cron
+			else
+				die "${EX_PREFLIGHT}" "no scheduler on this machine: systemd is not active and no crontab exists (looked for /etc/crontabs, /etc/cron.d, /var/spool/cron/crontabs). Nothing was scheduled."
+			fi
+			;;
+		esac
+	fi
+	printf '%s\n' "${SCHEDULE_BACKEND}"
+}
+
+# Où écrire, et si la ligne porte un champ utilisateur. Trois dispositions
+# réelles, pas une devinette :
+#   /etc/crontabs/<compte>       busybox crond (Alpine, OpenWrt) : le fichier EST
+#                                le compte, donc pas de champ.
+#   /etc/cron.d/<nom>            Debian, Devuan, Gentoo : une ligne par tâche,
+#                                avec le compte.
+#   /var/spool/cron/crontabs/…   Vixie cron là où /etc/cron.d manque.
+# busybox est testé en premier : sur Alpine les deux répertoires peuvent exister,
+# et cron.d n'y est pas lu par défaut.
+# BSNG_CRON_FILE force le chemin (tests, installation non standard) ;
+# BSNG_CRON_USER_FIELD dit s'il faut le champ utilisateur.
+schedule_cron_target() { # -> "<fichier> <champ utilisateur : 1|0>"
+	if [[ -n ${BSNG_CRON_FILE:-} ]]; then
+		printf '%s %s\n' "${BSNG_CRON_FILE}" "${BSNG_CRON_USER_FIELD:-0}"
+		return 0
+	fi
+	if [[ -d /etc/crontabs ]]; then
+		printf '/etc/crontabs/root 0\n'
+		return 0
+	fi
+	if [[ -d /etc/cron.d ]]; then
+		printf '/etc/cron.d/backupsystemNG 1\n'
+		return 0
+	fi
+	if [[ -d /var/spool/cron/crontabs ]]; then
+		printf '/var/spool/cron/crontabs/root 0\n'
+		return 0
+	fi
+	return 1
+}
+
+# Le bloc est-il réellement posé ? C'est la question de l'état, pas du
+# matériel : elle décide du backend en mode auto et du compte rendu de `status`.
+schedule_cron_installed() {
+	local target file
+	target=$(schedule_cron_target) || return 1
+	file=${target% *}
+	[[ -f ${file} ]] && grep -qF -- "${CRON_BEGIN}" "${file}"
+}
+
+# Jour de la semaine en numérotation cron (0 et 7 sont dimanche).
+_schedule_cron_day() {
+	case ${1,,} in
+	sun | 7) printf '0' ;;
+	mon) printf '1' ;;
+	tue) printf '2' ;;
+	wed) printf '3' ;;
+	thu) printf '4' ;;
+	fri) printf '5' ;;
+	sat) printf '6' ;;
+	*) return 1 ;;
+	esac
+}
+
+# « Mon..Fri » → « 1-5 », « Mon,Wed » → « 1,3 ». Une plage qui enjambe dimanche
+# (Sat..Mon) n'a pas d'équivalent direct : elle est refusée plutôt qu'écrite à
+# l'envers — cron lirait « 6-1 » comme une plage vide.
+_schedule_cron_dow() {
+	local spec=$1 part a b
+	local -a parts=() out=()
+	IFS=',' read -r -a parts <<<"${spec}"
+	for part in "${parts[@]}"; do
+		if [[ ${part} == *..* ]]; then
+			a=$(_schedule_cron_day "${part%%..*}") || return 1
+			b=$(_schedule_cron_day "${part##*..}") || return 1
+			((a <= b)) || return 1
+			out+=("${a}-${b}")
+		else
+			a=$(_schedule_cron_day "${part}") || return 1
+			out+=("${a}")
+		fi
+	done
+	local IFS=','
+	printf '%s' "${out[*]}"
+}
+
+# « HH:MM:SS » ou « HH:MM » → « minute heure ». Les secondes non nulles sont
+# refusées : cron ne les connaît pas, et les arrondir déplacerait l'heure dite.
+_schedule_cron_time() {
+	local time=$1 h m s
+	if [[ ${time} =~ ^([0-9]{1,2}):([0-9]{2})(:([0-9]{2}))?$ ]]; then
+		h=$((10#${BASH_REMATCH[1]}))
+		m=$((10#${BASH_REMATCH[2]}))
+		s=$((10#${BASH_REMATCH[4]:-00}))
+		((h <= 23 && m <= 59 && s == 0)) || return 1
+		printf '%d %d' "${m}" "${h}"
+		return 0
+	fi
+	# « *:MM » : chaque heure à cette minute.
+	if [[ ${time} =~ ^\*:([0-9]{2})$ ]]; then
+		printf '%d *' "$((10#${BASH_REMATCH[1]}))"
+		return 0
+	fi
+	# « *:M/N » : toutes les N minutes. La liste est écrite explicitement : cron
+	# ne sait pas exprimer « /N » quand le pas ne divise pas 60, et une liste
+	# juste vaut mieux qu'une syntaxe qui ne se lit pas partout.
+	if [[ ${time} =~ ^\*:([0-9]{1,2})/([0-9]{1,2})$ ]]; then
+		local start=$((10#${BASH_REMATCH[1]})) step=$((10#${BASH_REMATCH[2]})) list='' n
+		((step > 0 && step <= 60)) || return 1
+		for ((n = start; n < 60; n += step)); do
+			list+="${list:+,}${n}"
+		done
+		[[ -n ${list} ]] || return 1
+		printf '%s *' "${list}"
+		return 0
+	fi
+	return 1
+}
+
+# Calendrier systemd → cinq champs cron. Rend 1 pour tout ce qui n'est pas dans
+# le sous-ensemble, et l'appelant refuse alors l'expression en la nommant.
+schedule_cron_spec() {
+	local expr=$1 date time dow='*' mh
+	case ${expr} in
+	hourly) printf '0 * * * *\n' ; return 0 ;;
+	daily) printf '0 0 * * *\n' ; return 0 ;;
+	weekly) printf '0 0 * * 1\n' ; return 0 ;;
+	monthly) printf '0 0 1 * *\n' ; return 0 ;;
+	yearly | annually) printf '0 0 1 1 *\n' ; return 0 ;;
+	*) : ;;
+	esac
+	if [[ ${expr} =~ [[:space:]] ]]; then
+		date=${expr%[[:space:]]*}
+		time=${expr##*[[:space:]]}
+	else
+		date='*-*-*'
+		time=${expr}
+	fi
+	case ${date} in
+	'*-*-*') ;;
+	*-*-*)
+		# Un jour de semaine nommé, et rien d'autre : ni année, ni jour du mois.
+		[[ ${date#*[[:space:]]} == '*-*-*' ]] || return 1
+		dow=$(_schedule_cron_dow "${date%%[[:space:]]*}") || return 1
+		;;
+	*) return 1 ;;
+	esac
+	mh=$(_schedule_cron_time "${time}") || return 1
+	printf '%s * * %s\n' "${mh}" "${dow}"
+}
+
+# Décalage d'attente, en secondes. systemd tire au hasard à chaque déclenchement ;
+# cron ne sait pas le faire, et un `sleep` tiré au lancement demanderait un
+# interpréteur supplémentaire sur chaque ligne. On prend donc un décalage FIXE
+# par machine, tiré du nom d'hôte : l'objectif réel — ne pas faire frapper toutes
+# les machines de la maison à la même seconde — est atteint, et il est reproductible.
+_schedule_cron_offset() {
+	local span secs h
+	span=${OPT_RANDOM_DELAY:-}
+	[[ -z ${span} ]] && {
+		printf '0'
+		return 0
+	}
+	case ${span} in
+	*min) secs=$((${span%min} * 60)) ;;
+	*s?|*s) secs=${span%s} ;;
+	*m?) secs=$((${span%m} * 60)) ;;
+	*h) secs=$((${span%h} * 3600)) ;;
+	*d) secs=$((${span%d} * 86400)) ;;
+	*) secs=900 ;;
+	esac
+	((secs > 0)) || {
+		printf '0'
+		return 0
+	}
+	h=$(printf '%s' "${HOST_LABEL:-$(uname -n)}" | cksum | cut -d' ' -f1)
+	printf '%d' "$((h % secs))"
+}
+
+# La commande d'une tâche, identique à ce que l'unité aurait lancé : même
+# binaire, même --user, même --config. %q protège les chemins à espaces, que
+# /etc/cron.d accepterait mal autrement.
+schedule_cron_command() {
+	local -a cmd=("$(schedule_binary)")
+	user_mode_on && cmd+=(--user)
+	cmd+=(--config "$(schedule_conf_path)")
+	cmd+=("$@")
+	local delay
+	delay=$(_schedule_cron_offset)
+	if ((delay > 0)); then
+		printf 'sleep %d; %s' "${delay}" "$(printf '%q ' "${cmd[@]}")"
+	else
+		printf '%s' "$(printf '%q ' "${cmd[@]}")"
+	fi
+}
+
+# Le bloc géré : entre ses deux marqueurs, et rien d'autre. Le fichier peut
+# contenir les tâches du système (c'est le cas de /etc/crontabs/root) : les
+# réécrire serait une faute, les préserver avec un bloc reconnaissable est la
+# seule façon de le retirer proprement plus tard.
+schedule_cron_render() { # $1 fichier courant, $2 champ utilisateur, $3… lignes "spec|commande"
+	local current=$1 userfield=$2
+	shift 2
+	if [[ -f ${current} ]]; then
+		awk -v begin="${CRON_BEGIN}" -v end="${CRON_END}" '
+			$0 == begin { skip = 1; next }
+			$0 == end { skip = 0; next }
+			skip != 1 { print }
+		' "${current}"
+	fi
+	printf '%s\n' "${CRON_BEGIN}"
+	# MAILTO vide : cron envoie sinon un courriel par run, depuis un compte qui
+	# n'a peut-être même pas de MTA — et le binaire, lui, sait déjà notifier.
+	printf 'MAILTO=""\n'
+	local line
+	for line in "$@"; do
+		[[ -n ${line} ]] || continue
+		if ((userfield != 0)); then
+			printf '%s root %s\n' "${line%%|*}" "${line#*|}"
+		else
+			printf '%s %s\n' "${line%%|*}" "${line#*|}"
+		fi
+	done
+	printf '%s\n' "${CRON_END}"
+}
+
+# Retrait : on garde tout sauf le bloc. Écrire un bloc vide ferait croire que
+# quelque chose est installé — c'est ce que le premier jet faisait, et le
+# marqueur restait dans le crontab après `schedule remove`.
+schedule_cron_strip() { # $1 fichier
+	local file=$1
+	[[ -f ${file} ]] || return 0
+	awk -v begin="${CRON_BEGIN}" -v end="${CRON_END}" '
+		$0 == begin { skip = 1; next }
+		$0 == end { skip = 0; next }
+		skip != 1 { print }
+	' "${file}"
+}
+
+# Les tâches du plan, dans l'ordre où un humain les lirait : sauvegardes, élagage,
+# archive, veille des releases.
+CRON_JOBS=()
+schedule_cron_jobs() {
+	local fam spec
+	CRON_JOBS=()
+	for fam in "${SCHEDULE_FAMILIES[@]}"; do
+		[[ -n ${PLAN_BACKUP_CAL[${fam}]} ]] || continue
+		spec=$(schedule_cron_spec "${PLAN_BACKUP_CAL[${fam}]}") ||
+			die "${EX_USAGE}" "calendar '${PLAN_BACKUP_CAL[${fam}]}' (backup ${fam}) has no cron equivalent: systemd-specific syntax. Use a daily or weekly calendar (e.g. '*-*-* 02:00:00', 'Sun *-*-* 03:00:00', 'Mon..Fri *-*-* 04:30:00'), or keep --backend systemd."
+		CRON_JOBS+=("${spec}|$(schedule_cron_command backup --quiet --only "${fam}")")
+	done
+	for fam in "${SCHEDULE_FAMILIES[@]}"; do
+		[[ -n ${PLAN_PRUNE_CAL[${fam}]} ]] || continue
+		spec=$(schedule_cron_spec "${PLAN_PRUNE_CAL[${fam}]}") ||
+			die "${EX_USAGE}" "calendar '${PLAN_PRUNE_CAL[${fam}]}' (prune ${fam}) has no cron equivalent: systemd-specific syntax."
+		CRON_JOBS+=("${spec}|$(schedule_cron_command prune --yes --quiet --only "${fam}")")
+	done
+	if [[ -n ${PLAN_ARCHIVE_CAL} ]]; then
+		spec=$(schedule_cron_spec "${PLAN_ARCHIVE_CAL}") ||
+			die "${EX_USAGE}" "calendar '${PLAN_ARCHIVE_CAL}' (archive) has no cron equivalent: systemd-specific syntax."
+		# Deux commandes, une seule ligne : `archive` puis `push`, et le second ne
+		# part que si le premier a réussi — même règle que les deux ExecStart.
+		local archive_cmd push_cmd
+		archive_cmd=$(schedule_cron_command archive --quiet --skip-existing)
+		push_cmd=$(printf '%q' "$(schedule_binary)")
+		user_mode_on && push_cmd+=" --user"
+		push_cmd+=" --config $(printf '%q' "$(schedule_conf_path)") push --quiet"
+		CRON_JOBS+=("${spec}|${archive_cmd} && ${push_cmd}")
+	fi
+	if ((PLAN_UPDATE != 0)); then
+		CRON_JOBS+=("5 17 * * *|$(schedule_cron_command update --check)")
+	fi
+}
+
+# Écrit (ou retire) le bloc, en préservant tout ce qui n'est pas à nous.
+schedule_cron_apply() { # $1 write|remove
+	local action=$1 target file userfield tmp
+	target=$(schedule_cron_target) || die "${EX_PREFLIGHT}" "no crontab to write."
+	file=${target% *}
+	userfield=${target##* }
+	if [[ ${action} == remove ]]; then
+		if [[ ! -f ${file} ]]; then
+			log_info_row "cron" "nothing to remove (${file} does not exist)"
+			return 0
+		fi
+		if ((${OPT_DRY_RUN:-0} != 0)); then
+			ui_dry "removing the backupsystemNG block from ${file}"
+			return 0
+		fi
+		tmp="${file}.tmp.$$"
+		if ! { schedule_cron_strip "${file}" >"${tmp}" && mv -f -- "${tmp}" "${file}"; }; then
+			die "${EX_PREFLIGHT}" "cannot rewrite ${file}"
+		fi
+		log_info_row "cron removed" "${file}"
+		return 0
+	fi
+	local -a jobs=()
+	schedule_cron_jobs
+	jobs=("${CRON_JOBS[@]}")
+	if ((${#jobs[@]} == 0)); then
+		log_info "nothing to schedule: the plan is empty"
+	fi
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		ui_dry "writing ${#jobs[@]} job(s) into ${file}"
+		local line
+		for line in "${jobs[@]}"; do
+			ui_say "  ${line%%|*} ${line#*|}"
+		done
+		return 0
+	fi
+	mkdir -p -- "$(dirname -- "${file}")" 2>/dev/null || true
+	tmp="${file}.tmp.$$"
+	if ! { schedule_cron_render "${file}" "${userfield}" "${jobs[@]}" >"${tmp}" &&
+		chmod 644 -- "${tmp}" &&
+		mv -f -- "${tmp}" "${file}"; }; then
+		die "${EX_PREFLIGHT}" "cannot write ${file}"
+	fi
+		die "${EX_PREFLIGHT}" "cannot write ${file}"
+	log_info_row "cron written" "${file}"
+	ui_kv "jobs" "$(plural "${#jobs[@]}" entry entries)"
+	local line
+	for line in "${jobs[@]}"; do
+		ui_kv "${line%%|*}" "${line#*|}"
+	done
+}
+
 schedule_backup_enabled() {
 	local fam=$1
 	is_true "${CFG[BACKUP_${fam^^}]:-true}"
@@ -583,39 +954,23 @@ schedule_unit_dir() {
 	printf '%s\n' "${OPT_UNIT_DIR}"
 }
 
-schedule_install() {
-	# --json décrit un PLAN : sans --dry-run il faudrait rendre compte de chaque
-	# écriture et de chaque activation, ce qu'un objet unique ne ferait pas
-	# honnêtement. Même règle que `prune --json`.
-	if ((${OPT_JSON:-0} != 0)) && ((${OPT_DRY_RUN:-0} == 0)); then
-		die "${EX_USAGE}" "schedule install --json describes a plan: add --dry-run (or drop --json to install)."
-	fi
-	schedule_start_title
-	schedule_load_config
-	schedule_validate
-
-	local unit_dir
-	unit_dir=$(schedule_unit_dir)
-	if [[ ! -d ${unit_dir} ]]; then
-		if ((${OPT_DRY_RUN:-0} != 0)); then
-			ui_dry "mkdir -p ${unit_dir}"
-		else
-			mkdir -p -- "${unit_dir}" || die "${EX_PREFLIGHT}" "cannot create ${unit_dir}"
-		fi
-	fi
-
-	# INFO comme le reste du bloc : « >>> » était le seul endroit de la sortie
-	# avec une autre étiquette, et le cadre horodaté dit déjà où l'on en est.
-	log_info "installing the systemd schedule"
-	local fam archive_unit archive_cal backup_unit prune_unit update_unit
-	local -a backup_timers=() prune_timers=() archive_timers=() update_timers=()
-	# UNE décision par unité, prise ici et relue à l'écriture : deux boucles qui
-	# rejugent les mêmes conditions finissent toujours par diverger, et c'est
-	# l'utilisateur qui découvre l'écart dans systemctl.
-	local -A backup_cal=() prune_cal=()
+# Le plan : ce qui SERAIT installé, décidé une seule fois et dit à l'utilisateur.
+# Les deux ordonnanceurs (systemd, cron) le consomment — deux boucles qui rejugent
+# les mêmes conditions finissent toujours par diverger, et c'est l'utilisateur qui
+# découvre l'écart dans `systemctl list-timers` ou dans son crontab.
+declare -gA PLAN_BACKUP_CAL=()
+declare -gA PLAN_PRUNE_CAL=()
+PLAN_ARCHIVE_CAL=""
+PLAN_UPDATE=0
+schedule_plan() {
+	local fam
+	PLAN_BACKUP_CAL=()
+	PLAN_PRUNE_CAL=()
+	PLAN_ARCHIVE_CAL=$(schedule_archive_calendar)
+	PLAN_UPDATE=0
 	for fam in "${SCHEDULE_FAMILIES[@]}"; do
-		backup_cal[${fam}]=""
-		prune_cal[${fam}]=""
+		PLAN_BACKUP_CAL[${fam}]=""
+		PLAN_PRUNE_CAL[${fam}]=""
 		if ! schedule_backup_enabled "${fam}"; then
 			# Une famille que cette configuration n'écrit pas : ni sauvegarde ni
 			# élagage, quel que soit le calendrier d'élagage. La politique de
@@ -630,37 +985,78 @@ schedule_install() {
 		if [[ -z $(schedule_backup_calendar "${fam}") ]]; then
 			ui_kv "backup ${fam}" "not installed ($(schedule_backup_calendar_from "${fam}") is empty)"
 		else
-			backup_cal[${fam}]=$(schedule_backup_calendar "${fam}")
-			ui_kv "backup ${fam}" "${backup_cal[${fam}]}"
-			backup_timers+=("$(schedule_backup_unit "${fam}").timer")
+			PLAN_BACKUP_CAL[${fam}]=$(schedule_backup_calendar "${fam}")
+			ui_kv "backup ${fam}" "${PLAN_BACKUP_CAL[${fam}]}"
 		fi
 		if ((${OPT_NO_PRUNE:-0} != 0)); then
 			ui_kv "prune ${fam}" "disabled (--no-prune)"
 		elif [[ -z $(schedule_prune_calendar "${fam}") ]]; then
 			ui_kv "prune ${fam}" "not installed ($(schedule_prune_calendar_from "${fam}") is empty)"
 		else
-			prune_cal[${fam}]=$(schedule_prune_calendar "${fam}")
-			ui_kv "prune ${fam}" "${prune_cal[${fam}]}"
-			prune_timers+=("$(schedule_prune_unit "${fam}").timer")
+			PLAN_PRUNE_CAL[${fam}]=$(schedule_prune_calendar "${fam}")
+			ui_kv "prune ${fam}" "${PLAN_PRUNE_CAL[${fam}]}"
 		fi
 	done
-	archive_unit=$(schedule_archive_unit)
-	archive_cal=$(schedule_archive_calendar)
-	if [[ -n ${archive_cal} ]]; then
-		ui_kv "archive + push" "${archive_cal}"
-		archive_timers+=("${archive_unit}.timer")
+	if [[ -n ${PLAN_ARCHIVE_CAL} ]]; then
+		ui_kv "archive + push" "${PLAN_ARCHIVE_CAL}"
 	elif ((${OPT_NO_ARCHIVE:-0} != 0)); then
 		ui_kv "archive + push" "disabled (--no-archive)"
 	else
 		ui_kv "archive + push" "not installed (ARCHIVE_CALENDAR is empty)"
 	fi
-	update_unit=$(schedule_update_unit)
 	if [[ ${CFG[UPDATE_CHECK]:-notice} == off ]]; then
 		ui_kv "release watch" "not installed (UPDATE_CHECK=off)"
 	else
+		PLAN_UPDATE=1
 		ui_kv "release watch" "daily 17:05 (check only)"
-		update_timers+=("${update_unit}.timer")
 	fi
+}
+
+schedule_install() {
+	# --json décrit un PLAN : sans --dry-run il faudrait rendre compte de chaque
+	# écriture et de chaque activation, ce qu'un objet unique ne ferait pas
+	# honnêtement. Même règle que `prune --json`.
+	if ((${OPT_JSON:-0} != 0)) && ((${OPT_DRY_RUN:-0} == 0)); then
+		die "${EX_USAGE}" "schedule install --json describes a plan: add --dry-run (or drop --json to install)."
+	fi
+	schedule_start_title
+	schedule_load_config
+	schedule_validate
+
+	local backend
+	backend=$(schedule_backend)
+	local unit_dir
+	unit_dir=$(schedule_unit_dir)
+	if [[ ${backend} == cron ]]; then
+		# Aucune unité à écrire : créer /etc/systemd/system sur une machine
+		# sans systemd laisserait un répertoire qui ne sert à rien.
+		unit_dir=""
+	elif [[ ! -d ${unit_dir} ]]; then
+		if ((${OPT_DRY_RUN:-0} != 0)); then
+			ui_dry "mkdir -p ${unit_dir}"
+		else
+			mkdir -p -- "${unit_dir}" || die "${EX_PREFLIGHT}" "cannot create ${unit_dir}"
+		fi
+	fi
+
+	# INFO comme le reste du bloc : « >>> » était le seul endroit de la sortie
+	# avec une autre étiquette, et le cadre horodaté dit déjà où l'on en est.
+	if [[ ${backend} == cron ]]; then
+		log_info "installing the cron schedule (systemd is not active here)"
+	else
+		log_info "installing the systemd schedule"
+	fi
+	schedule_plan
+	local fam archive_unit backup_unit prune_unit update_unit
+	local -a backup_timers=() prune_timers=() archive_timers=() update_timers=()
+	for fam in "${SCHEDULE_FAMILIES[@]}"; do
+		[[ -n ${PLAN_BACKUP_CAL[${fam}]} ]] && backup_timers+=("$(schedule_backup_unit "${fam}").timer")
+		[[ -n ${PLAN_PRUNE_CAL[${fam}]} ]] && prune_timers+=("$(schedule_prune_unit "${fam}").timer")
+	done
+	archive_unit=$(schedule_archive_unit)
+	[[ -n ${PLAN_ARCHIVE_CAL} ]] && archive_timers+=("${archive_unit}.timer")
+	update_unit=$(schedule_update_unit)
+	((PLAN_UPDATE != 0)) && update_timers+=("${update_unit}.timer")
 	local sfx
 	sfx=$(schedule_unit_suffix)
 	if [[ -n ${sfx} ]]; then
@@ -669,7 +1065,33 @@ schedule_install() {
 		ui_kv "unit suffix" "${sfx} (secondary configuration)"
 	fi
 	ui_kv "random delay" "${OPT_RANDOM_DELAY}"
-	ui_kv "directory" "${unit_dir}"
+	if [[ ${backend} == cron ]]; then
+		ui_kv "directory" "$(schedule_cron_target | cut -d' ' -f1)"
+	else
+		ui_kv "directory" "${unit_dir}"
+	fi
+
+	if [[ ${backend} == cron ]]; then
+		if ((${OPT_JSON:-0} != 0)); then
+			local -a jobs=()
+			schedule_cron_jobs
+			jobs=("${CRON_JOBS[@]}")
+			local first=1 item
+			printf '{"backend":"cron","file":"%s","jobs":%d,"entries":[' \
+				"$(json_escape "$(schedule_cron_target | cut -d' ' -f1)")" "${#jobs[@]}"
+			for item in "${jobs[@]}"; do
+				((first == 1)) || printf ','
+				first=0
+				printf '"%s"' "$(json_escape "${item%%|*} ${item#*|}")"
+			done
+			printf ']}\n'
+			schedule_end_title
+			return "${EX_OK}"
+		fi
+		schedule_cron_apply write
+		schedule_end_title
+		return "${EX_OK}"
+	fi
 
 	if ((${OPT_JSON:-0} != 0)); then
 		# Un plan, en une ligne : les minuteries qui SERAIENT installées, et
@@ -733,7 +1155,7 @@ schedule_install() {
 	for fam in "${SCHEDULE_FAMILIES[@]}"; do
 		backup_unit=$(schedule_backup_unit "${fam}")
 		prune_unit=$(schedule_prune_unit "${fam}")
-		if [[ -n ${backup_cal[${fam}]} ]]; then
+		if [[ -n ${PLAN_BACKUP_CAL[${fam}]} ]]; then
 			schedule_write_unit "${unit_dir}/${backup_unit}.service" \
 				schedule_emit_service_backup "${fam}"
 			schedule_write_unit "${unit_dir}/${backup_unit}.timer" \
@@ -742,7 +1164,7 @@ schedule_install() {
 			schedule_remove_unit "${unit_dir}" "${backup_unit}.service"
 			schedule_remove_unit "${unit_dir}" "${backup_unit}.timer"
 		fi
-		if [[ -n ${prune_cal[${fam}]} ]]; then
+		if [[ -n ${PLAN_PRUNE_CAL[${fam}]} ]]; then
 			schedule_write_unit "${unit_dir}/${prune_unit}.service" \
 				schedule_emit_service_prune "${fam}"
 			schedule_write_unit "${unit_dir}/${prune_unit}.timer" \
@@ -752,7 +1174,7 @@ schedule_install() {
 			schedule_remove_unit "${unit_dir}" "${prune_unit}.timer"
 		fi
 	done
-	if [[ -n ${archive_cal} ]]; then
+	if [[ -n ${PLAN_ARCHIVE_CAL} ]]; then
 		schedule_write_unit "${unit_dir}/${archive_unit}.service" \
 			schedule_emit_service_archive
 		schedule_write_unit "${unit_dir}/${archive_unit}.timer" \
@@ -823,6 +1245,12 @@ schedule_install() {
 
 schedule_remove() {
 	schedule_start_title
+	schedule_load_config
+	if [[ $(schedule_backend) == cron ]]; then
+		schedule_cron_apply remove
+		schedule_end_title
+		return "${EX_OK}"
+	fi
 	local unit_dir
 	unit_dir=$(schedule_unit_dir)
 	local -a timers=() files=()
@@ -882,6 +1310,23 @@ schedule_remove() {
 schedule_show() {
 	schedule_load_config
 	schedule_validate
+	if [[ $(schedule_backend) == cron ]]; then
+		local target file
+		target=$(schedule_cron_target) || die "${EX_PREFLIGHT}" "no crontab to show."
+		file=${target% *}
+		schedule_plan >/dev/null
+		ui_say "# ${file}"
+		if [[ -f ${file} ]] && grep -qF -- "${CRON_BEGIN}" "${file}"; then
+			ui_say "# installed: the block below is what cron reads"
+		else
+			ui_say "# not installed yet (schedule install would write the block below)"
+		fi
+		local -a jobs=()
+		schedule_cron_jobs
+		jobs=("${CRON_JOBS[@]}")
+		schedule_cron_render /dev/null "${target##* }" "${jobs[@]}"
+		return "${EX_OK}"
+	fi
 
 	local unit_dir
 	unit_dir=$(schedule_unit_dir)
@@ -939,6 +1384,36 @@ schedule_show() {
 
 schedule_status() {
 	schedule_start_title
+	schedule_load_config
+	if [[ $(schedule_backend) == cron ]]; then
+		local target file
+		target=$(schedule_cron_target) || die "${EX_PREFLIGHT}" "no crontab to read."
+		file=${target% *}
+		ui_kv "scheduler" "cron (no systemd)"
+		ui_kv "file" "${file}"
+		if [[ ! -f ${file} ]]; then
+			ui_info "no crontab file yet: nothing is scheduled"
+			schedule_end_title
+			return "${EX_OK}"
+		fi
+		local -i count
+		count=$(awk -v begin="${CRON_BEGIN}" -v end="${CRON_END}" '
+			$0 == begin { inblock = 1; next }
+			$0 == end { inblock = 0; next }
+			inblock == 1 && $0 !~ /^MAILTO=/ && $0 !~ /^#/ { n++ }
+			END { print n + 0 }
+		' "${file}")
+		if ((count == 0)); then
+			ui_info "no backupsystemNG block in ${file}: nothing is scheduled"
+		else
+			ui_kv "entries" "$(plural "${count}" entry entries)"
+			if ! have_cmd crond && ! have_cmd cron; then
+				ui_warn "no cron daemon found on this machine: the entries exist but nothing will run them"
+			fi
+		fi
+		schedule_end_title
+		return "${EX_OK}"
+	fi
 	local unit_dir
 	unit_dir=$(schedule_unit_dir)
 	local -a files=()
