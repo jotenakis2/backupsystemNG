@@ -796,10 +796,15 @@ cmd_doctor() {
 						_doc_row FAIL "filesystem" "recorded ${rec_uuid}, found ${cur_uuid:-none} (${cur_type} ${cur_dev} on ${cur_mount})"
 					fi
 				else
-					if [[ ${rec_dev} == "${cur_dev}" && ${rec_mount} == "${cur_mount}" ]]; then
+					if [[ ${rec_dev} == "${cur_dev}" ]] &&
+						dest_mount_view_ok "${rec_dev}" "${rec_mount}" "${cur_mount}" "${cur_type}"; then
 						# NFS, CIFS, tmpfs, exFAT : pas d'UUID de superbloc côté
 						# client, l'identité repose sur l'export et son montage
-						_doc_row OK "filesystem" "${cur_type} ${cur_dev} on ${cur_mount} (no UUID: checked by device + mount point)"
+						if [[ ${rec_mount} != "${cur_mount}" ]]; then
+							_doc_row OK "filesystem" "${cur_type} ${cur_dev} on ${cur_mount} (same export as recorded on ${rec_mount}; a network export may be mounted anywhere)"
+						else
+							_doc_row OK "filesystem" "${cur_type} ${cur_dev} on ${cur_mount} (no UUID: checked by device + mount point)"
+						fi
 					else
 						# Deux points de vue du même disque ne se comparent pas :
 						# l'identité a été relevée depuis le montage local (NFS), et

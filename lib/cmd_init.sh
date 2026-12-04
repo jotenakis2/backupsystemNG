@@ -236,8 +236,20 @@ cmd_init() {
 	if [[ -n ${_dest_eff} && -d ${_dest_eff} ]]; then
 		local fs_type=''
 		fs_type=$(findmnt -n -o FSTYPE -T "${_dest_eff}" 2>/dev/null) || fs_type=''
+		# « autofs » n'est pas un système de fichiers de dépôt, c'est une porte :
+		# tant que rien n'a été touché, findmnt ne décrit que l'automontage
+		# (source systemd-1), même quand l'export derrière est un NFS parfait.
+		# On réveille une fois, puis on relit. Si c'est encore autofs, le montage
+		# ne se fait pas — et c'est cela qu'il faut dire.
+		if [[ ${fs_type} == autofs ]]; then
+			dest_wake_automount "${_dest_eff}"
+			fs_type=$(findmnt -n -o FSTYPE -T "${_dest_eff}" 2>/dev/null) || fs_type=''
+			if [[ ${fs_type} == autofs ]]; then
+				die "${EX_CONFIG}" "destination refused: ${_dest_eff} is an automount that did not resolve (autofs still reported after an access): check the automount unit and that the export answers, then run again."
+			fi
+		fi
 		case ${fs_type} in
-			proc | sysfs | devtmpfs | devpts | cgroup | cgroup2 | tracefs | debugfs | securityfs | pstore | bpf | autofs | configfs | fusectl)
+			proc | sysfs | devtmpfs | devpts | cgroup | cgroup2 | tracefs | debugfs | securityfs | pstore | bpf | configfs | fusectl)
 				die "${EX_CONFIG}" "destination refused: ${_dest_eff} is on a virtual filesystem (${fs_type})"
 				;;
 				*) ;;
