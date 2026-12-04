@@ -245,6 +245,11 @@ them is excluded from the transfer by a forced pattern — it works, and the run
 says so — but a repository on the disk it backs up is a copy, not a backup:
 point it at another disk.
 
+`restore` follows the same rule: the data family only (`--part system` and
+`--part all` are refused), into a directory the account can write and outside
+the repository, and the files come back owned by the account — a `--user` run
+cannot give a file to root, and it says so instead of pretending otherwise.
+
 That mark is final. A repository created this way is never written by root, and
 a machine repository is never opened with `--user`: a home backup that becomes a
 machine backup is a new repository, not a conversion. The commands the mode

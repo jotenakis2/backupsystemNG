@@ -19,6 +19,13 @@ English | [Français](CHANGELOG-fr.md)
   repository, and there is no conversion in either direction. Identity files gain
   `mode` and `owner_uid`, read as `system` when absent, so existing repositories
   are untouched.
+- **Restore in `--user` mode.** The data family only: `--part system` and
+  `--part all` are refused (the system tree, its mounts and the SELinux relabel
+  are root's business), `--in-place` is refused, and the target must be writable
+  by the account and outside the repository — restoring into it would overwrite
+  the snapshots being read. Restored files belong to the account: a `--user` run
+  cannot hand a file to root, and the transfer drops owner and group instead of
+  reporting a fidelity it does not have.
 
 ## 2.3.1 — 2026-12-04
 

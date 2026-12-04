@@ -19,6 +19,13 @@
   n'ouvre jamais un dépôt de machine, et il n'existe aucune conversion dans un
   sens ou dans l'autre. L'identité du dépôt gagne `mode` et `owner_uid`, lues
   comme `system` quand elles manquent : les dépôts existants ne bougent pas.
+- **La restauration en mode `--user`.** Famille data uniquement : `--part
+  system` et `--part all` sont refusés (l'arbre système, ses montages et le
+  relabeling SELinux sont l'affaire de root), `--in-place` est refusé, et la
+  cible doit être inscriptible par le compte et hors du dépôt — y restaurer
+  écraserait les snapshots qu'on lit. Les fichiers restaurés appartiennent au
+  compte : un run `--user` ne peut pas donner un fichier à root, et le transfert
+  retire propriétaire et groupe au lieu d'annoncer une fidélité qu'il n'a pas.
 
 ## 2.3.1 — 2026-12-04
 

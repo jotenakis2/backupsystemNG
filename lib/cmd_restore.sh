@@ -102,6 +102,17 @@ restore_target() {
 			die "${EX_PREFLIGHT}" "restore directory missing: ${to} (use --mkdir)."
 		fi
 	fi
+	# En --user, la cible doit être écrite par le compte et hors du dépôt : y
+	# restaurer écraserait les snapshots qu'on vient de lire, et une cible en
+	# lecture seule échouerait fichier par fichier au lieu de le dire une fois.
+	if user_mode_on; then
+		if [[ ${to} == "${DEST_RAW:-}" || ${to} == "${DEST_RAW:-}/"* ]]; then
+			die "${EX_PREFLIGHT}" "restore target ${to} is inside the repository: it would overwrite the snapshots."
+		fi
+		if ((${OPT_DRY_RUN:-0} == 0)) && [[ ! -w ${to} ]]; then
+			die "${EX_PREFLIGHT}" "restore target ${to} is not writable by $(id -un)."
+		fi
+	fi
 	local src
 	while IFS= read -r src; do
 		if [[ ${to} == "${src}" ]] && ((in_place == 0)); then
@@ -205,6 +216,12 @@ _restore_flags() {
 		;;
 		*) ;;
 	esac
+	# Un compte ne peut pas donner un fichier à root : -a demanderait -o/-g, rsync
+	# les refuserait à chaque fichier et le bilan mentirait sur la fidélité. Les
+	# fichiers restaurés appartiennent à qui les restaure, et c'est dit.
+	if user_mode_on; then
+		flags+=" --no-owner --no-group"
+	fi
 	printf '%s\n' "${flags}"
 }
 
@@ -261,7 +278,14 @@ restore_tree() {
 	local -i reduce=0
 	[[ ${args[*]} == "-aHAX" ]] || reduce=1
 	if [[ ${args[*]} == *--no-owner* ]]; then
-		log_warn_row "CIFS target" "target ${dest}: owners and groups are NOT restored — a CIFS/SMB target cannot store them, so every file will belong to the SMB session"
+		# Deux raisons de ne pas restaurer les propriétaires : un compte ne peut
+		# pas donner un fichier à root, une cible CIFS ne sait pas les stocker.
+		# Le message suit la raison, sinon il fait chercher un partage SMB absent.
+		if user_mode_on; then
+			log_info_row "owners" "restored as $(id -un): a --user run cannot give a file to root"
+		else
+			log_warn_row "CIFS target" "target ${dest}: owners and groups are NOT restored — a CIFS/SMB target cannot store them, so every file will belong to the SMB session"
+		fi
 	elif ((reduce)); then
 		log_info "target ${dest}: options reduced to ${args[*]} (ACL/xattrs cannot be stored)"
 	fi
@@ -565,6 +589,25 @@ cmd_restore() {
 	need_cmd findmnt
 
 	ctx_load
+
+	if user_mode_on; then
+		# Un compte restaure des données, pas une machine : le système, les
+		# montages de l'image et le relabeling SELinux ne sont pas de son ressort,
+		# et les demi-mesures (restaurer /etc en tant que compte) n'ont pas de
+		# sens.
+		case ${OPT_PART:-} in
+		system)
+			die "${EX_USAGE}" "--user restores data only: --part system needs root."
+			;;
+		all)
+			die "${EX_USAGE}" "--user restores data only: --part all carries the system tree too (use --part data)."
+			;;
+		*) ;;
+		esac
+		if ((${OPT_IN_PLACE:-0} != 0)); then
+			die "${EX_USAGE}" "--user: --in-place restores over the recorded root of the tree — give --to instead."
+		fi
+	fi
 
 	# Le journal s'ouvre AVANT la première ligne. Ouvert plus tard, il laissait
 	# hors du journal livré le titre de début et la ligne du transport — le

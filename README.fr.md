@@ -258,6 +258,11 @@ Le dépôt vit hors des arbres qu'il sauvegarde. Une destination posée dedans e
 dépôt sur le disque qu'il sauvegarde est une copie, pas une sauvegarde : visez
 un autre disque.
 
+`restore` suit la même règle : la famille data seulement (`--part system` et
+`--part all` sont refusés), dans un répertoire que le compte peut écrire et hors
+du dépôt, et les fichiers reviennent au compte — un run `--user` ne peut pas
+donner un fichier à root, et il le dit au lieu de le laisser croire.
+
 Cette marque est définitive. Un dépôt créé ainsi n'est jamais écrit par root, et
 un dépôt de machine ne s'ouvre jamais en `--user` : une sauvegarde de home qui
 devient une sauvegarde de machine, c'est un nouveau dépôt, pas une conversion.
