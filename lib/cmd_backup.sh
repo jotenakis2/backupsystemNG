@@ -2360,7 +2360,6 @@ cmd_backup() {
 		# DATA_ROOT = home de l'appelant, DATA_PATHS dedans : vérifié ici, avant
 		# la première écriture, comme le reste des conditions du mode.
 		user_validate_sources
-		user_refuse_ssh_transport
 	fi
 	# Une sauvegarde ratée ne se signalait que par un code de sortie : personne
 	# ne le lit quand le run est lancé par un minuteur. Le piège est armé dès

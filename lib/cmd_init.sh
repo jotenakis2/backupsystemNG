@@ -186,9 +186,6 @@ cmd_init() {
 
 	# --- destination ---------------------------------------------------
 	config_load "${conf_file}"
-	if user_mode_on; then
-		user_refuse_ssh_transport
-	fi
 	_init_ensure_log_group
 	if ((${_INIT_GROUP_PENDING:-0} != 0)); then
 		# Simulation : le groupe n'existe pas encore, donc le refus
