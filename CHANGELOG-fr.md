@@ -2,6 +2,28 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.3.3 — 2026-12-04
+
+- **Un export partagé peut être monté n'importe où, et autofs est géré.** Deux
+  murs, rencontrés en partageant un dépôt NFS entre deux machines.
+  Le point de montage faisait partie de l'identité du dépôt : `/mnt/nas` chez
+  l'une et `/media/NAS` chez l'autre étaient donc deux disques différents, la
+  seconde machine était refusée sur « wrong mount point … expected /mnt/nas », et
+  le dépôt ne restait inscriptible que depuis la machine qui l'avait créé. C'est
+  désormais le device — l'export — qui tranche, et le point de montage n'est
+  contrôlé que pour un système de fichiers local, où un disque retrouvé ailleurs
+  veut dire qu'on regarde autre chose.
+  Un automontage (`.automount` de systemd, autofs) est une porte, pas un système
+  de fichiers : avant tout refus, il est réveillé une fois puis relu. Sur une
+  machine réelle, cela donnait « recorded 91e4388f…, found none (autofs …) » —
+  un dépôt intact déclaré changé. Seul un automontage qui reste autofs après un
+  accès est refusé, et il dit alors que l'export ne répond pas au lieu d'accuser
+  le disque.
+  `doctor` suit les deux règles et nomme l'export reconnu.
+- Les deux comportements sont couverts par les cas `131_nfs_two_hosts` et
+  `132_autofs_wake`, vérifiés en échec sur le code d'avant — pas seulement en
+  succès sur celui-ci.
+
 ## 2.3.2 — 2026-12-04
 
 - **`doctor` ne meurt plus sur un système de fichiers sans UUID.** `dest_on_mounted_volume`

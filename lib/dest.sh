@@ -631,6 +631,16 @@ DEST_FS_TYPE=""
 # qui annonce « filesystem: /dev/sdb1 on /srv/backups » ne dit pas de quel
 # système de fichiers il s'agit, et le mot promet une information qu'elle ne
 # donne pas.
+# Réveille un automontage (autofs, systemd .automount, /etc/auto.*). Le montage
+# n'existe qu'à partir du premier accès : findmnt décrit alors « autofs » avec
+# systemd-1 pour source, et le contrôle d'identité refusait un dépôt NFS qui
+# existe pourtant. Un stat suffit, et il ne crée rien.
+dest_wake_automount() {
+	local p=$1
+	[[ -n ${p} ]] || return 0
+	stat -L -- "${p}" >/dev/null 2>&1 || true
+}
+
 dest_fs_read() {
 	local path=$1
 	# Mémoïse : la table de montage ne bouge pas pendant un run, et chaque
@@ -663,12 +673,24 @@ dest_fs_read() {
 		DEST_FS_CACHE_PATH=${path}
 		return 0
 	fi
-	[[ -e ${path} ]] || return 1
+	if [[ ! -e ${path} ]]; then
+		dest_wake_automount "${path}"
+		[[ -e ${path} ]] || return 1
+	fi
 	DEST_FS_MOUNT=$(findmnt -n -o TARGET -T "${path}" 2>/dev/null) || return 1
 	DEST_FS_UUID=$(findmnt -n -o UUID -T "${path}" 2>/dev/null) || DEST_FS_UUID=""
 	DEST_FS_DEVICE=$(findmnt -n -o SOURCE -T "${path}" 2>/dev/null) || DEST_FS_DEVICE=""
 	DEST_FS_TYPE=$(findmnt -n -o FSTYPE -T "${path}" 2>/dev/null) || DEST_FS_TYPE=""
 	[[ -n ${DEST_FS_MOUNT} ]] || return 1
+	# « autofs » n'est pas le système de fichiers du dépôt, c'est la porte. On
+	# réveille une fois, puis on relit : une seconde réponse autofs est un vrai
+	# automontage en panne, et doit rester une erreur.
+	if [[ ${DEST_FS_TYPE} == autofs && ${_DEST_AUTOMOUNT_TRIED:-0} == 0 ]]; then
+		_DEST_AUTOMOUNT_TRIED=1
+		dest_wake_automount "${path}"
+		dest_fs_read "${path}"
+		return $?
+	fi
 	DEST_FS_CACHE_PATH=${path}
 	return 0
 }
@@ -915,11 +937,27 @@ dest_verify_fs() {
 	if [[ -n ${rec_dev} && ${rec_dev} != "${DEST_FS_DEVICE}" ]]; then
 		die "${EX_PREFLIGHT}" "wrong filesystem for ${DEST_RAW}: expected ${rec_dev}, found ${DEST_FS_DEVICE}."
 	fi
-	if [[ -n ${rec_mount} && ${rec_mount} != "${DEST_FS_MOUNT}" ]]; then
-		die "${EX_PREFLIGHT}" "wrong mount point for ${DEST_RAW}: expected ${rec_mount}, found ${DEST_FS_MOUNT}. Mount missing?"
+	if ! dest_mount_view_ok "${rec_dev}" "${rec_mount}" "${DEST_FS_MOUNT}" "${DEST_FS_TYPE}"; then
+		die "${EX_PREFLIGHT}" "wrong mount point for ${DEST_RAW}: expected ${rec_mount}, found ${DEST_FS_MOUNT}. Mount missing? (a local filesystem must be mounted where it was recorded; a network export may be mounted anywhere on each client.)"
 	fi
 	log_debug "filesystem verified (no uuid): ${DEST_FS_DEVICE} on ${DEST_FS_MOUNT}"
 	return 0
+}
+
+# Le point de montage fait-il partie de l'identité du dépôt ? Sur un système de
+# fichiers local, oui : c'est un disque, et le retrouver monté ailleurs veut dire
+# qu'on regarde autre chose. Sur un export réseau, NON : /mnt/nas chez l'un et
+# /media/NAS chez l'autre désignent le même export, et le chemin local est un
+# détail de client. Le confondre interdisait à deux machines de partager un dépôt
+# NFS — cas mesuré, « wrong mount point … expected /mnt/nas, found /media/NAS ».
+dest_mount_view_ok() { # $1 device enregistré, $2 montage enregistré, $3 montage courant, $4 type
+	local rec_dev=$1 rec_mount=$2 cur_mount=$3 cur_type=${4:-}
+	[[ -z ${rec_mount} || ${rec_mount} == "${cur_mount}" ]] && return 0
+	case ${cur_type} in
+	nfs | nfs4 | cifs | smb3 | smbfs) return 0 ;;
+	*) : ;;
+	esac
+	return 1
 }
 
 # Vérifie que le snapshot est bien arrivé sur le dépôt. Un dépôt qui disparaît en

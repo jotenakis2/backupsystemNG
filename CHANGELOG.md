@@ -2,6 +2,26 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.3.3 — 2026-12-04
+
+- **A shared export can be mounted anywhere, and autofs is now handled.** Two
+  walls, met by sharing one NFS repository between two machines.
+  The mount point used to be part of the repository identity, so `/mnt/nas` on
+  one machine and `/media/NAS` on the other were treated as two different disks:
+  the second machine was refused on « wrong mount point … expected /mnt/nas »,
+  and the repository stayed writable only from the machine that created it. The
+  device — the export — now decides, and the mount point is only checked for a
+  local filesystem, where a disk found mounted elsewhere means we are looking at
+  something else.
+  An automount (systemd `.automount`, autofs) is a door, not a filesystem: before
+  anything is refused on it, it is woken once and read again. On a real machine
+  this produced « recorded 91e4388f…, found none (autofs …) » — an intact
+  repository declared changed. Only an automount that is still autofs after an
+  access is refused, and it now says the export does not answer instead of
+  blaming the disk.
+  `doctor` follows both rules and names the export it recognised.
+- Both behaviours are covered by cases `131_nfs_two_hosts` and `132_autofs_wake`,
+  checked to fail on the previous code — not only to pass on this one.
 ## 2.3.2 — 2026-12-04
 
 - **`doctor` no longer dies on a filesystem without a UUID.** `dest_on_mounted_volume`
