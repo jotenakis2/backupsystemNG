@@ -18,6 +18,6 @@ pkgbase = backupsystemng
 	optdepends = libnotify: desktop notification of a failed run
 	optdepends = lvm2: LVM survey, and the tools a restore needs
 	source = backupsystemng-2.3.2.tar.gz::https://github.com/jotenakis2/backupsystemNG/releases/download/v2.3.2/backupsystemNG-2.3.2.tar.gz
-	sha256sums = faf74d2dbceec3c13f5f41290451796460e5cd0ba41c638342ceccd04e8e687b
+	sha256sums = eefb74c4679e199ae4911453ea2e2440f1f2f34da0875762e9b15f627fa143e5
 
 pkgname = backupsystemng

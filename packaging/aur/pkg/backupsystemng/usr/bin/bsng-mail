@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# bsng-mail — passerelle « mail » pour backupsystemNG.
+#
+# Accepte la ligne de commande que backupsystemNG utilise avec mail(1) :
+#
+#     bsng-mail -s "<sujet>" <destinataire>… < corps
+#
+# et la traduit en envoi SMTP direct (python3, sans MTA local), à partir du
+# fichier de compte déjà renseigné pour les autres alertes de la machine.
+# Motif : `mail` sans MTA échoue (« Cannot start /usr/sbin/sendmail »), et
+# installer un MTA complet pour un journal de sauvegarde serait disproportionné.
+#
+# Fichier de compte, par ordre de priorité :
+#   1. $BSNG_MAIL_CONFIG
+#   2. /etc/backupsystemNG/mail.conf      (compte dédié, si présent)
+#   3. /etc/msmtprc
+#   4. <home de $SUDO_USER>/.config/msmtp/config
+#   5. $HOME/.config/msmtp/config
+#   6. <home>/.config/msmtp/config        (premier compte trouvé dans /etc/passwd)
+#
+# `bsng-mail --config-path` affiche le fichier retenu (et rien d'autre) : c'est
+# ce que doctor et la sauvegarde citent quand elles passent par un repli.
+set -u
+
+die() { printf 'bsng-mail : %s\n' "$*" >&2; exit 78; }
+
+subject=""
+recipients=()
+print_config=0
+while (($#)); do
+	case $1 in
+	--config-path)
+		# Dit quel fichier de compte a été retenu, puis s'arrête : c'est la
+		# seule façon pour l'appelant (doctor, la sauvegarde) de nommer le
+		# fichier qu'un repli a réellement utilisé.
+		print_config=1
+		shift
+		;;
+	-s)
+		[[ $# -ge 2 ]] || die "option -s sans valeur"
+		subject=$2
+		shift 2
+		;;
+	-c | -b | -a)
+		# cc/bcc/attachement non utilisés par backupsystemNG : on refuse
+		# plutôt que d'envoyer un courriel silencieusement incomplet
+		die "option $1 non prise en charge"
+		;;
+	-*)
+		shift
+		;;
+	*)
+		recipients+=("$1")
+		shift
+		;;
+	esac
+done
+
+config=${BSNG_MAIL_CONFIG:-}
+if [[ -z ${config} ]]; then
+	# BSNG_ETC_DIR (défaut /etc) existe pour les tests : un cas ne doit pas
+	# dépendre du /etc de la machine qui le lance — un /etc/msmtprc créé par
+	# l'administrateur faisait échouer la vérification de priorité.
+	etc_dir=${BSNG_ETC_DIR:-/etc}
+	cands=("${etc_dir}/backupsystemNG/mail.conf" "${etc_dir}/msmtprc")
+	# Le HOME de l'utilisateur qui a lancé sudo, AVANT celui de root : une alerte
+	# part d'une sauvegarde qu'IL a lancée, et son compte msmtp vit chez lui.
+	# Sans cette étape, `sudo backupsystem backup` cherchait dans /root, n'y
+	# trouvait rien, et retombait sur un balayage de /etc/passwd — exact mais muet.
+	if [[ -n ${SUDO_USER:-} && ${SUDO_USER} != root ]]; then
+		sudo_home=$(awk -F: -v u="${SUDO_USER}" '$1 == u { print $6; exit }' /etc/passwd 2>/dev/null) || sudo_home=""
+		[[ -n ${sudo_home} ]] && cands+=("${sudo_home}/.config/msmtp/config")
+	fi
+	cands+=("${HOME:-/root}/.config/msmtp/config")
+	for cand in "${cands[@]}"; do
+		[[ -r ${cand} ]] && { config=${cand}; break; }
+	done
+fi
+if [[ -z ${config} ]]; then
+	local_home=""
+	while IFS=: read -r _ _ _ _ _ home _; do
+		[[ -n ${home} && -r ${home}/.config/msmtp/config ]] || continue
+		local_home=${home}/.config/msmtp/config
+		break
+	done </etc/passwd
+	config=${local_home}
+fi
+[[ -n ${config} && -r ${config} ]] || die "aucun fichier de compte SMTP lisible"
+
+if ((print_config)); then
+	printf '%s\n' "${config}"
+	exit 0
+fi
+
+[[ -n ${subject} ]] || die "sujet manquant (-s)"
+((${#recipients[@]} > 0)) || die "destinataire manquant"
+
+python=${BSNG_MAIL_PYTHON:-python3}
+sender=${BSNG_MAIL_FROM:-}
+
+body=$(mktemp) || die "fichier temporaire impossible"
+trap 'rm -f -- "${body}"' EXIT
+cat >"${body}"
+
+[[ -s ${body} ]] || die "corps vide"
+
+args=(--to)
+for r in "${recipients[@]}"; do args+=("${r}"); done
+args+=(--subject "${subject}" --body-file "${body}" --config "${config}")
+[[ -n ${sender} ]] && args+=(--from-addr "${sender}")
+
+# Le module est cherché LÀ OÙ IL A ÉTÉ INSTALLÉ : le Makefile accepte
+# PREFIX=/usr, et un chemin codé en dur enverrait l'utilisateur vers un fichier
+# absent (échec à l'envoi, pas à l'installation).
+script=${BSNG_MAIL_SCRIPT:-}
+if [[ -z ${script} ]]; then
+	self_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
+	for candidate in \
+		"${self_dir}/../lib/backupsystemNG/send_mailjet.py" \
+		"${self_dir}/../share/backupsystemNG/send_mailjet.py" \
+		"${self_dir}/send_mailjet.py" \
+		/usr/local/lib/backupsystemNG/send_mailjet.py \
+		/usr/lib/backupsystemNG/send_mailjet.py; do
+		if [[ -r ${candidate} ]]; then
+			script=${candidate}
+			break
+		fi
+	done
+fi
+[[ -n ${script} && -r ${script} ]] ||
+	die "script d'envoi introuvable (cherché près de ${0}, puis /usr/local/lib et /usr/lib)"
+exec "${python}" "${script}" "${args[@]}"

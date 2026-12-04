@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# shellcheck enable=all
+# shellcheck shell=bash
+#
+# line_seen — la ligne d'avancement d'un backup est-elle là ?
+#
+# $1 : la sortie capturée (celle du produit, telle quelle).
+# Sortie : 0 si la ligne existe, 1 sinon. Rien n'est affiché.
+#
+# Signature : sur UNE ligne — segments séparés par \r —, le libellé du transfert
+# ET l'effacement de fin de ligne (ESC[K). Le libellé seul ne prouve rien : le
+# journal le contient aussi, sans décoration. ESC[K seul est émis au nettoyage
+# final, donc il ne prouve rien non plus.
+#
+# Ce programme vit hors du cas de test (tests/bin) pour que shellcheck ne voie
+# pas un corps de fonction appelé dans une condition : il n'a alors plus à
+# deviner ce que fait « set -e » à l'intérieur.
+set -Eeuo pipefail
+
+out=${1-}
+esc=$(printf '\033')'[K'
+
+while IFS= read -r seg; do
+	if [[ ${seg} == *"data backup of"* && ${seg} == *"${esc}"* ]]; then
+		exit 0
+	fi
+done < <(printf '%s' "${out}" | tr '\r' '\n')
+
+exit 1

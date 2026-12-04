@@ -1,0 +1,950 @@
+.\" Page de manuel de backupsystemNG — version française.
+.\" Écrite à la main : à tenir en phase avec `backupsystem --help` ET avec
+.\" backupsystem.1 (l'anglais fait référence, les deux disent la même chose).
+.TH BACKUPSYSTEM 1 "2026-12-04" "backupsystemNG 2.3.2" "Commandes utilisateur"
+.ss 12 0
+.SH NOM
+.na
+backupsystem \- sauvegardes système par snapshots rsync
+.SH SYNOPSIS
+.na
+.B backupsystem
+.I commande
+.RI [ options ]
+.SH DESCRIPTION
+.na
+.B backupsystemNG
+crée des snapshots d'un système de fichiers avec
+.BR rsync (1),
+sous forme d'une arborescence de snapshots successifs. Les fichiers inchangés
+sont partagés entre les snapshots grâce aux liens physiques
+.RB ( \-\-link\-dest ),
+si bien qu'un snapshot ne coûte que la différence avec le précédent.
+.PP
+.na
+Un snapshot, c'est une FAMILLE à un instant donné. Il y en a deux :
+.RS 4
+.na
+.TP
+.B system
+.na
+tout le système, moins les arbres de
+.BR DATA_PATHS .
+Machine amorçable.
+.TP
+.B data
+.na
+les arbres listés dans
+.BR DATA_PATHS ,
+relatifs à
+.BR DATA_ROOT
+(défauts :
+.B DATA_ROOT=/home
+et
+.BR DATA_PATHS=. ,
+tout
+.IR /home ).
+.RE
+.na
+.PP
+.na
+Un run sans
+.B \-\-only
+écrit les deux : deux snapshots, même identifiant.
+.PP
+.na
+Chaque snapshot sauvegarde également des métadonnées qui décrivent ce que la
+copie des fichiers ne dit pas.
+.RS 4
+.na
+.TP
+.B system
+.na
+paquets installés, capacités des fichiers, état SELinux, pile de stockage (LVM,
+RAID), disques et table de montage réelle, crypttab, version du système, tâches
+planifiées.
+.TP
+.B data
+.na
+tâches planifiées des utilisateurs, applications des utilisateurs (mise, flatpak,
+npm, cargo, …).
+.RE
+.na
+.PP
+.na
+Le dépôt vit dans
+.IR DESTINATION /\fIHOTE\fR/snapshots/\fIFAMILLE\fR/\fIID\fR ;
+chaque snapshot porte un
+.B manifest.env
+et un
+.B manifest.json
+qui décrivent le run (parties, statut, avertissements, empreintes).
+.SH COMMANDES
+.na
+.TP
+.B init
+.na
+.br
+Initialise la configuration et la destination, et enregistre l'empreinte du système de fichiers pour qu'un montage absent ou un autre disque soit refusé ensuite. Crée le groupe LOG_GROUP s'il manque.
+.RS 9
+.na
+.TP
+.BR \-\-destination " " \fIDIR\fR
+.na
+où vit le dépôt
+.TP
+.BR \-\-transport " " \fIMODE\fR
+.na
+local, mountpoint ou ssh
+.TP
+.BR \-\-ssh\-host " " \fIUSER@HOST\fR
+.na
+le compte et le serveur qui portent le dépôt (SSH_HOST) ; exigé par \-\-transport ssh
+.TP
+.BR \-\-ssh\-path " " \fIDIR\fR
+.na
+la racine du dépôt telle que le serveur la voit (SSH_PATH) ; avec \-\-transport ssh c'est la destination, et DESTINATION comme tout montage local sont ignorés
+.TP
+.B \-\-reinit
+.na
+réenregistre l'empreinte sans écrire de clé
+.RE
+.na
+.RS 7.5
+.na
+Ces options écrivent DESTINATION, SSH_HOST, SSH_PATH et DEST_TRANSPORT dans cet ordre, et n'écrivent rien quand elles sont omises.
+.RE
+.na
+.TP
+.B backup
+.na
+.br
+Crée un snapshot par famille demandée, chacun avec son répertoire meta/.
+.RS 9
+.na
+.TP
+.BR \-\-only " " \fIFAMILY\fR
+.na
+system ou data ; l'omettre sauvegarde les deux
+.TP
+.BR \-\-tag " " \fINAME\fR
+.na
+suffixe l'identifiant du snapshot
+.TP
+.BR \-\-sample " " \fIN\fR
+.na
+snapshot de TEST : N fichiers ordinaires par arbre, de moins de 10 Mio et tirés au hasard ; l'identifiant porte le tag sample et les empreintes sont calculées — pour éprouver un transport en quelques secondes, jamais pour conserver un système
+.TP
+.B \-\-checksums
+.na
+calcule les empreintes SHA-256 (lecture complète du snapshot)
+.TP
+.B \-\-break\-lock
+.na
+retire un verrou laissé par un run interrompu
+.TP
+.B \-\-go\-snapshot
+.na
+ouvre un shell dans le snapshot qui vient d'être écrit
+.RE
+.na
+.RS 7.5
+.na
+Exige les droits root : sans eux /etc/shadow est illisible, les capacités et les xattrs ne sont pas relevés, et « btrfs subvolume list » répond « Operation not permitted » — la sauvegarde serait incomplète sans le dire.
+.RE
+.na
+.TP
+.B restore
+.na
+.br
+Restaure un snapshot dans un répertoire. Une sauvegarde est une image au niveau fichier : une restauration ordinaire aplatit donc /boot/efi, /home et /var en simples répertoires.
+.RS 9
+.na
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+.na
+latest (défaut), identifiant exact ou préfixe unique
+.TP
+.BR \-\-part " " \fIPART\fR
+.na
+system, data ou all ; sans l'option, les deux arbres sont restaurés
+.TP
+.BR \-\-source " " \fIDIR\fR
+.na
+avec \-\-part data, restaure UNE entrée seulement, en absolu (/home/alice) ou relativement à DATA_ROOT (alice)
+.TP
+.BR \-\-to " " \fIDIR\fR
+.na
+répertoire cible
+.TP
+.BR \-\-only " " \fIPATH\fR
+.na
+restaure un seul chemin, relatif à la racine du snapshot : une copie de fichier, pas une restauration de système
+.TP
+.B \-\-mkdir
+.na
+crée le répertoire cible s'il manque
+.TP
+.BR \-\-layout " " \fIMODE\fR
+.na
+disposition d'origine : auto, smart ou flat
+.TP
+.BR \-\-layout\-map " " \fILIST\fR
+.na
+impose le périphérique d'un ou plusieurs points de montage (« /boot=/dev/sdb1,/home=/dev/sdc1 ») quand l'UUID du snapshot n'existe plus et que plusieurs partitions conviendraient
+.TP
+.B \-\-in\-place
+.na
+restaure par-dessus le système en cours (la disposition est déjà celle de la machine)
+.TP
+.B \-\-chroot
+.na
+après une restauration réussie, entre dans l'arbre restauré pour le réparer
+.TP
+.B \-\-no\-capabilities
+.na
+ne repose pas les capacités de fichiers
+.RE
+.na
+.TP
+.B list
+.na
+.br
+Liste les snapshots, les parties d'un snapshot ou les fichiers d'un arbre.
+.RS 9
+.na
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+.na
+détaille un snapshot au lieu de les énumérer
+.TP
+.BR \-\-part " " \fITREE\fR
+.na
+liste les fichiers d'un arbre (system ou data)
+.TP
+.B \-\-json
+.na
+sortie lisible par un programme
+.RE
+.na
+.TP
+.B prune
+.na
+.br
+Applique la politique de rétention et efface les snapshots qu'elle écarte.
+.RS 9
+.na
+.TP
+.BR \-\-only " " \fIFAMILY\fR
+.na
+system ou data seulement
+.TP
+.BR \-\-keep\-system\-last " " \fIN\fR
+.na
+conserve les N derniers snapshots système
+.TP
+.BR \-\-keep\-system\-daily " " \fIN\fR
+.na
+conserve N jours distincts
+.TP
+.BR \-\-keep\-system\-weekly " " \fIN\fR
+.na
+conserve N semaines distinctes
+.TP
+.BR \-\-keep\-system\-monthly " " \fIN\fR
+.na
+conserve N mois distincts
+.TP
+.BR \-\-keep\-data\-last " " \fIN\fR
+.na
+idem, pour la famille data
+.TP
+.BR \-\-keep\-data\-daily " " \fIN\fR
+.na
+idem, pour la famille data
+.TP
+.BR \-\-keep\-data\-weekly " " \fIN\fR
+.na
+idem, pour la famille data
+.TP
+.BR \-\-keep\-data\-monthly " " \fIN\fR
+.na
+idem, pour la famille data
+.TP
+.B \-\-dry\-run
+.na
+dit ce qui serait effacé, sans effacer
+.RE
+.na
+.TP
+.B archive
+.na
+.br
+Écrit une archive chiffrée d'un snapshot, une par arbre.
+.RS 9
+.na
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+.na
+snapshot à archiver
+.TP
+.BR \-\-part " " \fIPART\fR
+.na
+un seul arbre ; sans l'option, une archive par arbre
+.TP
+.BR \-\-output " " \fIDIR\fR
+.na
+où écrire les archives
+.TP
+.B \-\-no\-encrypt
+.na
+écrit l'archive en clair (déconseillé)
+.TP
+.B \-\-skip\-existing
+.na
+ne réécrit pas une archive déjà présente
+.RE
+.na
+.RS 7.5
+.na
+Le chiffrement est celui de age ; sans clé configurée, l'archive est refusée plutôt qu'écrite en clair.
+.RE
+.na
+.TP
+.B push
+.na
+.br
+Envoie une archive vers un service de stockage, par rclone.
+.RS 9
+.na
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+.na
+snapshot dont on envoie les archives
+.TP
+.BR \-\-part " " \fIPART\fR
+.na
+un seul arbre
+.TP
+.BR \-\-archive " " \fIFILE\fR
+.na
+une archive précise, au lieu de toutes celles du snapshot
+.TP
+.BR \-\-output " " \fIDIR\fR
+.na
+répertoire de travail des archives
+.TP
+.BR \-\-remote " " \fIREMOTE\fR
+.na
+destination rclone (nom:chemin)
+.RE
+.na
+.TP
+.B delete
+.na
+.br
+Efface sans retour : un snapshot (backups), les journaux (logs), le dépôt entier (store) ou la configuration (config). Chaque cible pose une question oui/non ; store et all en posent une de plus et demandent de recopier le nom du dépôt — \-\-yes répond aux questions oui/non, jamais à celle-là.
+.RS 9
+.na
+.TP
+.BR \-\-part " " \fITREE\fR
+.na
+un seul arbre du snapshot
+.TP
+.BR \-\-older\-than " " \fIAGE\fR
+.na
+tous les snapshots plus vieux que cette durée
+.TP
+.BR \-\-keep " " \fIN\fR
+.na
+conserve les N plus récents des journaux
+.RE
+.na
+.TP
+.B verify
+.na
+.br
+Contrôle l'intégrité d'un snapshot : chaque fichier est relu et comparé à son empreinte SHA-256.
+.RS 9
+.na
+.TP
+.BR \-\-snapshot " " \fIREF\fR
+.na
+snapshot à vérifier
+.TP
+.BR \-\-part " " \fIPART\fR
+.na
+un seul arbre
+.TP
+.B \-\-health
+.na
+état du dépôt (espace, verrou, âge du dernier run) au lieu des empreintes
+.TP
+.BR \-\-sample " " \fIN\fR
+.na
+N fichiers par arbre, tirés au hasard
+.RE
+.na
+.RS 7.5
+.na
+Sans empreintes enregistrées, la vérification le dit au lieu de conclure au succès.
+.RE
+.na
+.TP
+.B chroot
+.na
+.br
+Entre dans un système restauré pour le réparer : monte /proc, /sys et /dev, puis ouvre un shell.
+.RS 9
+.na
+.TP
+.BR \-\-to " " \fIDIR\fR
+.na
+racine du système restauré
+.TP
+.BR \-\-shell " " \fIPATH\fR
+.na
+shell à lancer (défaut : celui du système restauré)
+.TP
+.B \-\-force
+.na
+passe outre un refus (verrou, arbre incomplet)
+.RE
+.na
+.TP
+.B schedule
+.na
+.br
+Génère et installe les minuteries systemd de la sauvegarde et de l'élagage. Réservé à root : les unités vivent sous /etc/systemd/system.
+.RS 9
+.na
+.TP
+.BR \-\-backup\-calendar\-system " " \fIEXPR\fR
+.na
+calendrier de la sauvegarde système
+.TP
+.BR \-\-backup\-calendar\-data " " \fIEXPR\fR
+.na
+calendrier de la sauvegarde data
+.TP
+.BR \-\-prune\-calendar\-system " " \fIEXPR\fR
+.na
+calendrier de l'élagage système
+.TP
+.BR \-\-daily " " \fIHH:MM\fR
+.na
+heure des deux snapshots quotidiens (les deux calendriers de sauvegarde)
+.TP
+.BR \-\-prune\-calendar\-data " " \fIEXPR\fR
+.na
+calendrier de l'élagage data
+.TP
+.BR \-\-calendar " " \fIEXPR\fR
+.na
+les deux calendriers de sauvegarde d'un coup
+.TP
+.BR \-\-prune\-calendar " " \fIEXPR\fR
+.na
+les deux calendriers d'élagage d'un coup
+.TP
+.BR \-\-archive\-calendar " " \fIEXPR\fR
+.na
+calendrier de l'archivage
+.TP
+.BR \-\-random\-delay " " \fISPAN\fR
+.na
+délai aléatoire (RandomizedDelaySec)
+.TP
+.B \-\-no\-prune
+.na
+n'installe pas la minuterie d'élagage
+.TP
+.B \-\-no\-archive
+.na
+n'installe pas la minuterie d'archivage
+.TP
+.B \-\-no\-enable
+.na
+installe sans activer
+.TP
+.B \-\-no\-systemctl
+.na
+écrit les unités sans appeler systemctl
+.TP
+.BR \-\-unit\-dir " " \fIDIR\fR
+.na
+où écrire les unités
+.RE
+.na
+.RS 7.5
+.na
+Les calendriers sont des expressions systemd (OnCalendar) : « daily », « *-*-* 03:00:00 ».
+.RE
+.na
+.TP
+.B update
+.na
+.br
+Cherche une version plus récente et l'installe dans /usr/local, sans jamais toucher à /etc.
+.RS 9
+.na
+.TP
+.B \-\-check
+.na
+compare seulement, n'installe rien (ce que lance la minuterie)
+.RE
+.na
+.SH OPTIONS GLOBALES
+.na
+.TP
+.BR \-c ", " \-\-config " " \fIFICHER\fR
+.na
+Fichier de configuration (défaut
+.IR /etc/backupsystemNG/backupsystemNG.conf ).
+.TP
+.BR \-\-config\-dir " " \fIREP\fR
+.na
+Répertoire de configuration.
+.TP
+.BR \-n ", " \-\-dry\-run
+.na
+Ne change rien.
+.TP
+.BR \-y ", " \-\-yes
+.na
+Répond oui aux confirmations (obligatoire hors terminal).
+.TP
+.BR \-q ", " \-\-quiet
+.na
+Une ligne sur la sortie standard : la conclusion du run
+.RB ( "backupsystemNG: backup (data) 2026-11-26T18-08-37+0100 \(en success: 6 files \(en" ),
+celle que journalctl conserve d'un run minuté.
+.TP
+.BR \-v ", " \-\-verbose
+.na
+Sortie détaillée.
+.TP
+.B \-\-json
+.na
+Sortie JSON pour
+.B list
+et
+.BR doctor .
+.TP
+.B \-\-no\-color
+.na
+Désactive les couleurs.
+.TP
+.B \-\-ascii
+.na
+Icônes ASCII au lieu des glyphes Nerd Font (TUI).
+.TP
+.B \-\-progress
+.na
+Progression rsync (terminal seulement).
+.TP
+.B \-\-apply
+.na
+Installe réellement sur le serveur
+.RB ( server-setup ;
+c'est le comportement par défaut sans
+.BR \-\-dry\-run ).
+.SH CONFIGURATION
+.na
+La configuration est un fichier
+.IR CLE="valeur"
+d'une ligne par clé, lu et analysé, jamais évalué comme du shell. Une clé absente
+prend la valeur du code ; une clé présente mais vide veut dire « éteint ».
+.PP
+.na
+Les clés sont documentées dans le gabarit installé et se consultent avec
+.BR « backupsystem config help » .
+Les plus structurantes :
+.TP
+.B DESTINATION
+.na
+Racine du dépôt. Peut être vide en transport
+.BR ssh :
+la destination est alors celle que voit le serveur.
+.TP
+.B DEST_TRANSPORT
+.na
+.BR mountpoint " (défaut), " local " ou " ssh .
+.I mountpoint
+exige que
+.B DESTINATION
+soit un volume monté là ou au-dessus, sur un système de fichiers autre que celui
+du système, vérifié avant le verrou.
+.I local
+accepte n'importe quel chemin de ce système, monté ou non.
+.I ssh
+fait écrire les données depuis le serveur.
+.TP
+.B SSH_HOST
+.na
+Hôte de destination en transport ssh
+.RB ( utilisateur@hôte ).
+.TP
+.B SSH_PATH
+.na
+Racine du dépôt telle que la voit le SERVEUR. Obligatoire en transport ssh :
+c'est la SEULE racine, et
+.B DESTINATION
+est alors ignoré.
+.TP
+.B DATA_ROOT
+.na
+Racine absolue des arbres de données (défaut
+.IR /home ).
+Elle doit exister et ne peut jamais être
+.IR / .
+.TP
+.B DATA_PATHS
+.na
+Arbres de la famille data, nommés de façon RELATIVE à
+.BR DATA_ROOT ,
+séparés par des espaces (défaut
+.BR "." ,
+la racine elle-même, donc tout
+.IR /home ).
+Le préfixe
+.B ./
+et un
+.B /
+final sont facultatifs :
+.BR alice ,
+.B ./alice
+et
+.B alice/
+sont la même entrée. Une entrée doit exister, rester à l'intérieur de
+.BR DATA_ROOT ,
+ne pas utiliser
+.BR .. ,
+et aucune entrée ne peut en contenir une autre. Un nom de répertoire contenant
+une espace est inexprimable ; le refus le dit.
+Il n'existe pas de clé de source pour la famille système : c'est toujours
+.IR / .
+.TP
+.B WARN_UNCOVERED_HOME
+.na
+Nomme les comptes de
+.B /home
+que ni la partie système (qui exclut
+.BR /home )
+ni la partie data ne couvrent (défaut
+.BR true ).
+Jamais fatal, une ligne par compte.
+.TP
+.B RSYNC_ARGS_SYSTEM ", " RSYNC_ARGS_DATA
+.na
+Options rsync supplémentaires. Les options de base
+.RB ( \-a ", " \-\-delete ", " \-\-numeric\-ids ", " \-\-link\-dest )
+sont toujours passées.
+.TP
+.B LOG_GROUP
+.na
+Groupe autorisé à lire les journaux et les manifestes (jamais les données).
+Défaut
+.IR logbkp ;
+une valeur vide rend le comportement d'origine, root:root 600. Le groupe est
+créé par
+.B init
+quand il manque, et par
+.B server-setup
+sur les deux machines en transport ssh.
+.TP
+.B ATTR_FAILURES_FATAL
+.na
+Quand c'est vrai, une destination qui refuse un propriétaire fait échouer le run
+et supprime le snapshot : un snapshot qui ne rend pas les permissions ne restaure
+pas un système.
+.TP
+.B NOTIFY
+.na
+Annonce de bureau en fin de run :
+.BR failure " (défaut), " always " ou " off .
+.I failure
+ne dit rien quand un run réussit — un minuteur qui marche n'apprend rien — et
+annonce le run quand il échoue, c'est-à-dire quand personne n'est devant
+l'écran.
+.PP
+.na
+L'annonce passe par le service de notification de la session (freedesktop),
+donc elle ne dépend pas de la distribution : le premier client trouvé sert
+.RB ( notify-send ,
+.BR busctl ,
+.BR gdbus ).
+Un minuteur tourne en root et n'a pas de session à lui : la session graphique
+est retrouvée avec
+.BR loginctl (1)
+et sollicitée en tant que son propriétaire. Sans session graphique ouverte —
+serveur, machine déconnectée — rien n'est envoyé, et ce n'est pas un échec.
+.SH VERROU
+.na
+Un seul run à la fois par dépôt. Avec le transport
+.BR local " ou " mountpoint ,
+le verrou est un
+.BR flock :
+le noyau le libère à la mort du processus, donc rien ne peut rester en place.
+.PP
+.na
+Avec le transport
+.BR ssh ,
+c'est un répertoire créé sur le serveur
+.RB ( mkdir
+est créé d'un seul coup) : il ne s'efface pas tout seul. Le récupérer est donc une décision :
+automatique dans un seul cas — le détenteur est sur cette machine et son pid a
+disparu — refusé autrement, en nommant l'hôte, le pid et l'heure.
+.PP
+.na
+.B \-\-break\-lock
+lève le verrou sans rien supprimer d'autre. À n'utiliser que quand aucune
+sauvegarde ne peut tourner : un run tué par une extinction brutale, une machine
+redémarrée, une sauvegarde abandonnée. C'est un compteur, pas un drapeau : devant
+un détenteur encore vivant sur cette machine, il en faut deux.
+.SH TRANSPORT
+.na
+.B DEST_TRANSPORT
+dit comment la destination est atteinte.
+.PP
+.na
+Avec
+.BR mountpoint ,
+.B DESTINATION
+peut vivre DANS un volume
+.RB ( /media/NAS/backup
+quand le volume est
+.IR /media/NAS ).
+Ce qui est exigé, c'est un volume monté là ou au-dessus, et un système de fichiers
+autre que celui du système : un sous-volume du système de fichiers racine est un
+point de montage et pourtant le même disque, donc refusé. Un volume absent
+arrête alors le run au lieu d'écrire dans le répertoire vide laissé sur le disque
+racine. C'est le mode NAS et disque externe.
+.PP
+.na
+Avec
+.BR local ,
+.B DESTINATION
+est un chemin de ce système, monté ou non ; un avertissement signale une
+destination sur le système de fichiers racine.
+.PP
+.na
+Dans les deux cas c'est rsync de cette machine qui écrit : chaque attribut est
+une requête au serveur, refusable sur un montage réseau.
+.PP
+.na
+Avec
+.BR ssh ,
+les données sont écrites par un rsync qui tourne sur le serveur
+.RB ( SSH_HOST ),
+avec des appels système locaux. Propriétaires, groupes, ACL et xattrs sont alors
+posés normalement, et le coût par fichier disparaît. Le serveur doit autoriser
+.B rsync
+en root sans mot de passe, et le programme
+.B bsng\-rmtree
+pour les suppressions.
+.PP
+.na
+Rien n'a besoin d'être monté localement, et il n'existe aucune vue locale :
+.B DESTINATION
+est ignoré, et
+.B SSH_PATH
+nomme la racine telle que la voit le SERVEUR
+.RB ( /srv/backups/ordi ,
+par exemple). Il est obligatoire : sans vue locale, il n'y a aucun « même chemin »
+sur quoi retomber. Le préflight vérifie que le serveur atteint cette racine et que
+.B SSH_RSYNC_PATH
+y fonctionne.
+.PP
+.na
+Du meilleur au moins bon : le transport
+.B ssh
+(rsync tourne sur le serveur, propriétaires, modes, ACL et liens durs passent par
+ses propres appels système, le réseau ne transporte que le flux), puis
+.B mountpoint
+sur NFS (complet, mais un aller-retour par attribut, et l'export doit être en
+.BR no_root_squash ),
+puis
+.B local
+pour un disque branché ici. Le système de fichiers du dépôt doit stocker les
+propriétaires, les modes et les attributs étendus :
+.BR ext4 ,
+.BR xfs ,
+.B zfs
+ou
+.BR btrfs .
+.BR NTFS ,
+.B exFAT
+et
+.B FAT
+sont refusés pour un dépôt, comme
+.BR CIFS/SMB :
+à réserver à la sortie de
+.BR "archive --output" .
+.PP
+.na
+Un partage
+.B CIFS/SMB
+ne peut pas héberger le dépôt, quelles que soient ses options. SMB2 ne transporte
+aucune métadonnée POSIX : le serveur attribue chaque objet à l'utilisateur de la
+session et stocke les modes de ses
+.B force create mode
+et
+.B force directory mode
+au lieu de ceux posés par rsync. Mesuré sur Samba 4.x, un fichier créé en 0640
+est stocké 0666 sans
+.BR modefromsid ,
+0766 avec, et 0666 de nouveau avec
+.BR "vfs objects = acl_xattr" ;
+dans ce dernier cas aucun
+.B security.NTACL
+n'a été écrit. Le client relit 0640 dans tous les cas : aucun contrôle lancé sur
+cette machine ne voit l'écart, et un
+.B ~/.ssh/id_ed25519
+restauré serait lisible par tous. Le préflight le refuse donc avant toute
+écriture, et
+.B init
+refuse la configuration d'emblée. Utiliser
+.B DEST_TRANSPORT=ssh
+(rsync tourne alors sur le serveur) ou un montage NFS ; un partage reste adapté à
+la sortie de
+.BR "archive --output" .
+.SH CODES DE SORTIE
+.na
+.RS 4
+.na
+.nf
+0   succès
+1   échec inattendu
+2   usage
+3   configuration
+4   préflight (échecs de doctor compris)
+5   sauvegarde
+6   restauration
+7   archive / cloud
+8   verrou occupé
+9   annulé
+10  vérification en échec
+.fi
+.RE
+.na
+.SH ENVIRONNEMENT
+.na
+.TP
+.B BSNG_TESTING
+.na
+Posé par la suite de tests du projet, et par elle seule. À 1 sur une vraie
+machine, il lève l'exigence de root, et les sauvegardes qu'il produit alors ne
+sont pas fiables : ne le posez jamais en production.
+.TP
+.B BSNG_SYSTEM_SOURCE
+.na
+N'a de sens qu'avec
+.BR BSNG_TESTING=1 :
+le répertoire temporaire que la suite sauvegarde à la place de
+.IR / .
+Ignoré en production, où la partie système est
+.I /
+par définition.
+.SH FICHIERS
+.na
+.TP
+.I /etc/backupsystemNG/backupsystemNG.conf
+.na
+Configuration principale.
+.TP
+.I /etc/backupsystemNG/exclude\-system.txt ", " /etc/backupsystemNG/exclude\-data.txt
+.na
+Listes d'exclusion rsync.
+.TP
+.IR DESTINATION /.backupsystem/
+.na
+Identité de la destination, journaux, verrou.
+.TP
+.IR DESTINATION /\fIHOTE\fR/snapshots/\fIFAMILLE\fR/\fIID\fR/meta/
+.na
+Paquets, capacités, état SELinux, fstab, table de montage réelle
+.RB ( mounts.txt ),
+pile de stockage
+.RB ( storage.txt )
+et liste des sous-volumes btrfs.
+Pour un snapshot
+.BR data ,
+le même répertoire porte les tâches planifiées et les applications des comptes
+.RB ( cron/ ", " packages/ ),
+la racine de données
+.RB ( root.conf : DATA_ROOT= , DATA_PATHS= )
+et le résumé du relevé
+.RB ( summary.env : nombre d'arbres, collecte complète ou partielle).
+.TP
+.I /tmp/backupsystem/
+.na
+Fichiers de progression des runs en cours (locaux, jetables).
+.SH EXEMPLES
+.na
+Créer les deux snapshots :
+.PP
+.na
+.RS 4
+.na
+.B sudo backupsystem backup
+.RE
+.na
+.PP
+.na
+Simuler, puis appliquer une restauration :
+.PP
+.na
+.RS 4
+.na
+.nf
+sudo backupsystem restore \-\-snapshot latest \-\-part data \-\-to /mnt/restore \-\-dry\-run
+sudo backupsystem restore \-\-snapshot latest \-\-part data \-\-to /mnt/restore
+.fi
+.RE
+.na
+.PP
+.na
+Restaurer dans la disposition d'origine, puis réparer le chargeur d'amorçage
+depuis l'intérieur :
+.PP
+.na
+.RS 4
+.na
+.nf
+sudo backupsystem restore \-\-snapshot latest \-\-part system \-\-to /mnt/restore \-\-mkdir \-\-layout=smart \-\-chroot
+.fi
+.RE
+.na
+.PP
+.na
+Préparer le serveur ssh, puis contrôler l'installation, transport compris :
+.PP
+.na
+.RS 4
+.na
+.nf
+sudo backupsystem server-setup
+sudo backupsystem doctor
+.fi
+.RE
+.na
+.SH VOIR AUSSI
+.na
+.BR rsync (1),
+.BR tar (1),
+.BR zstd (1),
+.BR age (1),
+.BR rclone (1),
+.BR systemd.timer (5)
+.PP
+.na
+Ce sont les programmes que l'outil LANCE : rsync pour la copie, tar et zstd
+pour les archives, age pour leur chiffrement, rclone pour l'envoi vers un
+service de stockage, systemd pour les minuteries. Leur documentation est la
+référence de ce que fait chaque étape.
+.PP
+.na
+Documentation anglaise et française :
+.IR README.md " et " README.fr.md
+à la racine du projet.
