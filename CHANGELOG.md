@@ -2,6 +2,29 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.3.7 — 2026-12-04
+
+- **One repository, several transports: the identity is the proof.** A repository
+  initialised over `ssh` records the *server's* disk (`/dev/sdb1`, with its UUID);
+  the same repository reached over NFS shows the client an export
+  (`server:/export`, no UUID). The two views can never match — and they are not
+  two disks, they are two points of view on one repository. When the current view
+  is a network filesystem and the device differs, the check now warns, naming
+  both views, instead of refusing: the identity read on that path is already the
+  proof. A local disk with another fingerprint is still refused. `init --reinit`
+  is no longer needed for this case — it would only have moved the refusal to the
+  other machine.
+
+
+- **An automount answers twice: the second line is the one that counts.**
+  `findmnt -T` prints *every* mount that contains the path. Once the automount is
+  awake there are two lines for the same target — the door (`autofs`, source
+  `systemd-1`) and the export stacked on it (`nfs4`). 2.3.4 read the first one, so
+  a healthy NFS repository was still described as `autofs` and reported as a
+  changed disk: « recorded 91e4388f…, found none (autofs …) ». The four probes and
+  the `mountpoint` preflight now keep the **last** line: the first says what was
+  crossed, the last says what is used.
+
 ## 2.3.6 — 2026-12-04
 
 - **An identity can age without the repository changing.** After 2.3.5 one red

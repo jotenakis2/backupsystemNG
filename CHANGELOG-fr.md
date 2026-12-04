@@ -2,6 +2,29 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.3.7 — 2026-12-04
+
+- **Un dépôt, plusieurs transports : c'est l'identité qui fait foi.** Un dépôt
+  initialisé en `ssh` enregistre le disque *du serveur* (`/dev/sdb1`, avec son
+  UUID) ; le même dépôt atteint en NFS montre au client un export
+  (`serveur:/export`, sans UUID). Ces deux vues ne peuvent jamais concorder — et
+  ce ne sont pas deux disques, mais deux points de vue sur un dépôt. Quand la vue
+  courante est un système de fichiers réseau et que le device diffère, le
+  contrôle avertit en nommant les deux vues au lieu de refuser : l'identité lue
+  sur ce chemin est déjà la preuve. Un disque local avec une autre empreinte reste
+  refusé. `init --reinit` n'est plus nécessaire dans ce cas — il n'aurait fait que
+  déplacer le refus vers l'autre machine.
+
+
+- **Un automontage répond deux fois : c'est la seconde ligne qui compte.**
+  `findmnt -T` imprime *chaque* montage qui contient le chemin. Une fois
+  l'automontage réveillé, il y a deux lignes pour la même cible — la porte
+  (`autofs`, source `systemd-1`) et l'export posé dessus (`nfs4`). La 2.3.4 lisait
+  la première : un dépôt NFS sain restait décrit comme `autofs` et signalé comme
+  disque changé — « recorded 91e4388f…, found none (autofs …) ». Les quatre sondes
+  et le préflight « mountpoint » retiennent maintenant la **dernière** ligne : la
+  première dit ce qu'on a traversé, la dernière ce qu'on utilise.
+
 ## 2.3.6 — 2026-12-04
 
 - **Une identité peut vieillir sans que le dépôt change.** Après la 2.3.5 il

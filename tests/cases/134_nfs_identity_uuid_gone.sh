@@ -78,4 +78,26 @@ run_capture bsng --no-color backup --only data
 assert_eq "4" "${RC}" "disque local sans UUID : refusé (${RC})"
 assert_contains "no longer provides a UUID" "${OUTPUT}" "le refus local nomme la cause"
 
+
+# --- 3. vue ssh enregistrée, vue NFS aujourd'hui ---------------------------
+# Le cas réel : `init` fait en ssh enregistre le disque DU SERVEUR (/dev/sdb1
+# avec son UUID) ; la seconde machine atteint le même dépôt en NFS, où le client
+# ne voit qu'un export sans UUID. Rien n'a jamais été local : ce sont deux
+# transports, donc deux points de vue sur le même dépôt.
+FAKE_UUID="91e4388f-51a8-49d1-890b-ea4ce09af248"
+FAKE_DEV="/dev/sdb1"
+FAKE_TYPE="ext4"
+export FAKE_UUID FAKE_DEV FAKE_TYPE
+rm -rf -- "${DEST:?}/.backupsystem" "${DEST:?}/$(uname -n)"
+run_capture bsng --no-color init --transport mountpoint
+assert_eq "0" "${RC}" "init enregistrant la vue du serveur : ${OUTPUT}"
+FAKE_UUID=""
+FAKE_DEV="192.168.50.85:/media/diskush/data"
+FAKE_TYPE="nfs4"
+export FAKE_UUID FAKE_DEV FAKE_TYPE
+run_capture bsng --no-color backup --only data
+assert_eq "0" "${RC}" "même dépôt vu en NFS après un init en ssh : ${OUTPUT}"
+assert_contains "same repository through another transport" "${OUTPUT}" "le changement de point de vue est nommé"
+assert_contains "snapshot created" "${OUTPUT}" "le snapshot est écrit"
+
 exit 0

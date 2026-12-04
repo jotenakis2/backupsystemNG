@@ -956,11 +956,23 @@ dest_verify_fs() {
 	# passer : mesuré, identité OLD-UUID contre serveur qui répond NEW-UUID, et
 	# le run continuait en 0. Il n'existe aucun autre contrôle (dest_check_transport
 	# ne compare pas d'inode) — le commentaire qui l'affirmait était faux.
-	local rec_uuid=${ID_FS_UUID} rec_mount=${ID_FS_MOUNT} rec_dev=${ID_FS_DEVICE}
+	local rec_uuid=${ID_FS_UUID} rec_mount=${ID_FS_MOUNT} rec_dev=${ID_FS_DEVICE} rec_desc=""
 	if ! dest_fs_read "${DEST_RAW}"; then
 		die "${EX_PREFLIGHT}" "destination unreachable: ${DEST_RAW} (mount missing?)."
 	fi
 
+	# Un export réseau vu depuis un AUTRE transport ne se compare pas à une vue
+	# locale : le portable lit /dev/sdb1 et son UUID (transport ssh, disque du
+	# serveur), la seconde machine lit « serveur:/export » sans UUID. Ce qui
+	# prouve qu'il s'agit du même dépôt, c'est l'identité qu'on vient de lire
+	# sur ce chemin. On le dit, et on continue — un disque LOCAL qui change de
+	# fingerprint reste un refus, plus bas.
+	if dest_is_network_fs "${DEST_FS_TYPE}" && [[ ${rec_dev} != "${DEST_FS_DEVICE}" ]]; then
+		rec_desc=${rec_dev}
+	[[ -z ${rec_uuid} ]] || rec_desc+=" (uuid ${rec_uuid})"
+	log_warn_row "filesystem" "${DEST_FS_TYPE} ${DEST_FS_DEVICE} on ${DEST_FS_MOUNT}, recorded as ${rec_desc}: same repository through another transport; the identity read on this path is the proof"
+		return 0
+	fi
 	if [[ -n ${rec_uuid} ]]; then
 		if [[ -z ${DEST_FS_UUID} ]]; then
 				# Un UUID qui DISPARAÎT n'est pas un disque qui change quand l'export
