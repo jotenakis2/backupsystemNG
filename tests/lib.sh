@@ -13,6 +13,37 @@ shopt -s inherit_errexit
 : "${BSNG_BIN:?BSNG_BIN must be set by run.sh}"
 : "${BSNG_ROOT:?BSNG_ROOT must be set by run.sh}"
 
+# --- isolation des effets extérieurs ---------------------------------------
+# Ici, et pas seulement dans tests/run.sh : un cas lancé À LA MAIN doit être
+# aussi inoffensif qu'un cas lancé par la suite. Mesuré le 2026-12-04 — des cas
+# exécutés directement faisaient apparaître des notifications de bureau dans la
+# session réelle, parmi celles du vrai service.
+#   1. le bus de session pointe une adresse morte : notify-send et busctl
+#      échouent, le code prend la branche « rien à annoncer » ;
+#   2. bsng-mail et msmtp sont doublés par des gardes en tête de PATH (les cas
+#      qui les éprouvent posent leurs propres doublures dans $TS/bin, qui passe
+#      avant) ;
+#   3. le /etc de référence des comptes est un répertoire du bac à sable.
+if [[ ${BSNG_EFFECTS_ISOLATED:-0} != 1 ]]; then
+	BSNG_EFFECTS_ISOLATED=1
+	export BSNG_EFFECTS_ISOLATED
+	_iso_dir=$(mktemp -d "${TMPDIR:-/tmp}/bsng-isolation.XXXXXX")
+	mkdir -p -- "${_iso_dir}/bin" "${_iso_dir}/etc"
+	export DBUS_SESSION_BUS_ADDRESS="unix:path=${_iso_dir}/no-session-bus"
+	export BSNG_ETC_DIR="${_iso_dir}/etc"
+	for _c in bsng-mail msmtp; do
+		{
+			printf '%s\n' '#!/bin/sh'
+			printf '%s\n' '# Doublure du harnais : aucun envoi réel pendant les tests.'
+			printf '%s\n' "printf 'test isolation: ${_c} refused\\n' >&2"
+			printf '%s\n' 'exit 1'
+		} >"${_iso_dir}/bin/${_c}"
+		chmod +x -- "${_iso_dir}/bin/${_c}"
+	done
+	unset _c
+	export PATH="${_iso_dir}/bin:${PATH}"
+fi
+
 TS=$(mktemp -d "${TMPDIR:-/tmp}/bsng-test.XXXXXX")
 
 # Les petits outils des cas (tests/bin) sont des programmes à part : shellcheck

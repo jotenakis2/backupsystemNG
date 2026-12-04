@@ -2,6 +2,20 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.3.6 — 2026-12-04
+
+- **An identity can age without the repository changing.** After 2.3.5 one red
+  line remained: the export was recognised (`nfs4`, right device) but the
+  recorded identity carried a UUID from an older view of the path. On a network
+  share the device *is* the identity: a UUID that disappears with the same export
+  is a warning that names the fix (`init --reinit`), not a refusal. A local disk
+  that loses its UUID is still refused — a local disk we no longer recognise is
+  not the same disk.
+- **Test isolation follows the case.** A case run by hand did not go through
+  `tests/run.sh`'s isolation, so `notify-send` reached the real session and put
+  desktop notifications among the real service's own. The isolation now lives in
+  `tests/lib.sh`.
+
 ## 2.3.5 — 2026-12-04
 
 - **An automount answers twice: the second line is the one that counts.**

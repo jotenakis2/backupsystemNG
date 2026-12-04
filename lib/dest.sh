@@ -963,6 +963,14 @@ dest_verify_fs() {
 
 	if [[ -n ${rec_uuid} ]]; then
 		if [[ -z ${DEST_FS_UUID} ]]; then
+				# Un UUID qui DISPARAÎT n'est pas un disque qui change quand l'export
+				# est le même : c'est la vue qui change (montage local au moment de
+				# l'init, export réseau aujourd'hui, automontage entre les deux). Sur un
+				# partage réseau, le device désigne le dépôt sans ambiguïté.
+				if dest_is_network_fs "${DEST_FS_TYPE}" && [[ ${rec_dev} == "${DEST_FS_DEVICE}" ]]; then
+					log_warn_row "filesystem" "${DEST_FS_TYPE} ${DEST_FS_DEVICE} no longer reports a UUID (identity was recorded with ${rec_uuid}); same export, continuing — 'init --reinit' refreshes the identity"
+					return 0
+				fi
 			die "${EX_PREFLIGHT}" "the filesystem of ${DEST_RAW} no longer provides a UUID (${DEST_FS_DEVICE}): the expected destination cannot be found. If the move was intentional: 'backupsystem init --reinit'."
 		fi
 		if [[ ${rec_uuid} != "${DEST_FS_UUID}" ]]; then
@@ -990,6 +998,14 @@ dest_verify_fs() {
 # /media/NAS chez l'autre désignent le même export, et le chemin local est un
 # détail de client. Le confondre interdisait à deux machines de partager un dépôt
 # NFS — cas mesuré, « wrong mount point … expected /mnt/nas, found /media/NAS ».
+# Un système de fichiers réseau : son identité tient au device (l'export), pas à
+# un UUID de superbloc que le client ne voit pas toujours.
+dest_is_network_fs() {
+	case ${1:-} in
+	nfs | nfs4 | cifs | smb3 | smbfs) return 0 ;;
+	*) return 1 ;;
+	esac
+}
 dest_mount_view_ok() { # $1 device enregistré, $2 montage enregistré, $3 montage courant, $4 type
 	local rec_dev=$1 rec_mount=$2 cur_mount=$3 cur_type=${4:-}
 	[[ -z ${rec_mount} || ${rec_mount} == "${cur_mount}" ]] && return 0
@@ -1094,7 +1110,10 @@ dest_on_mounted_volume() {
 	# « ${source} : unbound variable ».
 	read -r target source uuid <<<"${line}"
 	DEST_MOUNT_TARGET=${target}
+	# Dernière ligne, comme partout : sur un automontage réveillé, findmnt décrit
+	# la porte puis l'export posé dessus.
 	DEST_MOUNT_FSTYPE=$(findmnt -no FSTYPE --target "${target}" 2>/dev/null) || DEST_MOUNT_FSTYPE=""
+	DEST_MOUNT_FSTYPE=$(_last_line "${DEST_MOUNT_FSTYPE}")
 	# Un volume est monté au-dessus : reste à vérifier que ce n'est pas le même
 	# disque que la racine. /home en sous-volume btrfs est un « point de
 	# montage » — et pourtant le MÊME système de fichiers, avec une source

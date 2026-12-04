@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.3.6 — 2026-12-04
+
+- **Une identité peut vieillir sans que le dépôt change.** Après la 2.3.5 il
+  restait une ligne rouge : l'export était reconnu (`nfs4`, bon device) mais
+  l'identité enregistrée portait un UUID d'une vue plus ancienne du chemin. Sur un
+  partage réseau, le device *est* l'identité : un UUID qui disparaît avec le même
+  export est un avertissement qui nomme le remède (`init --reinit`), pas un refus.
+  Un disque local qui perd son UUID reste refusé — un disque local qu'on ne
+  reconnaît plus n'est pas le même disque.
+- **L'isolation des tests suit le cas.** Un cas lancé à la main ne passait pas par
+  l'isolation de `tests/run.sh`, donc `notify-send` atteignait la session réelle et
+  déposait des notifications de bureau parmi celles du vrai service. L'isolation
+  vit maintenant dans `tests/lib.sh`.
+
 ## 2.3.5 — 2026-12-04
 
 - **Un automontage répond deux fois : c'est la seconde ligne qui compte.**

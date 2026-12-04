@@ -225,6 +225,7 @@ cmd_init() {
 	if [[ -n ${_dest_eff} && -d ${_dest_eff} ]]; then
 		local fs_type=''
 		fs_type=$(findmnt -n -o FSTYPE -T "${_dest_eff}" 2>/dev/null) || fs_type=''
+		fs_type=$(_last_line "${fs_type}")
 		# « autofs » n'est pas un système de fichiers de dépôt, c'est une porte :
 		# tant que rien n'a été touché, findmnt ne décrit que l'automontage
 		# (source systemd-1), même quand l'export derrière est un NFS parfait.
@@ -233,6 +234,7 @@ cmd_init() {
 		if [[ ${fs_type} == autofs ]]; then
 			dest_wake_automount "${_dest_eff}"
 			fs_type=$(findmnt -n -o FSTYPE -T "${_dest_eff}" 2>/dev/null) || fs_type=''
+			fs_type=$(_last_line "${fs_type}")
 			if [[ ${fs_type} == autofs ]]; then
 				die "${EX_CONFIG}" "destination refused: ${_dest_eff} is an automount that did not resolve (autofs still reported after an access): check the automount unit and that the export answers, then run again."
 			fi

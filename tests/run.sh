@@ -44,21 +44,10 @@ export TMPDIR=${_tmp_private}
 #      est refusée en le disant (les cas qui les éprouvent posent leurs propres
 #      doublures dans $TS/bin, qui passe avant) ;
 #   3. le /etc de référence des comptes est un répertoire vide du bac à sable.
-_iso=${_tmp_private}/isolation
-mkdir -p -- "${_iso}/bin" "${_iso}/etc"
-export DBUS_SESSION_BUS_ADDRESS="unix:path=${_iso}/no-session-bus"
-export BSNG_ETC_DIR="${_iso}/etc"
-for _c in bsng-mail msmtp; do
-	{
-		printf '%s\n' '#!/bin/sh'
-		printf '%s\n' '# Doublure du harnais : aucun envoi réel pendant les tests.'
-		printf '%s\n' "printf 'test isolation: ${_c} refused\\n' >&2"
-		printf '%s\n' 'exit 1'
-	} >"${_iso}/bin/${_c}"
-	chmod +x -- "${_iso}/bin/${_c}"
-done
-unset _c
-export PATH="${_iso}/bin:${PATH}"
+# L'isolation elle-même (bus de session mort, doublures bsng-mail/msmtp, /etc de
+# référence) vit dans tests/lib.sh : elle suit le cas, y compris lancé à la main.
+# La garde BSNG_EFFECTS_ISOLATED y est posée, donc un cas sourçant la
+# bibliothèque deux fois ne la double pas.
 
 # Sortie des cas en échec, pour la CI : le bac à sable est supprimé en sortie de
 # passe, donc un artefact qui lirait TMPDIR ne trouverait rien. Vide = pas
