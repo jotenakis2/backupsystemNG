@@ -4,3 +4,8 @@
 *.sha256
 __pycache__/
 *.pyc
+
+# sorties de makepkg : jamais suivies (le paquet va sur la release)
+packaging/aur/src/
+packaging/aur/pkg/
+packaging/aur/*.pkg.tar.*
