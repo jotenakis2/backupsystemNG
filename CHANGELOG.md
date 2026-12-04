@@ -5,6 +5,38 @@ English | [Français](CHANGELOG-fr.md)
 ## 2.4.0 — non publiée
 
 
+- **A network export may be mounted anywhere.** The repository identity records
+  the filesystem it lives on, and for a filesystem without UUID (NFS, CIFS) that
+  meant the device *and* the mount point. On a shared export the mount point is a
+  client's own business: `/mnt/nas` on the laptop and `/media/NAS` on the second
+  machine are the same export, and the second machine was refused on « wrong mount
+  point … expected /mnt/nas, found /media/NAS » — a repository that only the
+  machine which initialised it could write to. The device (the export) still has
+  to match, and for a local filesystem the mount point is still checked: a disk
+  found mounted elsewhere means we are looking at something else. `doctor` follows
+  the same rule and says which export it recognised. An automount (systemd
+  `.automount`, autofs) is a door, not a filesystem: it is now woken once and
+  re-read before anything is refused on « virtual filesystem (autofs) », and
+  only an automount that stays autofs after an access is refused — named as
+  such, because that means the export does not answer.
+
+- **`schedule` falls back to cron where systemd is absent.** The timers need a
+  systemd; Devuan, part of Gentoo, Alpine and containers do not have one, and the
+  tool ran there while nothing ever triggered it. `schedule install` now writes a
+  managed block into the crontab the machine actually uses — `/etc/crontabs/root`
+  (busybox crond), `/etc/cron.d/backupsystemNG` (Debian, Devuan, Gentoo) or
+  `/var/spool/cron/crontabs/root` — and `remove`, `show` and `status` follow.
+  `--backend systemd|cron|auto` overrides the choice; `auto` prefers what is
+  *installed* over what is merely available, so a machine that has both stays
+  where the run already lives. The calendar is translated, not approximated:
+  `*-*-* 02:00:00`, `Sun *-*-* 03:00:00`, `Mon..Fri *-*-* 04:30:00`, `Mon,Wed`,
+  `*:0/20` and the `daily`/`weekly`/`hourly`/`monthly` shorthands are accepted;
+  anything else is refused by name with the calendar quoted, because a cron entry
+  that fires at the wrong hour does not say so. systemd's randomized delay
+  becomes a fixed per-host offset (cron cannot draw at run time), so a fleet does
+  not hit the destination in the same second. Measured on Alpine 3.23 (musl,
+  busybox): install, backup at full checksums, verify and the cron block.
+
 - **`doctor` no longer claims a second disk is the system one.** The identity
   written by `init` carries a `kind` field, and that field was the transport
   copied verbatim: `DEST_TRANSPORT=local` gave `kind=local`, which `doctor` read

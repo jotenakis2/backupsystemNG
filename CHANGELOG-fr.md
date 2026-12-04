@@ -5,6 +5,41 @@
 ## 2.4.0 — non publiée
 
 
+- **Un export réseau peut être monté n'importe où.** L'identité du dépôt
+  enregistre le système de fichiers qui le porte, et pour un système sans UUID
+  (NFS, CIFS) cela voulait dire le device *et* le point de montage. Sur un export
+  partagé, le point de montage ne regarde que le client : `/mnt/nas` sur le
+  portable et `/media/NAS` sur la seconde machine désignent le même export, et la
+  seconde était refusée sur « wrong mount point … expected /mnt/nas, found
+  /media/NAS » — un dépôt que seule la machine qui l'avait initialisé pouvait
+  écrire. Le device (l'export) doit toujours correspondre, et sur un système de
+  fichiers local le point de montage reste contrôlé : un disque retrouvé monté
+  ailleurs veut dire qu'on regarde autre chose. `doctor` suit la même règle et
+  nomme l'export reconnu. Un automontage (`.automount` de systemd, autofs) est
+  une porte, pas un système de fichiers : il est désormais réveillé une fois
+  puis relu avant tout refus sur « virtual filesystem (autofs) », et seul un
+  automontage qui reste autofs après un accès est refusé — en le disant,
+  parce que cela veut dire que l'export ne répond pas.
+
+- **`schedule` se replie sur cron là où systemd est absent.** Les minuteurs
+  demandent un systemd ; Devuan, une partie de Gentoo, Alpine et les conteneurs
+  n'en ont pas, et l'outil y tournait sans que rien ne le déclenche jamais.
+  `schedule install` écrit maintenant un bloc géré dans le crontab que la machine
+  utilise réellement — `/etc/crontabs/root` (busybox crond),
+  `/etc/cron.d/backupsystemNG` (Debian, Devuan, Gentoo) ou
+  `/var/spool/cron/crontabs/root` — et `remove`, `show`, `status` suivent.
+  `--backend systemd|cron|auto` force le choix ; `auto` préfère ce qui est
+  *installé* à ce qui est seulement disponible, donc une machine qui a les deux
+  reste là où le run vit déjà. Le calendrier est traduit, pas approximé :
+  `*-*-* 02:00:00`, `Sun *-*-* 03:00:00`, `Mon..Fri *-*-* 04:30:00`, `Mon,Wed`,
+  `*:0/20` et les raccourcis `daily`/`weekly`/`hourly`/`monthly` sont acceptés ;
+  tout le reste est refusé en le nommant, entre guillemets, parce qu'une entrée
+  cron qui sonne à la mauvaise heure ne le dit pas. L'attente aléatoire de systemd
+  devient un décalage fixe par machine (cron ne tire pas au lancement), pour qu'un
+  parc ne frappe pas la destination à la même seconde. Mesuré sur Alpine 3.23
+  (musl, busybox) : installation, sauvegarde avec empreintes complètes, `verify`,
+  et le bloc cron.
+
 - **`doctor` ne prétend plus qu'un second disque est celui du système.** L'identité
   écrite par `init` porte un champ `kind`, et ce champ recopiait le transport :
   `DEST_TRANSPORT=local` donnait `kind=local`, que `doctor` lisait comme « backup on
