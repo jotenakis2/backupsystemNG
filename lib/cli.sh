@@ -1211,13 +1211,18 @@ EOF
 	_usage_marker SCHEDULING
 	cat <<EOF
 
-${C_BOLD}SCHEDULING${C_RESET} (systemd system units, no cron)
-  Two pairs of units, backup+prune per family, plus an archive pair. A unit is
-  installed only if ITS calendar is set: an empty calendar means "no timer for
+${C_BOLD}SCHEDULING${C_RESET} (systemd timers, or cron where systemd is absent)
+  Two pairs of jobs, backup+prune per family, plus an archive pair. A job is
+  installed only if ITS calendar is set: an empty calendar means "nothing for
   this job", and removes one that was installed. 'schedule install --dry-run'
-  prints the plan and touches nothing.
+  prints the plan and touches nothing. Where systemd does not run (Devuan, part
+  of Gentoo, Alpine, containers) the same calendars go into a managed block of
+  the crontab this machine really uses; a calendar cron cannot express is
+  refused by name rather than approximated.
 EOF
 	w=31
+	_help "${w}" "--backend systemd|cron|auto" "which scheduler to write to; auto (the"
+	_help_cont "${w}" "default) uses the one actually installed"
 	_help "${w}" "--backup-calendar-system EXPR" "system backup calendar (empty = no timer)"
 	_help "${w}" "--backup-calendar-data EXPR" "data backup calendar (empty = no timer)"
 	_help "${w}" "--prune-calendar-system EXPR" "system prune calendar (empty = no timer)"

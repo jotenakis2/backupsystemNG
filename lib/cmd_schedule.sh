@@ -915,7 +915,6 @@ schedule_cron_apply() { # $1 write|remove
 		mv -f -- "${tmp}" "${file}"; }; then
 		die "${EX_PREFLIGHT}" "cannot write ${file}"
 	fi
-		die "${EX_PREFLIGHT}" "cannot write ${file}"
 	log_info_row "cron written" "${file}"
 	ui_kv "jobs" "$(plural "${#jobs[@]}" entry entries)"
 	local line
