@@ -30,6 +30,15 @@ assert_eq "0" "${RC}" "première visite d'un dépôt ancien : ${OUTPUT}"
 assert_contains "migrated from the repository identity" "${OUTPUT}" "la migration est nommée"
 assert_exists "${VIEWS}/${label}.json" "la vue a été recréée"
 
+# doctor lit la même chose, et ne meurt pas sur un dépôt d'avant les vues.
+rm -rf -- "${VIEWS}"
+run_capture bsng --no-color doctor
+if grep -q "unknown level" <<<"${OUTPUT}"; then
+	fail "doctor refuse un niveau de ligne : ${OUTPUT}"
+fi
+assert_contains "taken from the repository identity" "${OUTPUT}" \
+	"doctor nomme la source de la vue (empreinte du dépôt)"
+
 # identity.json n'est pas réécrit par la migration.
 assert_eq "${grep_avant}" "$(grep '"fs_uuid"' "${IDENTITY}")" \
 	"l'identité garde son empreinte d'origine"

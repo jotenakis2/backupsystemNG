@@ -791,7 +791,7 @@ cmd_doctor() {
 				rec_uuid=${ID_FS_UUID}
 				rec_dev=${ID_FS_DEVICE}
 				rec_mount=${ID_FS_MOUNT}
-				_doc_row INFO "filesystem view" "taken from the repository identity (recorded for this host)"
+				_doc_row OK "filesystem view" "taken from the repository identity (recorded for this host)"
 			else
 				# Première visite : rien d'enregistré pour cette machine, donc rien à
 				# comparer. Le premier run qui écrit enregistrera sa vue.
