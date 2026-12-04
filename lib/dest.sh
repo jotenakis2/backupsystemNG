@@ -1013,16 +1013,19 @@ dest_is_on_root_fs() {
 }
 
 # Empreinte enregistrée dans identity.json.
-# Résultat dans ID_FS_UUID / ID_FS_MOUNT / ID_FS_DEVICE / ID_KIND.
+# Résultat dans ID_FS_UUID / ID_FS_MOUNT / ID_FS_DEVICE.
+#
+# Le champ `kind` de l'identité n'est pas relu : il recopiait le transport
+# (`DEST_TRANSPORT=local` → `kind=local`), et un lecteur y voyait « même disque
+# que / ». La relation au disque système se mesure sur les systèmes de fichiers,
+# dans doctor, et ne se déduit pas d'une déclaration.
 ID_FS_UUID=""
 ID_FS_MOUNT=""
 ID_FS_DEVICE=""
-ID_KIND=""
 dest_identity_fs() {
 	ID_FS_UUID=$(dest_identity_value fs_uuid) || ID_FS_UUID=""
 	ID_FS_MOUNT=$(dest_identity_value mountpoint) || ID_FS_MOUNT=""
 	ID_FS_DEVICE=$(dest_identity_value device) || ID_FS_DEVICE=""
-	ID_KIND=$(dest_identity_value kind) || ID_KIND=""
 	return 0
 }
 
@@ -1149,11 +1152,15 @@ dest_on_mounted_volume() {
 		DEST_MOUNT_SAME_ROOT=1
 		return 1
 	}
-	local line target uuid root_line root_source root_uuid
+	local line target source uuid root_line root_source root_uuid
 	if ! line=$(_dest_mount_of "${path}"); then
 		return 2
 	fi
-	read -r target _ uuid <<<"${line}"
+	# Les trois colonnes sont lues ici : `source` n'est pas héritée de l'appelant.
+	# Elle l'était par accident (portée dynamique), donc tout appelant qui ne
+	# l'avait pas — doctor, notamment — cassait sous `set -u` sur
+	# « ${source} : unbound variable ».
+	read -r target source uuid <<<"${line}"
 	DEST_MOUNT_TARGET=${target}
 	DEST_MOUNT_FSTYPE=$(findmnt -no FSTYPE --target "${target}" 2>/dev/null) || DEST_MOUNT_FSTYPE=""
 	# Un volume est monté au-dessus : reste à vérifier que ce n'est pas le même

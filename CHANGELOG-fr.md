@@ -4,6 +4,17 @@
 
 ## 2.4.0 — non publiée
 
+
+- **`doctor` ne prétend plus qu'un second disque est celui du système.** L'identité
+  écrite par `init` porte un champ `kind`, et ce champ recopiait le transport :
+  `DEST_TRANSPORT=local` donnait `kind=local`, que `doctor` lisait comme « backup on
+  the same filesystem as / ». Une destination sur son propre disque, simplement
+  déclarée `local` (déclaration qui ne dit que « je n'exige pas de volume monté »),
+  recevait donc un avertissement faux — alors que la ligne `filesystem` juste
+  au-dessus comparait les UUID et disait vrai. La relation se mesure maintenant sur
+  les systèmes de fichiers réels : même disque → l'alerte, avec le périphérique et
+  le point de montage nommés ; disque propre → une ligne `ok` qui le nomme. `kind`
+  n'est plus lu.
 - **Un compte personnel sauvegarde son home sans root.** `--user` est un mode
   explicite et fermé : il ne tourne que sous le compte, lit sa configuration dans
   `${XDG_CONFIG_HOME:-~/.config}/backupsystemNG` au lieu de `/etc`, n'écrit que
