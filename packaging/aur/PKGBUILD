@@ -19,7 +19,11 @@ optdepends=(
 # que GitHub fabrique ne se comparent pas à elles-mêmes d'un jour à l'autre,
 # celle-ci si (c'est aussi ce que vérifient les .sha256 publiés).
 source=("${pkgname}-${pkgver}.tar.gz::${url}/releases/download/v${pkgver}/backupsystemNG-${pkgver}.tar.gz")
-sha256sums=('5d62c067b2883e0d5491ecbacac8596e9efc23e2bd88ddf9dfc2cd8b4a5c1615')
+# L'empreinte est celle de l'ASSET PUBLIÉ (le .sha256 joint à la release). La
+# copie de ce fichier embarquée DANS le tarball ne peut pas, elle, être juste par
+# construction : la corriger changerait le tarball. C'est donc celle du dépôt —
+# celle qui part vers l'AUR — qui fait foi, et elle se recalcule à chaque release.
+sha256sums=('eefb74c4679e199ae4911453ea2e2440f1f2f34da0875762e9b15f627fa143e5')
 
 # Toute retouche de ce fichier se suit de `makepkg --printsrcinfo > .SRCINFO` :
 # l'AUR refuse un .SRCINFO en retard sur le PKGBUILD, et le refus arrive après
