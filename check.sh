@@ -187,6 +187,7 @@ declare -A CHANGED_TOKENS=(
 	[lib/snapshot.sh]="snapshot metadata two_trees schema"
 	[lib/layout.sh]="layout restore"
 	[lib/util.sh]="util"
+	[lib/tui-i18n.sh]="tui language"
 	[share/templates/backupsystemNG.conf]="init config restore"
 	[share/templates/RESTORE.md]="restore snapshot_docs"
 	[share/templates/RESTORE-fr.md]="restore snapshot_docs"
