@@ -1,6 +1,6 @@
 pkgbase = backupsystemng
 	pkgdesc = System and data backups through rsync snapshots, readable as plain file trees
-	pkgver = 2.3.4
+	pkgver = 2.3.5
 	pkgrel = 1
 	url = https://github.com/jotenakis2/backupsystemNG
 	arch = any
@@ -17,7 +17,7 @@ pkgbase = backupsystemng
 	optdepends = rclone: cloud archive destinations
 	optdepends = libnotify: desktop notification of a failed run
 	optdepends = lvm2: LVM survey, and the tools a restore needs
-	source = backupsystemng-2.3.4.tar.gz::https://github.com/jotenakis2/backupsystemNG/releases/download/v2.3.4/backupsystemNG-2.3.4.tar.gz
-	sha256sums = e6de1e193561ac0047c1c7cc2367390f86b512d3409a4acb0c4475bfba032e58
+	source = backupsystemng-2.3.5.tar.gz::https://github.com/jotenakis2/backupsystemNG/releases/download/v2.3.5/backupsystemNG-2.3.5.tar.gz
+	sha256sums = aeba5e1a8583e2b616db687eef8c01c3ed6801bb38145043a6145e92faa66b17
 
 pkgname = backupsystemng
