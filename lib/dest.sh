@@ -1778,6 +1778,21 @@ _dest_lock_local() {
 	# « >> » et non « > » : une redirection qui tronque effacerait le pid et
 	# l'hôte du détenteur AVANT même de tenter le flock, et le message n'aurait
 	# plus rien à nommer (le verrou, lui, tiendrait toujours).
+	# Le même nom porte deux formes selon le transport : un RÉPERTOIRE posé par
+	# l'assistant `bsng-lock` (accès ssh), un FICHIER tenu par flock (accès par
+	# montage). Une redirection sur un répertoire échouerait avec un message qui
+	# ne dit rien du verrou : on nomme le cas.
+	if [[ -d ${lockfile} ]]; then
+		# Forme répertoire : c'est un run ssh qui la tient. Elle survit à son
+		# processus, donc on ne peut pas la déclarer morte — seul --break-lock la
+		# retire, et il la retire pour de bon.
+		if ((${OPT_BREAK_LOCK:-0} != 0)); then
+			rm -rf -- "${lockfile}" 2>/dev/null || true
+			log_warn_row "lock" "held through ssh (directory form) — force-released (--break-lock)"
+		else
+			die "${EX_LOCKED}" "a backup holds this repository through ssh (lock directory $(dest_path "${lockfile}")): nothing was modified. If that run is finished — killed, machine shut down — retry with --break-lock."
+		fi
+	fi
 	exec 9>>"${lockfile}"
 	if flock -n 9; then
 		_dest_lock_stamp >"${lockfile}"

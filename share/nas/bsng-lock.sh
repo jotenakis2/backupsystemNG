@@ -96,6 +96,22 @@ lock=${repo_real}/.backupsystem/lock
 case ${action} in
 acquire)
 	mkdir -p "${repo_real}/.backupsystem" 2>/dev/null || true
+	# Deux formes de verrou coexistent sur le même nom, selon le transport :
+	#   - un RÉPERTOIRE, posé par cet assistant (mkdir est atomique, y compris
+	#     entre clients d'un même export réseau) ;
+	#   - un FICHIER, tenu par flock() du client qui atteint le dépôt par un
+	#     montage (NFS, autofs) — et qui reste après son run.
+	# Un fichier laissé par un run terminé ne doit pas bloquer ce chemin : on sonde
+	# le verrou, pas la présence du fichier. Fichier libre → on le retire et on
+	# reprend ; fichier tenu → quelqu'un travaille, on refuse.
+	if [ -f "${lock}" ]; then
+		if exec 9<"${lock}" 2>/dev/null && flock -n 9 2>/dev/null; then
+			rm -f "${lock}" 2>/dev/null || true
+		else
+			printf '[ERROR] lock already held\t%s (flock)\n' "${lock}" >&2
+			exit 3
+		fi
+	fi
 	if mkdir "${lock}" 2>/dev/null; then
 		exit 0
 	fi
