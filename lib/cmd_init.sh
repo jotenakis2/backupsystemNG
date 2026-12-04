@@ -142,10 +142,21 @@ cmd_init() {
 	unset _old _new
 
 	local name src dst
-	for name in backupsystemNG.conf exclude-system.txt exclude-data.txt; do
+	local -a files=(backupsystemNG.conf exclude-system.txt exclude-data.txt)
+	if user_mode_on; then
+		# Le mode compte n'a rien de système à écrire : une seule liste
+		# d'exclusion, et un gabarit qui ne nomme que ce qu'il peut tenir.
+		files=(backupsystemNG-user.conf exclude-data.txt)
+	fi
+	for name in "${files[@]}"; do
 		src=${template_dir}/${name}
 		dst=${conf_dir}/${name}
-		if [[ ${name} == "backupsystemNG.conf" && -n ${OPT_CONFIG:-} ]]; then
+		# Le gabarit du compte s'installe sous le nom que le mode lit.
+		if [[ ${name} == "backupsystemNG-user.conf" ]]; then
+			dst=${conf_dir}/backupsystemNG.conf
+		fi
+		if [[ ${name} == "backupsystemNG.conf" || ${name} == "backupsystemNG-user.conf" ]] &&
+			[[ -n ${OPT_CONFIG:-} ]]; then
 			dst=${conf_file}
 		fi
 		if [[ ! -f ${src} ]]; then
@@ -173,25 +184,8 @@ cmd_init() {
 		return "${EX_OK}"
 	fi
 
-	# En mode --user le gabarit nomme un groupe de journaux (LOG_GROUP="logbkp")
-	# qu'un compte ne peut ni posséder ni créer : le mode n'en veut pas, les
-	# journaux sont ceux du compte dans son dépôt.
-	if user_mode_on && ((dry == 0)) && [[ -f ${conf_file} ]] &&
-		grep -q '^LOG_GROUP="logbkp"' -- "${conf_file}" 2>/dev/null; then
-		config_set LOG_GROUP "" "${conf_file}"
-		log_info "LOG_GROUP cleared (--user: the journal belongs to the account)"
-	fi
-
 	# --- destination ---------------------------------------------------
 	config_load "${conf_file}"
-	# En --user, DATA_ROOT est le home du compte par construction : le gabarit
-	# propose /home, qui n'est pas un home mais un parent. Posé ici, une fois,
-	# puis relu comme n'importe quelle clé.
-	if user_mode_on && ((dry == 0)) && [[ ${CFG[DATA_ROOT]:-} == "/home" ]]; then
-		config_set DATA_ROOT "$(user_home)" "${conf_file}"
-		config_load "${conf_file}"
-		log_info "DATA_ROOT set to $(user_home) (--user)"
-	fi
 	if user_mode_on; then
 		user_refuse_ssh_transport
 	fi
@@ -320,6 +314,16 @@ cmd_init() {
 		*) ;; # idem : la boucle ne produit que ces quatre clés
 		esac
 	done
+
+	# En --user, DATA_ROOT est le home du compte par construction : le gabarit
+	# du compte le laisse vide, et on l'écrit APRÈS la destination — sinon la
+	# validation refuse une configuration dont DESTINATION est encore vide.
+	if user_mode_on && ((dry == 0)) &&
+		[[ -z ${CFG[DATA_ROOT]:-} || ${CFG[DATA_ROOT]} == "/home" ]]; then
+		config_set DATA_ROOT "$(user_home)" "${conf_file}"
+		config_load "${conf_file}"
+		log_info "DATA_ROOT set to $(user_home) (--user)"
+	fi
 
 	# En ssh, DESTINATION est ignoré : la destination est la racine du serveur
 	# (SSH_PATH), et il n'y a aucune vue locale à créer ni à interroger.

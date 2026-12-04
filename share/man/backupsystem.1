@@ -900,9 +900,10 @@ the data root
 and the survey summary
 .RB ( summary.env : number of trees, collection complete or partial).
 .TP
-.I /tmp/backupsystem/
+.I /tmp/backupsystem-USER/
 .na
-Progress files of running runs (local, disposable).
+Progress files of running runs (local, disposable; one directory per account,
+so a root run and an account run never share it).
 .SH EXAMPLES
 .na
 Create both snapshots:

@@ -50,10 +50,6 @@ user_home() {
 	printf '%s\n' "${h}"
 }
 
-user_mode_on() {
-	((${OPT_USER:-0} != 0))
-}
-
 # Commandes ouvertes au mode. La liste est FERMÉE : une commande absente est
 # refusée, pas laissée passer « au cas où ». `restore` est ouverte parce qu'une
 # restauration de chemins data dans une cible inscriptible n'a besoin d'aucun

@@ -565,6 +565,23 @@ config_load() {
 	if [[ -z ${CFG[EXCLUDE_DATA]} ]]; then CFG[EXCLUDE_DATA]="${dir}/exclude-data.txt"; fi
 	if [[ -z ${CFG[EXCLUDE_SYSTEM]} ]]; then CFG[EXCLUDE_SYSTEM]="${dir}/exclude-system.txt"; fi
 
+	# En --user, rien ne vient de /etc : le gabarit livré y ancre les listes
+	# d'exclusion, et une configuration recopiée d'une installation système les
+	# garde telles quelles. Les réancrer sur le centre évite un run de compte qui
+	# lit silencieusement les listes du root.
+	if user_mode_on; then
+		local key value
+		for key in "${!CFG[@]}"; do
+			value=${CFG[${key}]}
+			case ${value} in
+			/etc/backupsystemNG/*)
+				CFG[${key}]="${BSNG_CONFIG_DIR}/${value#/etc/backupsystemNG/}"
+				;;
+			*) ;;
+			esac
+		done
+	fi
+
 	# clé obsolète : acceptée pour ne pas casser une configuration existante
 	if [[ -n ${CFG[REQUIRE_MOUNTPOINT]:-} ]] && ((${_WARNED_DEPRECATED:-0} == 0)); then
 		_WARNED_DEPRECATED=1

@@ -38,6 +38,18 @@ assert_exists "${CONF}"
 config=$(cat -- "${CONF}")
 assert_contains "DATA_ROOT=\"${home}\"" "${config}" "DATA_ROOT est le home du compte"
 assert_contains 'LOG_GROUP=""' "${config}" "aucun groupe de journaux (le compte n'en crée pas)"
+# Le gabarit du compte ne nomme que ce qu'il peut tenir : ni famille système, ni
+# rétention système, ni unités système, ni restauration système. Une clé présente
+# dans le fichier est une promesse qu'on ne tiendra pas.
+for key in BACKUP_SYSTEM RSYNC_ARGS_SYSTEM KEEP_SYSTEM_LAST KEEP_SYSTEM_DAILY \
+	KEEP_SYSTEM_WEEKLY KEEP_SYSTEM_MONTHLY SCHEDULE_SYSTEM_CALENDAR \
+	PRUNE_SYSTEM_CALENDAR RESTORE_DIR_SYSTEM SELINUX_RELABEL EXCLUDE_SYSTEM \
+	ARCHIVE_CALENDAR; do
+	if grep -qE "^${key}=" -- "${CONF}"; then
+		fail "la configuration du compte porte ${key} : ${CONF}"
+	fi
+done
+assert_missing "${center}/exclude-system.txt"
 identity=${dest}/.backupsystem/identity.json
 assert_exists "${identity}"
 mark=$(cat -- "${identity}")
@@ -141,6 +153,20 @@ bob_newest=$(find "${bob_snap}" -mindepth 1 -maxdepth 1 -type d | sort | tail -1
 assert_exists "${bob_newest}/data/notes.txt"
 assert_missing "${bob_newest}/data/.backup"
 assert_contains "same disk as source" "${OUTPUT}" "le disque partagé est dit pour ce qu'il est"
+# Les listes lues sont celles du centre : le gabarit les ancre sur /etc, et une
+# configuration recopiée d'une installation système les garde telles quelles —
+# un run de compte qui lirait les exclusions du root sauvegarderait autre chose
+# que ce qu'il croit.
+if [[ ${OUTPUT} == *"/etc/backupsystemNG"* ]]; then
+	fail "le run --user lit encore /etc/backupsystemNG : ${OUTPUT}"
+fi
+assert_contains "${TS}/xdg-bob/backupsystemNG/exclude-data.txt" "${OUTPUT}" \
+	"les listes d'exclusion viennent du centre"
+# La couverture des comptes de /home est un propos de machine : en --user, les
+# autres comptes ne sont pas du ressort de l'appelant.
+if [[ ${OUTPUT} == *"in no backup"* ]]; then
+	fail "avertissement de couverture des comptes en --user : ${OUTPUT}"
+fi
 
 export BSNG_TEST_HOME=${home}
 export XDG_CONFIG_HOME=${TS}/xdg

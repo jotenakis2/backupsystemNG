@@ -86,13 +86,27 @@ log_close() {
 	BSNG_LOG_FILE=""
 }
 
+# Le mode --user est-il demandé ? La réponse vit ici, dans le socle, et pas dans
+# lib/user.sh : config_load et dest_verify_identity en dépendent, et les cas de
+# test qui sourcent un sous-ensemble de modules (util core ui config snapshot
+# dest repo tui-i18n) n'incluent pas user.sh — un appel non défini y cassait la
+# sortie au lieu de rendre « non ».
+user_mode_on() {
+	((${OPT_USER:-0} != 0))
+}
+
 # Répertoire des fichiers volatils d'un run (progression live, sortie brute).
 # /tmp : effacé au redémarrage, donc rien ne traîne, et jamais le dépôt de
 # sauvegarde — sur un NAS, chaque ligne écrite pendant le transfert est une
 # opération réseau qui vole du débit. Les fichiers utiles sont recopiés dans le
 # snapshot à la fin.
 bsng_run_dir() {
-	local -a candidates=(/tmp/backupsystem)
+	# Un nom PAR COMPTE : « /tmp/backupsystem » appartient au premier qui l'a
+	# créé — en pratique root — et tout autre compte retombait alors dans
+	# « ~/tmp/backupsystem », c'est-à-dire hors de /tmp. Le suffixe rend le
+	# répertoire prévisible pour `tail -f` sans jamais mélanger deux identités,
+	# et /tmp reste /tmp : vidé au redémarrage, rien ne traîne.
+	local -a candidates=("${TMPDIR:-/tmp}/backupsystem-$(id -un)")
 	# En test, un répertoire distinct : /tmp/backupsystem appartient au run réel
 	# (root:logbkp 2710) et un test non privilégié n'y écrit pas. Il y écrivait
 	# pourtant — TMPDIR valant /tmp — et 18_spinner échouait dès qu'un vrai run

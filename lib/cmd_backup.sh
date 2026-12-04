@@ -1014,6 +1014,13 @@ _system_home_dir() {
 _coverage_warnings() {
 	local -i data_requested=${1:-1}
 	is_true "${CFG[WARN_UNCOVERED_HOME]:-true}" || return 0
+	# En --user, le run ne sauvegarde que le home de l'appelant : les autres
+	# comptes de la machine ne sont ni de son ressort ni de sa responsabilité,
+	# et les annoncer « in no backup » serait du bruit sur une machine qui n'est
+	# pas la sienne.
+	if user_mode_on; then
+		return 0
+	fi
 	local home
 	home=$(_system_home_dir)
 	[[ -d ${home} ]] || return 0

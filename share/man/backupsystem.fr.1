@@ -920,9 +920,10 @@ la racine de données
 et le résumé du relevé
 .RB ( summary.env : nombre d'arbres, collecte complète ou partielle).
 .TP
-.I /tmp/backupsystem/
+.I /tmp/backupsystem-UTILISATEUR/
 .na
-Fichiers de progression des runs en cours (locaux, jetables).
+Fichiers de progression des runs en cours (locaux, jetables ; un répertoire par
+compte, pour qu'un run root et un run de compte ne le partagent jamais).
 .SH EXEMPLES
 .na
 Créer les deux snapshots :
