@@ -19,7 +19,7 @@ optdepends=(
 # que GitHub fabrique ne se comparent pas à elles-mêmes d'un jour à l'autre,
 # celle-ci si (c'est aussi ce que vérifient les .sha256 publiés).
 source=("${pkgname}-${pkgver}.tar.gz::${url}/releases/download/v${pkgver}/backupsystemNG-${pkgver}.tar.gz")
-sha256sums=('aeba5e1a8583e2b616db687eef8c01c3ed6801bb38145043a6145e92faa66b17')
+sha256sums=('3c3fcf6476060bfea91d7305a5e678cb6fecbe60cd1407576865a4e4fb290034')
 
 # Toute retouche de ce fichier se suit de `makepkg --printsrcinfo > .SRCINFO` :
 # l'AUR refuse un .SRCINFO en retard sur le PKGBUILD, et le refus arrive après
