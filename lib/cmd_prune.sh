@@ -395,7 +395,13 @@ cmd_prune() {
 	# --only limite l'élagage à une famille : un arbre élagué, l'autre intact.
 	# Sans --only les deux passes ont lieu, chacune avec SA politique.
 	local -a families=()
-	if [[ -n ${OPT_PARTS:-} ]]; then
+	if user_mode_on && [[ -z ${OPT_PARTS:-} ]]; then
+		# Un dépôt de compte ne contient que data : annoncer « nothing to prune
+		# (system) » y décrit un arbre qui n'existe pas et n'existera jamais.
+		families=(data)
+	elif user_mode_on && [[ " ${OPT_PARTS} " == *" system "* ]]; then
+		die "${EX_USAGE}" "--user prunes the data family only (got --only ${OPT_PARTS})."
+	elif [[ -n ${OPT_PARTS:-} ]]; then
 		read -r -a families <<<"${OPT_PARTS}"
 	else
 		# Sans --only, seules les familles ACTIVES sont élaguées. Une famille

@@ -566,6 +566,13 @@ cmd_delete() {
 	# erreur d'usage, ici comme plus bas, et la référence est lue.
 	local ref=${ARGS[1]:-}
 
+	# En --user, la cible « system » désigne un arbre que le mode n'écrit jamais :
+	# « no snapshot » y est vrai mais laisse croire qu'il y en a eu un. `all`
+	# reste permis — il veut dire « tout ce dépôt-ci », et ce dépôt n'a que data.
+	if user_mode_on && [[ ${what} == "system" ]]; then
+		die "${EX_USAGE}" "--user has no system tree: nothing to delete (use 'data', 'backups', 'logs', 'store' or 'all')."
+	fi
+
 	# 'config' ne charge pas la configuration : elle peut être justement
 	# cassée, et c'est le cas où l'on veut pouvoir la supprimer.
 	case ${what} in

@@ -30,7 +30,18 @@ UPDATE_NOTICE_SHOWN=0
 # tout le monde peut lire — une alerte doit s'afficher même quand bsng est lancé
 # par un simple utilisateur.
 update_state_file() {
-	printf '%s/update-check.env\n' "${BSNG_STATE_DIR:-/var/lib/backupsystemNG}"
+	# /var/lib pour un run root (tous les comptes le lisent) ; en --user le
+	# fichier appartient au compte et vit chez lui, sinon la vérification
+	# échouerait en silence sur un répertoire que le compte ne peut pas écrire.
+	local dir=${BSNG_STATE_DIR:-}
+	if [[ -z ${dir} ]]; then
+		if user_mode_on; then
+			dir="${XDG_STATE_HOME:-${HOME}/.local/state}/backupsystemNG"
+		else
+			dir=/var/lib/backupsystemNG
+		fi
+	fi
+	printf '%s/update-check.env\n' "${dir}"
 }
 
 _update_state_read() {
