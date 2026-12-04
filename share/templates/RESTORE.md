@@ -3,9 +3,15 @@
 `@@SNAPSHOT@@` — host `@@HOST@@`, parts `@@PARTS@@`, status `@@STATUS@@`.
 Written by `@@TOOL@@` @@VERSION@@; recorded on @@RECORDED@@.
 
+<!-- system-only -->
 This directory holds the `@@PARTS@@` tree. A run without `--only` writes both
 trees and leaves one snapshot per family, under the same identifier — the other
-one is at `snapshots/<other family>/@@SNAPSHOT@@/`.
+one is in `snapshots/<other family>/@@SNAPSHOT@@/`.
+<!-- /system-only -->
+<!-- user-only -->
+This directory holds the `data` tree, and nothing else: the snapshot comes from
+an account repository (`backupsystem --user`), which never saves a machine.
+<!-- /user-only -->
 
 There are two ways, and the first one needs nothing but `rsync`. Both are
 allowed to fail loudly: a restore is never a one-shot, invisible operation.
@@ -26,6 +32,31 @@ Three questions, in this order — the answers decide which sections you read.
    a NAS, mount it (or `sshfs`) for the plain-rsync route; `backupsystem
    restore` speaks the transport itself if the destination is configured on the
    machine you are working from.
+
+<!-- user-only -->
+## This snapshot comes from an account repository
+
+Neither the `system` tree nor the sections that rebuild a machine apply here: an
+account repository holds `data` and nothing else. The tool restores it without
+root, into a directory the account can write:
+
+    backupsystem --user restore --part data --to DIR
+    backupsystem --user restore --part data --only docs/contract.pdf --to DIR
+
+Three rules, and their refusals: `--part system`, `--part all` and `--in-place`
+are refused (there is no machine to restore, and overwriting the recorded tree
+is not a restore); the target must be writable by the account and outside the
+repository, or the restore would overwrite the snapshots it reads; and the files
+come back owned by the account, because a `--user` run cannot hand them to root
+— it says so instead of hiding it.
+
+The bare `rsync` path works too, without the tool:
+
+    rsync -aHAX --no-owner --no-group ./data/ DIR/
+
+The rest of this document describes restoring a whole machine; those sections
+hold for a system snapshot, and this one is not.
+<!-- /user-only -->
 
 ## What is in this directory
 

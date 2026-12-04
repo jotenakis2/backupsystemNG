@@ -26,6 +26,11 @@
   écraserait les snapshots qu'on lit. Les fichiers restaurés appartiennent au
   compte : un run `--user` ne peut pas donner un fichier à root, et le transfert
   retire propriétaire et groupe au lieu d'annoncer une fidélité qu'il n'a pas.
+- **Le mode d'emploi du snapshot suit le mode.** `RESTORE-fr.md` rendu pour un
+  dépôt `--user` le dit en tête, décrit la restauration de compte (`--part
+  data`, cible, propriétaires) et la voie `rsync` nue qui y correspond, et ne
+  prétend plus qu'un arbre système se trouve à côté. Le mode d'emploi d'un
+  snapshot système ne change pas.
 
 ## 2.3.1 — 2026-12-04
 

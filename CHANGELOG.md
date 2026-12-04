@@ -26,6 +26,11 @@ English | [Français](CHANGELOG-fr.md)
   the snapshots being read. Restored files belong to the account: a `--user` run
   cannot hand a file to root, and the transfer drops owner and group instead of
   reporting a fidelity it does not have.
+- **The snapshot's own manual follows the mode.** `RESTORE.md` rendered for a
+  `--user` repository says so at the top, describes the account restore
+  (`--part data`, target, owners) and the bare `rsync` path that matches it,
+  and no longer claims the snapshot has a system tree next to it. A system
+  snapshot's manual is unchanged.
 
 ## 2.3.1 — 2026-12-04
 

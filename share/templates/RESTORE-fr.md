@@ -3,9 +3,15 @@
 `@@SNAPSHOT@@` — hôte `@@HOST@@`, parties `@@PARTS@@`, statut `@@STATUS@@`.
 Écrit par `@@TOOL@@` @@VERSION@@ ; relevé le @@RECORDED@@.
 
+<!-- system-only -->
 Ce dossier contient l'arbre `@@PARTS@@`. Un run sans `--only` écrit les deux
 arbres et laisse un snapshot par famille, sous le même identifiant — l'autre est
 dans `snapshots/<autre famille>/@@SNAPSHOT@@/`.
+<!-- /system-only -->
+<!-- user-only -->
+Ce dossier contient l'arbre `data`, et rien d'autre : ce snapshot vient d'un
+dépôt de compte (`backupsystem --user`), qui ne sauvegarde jamais de machine.
+<!-- /user-only -->
 
 Il y a deux façons de restaurer, et la première ne demande que `rsync`. Toutes
 les deux ont le droit d'échouer bruyamment : une restauration n'est jamais une
@@ -27,6 +33,31 @@ Trois questions, dans cet ordre — les réponses décident des sections à lire
    un NAS, monte-le (ou `sshfs`) pour la voie rsync nue ; `backupsystem
    restore` parle le transport lui-même si la destination est configurée sur la
    machine depuis laquelle tu travailles.
+
+<!-- user-only -->
+## Ce snapshot vient d'un dépôt de compte
+
+Ni l'arbre `system` ni les sections qui construisent une machine ne s'appliquent
+ici : un dépôt de compte ne contient que `data`. Le binaire sait restaurer ce
+snapshot sans root, dans un répertoire que le compte peut écrire :
+
+    backupsystem --user restore --part data --to DIR
+    backupsystem --user restore --part data --only docs/contrat.pdf --to DIR
+
+Trois règles, et leurs refus : `--part system`, `--part all` et `--in-place` sont
+refusés (il n'y a pas de machine à restaurer, et écraser l'arbre enregistré n'est
+pas une restauration) ; la cible doit être inscriptible par le compte et hors du
+dépôt, sinon la restauration écraserait les snapshots qu'elle lit ; les fichiers
+reviennent au compte, parce qu'un run `--user` ne peut pas les donner à root —
+c'est dit au lieu d'être tu.
+
+La voie `rsync` nue marche aussi, sans l'outil :
+
+    rsync -aHAX --no-owner --no-group ./data/ DIR/
+
+Le reste du document décrit la restauration d'une machine entière ; les sections
+concernées ne valent que pour un snapshot système, et celui-ci n'en est pas un.
+<!-- /user-only -->
 
 ## Ce que contient ce dossier
 

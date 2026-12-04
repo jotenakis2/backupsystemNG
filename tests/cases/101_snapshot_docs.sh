@@ -43,6 +43,15 @@ for pair in "system:${SYSSNAPS}:${id_s}" "data:${DATASNAPS}:${id_d}"; do
 	if grep -q '@@' "${root}/RESTORE-fr.md"; then
 		fail "gabarit non rempli dans RESTORE-fr.md (${fam}): $(grep -o '@@[A-Z_]*@@' "${root}/RESTORE-fr.md" | sort -u | tr '\n' ' ')"
 	fi
+	# 2 bis. Les marqueurs de mode ne survivent pas non plus : le document d'un
+	#    snapshot système ne porte pas la section propre au mode --user.
+	if grep -q '<!--' "${root}/RESTORE.md" "${root}/RESTORE-fr.md"; then
+		fail "marqueur de gabarit laissé dans le document (${fam}): $(grep -h -o '<!--[^>]*-->' "${root}/RESTORE.md" "${root}/RESTORE-fr.md" | sort -u | tr '\n' ' ')"
+	fi
+	if grep -q 'account repository\|dépôt de compte' "${root}/RESTORE.md" "${root}/RESTORE-fr.md"; then
+		fail "un snapshot système emporte la section --user (${fam})"
+	fi
+
 	# 3. il dit l'essentiel : les deux voies, et l'ordre system → data.
 	assert_contains "rsync -aHAX" "$(cat "${root}/RESTORE.md")" "voie sans l'outil (${fam})"
 	assert_contains "backupsystem restore" "$(cat "${root}/RESTORE.md")" "voie avec l'outil (${fam})"
