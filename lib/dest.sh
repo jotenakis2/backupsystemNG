@@ -1466,9 +1466,15 @@ dest_verify_identity() {
 	dest_view_value host_label >/dev/null 2>&1 && view_known=1
 	# Différé : le contrôle tourne avant le bandeau de démarrage, et il tourne
 	# deux fois (préflight puis run). Une seule ligne, sous le titre.
-	if ((view_known == 0)) && [[ -n ${host} && ${host} != "${HOST_RAW}" && -z ${_DEST_HOST_WARNED:-} ]]; then
+	if [[ -n ${host} && ${host} != "${HOST_RAW}" && -z ${_DEST_HOST_WARNED:-} ]]; then
 		_DEST_HOST_WARNED=1
-		log_defer_warn "host" "the destination was initialized by '${host}', current host '${HOST_RAW}'."
+		# Une machine qui a déjà sa vue ici y est chez elle (chaque hôte a son
+		# sous-arbre) : l'information reste, le niveau redescend.
+		if ((view_known)); then
+			log_defer_row INFO "host" "the destination was initialized by '${host}', current host '${HOST_RAW}'."
+		else
+			log_defer_warn "host" "the destination was initialized by '${host}', current host '${HOST_RAW}'."
+		fi
 	fi
 	# La marque du dépôt, dans les deux sens : un dépôt --user n'est écrit que
 	# par son compte, et un dépôt système ne s'ouvre pas en --user (lib/user.sh).
@@ -1486,9 +1492,11 @@ dest_verify_identity() {
 	# cohabitent légitimement (deux racines de données, un même disque). On nomme
 	# donc l'écart sans refuser — sinon la seconde configuration serait impossible,
 	# et un refus ferait chercher une panne là où il n'y a qu'un choix.
-	if ((view_known == 0)) && [[ -n ${label} && ${label} != "${HOST_SAFE}" && -z ${_DEST_LABEL_WARNED:-} ]]; then
+	if [[ -n ${label} && ${label} != "${HOST_SAFE}" && -z ${_DEST_LABEL_WARNED:-} ]]; then
 		_DEST_LABEL_WARNED=1
-		log_defer_warn "host label" "this destination was initialized under the label '${label}'; this run uses '${HOST_SAFE}', so it works in ${DEST_RAW}/${HOST_SAFE}. Set HOST_LABEL=\"${label}\" to reach the other repository."
+		local level=WARN
+		((view_known)) && level=INFO
+		log_defer_row "${level}" "host label" "this destination was initialized under the label '${label}'; this run uses '${HOST_SAFE}', so it works in ${DEST_RAW}/${HOST_SAFE}. Set HOST_LABEL=\"${label}\" to reach the other repository."
 	fi
 	# Une racine de données différente, c'est une AUTRE famille data : deux racines
 	# dans un même dépôt rendraient 'latest' ambigu.
