@@ -336,6 +336,34 @@ log_info() {
 
 # Titre : pas d'étiquette, il ouvre un bloc de contexte (démarrage d'un run,
 # début d'un récapitulatif). Il reste journalisé, avec le niveau TITLE.
+# Lignes différées jusqu'au bandeau de démarrage. Un contrôle de destination
+# s'exécute parfois AVANT que la session ne s'ouvre : un avertissement publié là
+# se lit au-dessus du titre, sans le contexte qu'il commente (« first run from
+# 'homeAlain' » apparaissait avant le ⧉ de démarrage).
+_LOG_DEFERRED=()
+
+log_defer_row() { # $1 niveau (INFO|WARN), $2 étiquette de grille, $3 texte
+	_LOG_DEFERRED+=("${1}"$'\t'"${2}"$'\t'"${3}")
+}
+
+log_defer_warn() { # $1 étiquette, $2 texte
+	log_defer_row WARN "${1}" "${2}"
+}
+
+log_flush_deferred() {
+	local row level label text
+	((${#_LOG_DEFERRED[@]} == 0)) && return 0
+	for row in "${_LOG_DEFERRED[@]}"; do
+		IFS=$'\t' read -r level label text <<<"${row}"
+		if [[ ${level} == WARN ]]; then
+			log_warn_row "${label}" "${text}"
+		else
+			log_info_row "${label}" "${text}"
+		fi
+	done
+	_LOG_DEFERRED=()
+}
+
 log_title() {
 	_log_file TITLE "$@"
 	if ((${OPT_QUIET:-0} == 0 && ${OPT_JSON:-0} == 0)); then
@@ -345,6 +373,7 @@ log_title() {
 		# regarde déjà, sans qu'aucune commande n'aille sur le réseau.
 		update_notice
 	fi
+	log_flush_deferred
 }
 
 log_ok() {

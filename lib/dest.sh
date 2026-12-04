@@ -1237,7 +1237,7 @@ dest_verify_fs() {
 		rec_mount=${ID_FS_MOUNT}
 		rec_dev=${ID_FS_DEVICE}
 		if ((${OPT_DRY_RUN:-0} == 0)) && dest_write_view mounted 2>/dev/null; then
-			log_info_row "filesystem view" "recorded for '${HOST_SAFE}' (migrated from the repository identity)"
+			log_defer_row INFO "filesystem view" "recorded for '${HOST_SAFE}' (migrated from the repository identity)"
 		fi
 	else
 		# Première visite de cette machine sur ce dépôt : on enregistre sa vue et
@@ -1245,7 +1245,7 @@ dest_verify_fs() {
 		local vkind="mounted"
 		[[ $(dest_transport) == local ]] && vkind="local"
 		if ((${OPT_DRY_RUN:-0} == 0)) && dest_write_view "${vkind}" 2>/dev/null; then
-			log_warn_row "filesystem view" "first run from '${HOST_SAFE}' on this repository: its view is recorded (${DEST_FS_TYPE} ${DEST_FS_DEVICE}); later runs compare against it"
+			log_defer_warn "filesystem view" "first run from '${HOST_SAFE}' on this repository: its view is recorded (${DEST_FS_TYPE} ${DEST_FS_DEVICE}); later runs compare against it"
 		else
 			log_warn_row "filesystem view" "first run from '${HOST_SAFE}', and its view could not be recorded (read-only destination?): not checked this run"
 		fi
@@ -1459,8 +1459,11 @@ dest_verify_identity() {
 	if [[ -z ${uuid} ]]; then
 		die "${EX_PREFLIGHT}" "destination identity unreadable (${DEST_META}/identity.json)."
 	fi
-	if [[ -n ${host} && ${host} != "${HOST_RAW}" ]]; then
-		log_warn_row "host" "the destination was initialized by '${host}', current host '${HOST_RAW}'."
+	# Différé : le contrôle tourne avant le bandeau de démarrage, et il tourne
+	# deux fois (préflight puis run). Une seule ligne, sous le titre.
+	if [[ -n ${host} && ${host} != "${HOST_RAW}" && -z ${_DEST_HOST_WARNED:-} ]]; then
+		_DEST_HOST_WARNED=1
+		log_defer_warn "host" "the destination was initialized by '${host}', current host '${HOST_RAW}'."
 	fi
 	# La marque du dépôt, dans les deux sens : un dépôt --user n'est écrit que
 	# par son compte, et un dépôt système ne s'ouvre pas en --user (lib/user.sh).
@@ -1478,8 +1481,9 @@ dest_verify_identity() {
 	# cohabitent légitimement (deux racines de données, un même disque). On nomme
 	# donc l'écart sans refuser — sinon la seconde configuration serait impossible,
 	# et un refus ferait chercher une panne là où il n'y a qu'un choix.
-	if [[ -n ${label} && ${label} != "${HOST_SAFE}" ]]; then
-		log_warn_row "host label" "this destination was initialized under the label '${label}'; this run uses '${HOST_SAFE}', so it works in ${DEST_RAW}/${HOST_SAFE}. Set HOST_LABEL=\"${label}\" to reach the other repository."
+	if [[ -n ${label} && ${label} != "${HOST_SAFE}"  && -z ${_DEST_LABEL_WARNED:-} ]]; then
+		_DEST_LABEL_WARNED=1
+		log_defer_warn "host label" "this destination was initialized under the label '${label}'; this run uses '${HOST_SAFE}', so it works in ${DEST_RAW}/${HOST_SAFE}. Set HOST_LABEL=\"${label}\" to reach the other repository."
 	fi
 	# Une racine de données différente, c'est une AUTRE famille data : deux racines
 	# dans un même dépôt rendraient 'latest' ambigu.
