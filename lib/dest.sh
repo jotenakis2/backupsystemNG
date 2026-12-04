@@ -635,6 +635,15 @@ DEST_FS_TYPE=""
 # n'existe qu'à partir du premier accès : findmnt décrit alors « autofs » avec
 # systemd-1 pour source, et le contrôle d'identité refusait un dépôt NFS qui
 # existe pourtant. Un stat suffit, et il ne crée rien.
+# Dernière ligne d'une sortie multi-lignes. `findmnt -T` imprime CHAQUE montage
+# qui contient le chemin : sur un automontage réveillé, deux lignes pour la même
+# cible — la porte (autofs, systemd-1) puis l'export posé dessus. La première
+# décrit ce qu'on a traversé, la dernière ce qu'on utilise.
+_last_line() {
+	local out=$1
+	printf '%s\n' "${out##*$'\n'}"
+}
+
 dest_wake_automount() {
 	local p=$1
 	[[ -n ${p} ]] || return 0
@@ -687,10 +696,15 @@ dest_fs_read() {
 		dest_wake_automount "${path}"
 		[[ -e ${path} ]] || return 1
 	fi
-	DEST_FS_MOUNT=$(findmnt -n -o TARGET -T "${path}" 2>/dev/null) || return 1
-	DEST_FS_UUID=$(findmnt -n -o UUID -T "${path}" 2>/dev/null) || DEST_FS_UUID=""
-	DEST_FS_DEVICE=$(findmnt -n -o SOURCE -T "${path}" 2>/dev/null) || DEST_FS_DEVICE=""
-	DEST_FS_TYPE=$(findmnt -n -o FSTYPE -T "${path}" 2>/dev/null) || DEST_FS_TYPE=""
+	local probe
+	probe=$(findmnt -n -o TARGET -T "${path}" 2>/dev/null) || return 1
+	DEST_FS_MOUNT=$(_last_line "${probe}")
+	probe=$(findmnt -n -o UUID -T "${path}" 2>/dev/null) || probe=""
+	DEST_FS_UUID=$(_last_line "${probe}")
+	probe=$(findmnt -n -o SOURCE -T "${path}" 2>/dev/null) || probe=""
+	DEST_FS_DEVICE=$(_last_line "${probe}")
+	probe=$(findmnt -n -o FSTYPE -T "${path}" 2>/dev/null) || probe=""
+	DEST_FS_TYPE=$(_last_line "${probe}")
 	[[ -n ${DEST_FS_MOUNT} ]] || return 1
 	# « autofs » n'est pas le système de fichiers du dépôt, c'est la porte. Un
 	# accès l'ouvre, mais le montage n'est pas instantané : on réveille puis on
@@ -702,12 +716,16 @@ dest_fs_read() {
 		for ((i = 0; i < 10; i++)); do
 			sleep 0.2
 			DEST_FS_MOUNT=$(findmnt -n -o TARGET -T "${path}" 2>/dev/null) || DEST_FS_MOUNT=""
+			DEST_FS_MOUNT=$(_last_line "${DEST_FS_MOUNT}")
 			DEST_FS_TYPE=$(findmnt -n -o FSTYPE -T "${path}" 2>/dev/null) || DEST_FS_TYPE=""
+			DEST_FS_TYPE=$(_last_line "${DEST_FS_TYPE}")
 			[[ ${DEST_FS_TYPE} == autofs ]] || break
 		done
 		if [[ ${DEST_FS_TYPE} != autofs ]]; then
 			DEST_FS_UUID=$(findmnt -n -o UUID -T "${path}" 2>/dev/null) || DEST_FS_UUID=""
+			DEST_FS_UUID=$(_last_line "${DEST_FS_UUID}")
 			DEST_FS_DEVICE=$(findmnt -n -o SOURCE -T "${path}" 2>/dev/null) || DEST_FS_DEVICE=""
+			DEST_FS_DEVICE=$(_last_line "${DEST_FS_DEVICE}")
 		fi
 	fi
 	DEST_FS_CACHE_PATH=${path}
@@ -1046,6 +1064,7 @@ _dest_mount_of() { # -> "<point de montage> <source>"
 	done
 	[[ -n ${p} ]] || return 1
 	line=$(findmnt -no TARGET,SOURCE,UUID --target "${p}" 2>/dev/null) || return 1
+	line=$(_last_line "${line}")
 	[[ -n ${line} ]] || return 1
 	printf '%s\n' "${line}"
 }

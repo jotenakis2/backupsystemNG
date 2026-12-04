@@ -2,6 +2,17 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.3.5 — 2026-12-04
+
+- **Un automontage répond deux fois : c'est la seconde ligne qui compte.**
+  `findmnt -T` imprime *chaque* montage qui contient le chemin. Une fois
+  l'automontage réveillé, il y a deux lignes pour la même cible — la porte
+  (`autofs`, source `systemd-1`) et l'export posé dessus (`nfs4`). La 2.3.4 lisait
+  la première : un dépôt NFS sain restait décrit comme `autofs` et signalé comme
+  disque changé — « recorded 91e4388f…, found none (autofs …) ». Les quatre sondes
+  et le préflight « mountpoint » retiennent maintenant la **dernière** ligne : la
+  première dit ce qu'on a traversé, la dernière ce qu'on utilise.
+
 ## 2.3.4 — 2026-12-04
 
 - **Le correctif d'automontage de la 2.3.3 fonctionne enfin.** Trois raisons pour

@@ -2,6 +2,17 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.3.5 — 2026-12-04
+
+- **An automount answers twice: the second line is the one that counts.**
+  `findmnt -T` prints *every* mount that contains the path. Once the automount is
+  awake there are two lines for the same target — the door (`autofs`, source
+  `systemd-1`) and the export stacked on it (`nfs4`). 2.3.4 read the first one, so
+  a healthy NFS repository was still described as `autofs` and reported as a
+  changed disk: « recorded 91e4388f…, found none (autofs …) ». The four probes and
+  the `mountpoint` preflight now keep the **last** line: the first says what was
+  crossed, the last says what is used.
+
 ## 2.3.4 — 2026-12-04
 
 - **The automount fix of 2.3.3 actually works now.** Three reasons it changed
