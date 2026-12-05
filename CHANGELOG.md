@@ -60,7 +60,9 @@ English | [Français](CHANGELOG-fr.md)
 - **The TUI header says its mode.** Two identical interfaces for two different
   repositories — the account's and the machine's — is how the wrong snapshot gets
   restored. The title carries `· --user` and the frame turns blue (39); the
-  machine's mode keeps its pink (212).
+  machine's mode keeps its pink (212). The menu's cursor takes the same colour
+  (`_tui_accent`, one source for both): a pink menu under a blue frame would
+  give the mode away twice, wrongly.
 - **A `--user` snapshot carries its own manual.** The `RESTORE.md` written into
   every snapshot described restoring a whole machine — LVM/LUKS/RAID, fstab,
   bootloader — and merely warned that those sections did not apply to an account

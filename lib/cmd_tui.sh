@@ -99,26 +99,39 @@ _tui_clear() {
 	printf '\033[2J\033[H'
 }
 
+# La couleur d'accent du mode : bleu pour le dépôt du COMPTE (`--user`), rose
+# pour la machine (root). Le cadre de l'en-tête ET le curseur des menus la
+# suivent — un menu rose sous un cadre bleu jurerait, et deux TUI identiques au
+# pixel près pour deux dépôts différents, c'est la confusion qui fait restaurer
+# le mauvais. Une seule source, donc : un nouvel élément qui prend l'accent
+# l'appelle, et changer teinte = changer ce nombre.
+_tui_accent() {
+	if user_mode_on; then
+		printf '39\n'
+	else
+		printf '212\n'
+	fi
+}
+
 _tui_header() {
-	local title=$1 colour=212
-	# Le mode se lit d'un coup d'œil : bleu pour le dépôt du COMPTE (`--user`),
-	# rose pour la machine (root). Deux TUI identiques au pixel près pour deux
-	# dépôts différents, c'est la confusion qui fait restaurer le mauvais — et le
-	# titre nomme le mode, parce qu'une couleur seule ne se lit pas dans un
-	# journal ni dans une capture en noir et blanc.
+	local title=$1 colour
+	colour=$(_tui_accent)
+	# Le titre nomme le mode : une couleur seule ne se lit ni dans un journal ni
+	# dans une capture en noir et blanc.
 	if user_mode_on; then
 		title+=" · --user"
-		colour=39
 	fi
 	gum style --border double --border-foreground "${colour}" --foreground "${colour}" \
 		--padding "0 2" --margin "1 0" --bold " ${TUI_SHIELD}  ${title} "
 }
 
 _tui_choose() {
-	local header=$1
+	local header=$1 accent
 	shift
+	accent=$(_tui_accent)
 	gum choose --header "${header}" --height 14 \
-		--cursor "${TUI_ARROW} " --cursor.foreground 212 --selected.foreground 212 "$@"
+		--cursor "${TUI_ARROW} " --cursor.foreground "${accent}" \
+		--selected.foreground "${accent}" "$@"
 }
 
 # Position (0-based) de la ligne choisie dans les libellés passés. -1 si gum a
@@ -713,10 +726,12 @@ _tui_push() {
 # pas dire « celles-ci ». Renvoie les lignes choisies, une par ligne ; rien à
 # l'écran n'est écrit si l'utilisateur annule (code non nul d'Esc).
 _tui_choose_many() {
-	local header=$1
+	local header=$1 accent
 	shift
+	accent=$(_tui_accent)
 	gum choose --no-limit --header "${header}" --height 14 \
-		--cursor "${TUI_ARROW} " --cursor.foreground 212 --selected.foreground 212 "$@"
+		--cursor "${TUI_ARROW} " --cursor.foreground "${accent}" \
+		--selected.foreground "${accent}" "$@"
 }
 
 # Les unités de CETTE configuration réellement installées, dans l'ordre des

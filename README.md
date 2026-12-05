@@ -839,7 +839,9 @@ each choice calls the corresponding command):
 Details:
 
 - **Mode in the header**: the title names it and the frame follows — blue for
-  `--user` (the account's repository), pink for the machine (root).
+  `--user` (the account's repository), pink for the machine (root). The menu's
+  cursor takes the same colour, from one source: frame and selection never
+  disagree.
 - **Timers one by one**: the scheduling screen lists the timers actually
   installed for this configuration and lets you pick which ones to disable and
   delete (`x` toggles, enter confirms) — the whole-schedule removal is still

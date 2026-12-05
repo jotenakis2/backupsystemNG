@@ -895,7 +895,9 @@ dupliquée : chaque choix appelle la commande correspondante) :
 Détails :
 
 - **Le mode dans l'en-tête** : le titre le nomme et le cadre le suit — bleu pour
-  `--user` (le dépôt du compte), rose pour la machine (root).
+  `--user` (le dépôt du compte), rose pour la machine (root). Le curseur des
+  menus prend la même couleur, d'une seule source : le cadre et la sélection ne
+  se contredisent jamais.
 - **Un minuteur à la fois** : l'écran de planification liste les minuteurs
   réellement installés pour cette configuration et laisse choisir lesquels
   désarmer et retirer (`x` pour cocher, entrée pour valider) — le retrait de

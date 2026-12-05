@@ -137,4 +137,48 @@ if command -v gum >/dev/null 2>&1 && command -v script >/dev/null 2>&1; then
 	fi
 fi
 
+# --- 5. le curseur du menu suit l'accent du mode --------------------------
+# Le cadre et le menu doivent parler la même couleur : un menu rose sous un cadre
+# bleu jure, et deux TUI identiques pour deux dépôts se confondent. `gum choose`
+# a besoin d'un terminal de TAILLE connue : sans elle il ne dessine rien (aucune
+# ligne, aucune couleur) et le contrôle ne mesurerait rien — d'où `stty` dans le
+# pty, et un probe qui n'appelle que le widget.
+accent_probe=${TS}/accent.sh
+cat >"${accent_probe}" <<'PROBE'
+set -uo pipefail
+for m in util core ui config tui-i18n cmd_tui; do
+	# shellcheck source=/dev/null
+	source "${BSNG_LIB_DIR}/${m}.sh"
+done
+_tui_icons
+[[ ${ACCENT_MODE:-system} == user ]] && OPT_USER=1
+_tui_choose "probe" aaa bbb
+PROBE
+if command -v gum >/dev/null 2>&1 && command -v script >/dev/null 2>&1; then
+	for mode in user system; do
+		attendu=212
+		[[ ${mode} == user ]] && attendu=39
+		autre=39
+		[[ ${mode} == user ]] && autre=212
+		set +e
+		(
+			sleep 2
+			printf '\033'
+			sleep 1
+		) |
+			env -u NO_COLOR ACCENT_MODE="${mode}" BSNG_LIB_DIR="${BSNG_ROOT}/lib" \
+				TERM=xterm-256color timeout 20 \
+				script -qec "stty rows 30 cols 100; bash '${accent_probe}'" /dev/null \
+				>"${TS}/accent-${mode}.log" 2>&1
+		set -e
+		if ! grep -aq "38;5;${attendu}m" "${TS}/accent-${mode}.log"; then
+			fail "curseur du menu (${mode}) : accent ${attendu} absent — $(cat -v "${TS}/accent-${mode}.log" | tail -2)"
+		fi
+		if grep -aq "38;5;${autre}m" "${TS}/accent-${mode}.log"; then
+			fail "curseur du menu (${mode}) : il porte encore la couleur de l'autre mode (${autre})"
+		fi
+	done
+	ok "le curseur du menu suit la couleur du mode"
+fi
+
 exit 0
