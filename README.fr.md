@@ -342,10 +342,21 @@ Options globales : `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
                 └── manifest.env|json
 ```
 
-Un run sans `--only` écrit les deux arbres, un snapshot chacun, de même
-identifiant. `--part system` lit l'arbre system, `--part data` l'arbre data ;
-sans `--part`, la restauration traite les deux arbres. `meta/` n'est
-pas une partie : il est toujours écrit, avec la famille qu'il décrit.
+Un run sans `--only` écrit les deux arbres, un snapshot chacun, avec le même
+identifiant. `--part system` lit l'arbre système, `--part data` l'arbre data ;
+sans `--part`, la restauration traite les deux. `logs/rsync.log.gz` est compressé
+à la source et **débarrassé de ses trames de progression** : `--info=progress2`
+écrit une trame par mise à jour, et sur un run d'1 h 25 elles faisaient 99,9 % du
+journal (79,7 Mio de trames autour de 37 lignes de sortie, 9,99 Mio une fois
+compressé). Seule la dernière trame de chaque ligne est gardée ; le journal reste
+la mémoire du run, et l'affichage en direct reçoit toujours toutes les trames.
+
+`meta/` n'est pas une partie : il est toujours écrit, avec la famille qu'il
+décrit — l'inventaire de la machine dans l'arbre système, et celui qu'un home
+restauré a besoin de retrouver dans l'arbre data (compteurs, `root.conf`,
+crontabs, paquets, et les minuteurs systemd du compte dans
+`meta/systemd/timers-user-<compte>.list|.units`, relevés quand le bus de ce
+compte répond).
 
 Une sauvegarde est donc consultable et restaurable avec de simples `ls` et
 `rsync -a snapshot/system/ /cible/` ; un fichier ou un dossier se restaure par
@@ -876,11 +887,11 @@ Menus Gum avec glyphes Nerd Font, mêmes actions que la CLI (aucune logique
 dupliquée : chaque choix appelle la commande correspondante) :
 
 ```
-󰒓  backupsystemNG 2.1.1 — machine
+󰒓  backupsystemNG 2.4.0 — machine
 ╭──────────────────────────────────────╮
 │   Sauvegarder                        │  choix des parties, tag, empreintes, dry-run
 │   Restaurer                          │  snapshot, partie, source, cible
-│   Snapshots                          │  tableau : id, statut, taille, fichiers, latest
+│   Snapshots                          │  tableau : id, statut, taille, fichiers, latest · en supprimer un
 │   Vérifier                           │  structure, empreintes complètes ou échantillon
 │   Élaguer                            │  politique du fichier, aperçu avant suppression
 │   Archiver                           │  tar.zst + SHA-256
@@ -1104,6 +1115,7 @@ sudo backupsystem schedule install --prune-calendar-system ""   # cette minuteri
 sudo backupsystem schedule show                        # aperçu des unités, sans rien écrire
 sudo backupsystem schedule status                      # état des timers
 sudo backupsystem schedule remove                      # désactive et supprime
+sudo backupsystem schedule remove --timer backup-data  # … seulement ce minuteur
 ```
 
 Un travail peut être re-décidé pour un run sans toucher au fichier :

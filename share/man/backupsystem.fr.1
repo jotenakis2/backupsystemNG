@@ -626,6 +626,34 @@ La seule permission qui compte côté serveur est l'écriture du compte dans
 SSH_PATH.
 .PP
 .na
+Chaque snapshot du mode porte le tag
+.I USERDATA
+dans son identifiant, ajouté après le
+.B \-\-tag
+éventuel : dans
+.IR list ,
+dans une archive ou sur le serveur, le mode se lit dans le nom. Le
+.I RESTORE.md
+écrit dans chaque snapshot est le mode d'emploi du compte — arbre data, commande
+de restauration, règles de cible, liste de contrôle courte — et les sections
+machine y sont absentes, pas démenties.
+.PP
+.na
+Les minuteurs portent le mode dans leur nom :
+.I backupsystem-backup-data-user.timer
+dans
+.I ~/.config/systemd/user
+contre
+.I backupsystem-backup-data.timer
+chez le gestionnaire système, parce que ni une liste
+.I systemctl
+ni un journal ni un
+.I ps
+ne dit de quel gestionnaire une unité relève. Replanifier retire les noms
+d'avant, pour qu'un compte planifié par une version antérieure n'ait jamais deux
+minuteurs pour la même famille.
+.PP
+.na
 .I schedule
 écrit les unités du compte dans
 .I ${XDG_CONFIG_HOME:-~/.config}/systemd/user

@@ -1023,6 +1023,7 @@ EOF
 	_help "${w}" "--only FAMILY" "family to write: system or data (omit it for both;"
 	_help_cont "${w}" "a run without --only writes two snapshots)"
 	_help "${w}" "--tag NAME" "readable suffix appended to the snapshot identifier"
+	_help_cont "${w}" "(under --user, the tag USERDATA is appended after it)"
 	_help "${w}" "--sample N" "TEST snapshot: only N files per tree, drawn at random, each"
 	_help "${w}" "" "under 10 MiB (adds the 'sample' tag and full checksums, so"
 	_help "${w}" "" "verify has something to read back)"

@@ -623,6 +623,34 @@ The only server-side permission that matters is the account's write access to
 SSH_PATH.
 .PP
 .na
+Every snapshot of the mode carries the tag
+.I USERDATA
+in its identifier, appended after any
+.B \-\-tag
+given: in
+.IR list ,
+in an archive or on the server, the mode reads from the name. The
+.I RESTORE.md
+written into each snapshot is the account's own manual — data tree, restore
+command, target rules, short checklist — and the machine sections are absent
+rather than disclaimed.
+.PP
+.na
+The timers carry the mode in their name:
+.I backupsystem-backup-data-user.timer
+in
+.I ~/.config/systemd/user
+against
+.I backupsystem-backup-data.timer
+in the system manager, because nothing else in a
+.I systemctl
+listing, a journal or a
+.I ps
+says which manager a unit belongs to. Re-planning removes the pre-rename names,
+so an account planned by an older version never ends up with two timers for the
+same family.
+.PP
+.na
 .I schedule
 writes the account's units to
 .I ${XDG_CONFIG_HOME:-~/.config}/systemd/user

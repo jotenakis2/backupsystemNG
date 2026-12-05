@@ -331,7 +331,17 @@ Global options: `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
 A run without `--only` writes both trees, one snapshot each, with the same
 identifier. `--part system` reads the system tree, `--part data` the data tree;
 with no `--part`, restore handles both trees. `meta/` is not
-a part: it is always written, with the family it describes.
+a part: it is always written, with the family it describes — the machine's
+inventory in the system tree, and the one a restored home needs in the data
+tree (counters, `root.conf`, crontabs, packages, and the account's systemd
+timers in `meta/systemd/timers-user-<account>.list|.units`, recorded when that
+account's bus answers).
+
+`logs/rsync.log.gz` is compressed at the source and **stripped of its progress
+frames**: `--info=progress2` writes one frame per update, and on a 1 h 25 run they
+were 99.9 % of the journal (79,7 MiB of frames around 37 lines of output, 9,99 MiB
+once gzipped). Only the last frame of each line is kept, so the journal stays a
+record of the run; the live display still receives every frame.
 
 A backup is therefore readable and restorable with plain `ls` and
 `rsync -a snapshot/system/ /target/`; a single file or directory can be restored
@@ -820,11 +830,11 @@ Gum menus with Nerd Font glyphs, same actions as the CLI (no duplicated logic:
 each choice calls the corresponding command):
 
 ```
-󰒓  backupsystemNG 2.1.1 — machine
+󰒓  backupsystemNG 2.4.0 — machine
 ╭──────────────────────────────────────╮
 │   Backup                             │  part selection, tag, checksums, dry-run
 │   Restore                            │  snapshot, part, source, target
-│   Snapshots                          │  table: id, status, size, files, latest
+│   Snapshots                          │  table: id, status, size, files, latest · delete one
 │   Verify                             │  structure, full checksums or sample
 │   Prune                              │  policy from the config, preview before deletion
 │   Archive                            │  tar.zst + SHA-256
@@ -1034,6 +1044,7 @@ sudo backupsystem schedule install --prune-calendar-system ""   # that one timer
 sudo backupsystem schedule show                        # preview units, write nothing
 sudo backupsystem schedule status                      # timer status
 sudo backupsystem schedule remove                      # disable and delete
+sudo backupsystem schedule remove --timer backup-data  # disable and delete only that timer
 ```
 
 What is generated: four units, one pair per family —
