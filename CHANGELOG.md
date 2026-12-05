@@ -23,6 +23,12 @@ English | [Français](CHANGELOG-fr.md)
 
 ## 2.4.0 — non publiée
 
+- **`delete` reports in two columns.** `INFO deleting snapshot … from the data
+  tree` cut across the aligned block it sat in: every line of `delete` — and of
+  `delete logs`, `restore`, `store`, `config` — now goes through the grid (short
+  subject, then the fact), and `check.sh` freezes the remaining single-column
+  debt file by file, in both directions, so it can only shrink.
+
 - **The TUI can delete a snapshot.** The snapshot screen only listed: pruning was
   the sole way to free space, and pruning does not say « that one ». It now offers
   the repository's snapshots — newest first, one entry per snapshot even when both

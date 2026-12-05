@@ -23,6 +23,13 @@
 
 ## 2.4.0 — non publiée
 
+- **`delete` rend sa sortie en deux colonnes.** `INFO deleting snapshot … from the
+  data tree` coupait le bloc aligné où elle tombait : toutes les lignes de
+  `delete` — et de `delete logs`, `restore`, `store`, `config` — passent
+  maintenant par la grille (sujet court, puis le fait), et `check.sh` fige la
+  dette restante fichier par fichier, dans les deux sens : elle ne peut que
+  diminuer.
+
 - **La TUI peut supprimer un snapshot.** L'écran des snapshots ne faisait que
   lister : l'élagage était la seule façon de libérer de la place, et l'élagage ne
   dit pas « celui-là ». Il propose maintenant les snapshots du dépôt — du plus

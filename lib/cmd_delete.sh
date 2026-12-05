@@ -174,7 +174,7 @@ delete_backups_older_than() {
 		fi
 	done
 	if ((${#ids[@]} == 0)); then
-		ui_info "no snapshot older than ${age}"
+		log_info_row "nothing to delete" "no snapshot older than ${age}"
 		return 0
 	fi
 	local -i i
@@ -186,7 +186,7 @@ delete_backups_older_than() {
 	# tout mettre dans l'en-tête la faisait dépasser la largeur du terminal, et
 	# sa fin restait collée à côté du chrono du compteur, réécrite à chaque
 	# seconde — le fragment « (system) » qui clignote.
-	ui_info "deleting $(plural "${#dirs[@]}" "snapshot") older than ${age}"
+	log_info_row "deleting older than ${age}" "$(plural "${#dirs[@]}" "snapshot")"
 	for ((i = 0; i < ${#ids[@]}; i++)); do
 		log_info_row "snapshot (${fams[i]})" "${ids[i]}"
 	done
@@ -197,7 +197,7 @@ delete_backups_older_than() {
 		die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		for ((i = 0; i < ${#dirs[@]}; i++)); do
-			ui_dry "$(dest_rm_preview "${dirs[i]}")"
+			ui_dry_row "would delete" "$(dest_rm_preview "${dirs[i]}")"
 		done
 		return 0
 	fi
@@ -209,7 +209,7 @@ delete_backups_older_than() {
 		ui_ticker_stop
 		((rrc == 0)) || die "${EX_BACKUP}" "deletion failed: ${dirs[i]} (code ${rrc})"
 		_prune_repair_latest
-		log_ok "snapshot ${ids[i]} deleted (${fams[i]} tree)"
+		log_ok_row "snapshot deleted (${fams[i]} tree)" "${ids[i]}"
 	done
 	return 0
 }
@@ -262,14 +262,14 @@ delete_backups() {
 		local listing=""
 		for ((i = 0; i < ${#fams[@]}; i++)); do
 			SNAP_FAMILY=${fams[i]}
-			ui_info "deleting snapshot ${ids[i]} from the ${fams[i]} tree"
+			log_info_row "deleting snapshot (${fams[i]} tree)" "${ids[i]}"
 			dirs+=("$(snap_dir "${ids[i]}")")
 			listing+="${listing:+, }$(dest_path "${dirs[i]}")"
 		done
 		ui_confirm "Delete $(plural "${#dirs[@]}" snapshot) (${listing})?" no || die "${EX_CANCELLED}" "deletion cancelled."
 		if ((${OPT_DRY_RUN:-0} != 0)); then
 			for dir in "${dirs[@]}"; do
-				ui_dry "$(dest_rm_preview "${dir}")"
+				ui_dry_row "would delete" "$(dest_rm_preview "${dir}")"
 			done
 			return 0
 		fi
@@ -285,11 +285,11 @@ delete_backups() {
 			((rrc == 0)) || die "${EX_BACKUP}" "deletion failed: ${dirs[i]} (code ${rrc})"
 			# le lien latest de CET arbre peut désigner le snapshot supprimé
 			_prune_repair_latest
-			log_ok "snapshot ${ids[i]} deleted (${fams[i]} tree)"
+			log_ok_row "snapshot deleted (${fams[i]} tree)" "${ids[i]}"
 		done
 		return 0
 	fi
-	ui_info "deleting every snapshot in $(dest_path "${DEST_REPO}")"
+	log_info_row "deleting every snapshot" "$(dest_path "${DEST_REPO}")"
 	ui_confirm "Delete every snapshot in ${DEST_REPO}?" no ||
 		die "${EX_CANCELLED}" "deletion cancelled."
 	# Seconde barrière : le mot du dépôt recopié. `--yes` ne la franchit pas —
@@ -301,7 +301,7 @@ delete_backups() {
 			die "${EX_CANCELLED}" "deletion cancelled."
 	fi
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "$(dest_rm_preview "${DEST_REPO}")"
+		ui_dry_row "would delete" "$(dest_rm_preview "${DEST_REPO}")"
 		return 0
 	fi
 	local rrc=0
@@ -309,7 +309,7 @@ delete_backups() {
 	_safe_rm_tree "${DEST_REPO}" "${DEST_RAW}" || rrc=$?
 	ui_ticker_stop
 	((rrc == 0)) || die "${EX_BACKUP}" "deletion failed: ${DEST_REPO} (code ${rrc})"
-	log_ok "snapshots deleted: ${DEST_REPO}"
+	log_ok_row "snapshots deleted" "$(dest_path "${DEST_REPO}")"
 }
 
 delete_part() {
@@ -331,10 +331,10 @@ delete_part() {
 		mapfile -t ids <<<"${listing}"
 	fi
 	if ((${#ids[@]} == 0)); then
-		ui_info "no snapshot"
+		log_info_row "nothing to delete" "no snapshot in the ${SNAP_FAMILY} tree"
 		return 0
 	fi
-	ui_info "deleting part '${part}' from $(plural "${#ids[@]}" "snapshot" "snapshots") in the ${SNAP_FAMILY} tree"
+	log_info_row "deleting part (${SNAP_FAMILY} tree)" "${part} · from $(plural "${#ids[@]}" "snapshot" "snapshots")"
 	ui_confirm "Delete part '${part}' from all ${SNAP_FAMILY} snapshots?" no || die "${EX_CANCELLED}" "deletion cancelled."
 	local id
 	for id in "${ids[@]}"; do
@@ -343,7 +343,7 @@ delete_part() {
 		# existence par le dépôt : en ssh, le chemin local n'existe pas.
 		if repo_dir_exists "$(repo_rel "${target}")"; then
 			if ((${OPT_DRY_RUN:-0} != 0)); then
-				ui_dry "$(dest_rm_preview "${target}")"
+				ui_dry_row "would delete" "$(dest_rm_preview "${target}")"
 			else
 				local rrc=0
 				ui_ticker_start "deleting $(basename -- "${target}")"
@@ -353,7 +353,7 @@ delete_part() {
 			fi
 		fi
 	done
-	log_ok "part '${part}' deleted"
+	log_ok_row "part deleted" "${part} (${SNAP_FAMILY} tree)"
 }
 
 delete_restore() {
@@ -365,15 +365,25 @@ delete_restore() {
 			die "${EX_PREFLIGHT}" "restore directory refused (system path): '${dir}'. Fix RESTORE_DIR_SYSTEM / RESTORE_DIR_DATA in the configuration."
 		fi
 	done
-	ui_info "deleting the contents of the restore directories"
+	# Une ligne par répertoire, dans la grille : une phrase puis deux `ui_say`
+	# décalés cassaient la colonne des valeurs sur un bloc déjà aligné.
+	local -i ndirs=0
 	for dir in "${dirs[@]}"; do
-		[[ -d ${dir} ]] && ui_say "  ${dir}"
+		[[ -d ${dir} ]] || continue
+		ndirs=$((ndirs + 1))
+		log_info_row "emptying (restore)" "${dir}"
 	done
+	# Aucun répertoire : demander « vider ceux-ci ? » pour zéro répertoire ferait
+	# confirmer du vent — le refus de principe est le même que pour `logs`.
+	if ((ndirs == 0)); then
+		log_info_row "nothing to delete" "no restore directory exists"
+		return 0
+	fi
 	ui_confirm "Empty these directories?" no || die "${EX_CANCELLED}" "deletion cancelled."
 	for dir in "${dirs[@]}"; do
 		[[ -d ${dir} ]] || continue
 		if ((${OPT_DRY_RUN:-0} != 0)); then
-			ui_dry "empty ${dir}"
+			ui_dry_row "would empty" "${dir}"
 			continue
 		fi
 		# Un vidage partiel n'est pas un vidage : avant, l'échec était un WARN
@@ -382,14 +392,14 @@ delete_restore() {
 			die "${EX_BACKUP}" "restore directory not emptied: ${dir} (see the warnings above)."
 		fi
 	done
-	log_ok "restore directories emptied"
+	log_ok_row "restore directories emptied" "$(plural "${ndirs}" "directory" "directories")"
 }
 
 delete_logs() {
 	local rel
 	rel=$(repo_rel "${LOG_DIR}")
 	if ! repo_dir_exists "${rel}"; then
-		ui_info "no log"
+		log_info_row "nothing to delete" "no log at the repository level"
 		return 0
 	fi
 	# Ce dossier ne se remplit que par EXCEPTION : un run de sauvegarde échoué
@@ -404,7 +414,7 @@ delete_logs() {
 	fi
 	nlog=$(printf '%s\n' "${listing}" | cut -f2 | grep -c . || true)
 	if ((nlog == 0)); then
-		ui_info "no log at the repository level (journals live in each snapshot tree)"
+		log_info_row "nothing to delete" "no log at the repository level (journals live in each snapshot tree)"
 		return 0
 	fi
 	# --keep N : rotation. Les journaux sont nommés d'après l'identifiant du
@@ -420,32 +430,32 @@ delete_logs() {
 			mapfile -t names < <(printf '%s\n' "${listing}" | cut -f2 | sed '/^$/d' | sort -r)
 		fi
 		if ((${#names[@]} <= keep)); then
-			ui_info "nothing to rotate: $(plural "${#names[@]}" log logs), --keep ${keep}"
+			log_info_row "nothing to rotate" "$(plural "${#names[@]}" log logs) · --keep ${keep}"
 			return 0
 		fi
 		victims=("${names[@]:keep}")
-		ui_info "rotating logs: keeping the ${keep} most recent of ${#names[@]}"
+		log_info_row "rotating logs" "$(plural "${#names[@]}" log logs) · keeping the ${keep} most recent"
 		ui_confirm "Delete the ${#victims[@]} oldest?" no || die "${EX_CANCELLED}" "deletion cancelled."
 		if ((${OPT_DRY_RUN:-0} != 0)); then
-			ui_dry "delete ${#victims[@]} logs in ${LOG_DIR}, keep the ${keep} most recent"
+			ui_dry_row "would delete" "${#victims[@]} logs in ${LOG_DIR}, keep the ${keep} most recent"
 			return 0
 		fi
 		if ! _delete_named "${LOG_DIR}" "${victims[@]}"; then
 			die "${EX_BACKUP}" "logs could not all be rotated: some entries are still in ${LOG_DIR} (see the warnings above)."
 		fi
-		log_ok "logs rotated: ${#victims[@]} deleted, ${keep} kept"
+		log_ok_row "logs rotated" "${#victims[@]} deleted, ${keep} kept"
 		return 0
 	fi
-	ui_info "deleting $(plural "${nlog}" log logs) in ${LOG_DIR}"
+	log_info_row "deleting logs" "$(plural "${nlog}" log logs) · ${LOG_DIR}"
 	ui_confirm "Delete all logs?" no || die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "empty ${LOG_DIR}"
+		ui_dry_row "would empty" "${LOG_DIR}"
 		return 0
 	fi
 	if ! _delete_entries "${LOG_DIR}"; then
 		die "${EX_BACKUP}" "logs could not all be deleted: some entries are still in ${LOG_DIR} (see the warnings above)."
 	fi
-	log_ok "logs deleted"
+	log_ok_row "logs deleted" "$(plural "${nlog}" log logs) · ${LOG_DIR}"
 }
 
 # Supprime le dépôt désigné par CETTE configuration, et lui seul : l'arbre de
@@ -465,11 +475,11 @@ delete_store() {
 		die "${EX_USAGE}" "refusing to erase the destination root itself: ${root}"
 	fi
 	local word=${repo##*/}
-	ui_info "store: ${root}"
+	log_info_row "store" "${root}"
 	ui_type_confirm "This erases the store (snapshots, logs, repository metadata); the configuration file is kept" \
 		"${word:-all}" || die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "delete ${repo} ${meta}"
+		ui_dry_row "would delete" "${repo} ${meta}"
 		return 0
 	fi
 	local rc=0
@@ -490,7 +500,7 @@ delete_store() {
 	# La racine de destination RESTE : la configuration la désigne toujours, et la
 	# retirer la rendait invalide (destination absente ⇒ migration en mountpoint,
 	# puis refus). Vide, elle ne gêne personne ; `init` y reposera l'identité.
-	log_ok "store deleted: ${root}"
+	log_ok_row "store deleted" "${root}"
 	log_conclusion "delete store: ${root} erased (configuration file kept)"
 }
 
@@ -498,7 +508,7 @@ delete_config() {
 	local dir
 	dir=$(dirname -- "$(config_file_path)")
 	[[ -d ${dir} ]] || {
-		ui_info "no configuration"
+		log_info_row "nothing to delete" "no configuration directory"
 		return 0
 	}
 	# On ne vide pas un répertoire : on retire les fichiers de l'outil. --config
@@ -514,13 +524,13 @@ delete_config() {
 	local name cfg
 	cfg=$(basename -- "$(config_file_path)")
 	if [[ ! -f ${dir}/${cfg} ]]; then
-		ui_info "no ${BSNG_APP} configuration file in ${dir}"
+		log_info_row "nothing to delete" "no ${BSNG_APP} configuration file in ${dir}"
 		return 0
 	fi
-	ui_info "deleting the configuration file ${dir}/${cfg}"
+	log_info_row "deleting configuration" "${dir}/${cfg}"
 	ui_confirm "Delete the ${BSNG_APP} configuration (${cfg})?" no || die "${EX_CANCELLED}" "deletion cancelled."
 	if ((${OPT_DRY_RUN:-0} != 0)); then
-		ui_dry "delete ${dir}/${cfg}"
+		ui_dry_row "would delete" "${dir}/${cfg}"
 		return 0
 	fi
 	# La liste des fichiers PARTAGÉS n'est jamais touchée : elle n'appartient pas
@@ -530,14 +540,14 @@ delete_config() {
 		[[ -f ${dir}/${name} ]] && kept+=("${name}")
 	done
 	if ((${#kept[@]} > 0)); then
-		log_info "kept (shared by every configuration in ${dir}): ${kept[*]}"
+		log_info_row "kept (shared by every configuration)" "${kept[*]} · in ${dir}"
 	fi
 	rc=0
 	_safe_rm_tree "${dir}/${cfg}" "${dir}" || rc=$?
 	((rc == 0)) || die "${EX_BACKUP}" "deletion failed: ${dir}/${cfg}"
 	# le répertoire n'est retiré que s'il est vide (il peut contenir autre chose)
 	rmdir -- "${dir}" 2>/dev/null || true
-	log_ok "configuration deleted"
+	log_ok_row "configuration deleted" "${cfg}"
 }
 
 # Même cadre que backup, restore, list, verify, doctor et prune : un titre au

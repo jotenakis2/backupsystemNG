@@ -450,6 +450,51 @@ if [[ ${mode} != "tests" ]]; then
 	fi
 fi
 
+# --- sortie en deux colonnes --------------------------------------------
+# Une ligne d'état ou de bilan passe par la grille (`log_info_row`,
+# `log_ok_row`, `ui_dry_row`) : sujet court en colonne 1, fait en colonne 2. La
+# phrase en une seule colonne casse l'alignement du bloc où elle tombe — mesuré
+# dans `delete` : « INFO deleting snapshot … from the data tree » au milieu d'un
+# tableau déjà aligné.
+#
+# `delete` est à ZÉRO (c'est la commande qui a posé la question, conversion
+# faite). Ailleurs la dette est FIGÉE, fichier par fichier : un fichier ne peut
+# pas en ajouter, et en retirer une demande de baisser son compte ici. La liste
+# se raccourcit, elle ne s'allonge pas — sinon la règle ne dit rien du neuf.
+if [[ ${mode} != "tests" ]]; then
+	printf '\n== sortie en deux colonnes ==\n'
+	declare -A dette=(
+		[cmd_backup.sh]=5
+		[cmd_chroot.sh]=1
+		[cmd_config.sh]=3
+		[cmd_init.sh]=19
+		[cmd_list.sh]=1
+		[cmd_prune.sh]=4
+		[cmd_restore.sh]=17
+		[cmd_schedule.sh]=15
+		[cmd_server.sh]=22
+		[cmd_verify.sh]=4
+		[core.sh]=2
+		[layout.sh]=9
+	)
+	ecarts=""
+	for f in lib/*.sh; do
+		base=${f##*/}
+		n=$(grep -cE '(log_info|log_ok|ui_info|ui_dry) "' "${f}" 2>/dev/null || true)
+		attendu=${dette[${base}]:-0}
+		if ((n != attendu)); then
+			ecarts+="${f} : ${n} ligne(s) en une colonne, ${attendu} attendue(s)"$'\n'
+		fi
+	done
+	if [[ -n ${ecarts} ]]; then
+		printf '%s' "${ecarts}"
+		printf 'une ligne INFO/OK/DEBUG se lit en deux colonnes (log_info_row,\n' >&2
+		printf 'log_ok_row, ui_dry_row) : la forme en une phrase casse l alignement\n' >&2
+		printf 'du bloc ou elle tombe. Baisser le compte d un fichier en convertissant.\n' >&2
+		status=1
+	fi
+fi
+
 # --- tests --------------------------------------------------------------
 if [[ ${mode} != "lint" ]]; then
 	printf '\n== tests ==\n'
