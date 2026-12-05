@@ -23,6 +23,13 @@
 ## 2.4.0 — non publiée
 
 
+- **Le snapshot `--user` emporte son propre mode d'emploi.** Le `RESTORE.md` écrit
+  dans chaque snapshot décrivait la restauration d'une machine entière —
+  LVM/LUKS/RAID, fstab, chargeur — et se contentait de prévenir que ces sections
+  ne valaient pas pour un dépôt de compte. Le document est maintenant rendu selon
+  son mode : un snapshot `--user` reçoit un manuel complet à lui (arbre data,
+  `backupsystem --user restore`, règles de cible, liste de contrôle), et les
+  sections machine n'y sont tout simplement pas écrites.
 - **La TUI tourne en `--user`.** Elle exigeait root et se relançait par `pkexec`
   — alors que toutes les commandes qu'elle ouvre sont accessibles au compte. En
   `--user` elle n'est plus qu'un lanceur : chaque commande relancée porte

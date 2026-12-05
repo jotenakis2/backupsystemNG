@@ -23,6 +23,12 @@ English | [Français](CHANGELOG-fr.md)
 ## 2.4.0 — non publiée
 
 
+- **A `--user` snapshot carries its own manual.** The `RESTORE.md` written into
+  every snapshot described restoring a whole machine — LVM/LUKS/RAID, fstab,
+  bootloader — and merely warned that those sections did not apply to an account
+  repository. The document is now rendered for its mode: a `--user` snapshot gets
+  a complete manual of its own (data tree, `backupsystem --user restore`, target
+  rules, checklist), and the machine sections are simply not written there.
 - **The TUI runs in `--user`.** It demanded root and relaunched itself through
   `pkexec` — although every command it opens is available to the account. It is
   now a plain launcher in that mode: each command it runs carries `--user` and

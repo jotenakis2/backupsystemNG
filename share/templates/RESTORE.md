@@ -18,6 +18,7 @@ allowed to fail loudly: a restore is never a one-shot, invisible operation.
 
 Français : [`RESTORE-fr.md`](RESTORE-fr.md).
 
+<!-- system-only -->
 ## Start here
 
 Three questions, in this order — the answers decide which sections you read.
@@ -32,31 +33,6 @@ Three questions, in this order — the answers decide which sections you read.
    a NAS, mount it (or `sshfs`) for the plain-rsync route; `backupsystem
    restore` speaks the transport itself if the destination is configured on the
    machine you are working from.
-
-<!-- user-only -->
-## This snapshot comes from an account repository
-
-Neither the `system` tree nor the sections that rebuild a machine apply here: an
-account repository holds `data` and nothing else. The tool restores it without
-root, into a directory the account can write:
-
-    backupsystem --user restore --part data --to DIR
-    backupsystem --user restore --part data --only docs/contract.pdf --to DIR
-
-Three rules, and their refusals: `--part system`, `--part all` and `--in-place`
-are refused (there is no machine to restore, and overwriting the recorded tree
-is not a restore); the target must be writable by the account and outside the
-repository, or the restore would overwrite the snapshots it reads; and the files
-come back owned by the account, because a `--user` run cannot hand them to root
-— it says so instead of hiding it.
-
-The bare `rsync` path works too, without the tool:
-
-    rsync -aHAX --no-owner --no-group ./data/ DIR/
-
-The rest of this document describes restoring a whole machine; those sections
-hold for a system snapshot, and this one is not.
-<!-- /user-only -->
 
 ## What is in this directory
 
@@ -278,6 +254,68 @@ somewhere.
     [ ] crypttab updated if a container was recreated
     [ ] ownership and permissions: `ls -l /etc/shadow`, `getcap -r /usr/bin 2>/dev/null`
     [ ] the machine booted twice before the old fstab and loader entries were removed
+<!-- /system-only -->
+
+<!-- user-only -->
+## Start here
+
+There is no machine to rebuild: this snapshot holds the `data` tree of an
+account repository, and nothing else. No storage layout, no bootloader, no
+package list of a machine, and no ownership to hand back — the files belong to
+the account that wrote them. Two questions decide the rest.
+
+1. **Whole tree, or one path?** Whole tree → section 2 (`--part data`) or
+   section 1 (`./data/`). One document, one directory → section 2 with
+   `--only`, which keeps the path under `DATA_ROOT`.
+2. **Where does it go?** A directory the account can write, *outside* the
+   repository — restoring into it would overwrite the snapshots being read.
+
+## What is in this directory
+
+    data/                the files themselves — an ordinary tree, no format of ours
+    meta/root.conf       the DATA_ROOT this run used, as configured
+    meta/summary.env     counts, sizes, warnings raised during the run
+    meta/cron/           the account's own crontab
+    meta/packages/       per-account tool surveys (mise, npm, cargo…)
+    logs/                the journal of the run, its exclusions and the rsync log
+    manifest.env|json    status, parts, size, file count, checksums
+    run-config.env       the settings that produced this snapshot
+    checksums.sha256     only when the run computed checksums
+    RESTORE.md           this file
+
+`data/` holds one directory per entry of `DATA_PATHS`, relative to `DATA_ROOT`
+(`@@DATA_ROOT@@`, recorded in `meta/root.conf` and `run-config.env`). Nothing is
+compressed, nothing is in an archive: `cat`, `rsync` and `diff` work directly,
+and the snapshots of one family share their unchanged files through hard links
+(`--link-dest`), so copying a file out of any one of them is enough.
+
+## 1. Without the tool — plain rsync
+
+    rsync -aHAX --no-owner --no-group -n ./data/ DIR/   # -n first: it prints what it would do
+    rsync -aHAX --no-owner --no-group    ./data/ DIR/
+
+`--no-owner --no-group` are not optional here: the account cannot give a file to
+someone else, and asking rsync to try fails the whole copy. `-H` keeps hard
+links, `-A` and `-X` carry ACLs and extended attributes, which the account can
+reapply on files it owns.
+
+## 2. With the tool
+
+    backupsystem --user restore --part data --to DIR
+    backupsystem --user restore --part data --only Documents/contract.pdf --to DIR
+
+The tool checks the target (writable by the account, outside the repository),
+recreates the paths under `DATA_ROOT`, and prints what it wrote. Three refusals
+are deliberate: `--part system`, `--part all` and `--in-place` — there is no
+machine to restore, and overwriting the recorded tree is not a restore.
+
+## Checklist
+
+    [ ] the target is writable by the account, and is NOT the repository
+    [ ] `rsync -n` (or `--dry-run`) read it before it wrote
+    [ ] a file you know compares: `diff -r --brief ./data/<path> DIR/<path>`
+    [ ] the old copy stays until the restored one opens twice
+<!-- /user-only -->
 
 ## What neither way does
 
@@ -286,11 +324,20 @@ somewhere.
 - **Nothing is verified for you** in the plain-rsync route. If
   `CHECKSUMS=@@CHECKSUMS@@` in the manifest says `full` or `random`,
   `sha256sum -c checksums.sha256` (inside the tree) tells you what survived.
+<!-- system-only -->
 - **Nothing is made bootable** — see *Before you boot* above: fstab, UUIDs, the
   bootloader and the initramfs are decisions about *this* machine.
 - **No LUKS header, no key, no RAID superblock** — those live below the files
   and were never copied. What the snapshot does carry is their *description*:
   `meta/lvm/`, `meta/raid/`, and the crypttab that names the containers.
+<!-- /system-only -->
+<!-- user-only -->
+- **Ownership is not transferred** — the restored files belong to the account
+  that runs the restore. A `--user` run cannot hand them to root, and it says so
+  instead of hiding it.
+- **No machine is described here** — no fstab, no bootloader, no package list:
+  an account repository saves the home, not the system that hosts it.
+<!-- /user-only -->
 
 A snapshot of another schema generation (see `manifest.env`) is refused by
 `restore`, `verify` and `archive` — deliberately: an older tree is read by the
@@ -298,8 +345,14 @@ tools that wrote it, not by guesswork.
 
 ## Verify before you trust it
 
+<!-- system-only -->
     sudo backupsystem verify --snapshot @@SNAPSHOT@@    # with the tool
     diff -r --brief ./system/etc /mnt/restore-system/etc   # by hand, on the parts you care about
+<!-- /system-only -->
+<!-- user-only -->
+    backupsystem --user verify --snapshot @@SNAPSHOT@@   # with the tool
+    diff -r --brief ./data/ DIR/                        # by hand, on the part you restored
+<!-- /user-only -->
 
 ## This snapshot
 
@@ -313,6 +366,13 @@ tools that wrote it, not by guesswork.
     recorded     @@RECORDED@@
 
 The settings that produced it — excluded paths, rsync arguments, retention,
-minimum free space — are in `run-config.env`, next to this file. The live
-configuration of the machine that took it is not in a snapshot of the data
-tree; it is in the system tree, at `system/etc/backupsystemNG/`.
+minimum free space — are in `run-config.env`, next to this file.
+<!-- system-only -->
+The live configuration of the machine that took it is not in a snapshot of the
+data tree; it is in the system tree, at `system/etc/backupsystemNG/`.
+<!-- /system-only -->
+<!-- user-only -->
+The live configuration of the account — `~/.config/backupsystemNG/` — is
+recorded in `run-config.env` when it sits inside a saved path; it is not
+otherwise in the snapshot.
+<!-- /user-only -->

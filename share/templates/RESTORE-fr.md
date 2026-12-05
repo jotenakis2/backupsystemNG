@@ -19,6 +19,7 @@ opération silencieuse et unique.
 
 English: [`RESTORE.md`](RESTORE.md).
 
+<!-- system-only -->
 ## Commence ici
 
 Trois questions, dans cet ordre — les réponses décident des sections à lire.
@@ -33,31 +34,6 @@ Trois questions, dans cet ordre — les réponses décident des sections à lire
    un NAS, monte-le (ou `sshfs`) pour la voie rsync nue ; `backupsystem
    restore` parle le transport lui-même si la destination est configurée sur la
    machine depuis laquelle tu travailles.
-
-<!-- user-only -->
-## Ce snapshot vient d'un dépôt de compte
-
-Ni l'arbre `system` ni les sections qui construisent une machine ne s'appliquent
-ici : un dépôt de compte ne contient que `data`. Le binaire sait restaurer ce
-snapshot sans root, dans un répertoire que le compte peut écrire :
-
-    backupsystem --user restore --part data --to DIR
-    backupsystem --user restore --part data --only docs/contrat.pdf --to DIR
-
-Trois règles, et leurs refus : `--part system`, `--part all` et `--in-place` sont
-refusés (il n'y a pas de machine à restaurer, et écraser l'arbre enregistré n'est
-pas une restauration) ; la cible doit être inscriptible par le compte et hors du
-dépôt, sinon la restauration écraserait les snapshots qu'elle lit ; les fichiers
-reviennent au compte, parce qu'un run `--user` ne peut pas les donner à root —
-c'est dit au lieu d'être tu.
-
-La voie `rsync` nue marche aussi, sans l'outil :
-
-    rsync -aHAX --no-owner --no-group ./data/ DIR/
-
-Le reste du document décrit la restauration d'une machine entière ; les sections
-concernées ne valent que pour un snapshot système, et celui-ci n'en est pas un.
-<!-- /user-only -->
 
 ## Ce que contient ce dossier
 
@@ -287,6 +263,70 @@ restauration quelque part.
     [ ] crypttab mis à jour si un conteneur a été recréé
     [ ] propriété et droits : `ls -l /etc/shadow`, `getcap -r /usr/bin 2>/dev/null`
     [ ] la machine a démarré deux fois avant de retirer l'ancien fstab et les anciennes entrées
+<!-- /system-only -->
+
+<!-- user-only -->
+## Commence ici
+
+Il n'y a pas de machine à reconstruire : ce snapshot contient l'arbre `data`
+d'un dépôt de compte, et rien d'autre. Ni disposition du stockage, ni chargeur
+d'amorçage, ni liste de paquets d'une machine, et aucune propriété à rendre —
+les fichiers appartiennent au compte qui les a écrits. Deux questions décident
+de la suite.
+
+1. **Tout l'arbre, ou un chemin ?** Tout l'arbre → section 2 (`--part data`) ou
+   section 1 (`./data/`). Un document, un dossier → section 2 avec `--only`, qui
+   garde le chemin sous `DATA_ROOT`.
+2. **Ça va où ?** Dans un dossier que le compte peut écrire, *hors* du dépôt —
+   restaurer dedans écraserait les snapshots qu'on est en train de lire.
+
+## Ce que contient ce dossier
+
+    data/                les fichiers eux-mêmes — un arbre ordinaire, aucun format à nous
+    meta/root.conf       le DATA_ROOT de ce run, tel que configuré
+    meta/summary.env     comptes, tailles, avertissements du run
+    meta/cron/           la crontab du compte
+    meta/packages/       les relevés d'outils du compte (mise, npm, cargo…)
+    logs/                le journal du run, ses exclusions et le journal rsync
+    manifest.env|json    statut, parties, taille, nombre de fichiers, empreintes
+    run-config.env       les réglages qui ont produit ce snapshot
+    checksums.sha256     seulement quand le run a calculé les empreintes
+    RESTORE.md           ce fichier
+
+`data/` contient un dossier par entrée de `DATA_PATHS`, relatif à `DATA_ROOT`
+(`@@DATA_ROOT@@`, relevé dans `meta/root.conf` et `run-config.env`). Rien n'est
+compressé, rien n'est dans une archive : `cat`, `rsync` et `diff` travaillent
+directement, et les snapshots d'une même famille partagent leurs fichiers
+inchangés par liens physiques (`--link-dest`) — copier un fichier depuis
+n'importe lequel suffit.
+
+## 1. Sans l'outil — rsync nu
+
+    rsync -aHAX --no-owner --no-group -n ./data/ DIR/   # -n d'abord : il dit ce qu'il ferait
+    rsync -aHAX --no-owner --no-group    ./data/ DIR/
+
+`--no-owner --no-group` ne sont pas facultatifs ici : le compte ne peut pas
+donner un fichier à quelqu'un d'autre, et demander à rsync de le faire échoue
+toute la copie. `-H` garde les liens physiques, `-A` et `-X` emportent les ACL et
+les attributs étendus, que le compte sait reposer sur des fichiers qu'il possède.
+
+## 2. Avec l'outil
+
+    backupsystem --user restore --part data --to DIR
+    backupsystem --user restore --part data --only Documents/contrat.pdf --to DIR
+
+L'outil contrôle la cible (inscriptible par le compte, hors du dépôt), recrée
+les chemins sous `DATA_ROOT`, et dit ce qu'il a écrit. Trois refus sont
+délibérés : `--part system`, `--part all` et `--in-place` — il n'y a pas de
+machine à restaurer, et écraser l'arbre enregistré n'est pas une restauration.
+
+## Liste de contrôle
+
+    [ ] la cible est inscriptible par le compte, et ce n'est PAS le dépôt
+    [ ] `rsync -n` (ou `--dry-run`) a parlé avant d'écrire
+    [ ] un fichier connu se compare : `diff -r --brief ./data/<chemin> DIR/<chemin>`
+    [ ] l'ancienne copie reste jusqu'à ce que la restaurée s'ouvre deux fois
+<!-- /user-only -->
 
 ## Ce qu'aucune des deux voies ne fait
 
@@ -295,11 +335,20 @@ restauration quelque part.
 - **Rien n'est vérifié pour toi** dans la voie rsync. Si `CHECKSUMS=@@CHECKSUMS@@`
   dans le manifeste vaut `full` ou `random`, `sha256sum -c checksums.sha256`
   (dans l'arbre) dit ce qui a survécu.
+<!-- system-only -->
 - **Rien n'est rendu amorçable** — voir *Avant de démarrer* plus haut : fstab,
   UUID, chargeur et initramfs sont des décisions propres à *cette* machine.
 - **Ni en-tête LUKS, ni clé, ni superbloc RAID** — ils vivent sous les fichiers
   et n'ont jamais été copiés. Ce que le snapshot porte, c'est leur *description* :
   `meta/lvm/`, `meta/raid/`, et le crypttab qui nomme les conteneurs.
+<!-- /system-only -->
+<!-- user-only -->
+- **Aucune propriété n'est transférée** — les fichiers restaurés appartiennent au
+  compte qui lance la restauration. Un run `--user` ne peut pas les donner à
+  root, et il le dit au lieu de le taire.
+- **Aucune machine n'est décrite ici** — ni fstab, ni chargeur, ni liste de
+  paquets : un dépôt de compte sauvegarde le home, pas le système qui l'héberge.
+<!-- /user-only -->
 
 Un snapshot d'une autre génération de schéma (voir `manifest.env`) est refusé par
 `restore`, `verify` et `archive` — volontairement : un arbre ancien se lit avec
@@ -307,8 +356,14 @@ les outils qui l'ont écrit, pas à l'estime.
 
 ## Vérifier avant de s'y fier
 
+<!-- system-only -->
     sudo backupsystem verify --snapshot @@SNAPSHOT@@    # avec l'outil
     diff -r --brief ./system/etc /mnt/restore-system/etc   # à la main, sur ce qui compte
+<!-- /system-only -->
+<!-- user-only -->
+    backupsystem --user verify --snapshot @@SNAPSHOT@@   # avec l'outil
+    diff -r --brief ./data/ DIR/                        # à la main, sur ce qui a été restauré
+<!-- /user-only -->
 
 ## Ce snapshot
 
@@ -322,6 +377,13 @@ les outils qui l'ont écrit, pas à l'estime.
     recorded     @@RECORDED@@
 
 Les réglages qui l'ont produit — chemins exclus, arguments rsync, rétention,
-espace libre minimum — sont dans `run-config.env`, à côté de ce fichier. La
-configuration vivante de la machine qui l'a pris n'est pas dans un snapshot de
+espace libre minimum — sont dans `run-config.env`, à côté de ce fichier.
+<!-- system-only -->
+La configuration vivante de la machine qui l'a pris n'est pas dans un snapshot de
 l'arbre data ; elle est dans l'arbre system, sous `system/etc/backupsystemNG/`.
+<!-- /system-only -->
+<!-- user-only -->
+La configuration vivante du compte — `~/.config/backupsystemNG/` — est relevée
+dans `run-config.env` quand elle tombe dans un chemin sauvegardé ; elle n'est pas
+dans le snapshot autrement.
+<!-- /user-only -->

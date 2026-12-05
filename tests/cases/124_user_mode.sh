@@ -77,6 +77,27 @@ assert_contains "rsync -aHAX --no-owner --no-group" "${doc_fr}" "la voie sans l'
 if [[ ${doc_fr} == *"<!--"* ]]; then
 	fail "marqueur de gabarit laissé dans RESTORE-fr.md"
 fi
+# Et il ne raconte QUE ce que ce snapshot permet : pas de stockage à recréer, pas
+# de chargeur, pas de « avant de démarrer ». La phrase qui renvoyait au « reste
+# du document » (une doc de machine entière) n'a plus lieu d'être : les sections
+# système ne sont plus rendues du tout.
+doc_en=$(cat -- "${newest}/RESTORE.md")
+for interdit in "Rebuild the storage" "Before you boot" "grub-install" \
+	"mkinitcpio" "chroot" "The rest of this document"; do
+	case ${doc_en} in
+	*"${interdit}"*) fail "RESTORE.md d'un snapshot --user parle de « ${interdit} »" ;;
+	*) : ;;
+	esac
+done
+for interdit in "Recrée le stockage" "Avant de démarrer" "grub-install" \
+	"mkinitcpio" "chroot" "Le reste du document"; do
+	case ${doc_fr} in
+	*"${interdit}"*) fail "RESTORE-fr.md d'un snapshot --user parle de « ${interdit} »" ;;
+	*) : ;;
+	esac
+done
+assert_contains "backupsystem --user restore" "${doc_en}" "la voie avec l'outil est celle du mode (en)"
+assert_contains "backupsystem --user restore" "${doc_fr}" "la voie avec l'outil est celle du mode (fr)"
 # Le statut est TOUJOURS dit, à l'écran comme dans le journal livré : un run
 # propre qui ne disait rien laissait déduire le succès de l'absence d'échecs.
 if ! grep -qE '^ +status +success$' <<<"${OUTPUT}"; then
