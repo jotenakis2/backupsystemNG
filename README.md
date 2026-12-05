@@ -1217,6 +1217,15 @@ file readable by others, a warning says so.
   part does not copy xattrs (`-H` vs `-HXS`): add `X` (and `A` for ACLs) if you
   depend on them. Note that `config set` currently refuses a value starting with
   "-": use `config edit`.
+- **Unix sockets are copied, but cannot be archived.** `rsync -a` includes
+  `--specials`, so a socket node is recreated inside the snapshot — an inert
+  file nothing listens on. Restoring one onto a live machine can make a service
+  fail to bind if it does not unlink the path first. `tar` cannot store a socket:
+  it skips it and the run says so in one line
+  (`sockets skipped · N sockets · tar cannot archive them`). No exclusion
+  pattern can drop them, because rsync filters names, never file types — to keep
+  them out, name their paths (`EXCLUDE_DATA`) or accept them. FIFOs, by contrast,
+  are copied and archived.
 - The TUI requires `gum` and a Nerd Font; `--ascii` does without.
 
 ## Interface rule: every long action announces itself

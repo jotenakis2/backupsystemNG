@@ -23,6 +23,16 @@
 
 ## 2.4.0 — non publiée
 
+- **Sockets : copiés comme nœuds inertes, jamais archivés, comptés une fois.**
+  `rsync -a` inclut `--specials`, donc un socket est recréé dans le snapshot — un
+  fichier inerte sur lequel rien n'écoute, qui peut faire échouer un `bind()` si on
+  le restaure sur une machine vivante et que le service ne supprime pas le chemin.
+  `tar` ne sait pas stocker un socket : il le saute, et écrivait une ligne par
+  socket dans le journal. Le run finit maintenant sur une seule ligne —
+  `sockets skipped (data) · 3 sockets · tar cannot archive them` — et le journal
+  garde les siennes. Aucun motif d'exclusion ne peut les écarter (rsync filtre des
+  noms, jamais des types) ; le README le dit.
+
 - **L'écran d'archive ne propose plus un chemin du serveur.** En transport ssh, le
   champ de sortie était pré-rempli avec `DESTINATION` — le chemin du dépôt **tel
   que le serveur le voit**, inexistant ici — et même une destination locale

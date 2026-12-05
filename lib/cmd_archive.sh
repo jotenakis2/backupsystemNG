@@ -175,6 +175,14 @@ _archive_one() {
 	# complète. Sans journal, la sortie reste visible.
 	# Le chrono du bilan : ui_run_with_spinner rend à SECONDS la durée qu'il a
 	# mesurée, donc l'écart reste juste.
+	# Les sockets d'un arbre ne peuvent pas entrer dans une archive : tar les
+	# ignore et écrit une ligne par socket, qui part dans le journal. Un relevé
+	# d'une ligne remplace cette boue à l'écran — le journal, lui, garde les
+	# siennes : c'est la mémoire du run.
+	local log_from=0
+	if [[ -n ${BSNG_LOG_FILE:-} && -f ${BSNG_LOG_FILE} ]]; then
+		log_from=$(stat -c %s -- "${BSNG_LOG_FILE}" 2>/dev/null) || log_from=0
+	fi
 	local tar_start=${SECONDS}
 	if ((encrypt != 0)); then
 		ui_run_with_spinner "archiving snapshot (${SNAP_FAMILY}, age)" \
@@ -186,6 +194,15 @@ _archive_one() {
 	_archive_stage_cleanup
 	if ((rc != 0)); then
 		die "${EX_CLOUD}" "archive creation failed."
+	fi
+	if [[ -n ${BSNG_LOG_FILE:-} && -f ${BSNG_LOG_FILE} ]]; then
+		local nsock
+		nsock=$(tail -c +"$((log_from + 1))" -- "${BSNG_LOG_FILE}" 2>/dev/null |
+			grep -c 'socket ignored' || true)
+		if [[ ${nsock} =~ ^[0-9]+$ ]] && ((nsock > 0)); then
+			log_info_row "sockets skipped (${SNAP_FAMILY})" \
+				"$(plural "${nsock}" "socket" "sockets") · tar cannot archive them, so they are not in the archive"
+		fi
 	fi
 
 	if ((${OPT_DRY_RUN:-0} == 0)); then

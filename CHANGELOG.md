@@ -23,6 +23,15 @@ English | [Français](CHANGELOG-fr.md)
 
 ## 2.4.0 — non publiée
 
+- **Sockets: copied as inert nodes, never archived, and counted once.** `rsync -a`
+  includes `--specials`, so a socket is recreated inside the snapshot — an inert
+  file nothing listens on, which can make a service fail to bind if it is restored
+  over a live machine and the service does not unlink first. `tar` cannot store a
+  socket: it skips it and used to write one line per socket into the journal. The
+  run now ends with a single row — `sockets skipped (data) · 3 sockets · tar
+  cannot archive them` — and the journal keeps its lines. No exclusion pattern can
+  drop them (rsync filters names, never types); the README says so.
+
 - **The archive screen no longer offers a server path.** In transport ssh the
   output field was pre-filled with `DESTINATION` — the repository path **as the
   server sees it**, which does not exist here — and even a local destination got

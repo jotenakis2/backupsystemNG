@@ -1294,6 +1294,15 @@ lisible par d'autres, un avertissement le dit.
   trompeur. La partie **spécifique** ne copie pas les xattrs (`-H` contre `-HXS`) :
   ajouter `X` (et `A` pour les ACL) si vous en dépendez. À noter, `config set`
   refuse pour l'instant une valeur commençant par « - » : passer par `config edit`.
+- **Les sockets Unix sont copiés, mais ne peuvent pas être archivés.** `rsync -a`
+  inclut `--specials`, donc un nœud socket est recréé dans le snapshot — un
+  fichier inerte, sur lequel rien n'écoute. Restauré sur une machine vivante, il
+  peut faire échouer un `bind()` qui ne supprime pas le chemin d'abord. `tar`,
+  lui, ne sait pas stocker un socket : il le saute, et le run le dit en une ligne
+  (`sockets skipped · N sockets · tar cannot archive them`). Aucun motif
+  d'exclusion ne peut les écarter — rsync filtre des noms, jamais des types — :
+  pour les sortir, nommez leurs chemins (`EXCLUDE_DATA`) ou acceptez-les. Les
+  FIFO, à l'inverse, sont copiés et archivés.
 - La TUI exige `gum` et une police Nerd Font ; `--ascii` s'en passe.
 
 ## Règle d'interface : toute action longue s'annonce
