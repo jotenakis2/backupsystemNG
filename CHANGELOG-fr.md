@@ -23,6 +23,18 @@
 
 ## 2.4.0 — non publiée
 
+- **`delete data REF` supprime la partie de CE snapshot, pas tout l'arbre.** La
+  référence était ignorée : `delete data 2026-…` répondait « deleting part (data
+  tree) data · from 2 snapshots » — le sens de MASSE de la cible — et proposait
+  de vider cet arbre dans tous les snapshots. Avec une référence (positionnelle
+  ou `--snapshot`), `system` et `data` désignent maintenant cette partie de ce
+  snapshot, exactement `delete backups REF --part TREE` ; sans référence, elles
+  gardent le sens de masse. Une référence sur une cible qui n'en prend pas
+  (`logs`, `restore`, `config`, `store`) est refusée au lieu d'être ignorée — la
+  leçon que `delete backups latest` avait déjà donnée. Les deux cibles sont
+  désormais dans `delete help` et les manuels, et `--dry-run` ne finit plus sur
+  « part deleted » / « restore directories emptied » quand il n'a rien supprimé.
+
 - **`delete` rend sa sortie en deux colonnes.** `INFO deleting snapshot … from the
   data tree` coupait le bloc aligné où elle tombait : toutes les lignes de
   `delete` — et de `delete logs`, `restore`, `store`, `config` — passent

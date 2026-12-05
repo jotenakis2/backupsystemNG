@@ -340,7 +340,16 @@ rclone destination (name:path)
 .B delete
 .na
 .br
-Erases without return: a snapshot (backups), the journals (logs), the whole repository (store) or the configuration (config). Each target asks a yes/no question; store and all add one more and ask you to retype the repository name — \-\-yes answers the yes/no questions, never that one.
+Erases without return: a snapshot (backups REF), one tree of it (system REF,
+data REF), the journals (logs), the whole repository (store), the configuration
+(config) or everything (all). Each target asks a yes/no question; store and all
+add one more and ask you to retype the repository name — \-\-yes answers the
+yes/no questions, never that one.
+.PP
+.na
+Without a reference, system and data are the BULK form: that tree's part is
+removed from every snapshot of the repository. With one, they are that part of
+that snapshot only — the same as 'delete backups REF \-\-part TREE'.
 .RS 9
 .na
 .TP

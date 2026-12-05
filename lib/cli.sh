@@ -1326,6 +1326,10 @@ EOF
 	w=17
 	_help "${w}" "backups REF" "one snapshot: both trees, unless --part names one"
 	_help "${w}" "backups all" "every snapshot of this host, both trees"
+	_help "${w}" "system [REF]" "that part of ONE snapshot; without a reference,"
+	_help_cont "${w}" "that part of EVERY snapshot (a bulk operation,"
+	_help_cont "${w}" "hence the question it asks)"
+	_help "${w}" "data [REF]" "the same for the data tree"
 	_help "${w}" "logs" "the journals at the repository root"
 	_help_cont "${w}" "(<destination>/.backupsystem/logs). There are only some"
 	_help_cont "${w}" "after a FAILED run or a restore: a successful run"

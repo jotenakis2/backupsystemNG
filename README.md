@@ -293,7 +293,7 @@ its screens offer the data family alone, and `push` is not listed.
 | `verify` | checks snapshot integrity (structure, checksums, sample) — **both** trees unless `--part` is given |
 | `archive` | `tar.zst` + `.sha256` of a snapshot — **both** trees unless `--part` is given |
 | `push` | uploads a snapshot's archives to an rclone remote — one per tree unless `--part` |
-| `delete` | deletes backups, a whole store, logs, restores or the configuration (`store` keeps the configuration file) |
+| `delete` | deletes one snapshot or one tree of it, a whole store, logs, restores or the configuration (`store` keeps the configuration file) |
 | `schedule` | installs the schedule — systemd timers, or a cron block where systemd is absent (system, root) |
 | `doctor` | full diagnostic (`--json`, `--strict`) |
 | `config` | `path`, `show`, `check`, `get`, `set`, `edit` |

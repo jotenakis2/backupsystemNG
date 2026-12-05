@@ -343,7 +343,16 @@ destination rclone (nom:chemin)
 .B delete
 .na
 .br
-Efface sans retour : un snapshot (backups), les journaux (logs), le dépôt entier (store) ou la configuration (config). Chaque cible pose une question oui/non ; store et all en posent une de plus et demandent de recopier le nom du dépôt — \-\-yes répond aux questions oui/non, jamais à celle-là.
+Efface sans retour : un snapshot (backups REF), un arbre de celui-ci (system REF,
+data REF), les journaux (logs), le dépôt entier (store), la configuration
+(config) ou tout (all). Chaque cible pose une question oui/non ; store et all en
+posent une de plus et demandent de recopier le nom du dépôt — \-\-yes répond aux
+questions oui/non, jamais à celle-là.
+.PP
+.na
+Sans référence, system et data sont la forme de MASSE : cette partie est retirée
+de tous les snapshots du dépôt. Avec une référence, c'est cette partie de CE
+snapshot, exactement comme 'delete backups REF \-\-part TREE'.
 .RS 9
 .na
 .TP

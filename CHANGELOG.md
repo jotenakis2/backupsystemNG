@@ -23,6 +23,18 @@ English | [Français](CHANGELOG-fr.md)
 
 ## 2.4.0 — non publiée
 
+- **`delete data REF` deletes that snapshot's part, not the whole tree.** The
+  reference was ignored: `delete data 2026-…` answered « deleting part (data
+  tree) data · from 2 snapshots » — the target's BULK meaning — and offered to
+  empty that tree of every snapshot. With a reference (positional or
+  `--snapshot`), `system` and `data` now mean that part of that snapshot, exactly
+  `delete backups REF --part TREE`; without one they keep the bulk meaning. A
+  positional reference on a target that takes none (`logs`, `restore`, `config`,
+  `store`) is refused rather than silently dropped — the lesson `delete backups
+  latest` had already taught. Both targets are in `delete help` and the manuals
+  now, and `--dry-run` no longer ends on « part deleted » / « restore directories
+  emptied » when it deleted nothing.
+
 - **`delete` reports in two columns.** `INFO deleting snapshot … from the data
   tree` cut across the aligned block it sat in: every line of `delete` — and of
   `delete logs`, `restore`, `store`, `config` — now goes through the grid (short

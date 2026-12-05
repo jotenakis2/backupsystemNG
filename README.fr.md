@@ -307,7 +307,7 @@ figure pas.
 | `verify` | contrôle l'intégrité d'un snapshot (structure, empreintes, échantillon) ; les **deux** arbres, sauf `--part` |
 | `archive` | `tar.zst` + `.sha256` d'un snapshot — les **deux** arbres sauf `--part` |
 | `push` | envoie les archives d'un snapshot vers un remote rclone — une par arbre sauf `--part` |
-| `delete` | supprime sauvegardes, dépôt entier, logs, restaurations ou configuration (`store` conserve le fichier) |
+| `delete` | supprime un snapshot ou un arbre de celui-ci, le dépôt entier, les logs, les restaurations ou la configuration (`store` conserve le fichier) |
 | `schedule` | installe l'ordonnancement — timers systemd, ou bloc cron là où systemd manque (système, root) |
 | `doctor` | diagnostic complet (`--json`, `--strict`) |
 | `config` | `path`, `show`, `check`, `get`, `set`, `edit` |

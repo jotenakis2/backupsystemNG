@@ -353,6 +353,12 @@ delete_part() {
 			fi
 		fi
 	done
+	# --dry-run n'a rien supprimé : l'annoncer comme fait était le même mensonge
+	# que « logs deleted » sur un vidage partiel — la grille le rend visible.
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		log_ok_row "part (dry run)" "${part} (${SNAP_FAMILY} tree) · nothing deleted"
+		return 0
+	fi
 	log_ok_row "part deleted" "${part} (${SNAP_FAMILY} tree)"
 }
 
@@ -392,6 +398,10 @@ delete_restore() {
 			die "${EX_BACKUP}" "restore directory not emptied: ${dir} (see the warnings above)."
 		fi
 	done
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		log_ok_row "restore (dry run)" "$(plural "${ndirs}" "directory" "directories") · nothing emptied"
+		return 0
+	fi
 	log_ok_row "restore directories emptied" "$(plural "${ndirs}" "directory" "directories")"
 }
 
@@ -619,6 +629,15 @@ cmd_delete() {
 		[[ ${OPT_KEEP} =~ ^[0-9]+$ ]] ||
 			die "${EX_USAGE}" "--keep wants a number of logs to keep (0 deletes them all), got: '${OPT_KEEP}'."
 	fi
+	# Une référence positionnelle n'a de sens que là où une cible UNIQUE existe :
+	# 'backups REF' (les deux arbres), 'system REF' et 'data REF' (la partie de ce
+	# snapshot). Ailleurs elle était ignorée en silence, sur une commande
+	# destructive — même défaut que 'delete backups latest', qui a déjà coûté un
+	# dépôt. Un identifiant donné doit être lu, ou refusé.
+	if [[ -n ${ref} ]] && [[ ${what} != backups && ${what} != system && ${what} != data ]]; then
+		die "${EX_USAGE}" "'delete ${what}' takes no reference: '${ref}' would be ignored. Name a snapshot with 'backups REF' (both trees), 'system REF' or 'data REF' (that part of it)."
+	fi
+
 	case ${what} in
 	backups)
 		if [[ -z ${ref} ]] && ((${OPT_SNAPSHOT_SET:-0} == 0)) && ((${OPT_OLDER_THAN_SET:-0} == 0)); then
@@ -641,8 +660,25 @@ cmd_delete() {
 		fi
 		delete_backups
 		;;
-	system) delete_part system ;;
-	data) delete_part data ;;
+	system | data)
+		# Sans référence : la cible de MASSE — retirer cette partie de tous les
+		# snapshots — d'où la question « from all data snapshots ? ».
+		# Avec une référence : la partie de CE snapshot, c'est-à-dire exactement
+		# 'delete backups REF --part TREE', sans avoir à s'en souvenir.
+		if [[ -z ${ref} ]] && ((${OPT_SNAPSHOT_SET:-0} == 0)); then
+			delete_part "${what}"
+		else
+			if [[ -n ${ref} ]]; then
+				((${OPT_SNAPSHOT_SET:-0} == 0)) ||
+					die "${EX_USAGE}" "snapshot given twice: '${ref}' and --snapshot '${OPT_SNAPSHOT}'."
+				OPT_SNAPSHOT=${ref}
+				OPT_SNAPSHOT_SET=1
+			fi
+			OPT_PART=${what}
+			OPT_PART_SET=1
+			delete_backups
+		fi
+		;;
 	restore) delete_restore ;;
 	logs) delete_logs ;;
 	config) delete_config ;;
