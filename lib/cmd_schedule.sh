@@ -57,19 +57,18 @@ schedule_load_config() {
 	fi
 }
 
-# Suffixe des configurations SECONDAIRES.
+# Suffixe de la CONFIGURATION : la part qui vient du nom du fichier.
 #
-# Les unités vivent dans UN répertoire (/etc/systemd/system) : deux
-# configurations qui planifient la même famille écriraient le même fichier, et
-# la seconde remplacerait la première en silence — le service pointe le fichier
-# de configuration reçu à l'installation, donc les snapshots d'une destination
+# Les unités système vivent dans UN seul répertoire (/etc/systemd/system) : deux
+# configurations qui planifient la même famille écriraient le même fichier, et la
+# seconde remplacerait la première en silence — le service pointe le fichier de
+# configuration reçu à l'installation, donc les snapshots d'une destination
 # cesseraient d'être pris pendant que l'autre prendrait deux fois.
 #
-# Le nom du fichier donne le suffixe : `local.conf` → `-local`,
-# `nas-data.conf` → `-nas-data`. La configuration PAR DÉFAUT
-# (backupsystemNG.conf) garde les noms nus, pour ne pas réécrire une
+# `local.conf` → `-local`, `nas-data.conf` → `-nas-data`. La configuration par
+# défaut (backupsystemNG.conf) ne suffixe rien, pour ne pas réécrire une
 # installation existante.
-schedule_unit_suffix() {
+schedule_conf_suffix() {
 	local file base
 	file=$(schedule_conf_path) || return 0
 	base=${file##*/}
@@ -78,6 +77,55 @@ schedule_unit_suffix() {
 	base=$(printf '%s' "${base}" | tr -c 'A-Za-z0-9._-' '-' | sed -e 's/--*/-/g' -e 's/-*$//')
 	[[ -n ${base} ]] || return 0
 	printf -- '-%s\n' "${base}"
+}
+
+# Suffixe COMPLET : la configuration, puis le MODE.
+#
+# Deux gestionnaires distincts portent des unités de même nom — celui de la
+# machine (/etc/systemd/system, root) et celui du compte
+# (${XDG_CONFIG_HOME:-~/.config}/systemd/user, `systemctl --user`). Ni un
+# `systemctl list-timers`, ni un journal, ni un `ps` ne dit de quel gestionnaire
+# il parle, alors que `--user` est justement ce qu'un run affiche pour annoncer
+# son mode. Le nom le dit donc aussi : `backupsystem-backup-data-user`.
+schedule_unit_suffix() {
+	local suf=''
+	suf=$(schedule_conf_suffix) || suf=''
+	user_mode_on && suf+='-user'
+	printf '%s\n' "${suf}"
+}
+
+# Noms d'AVANT le marqueur de mode.
+#
+# Une planification `--user` installée avant ce changement s'appelle
+# `backupsystem-backup-data`. La laisser en place à côté du nouveau nom donnerait
+# DEUX minuteries pour la même famille — deux sauvegardes, deux verrous, deux
+# fois l'espace. `schedule install` et `schedule remove` la retirent.
+schedule_legacy_units() {
+	user_mode_on || return 0
+	local suf fam
+	local -a fams=("${SCHEDULE_FAMILIES[@]}")
+	((${#fams[@]} > 0)) || fams=(system data)
+	suf=$(schedule_conf_suffix) || suf=''
+	for fam in "${fams[@]}"; do
+		printf '%s\n' "backupsystem-backup-${fam}${suf}" "backupsystem-prune-${fam}${suf}"
+	done
+	printf '%s\n' "backupsystem-archive${suf}" "backupsystem-update-check${suf}"
+}
+
+# Retire les unités d'avant le marqueur de mode, si elles existent encore.
+schedule_drop_legacy_units() {
+	local unit_dir=$1 unit
+	user_mode_on || return 0
+	while IFS= read -r unit; do
+		[[ -n ${unit} ]] || continue
+		[[ -e ${unit_dir}/${unit}.timer || -e ${unit_dir}/${unit}.service ]] || continue
+		if ((${OPT_NO_SYSTEMCTL:-0} == 0)) && schedule_systemd_available; then
+			schedule_systemctl "disarming the pre-rename unit ${unit}" \
+				disable --now "${unit}.timer" || true
+		fi
+		rm -f -- "${unit_dir}/${unit}.timer" "${unit_dir}/${unit}.service"
+		log_warn_row "schedule" "removed ${unit}.* (pre-rename unit, now ${unit}-user.*)"
+	done < <(schedule_legacy_units)
 }
 
 schedule_backup_unit() {
@@ -1059,9 +1107,12 @@ schedule_install() {
 	local sfx
 	sfx=$(schedule_unit_suffix)
 	if [[ -n ${sfx} ]]; then
-		# Les noms ne sont plus les mêmes que ceux de la configuration par
-		# défaut : le dire ici évite de chercher longtemps dans systemctl.
-		ui_kv "unit suffix" "${sfx} (secondary configuration)"
+		# Les noms ne sont plus les mêmes que ceux de la configuration par défaut
+		# du mode : le dire ici évite de chercher longtemps dans systemctl.
+		local why=''
+		[[ -n $(schedule_conf_suffix) ]] && why='secondary configuration'
+		user_mode_on && why="${why:+${why} · }mode --user"
+		ui_kv "unit suffix" "${sfx} (${why})"
 	fi
 	ui_kv "random delay" "${OPT_RANDOM_DELAY}"
 	if [[ ${backend} == cron ]]; then
@@ -1192,6 +1243,14 @@ schedule_install() {
 			schedule_emit_update_timer
 	fi
 
+	# Une planification `--user` d'avant le marqueur de mode porte le nom nu : la
+	# désarmer et l'effacer AVANT d'armer la nouvelle, sinon deux minuteries
+	# tourneraient pour la même famille. Fait ici, avant daemon-reload, pour que
+	# la disparition et l'apparition soient prises en compte ensemble.
+	if ((${OPT_DRY_RUN:-0} == 0)) && [[ ${backend} != cron ]]; then
+		schedule_drop_legacy_units "${unit_dir}"
+	fi
+
 	# --dry-run ne touche à RIEN : l'écriture des unités était déjà sautée, pas
 	# l'activation — un « essai » laissait donc des minuteries armées, et il
 	# n'existait aucun moyen de montrer un plan sans l'appliquer.
@@ -1268,6 +1327,18 @@ schedule_remove() {
 	unit=$(schedule_update_unit)
 	timers+=("${unit}.timer")
 	files+=("${unit}.timer" "${unit}.service")
+
+	# Une planification d'AVANT le marqueur de mode porte encore le nom nu dans le
+	# répertoire du compte : `remove` la retire aussi, sinon elle continuerait de
+	# tourner après un « schedule removed » qui aurait l'air complet. Seules les
+	# unités présentes entrent dans la liste — sinon le bilan annoncerait des
+	# timers absents.
+	while IFS= read -r unit; do
+		[[ -n ${unit} ]] || continue
+		[[ -e ${unit_dir}/${unit}.timer || -e ${unit_dir}/${unit}.service ]] || continue
+		timers+=("${unit}.timer")
+		files+=("${unit}.timer" "${unit}.service")
+	done < <(schedule_legacy_units)
 
 	# Seuls les timers RÉELLEMENT installés sont désarmés : `systemctl disable`
 	# sur un timer absent écrit « Failed to disable unit: … does not exist » sur
