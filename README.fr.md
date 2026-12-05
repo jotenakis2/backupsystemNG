@@ -246,6 +246,12 @@ backupsystem --user backup
 backupsystem --user list
 ```
 
+Chaque instantané de ce mode porte le tag `USERDATA` dans son identifiant
+(`2026-12-05T15-25-34+0100-USERDATA`), ajouté après le `--tag` éventuel : dans
+`list`, dans une archive ou sur le serveur, « celui-ci vient du dépôt d'un
+compte » se lit dans le nom — pas de manifeste à ouvrir, pas de nom d'hôte à
+interpréter.
+
 Le transport `ssh` appartient au mode : le rsync distant tourne sous le compte
 ssh, sans sudo, et les trois assistants (`bsng-verify`, `bsng-rmtree`,
 `bsng-lock`) sont poussés dans `~/.local/bin` du compte à chaque run, empreintes
@@ -271,9 +277,14 @@ donner un fichier à root, et il le dit au lieu de le laisser croire.
 `schedule` écrit les unités du compte, sous
 `${XDG_CONFIG_HOME:-~/.config}/systemd/user`, et les pilote par
 `systemctl --user` — minuteurs data seulement, chaque `ExecStart` portant
-`--user` pour que le minuteur tourne dans le mode. Pour qu'ils partent même
-compte déconnecté, un administrateur doit autoriser le linger une fois :
-`loginctl enable-linger <compte>`.
+`--user` pour que le minuteur tourne dans le mode. Leur nom finit par `-user`
+(`backupsystem-backup-data-user.timer`, jamais `…-data.timer`) : deux
+gestionnaires portent des unités de même nom, et ni `list-timers`, ni un journal,
+ni un `ps` ne dit duquel il s'agit. `schedule install` et `schedule remove`
+effacent aussi les noms d'avant le marqueur, pour qu'un compte planifié par une
+version antérieure n'ait jamais deux minuteurs pour la même famille. Pour qu'ils
+partent même compte déconnecté, un administrateur doit autoriser le linger une
+fois : `loginctl enable-linger <compte>`.
 
 Cette marque est définitive. Un dépôt créé ainsi n'est jamais écrit par root, et
 un dépôt de machine ne s'ouvre jamais en `--user` : une sauvegarde de home qui
@@ -1101,7 +1112,9 @@ et `PRUNE_DATA_CALENDAR`. Avec plusieurs fichiers de configuration, le nom des
 unités porte celui du fichier pour lequel elles ont été installées (`local.conf`
 → `backupsystem-backup-system-local`) ; la configuration par défaut
 `backupsystemNG.conf` garde les noms nus, si bien qu'une installation n'écrase
-jamais l'autre. Une unité n'existe que si **son** calendrier est
+jamais l'autre. En `--user`, tout nom finit par `-user` (voir *Sans root*
+ci-dessus) : les deux gestionnaires ne partagent jamais un nom. Une unité
+n'existe que si **son** calendrier est
 renseigné : laisser `SCHEDULE_DATA_CALENDAR` vide n'installe aucun timer de
 sauvegarde data (et retire celui qui existerait), si bien qu'une configuration
 qui n'en déclare que quelques-uns n'installe que ceux-là. Une famille désactivée

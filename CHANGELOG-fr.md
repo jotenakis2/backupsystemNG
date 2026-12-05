@@ -20,9 +20,27 @@
   dans `identity.json`, et la machine qui l'a créé la recopie dans sa vue au
   premier contact — `identity.json` n'est jamais réécrit, un binaire 2.3.x peut
   donc toujours lire la destination.
+
 ## 2.4.0 — non publiée
 
-
+- **Les minuteurs du compte le disent dans leur nom.** En `--user`, les unités
+  portaient les noms nus (`backupsystem-backup-data.timer`) — les mêmes que
+  celles de la machine, dans un autre gestionnaire : ni `systemctl`, ni un
+  journal, ni un `ps` ne disait laquelle on regardait. Elles finissent maintenant
+  par `-user`, et `schedule install` / `schedule remove` effacent les noms
+  d'avant : un compte planifié par une version antérieure garderait sinon deux
+  minuteurs pour la même famille — deux sauvegardes, deux verrous, deux fois
+  l'espace.
+- **Un snapshot `--user` porte le tag `USERDATA`.** Tout instantané du mode le
+  reçoit en queue de son identifiant (après le `--tag` éventuel) : « celui-ci
+  vient du dépôt d'un compte » se lit dans `list`, dans une archive ou côté
+  serveur.
+- **Le journal rsync stocké garde ses lignes, pas ses trames de progression.**
+  Avec `--info=progress2`, le journal ramassait une trame par mise à jour :
+  1 032 919 trames, 79,7 Mio de texte pour 37 lignes utiles, 9,99 Mio une fois
+  compressé — par snapshot. Seule la dernière trame de chaque ligne est stockée
+  (1 084 octets pour ce même run) ; l'affichage en direct, lui, reçoit toujours
+  toutes les trames.
 - **L'en-tête de la TUI dit son mode.** Deux interfaces identiques au pixel près
   pour deux dépôts différents — celui du compte et celui de la machine —, c'est
   comme ça qu'on restaure le mauvais snapshot. Le titre porte `· --user` et le

@@ -20,9 +20,25 @@ English | [Français](CHANGELOG-fr.md)
   fingerprint in `identity.json`, and the machine that created it copies it into
   its view on first contact — `identity.json` is never rewritten, so a 2.3.x
   binary can still read the destination.
+
 ## 2.4.0 — non publiée
 
-
+- **The account's timers say so in their name.** Under `--user` the units ended
+  up with the bare names (`backupsystem-backup-data.timer`) — the same as the
+  machine's, in another manager, so neither `systemctl`, a journal nor a `ps`
+  said which one you were looking at. They now end with `-user`, and `schedule
+  install` / `schedule remove` clear the pre-rename names: an account planned by
+  an earlier version would otherwise keep two timers for the same family, hence
+  two backups, two locks and twice the space.
+- **A `--user` snapshot carries the `USERDATA` tag.** Every snapshot of the mode
+  gets it appended to its identifier (after any `--tag` you pass), so "this one
+  comes from an account's repository" reads straight from `list`, from an archive
+  or from the server side.
+- **The stored rsync log keeps its lines, not its progress frames.** With
+  `--info=progress2` the journal collected one carriage-return frame per update:
+  1 032 919 frames, 79,7 MiB of text for 37 useful lines, 9,99 MiB once gzipped —
+  per snapshot. Only the last frame of each line is stored (1 084 bytes for that
+  same run); the live display still receives every frame.
 - **The TUI header says its mode.** Two identical interfaces for two different
   repositories — the account's and the machine's — is how the wrong snapshot gets
   restored. The title carries `· --user` and the frame turns blue (39); the

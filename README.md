@@ -233,6 +233,12 @@ backupsystem --user backup
 backupsystem --user list
 ```
 
+Every snapshot taken this way carries the tag `USERDATA` in its identifier
+(`2026-12-05T15-25-34+0100-USERDATA`), appended after any `--tag` you give: in
+`list`, in an archive or on the server, "this one came from an account's
+repository" reads straight from the name — no manifest to open, no host name to
+second-guess.
+
 The `ssh` transport belongs to the mode: the remote rsync runs as the ssh
 account, without sudo, and the three helpers (`bsng-verify`, `bsng-rmtree`,
 `bsng-lock`) are pushed into the account's `~/.local/bin` at every run, compared
@@ -258,8 +264,14 @@ cannot give a file to root, and it says so instead of pretending otherwise.
 `schedule` writes the account's own units, under
 `${XDG_CONFIG_HOME:-~/.config}/systemd/user`, and drives them with
 `systemctl --user` — data timers only, each `ExecStart` carrying `--user` so the
-timer runs in the mode. To have them fire while the account is logged out, an
-administrator must allow lingering once: `loginctl enable-linger <user>`.
+timer runs in the mode. Their names end with `-user`
+(`backupsystem-backup-data-user.timer`, never `…-data.timer`): two managers
+carry units of the same name, and neither `list-timers`, nor a journal, nor a
+`ps` says which one it belongs to. `schedule install` and `schedule remove` also
+clear the pre-rename names, so an account planned by an earlier version never
+ends up with two timers for the same family. To have them fire while the account
+is logged out, an administrator must allow lingering once:
+`loginctl enable-linger <user>`.
 
 That mark is final. A repository created this way is never written by root, and
 a machine repository is never opened with `--user`: a home backup that becomes a
@@ -1022,7 +1034,8 @@ other tree. Calendars come from `SCHEDULE_SYSTEM_CALENDAR`,
 With several configuration files, unit names carry the file stem of the one
 they were installed for (`local.conf` → `backupsystem-backup-system-local`);
 the default `backupsystemNG.conf` keeps the bare names, so one installation
-never overwrites another.
+never overwrites another. Under `--user` every name ends with `-user` (see
+*Running without root* above) — the two managers never share a name.
 
 One job can be re-decided for one run without touching the file:
 `--backup-calendar-system`, `--backup-calendar-data`,
