@@ -365,12 +365,33 @@ repo_mkdir() {
 		fi
 		return 0
 	fi
-	local tmp rc=0
+	local tmp rc=0 errf
+	local -a attrs=()
+	# En transport ssh système le rsync distant est root : il peut poser
+	# propriétaire, groupe et dates. En --user le compte n'est pas forcément
+	# propriétaire de la RACINE du dépôt (elle peut appartenir à root, cas
+	# mesuré) : réclamer ces attributs sur ce seul dossier fait sortir rsync en
+	# 23 (« chgrp … Operation not permitted », « failed to set times ») et le run
+	# s'arrête alors que les dossiers, eux, sont créés. Les MODES, eux, restent
+	# posés par --chmod.
+	if user_mode_on; then
+		attrs=(--no-owner --no-group --no-times)
+	fi
 	tmp=$(mktemp -d) || return 1
+	errf=$(mktemp) || {
+		rm -rf -- "${tmp}"
+		return 1
+	}
 	chmod "${mode}" -- "${tmp}" 2>/dev/null || true
-	rsync -a --mkpath "--chmod=D${mode}" "${share[@]}" --rsync-path="$(dest_rsync_path)" \
-		-e "$(dest_ssh_cmd)" -- "${tmp}/" "$(dest_target "${target}")/" 2>/dev/null || rc=$?
-	rm -rf -- "${tmp}"
+	rsync -a "${attrs[@]}" --mkpath "--chmod=D${mode}" "${share[@]}" \
+		--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+		-- "${tmp}/" "$(dest_target "${target}")/" 2>"${errf}" || rc=$?
+	# La cause est rendue : « cannot create the repository directory » ne dit
+	# pas si c'est un droit, un montage absent ou un nom trop long.
+	if ((rc != 0)) && [[ -s ${errf} ]]; then
+		grep -v '^#' "${errf}" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -3 >&2 || true
+	fi
+	rm -rf -- "${tmp}" "${errf}"
 	return "${rc}"
 }
 
@@ -397,15 +418,24 @@ repo_mkdir_many() {
 		done
 		return 0
 	fi
-	local -a extra=(--chmod="D${mode}")
+	local -a extra=(--chmod="D${mode}") attrs=()
 	if [[ ${policy} == closed ]]; then
 		# Même règle que repo_mkdir : fermé = 700, root:root si l'on est root.
 		extra=(--chmod=D700)
 		((EUID == 0)) && extra+=(--chown=root:root)
-	elif [[ ${policy} == share && -n ${CFG[LOG_GROUP]:-} ]]; then
+	elif [[ ${policy} == share && -n ${CFG[LOG_GROUP]:-} ]] && ! user_mode_on; then
 		extra=(--chmod=D2750 --chown=":${CFG[LOG_GROUP]}")
 	fi
-	local base=${DEST_RAW%/} tmp rel
+	# Même règle qu'ici au-dessus : en --user, propriétaire, groupe et dates ne
+	# sont pas à notre portée sur la racine du dépôt, et un seul refus fait
+	# sortir rsync en 23 alors que les dossiers sont créés. Le mode --user ne
+	# porte pas de LOG_GROUP (un compte ne crée pas de groupe) : le chgrp tombe
+	# donc avec les autres attributs.
+	if user_mode_on; then
+		attrs=(--no-owner --no-group --no-times)
+	fi
+	local base=${DEST_RAW%/} tmp rel t
+	local -a tops=()
 	# Le miroir est construit depuis la racine de la destination : les dossiers
 	# ont un ancêtre commun (DEST_META est un frère de DEST_REPO).
 	tmp=$(mktemp -d) || return 1
@@ -416,16 +446,42 @@ repo_mkdir_many() {
 			return 1
 		fi
 		mkdir -p -- "${tmp}/${rel}"
+		# Un rsync par PREMIER composant, jamais sur la racine elle-même :
+		# --chmod s'applique aussi au dossier de destination, et la racine du
+		# dépôt peut appartenir à un autre compte (créée par l'administrateur du
+		# serveur). Le refus y faisait sortir rsync en 23 — « failed to set
+		# permissions on "…/." » — alors que nos dossiers, eux, étaient créés, et
+		# le run s'arrêtait sur « cannot create the repository skeleton ».
+		t=${rel%%/*}
+		case " ${tops[*]} " in
+		*" ${t} "*) ;;
+		*) tops+=("${t}") ;;
+		esac
 	done
 	# Le miroir porte lui-même les droits voulus : `-a` recopie les modes de la
 	# source, et `--chmod` ne fait que les corriger ensuite. Sans ce chmod,
 	# c'est l'umask du poste qui s'appliquait (mesuré : 700 alice au lieu de
 	# 2750 sur la racine du dépôt, dans un cas de test à umask 077).
 	find "${tmp}" -type d -exec chmod "${mode}" {} + 2>/dev/null || true
-	local rc=0
-	rsync -a "${extra[@]}" --rsync-path="$(dest_rsync_path)" \
-		-e "$(dest_ssh_cmd)" -- "${tmp}/" "$(dest_target "${base}")/" 2>/dev/null || rc=$?
-	rm -rf -- "${tmp}"
+	local rc=0 errf
+	errf=$(mktemp) || {
+		rm -rf -- "${tmp}"
+		return 1
+	}
+	for t in "${tops[@]}"; do
+		rsync -a "${attrs[@]}" "${extra[@]}" --mkpath \
+			--rsync-path="$(dest_rsync_path)" -e "$(dest_ssh_cmd)" \
+			-- "${tmp}/${t}/" "$(dest_target "${base}/${t}")/" 2>"${errf}" || rc=$?
+		# Même raison que dans repo_mkdir : sans la cause, l'appelant ne peut
+		# annoncer que « cannot create the repository skeleton ».
+		if ((rc != 0)); then
+			if [[ -s ${errf} ]]; then
+				grep -v '^#' "${errf}" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -3 >&2 || true
+			fi
+			break
+		fi
+	done
+	rm -rf -- "${tmp}" "${errf}"
 	return "${rc}"
 }
 

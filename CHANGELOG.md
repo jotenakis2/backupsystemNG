@@ -23,6 +23,14 @@ English | [Français](CHANGELOG-fr.md)
 ## 2.4.0 — non publiée
 
 
+- **The repository skeleton no longer needs to own its root.** In `--user` mode
+  the skeleton was created by one rsync aimed at the repository root itself. When
+  that root belongs to the server's administrator, rsync's attempt to set its
+  permissions, owner or dates is refused (code 23) and the run stopped on
+  `cannot create the repository skeleton` — while the directories had just been
+  created. The skeleton is now written one first-level directory at a time,
+  `--user` no longer asks for owner, group or dates, and rsync's own message is
+  printed instead of a bare exit code.
 - **`init` keeps the grid.** The « no local view of the destination in ssh »
   sentence cut across the two-column report it sat in; it is now a `local view
   (ssh)` row — `none: the repository lives on the server` — like every other

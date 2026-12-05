@@ -23,6 +23,14 @@
 ## 2.4.0 — non publiée
 
 
+- **Le squelette du dépôt n'a plus besoin de posséder sa racine.** En `--user`,
+  le squelette était créé par un seul rsync visant la racine du dépôt
+  elle-même. Quand cette racine appartient à l'administrateur du serveur,
+  rsync tente d'y poser droits, propriétaire et dates : refus (code 23), et le
+  run s'arrêtait sur `cannot create the repository skeleton` — alors que les
+  dossiers venaient d'être créés. Le squelette s'écrit maintenant un dossier de
+  premier niveau à la fois, `--user` ne réclame plus propriétaire, groupe ni
+  dates, et le message de rsync est affiché au lieu d'un code nu.
 - **`init` garde la grille.** La phrase « no local view of the destination in
   ssh » traversait le rapport en deux colonnes où elle s'insérait ; elle devient
   une ligne `local view (ssh)` — `none: the repository lives on the server` —
