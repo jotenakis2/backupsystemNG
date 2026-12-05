@@ -150,6 +150,11 @@ _archive_one() {
 		stage=${out}/.backupsystem-stage-${SNAP_FAMILY}-${id}
 		_ARCHIVE_STAGE=${stage}
 		rm -rf -- "${stage}" 2>/dev/null || true
+		# Le transit se crée ici, explicitement : laissé à `repo_fetch_tree`, son
+		# échec remontait comme « cannot fetch snapshot » sans nommer le dossier.
+		if ! mkdir -p -- "${stage}" 2>/dev/null; then
+			die "${EX_PREFLIGHT}" "cannot create the staging directory: ${stage} (the output directory must be writable)"
+		fi
 		local fetch_rc=0 fetch_start=${SECONDS}
 		ui_run_with_spinner "fetching snapshot (${SNAP_FAMILY})" \
 			repo_fetch_tree "$(snap_rel "${id}")" "${stage}/${id}" || fetch_rc=$?
@@ -237,6 +242,13 @@ cmd_archive() {
 	[[ -n ${out} ]] || _archive_out_required
 	if [[ ! -d ${out} ]]; then
 		die "${EX_PREFLIGHT}" "output directory missing: ${out}"
+	fi
+	# Écriture testée AVANT le premier geste : mesuré sur /mnt/archives, qui
+	# appartenait à root — le run a annoncé « creating archive », n'a pas pu
+	# ouvrir son journal, puis a échoué sur « cannot fetch snapshot », un message
+	# qui accusait le rapatriement alors que le répertoire refusait l'écriture.
+	if [[ ! -w ${out} ]]; then
+		die "${EX_PREFLIGHT}" "output directory not writable: ${out} — owner $(stat -c '%U:%G' -- "${out}" 2>/dev/null || printf '?'), running as $(id -un). Choose a directory this account can write (ARCHIVE_DIR or --output)."
 	fi
 	# l'archive ne doit pas entrer dans l'arborescence qu'elle archive
 	local out_real snap_real

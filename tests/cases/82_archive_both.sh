@@ -45,4 +45,20 @@ assert_eq "0" "${RC}" "un snapshot d'un seul arbre s'archive sans --part"
 assert_exists "${TS}/out/${HOST_SAFE}-system-${id}.tar.zst"
 assert_missing "${TS}/out/${HOST_SAFE}-data-${id}.tar.zst"
 
+# --- un répertoire de sortie non inscriptible est refusé AVANT tout --------
+# Mesuré : /mnt/archives (root:root) laissait partir le run, qui n'arrivait pas
+# à ouvrir son journal puis annonçait « cannot fetch snapshot » — un message qui
+# accusait le rapatriement alors que le dossier refusait l'écriture.
+mkdir -p -- "${TS}/verrouille"
+chmod 500 -- "${TS}/verrouille"
+run_capture bsng archive --part system --output "${TS}/verrouille"
+chmod 700 -- "${TS}/verrouille"
+assert_eq 4 "${RC}" "répertoire non inscriptible : refus de préflight (${RC})"
+assert_contains "output directory not writable" "${OUTPUT}" "le refus nomme le problème"
+assert_contains "${TS}/verrouille" "${OUTPUT}" "…et le répertoire"
+case ${OUTPUT} in
+*"cannot fetch snapshot"*) fail "l'échec est encore attribué au rapatriement : ${OUTPUT}" ;;
+*) ok "l'échec n'est plus attribué au rapatriement" ;;
+esac
+
 printf 'archive des deux arbres : ok\n'

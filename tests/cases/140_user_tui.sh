@@ -137,6 +137,68 @@ if command -v gum >/dev/null 2>&1 && command -v script >/dev/null 2>&1; then
 	fi
 fi
 
+# --- 4b. l'archive ne propose pas un chemin du SERVEUR ---------------------
+# Constaté en capture : le champ « Répertoire de sortie » proposait
+# /media/diskusb/data/backup/data — le chemin du dépôt, qui en ssh est celui du
+# serveur (il n'existe pas ici) et, en local, la racine du dépôt. Le défaut est
+# ARCHIVE_DIR, ou rien.
+archive_default() {
+	run_capture env ARCHIVE_DIR="${1:-}" BSNG_LIB_DIR="${BSNG_ROOT}/lib" bash -c '
+		declare -A CFG=()
+		for m in util core ui config tui-i18n cmd_tui; do
+			# shellcheck source=/dev/null
+			source "${BSNG_LIB_DIR}/${m}.sh"
+		done
+		# DEST_RAW est ce que la TUI proposait avant : le chemin du dépôt tel que
+		# le transport le voit (en ssh, celui du SERVEUR).
+		DEST_RAW="/media/diskusb/data/backup/data"
+		CFG[DESTINATION]="${DEST_RAW}"
+		[[ -n ${ARCHIVE_DIR:-} ]] && CFG[ARCHIVE_DIR]=${ARCHIVE_DIR}
+		_tui_icons
+		_tui_archive_default
+	'
+}
+
+archive_default ""
+assert_eq "0" "${RC}" "le défaut se calcule — ${OUTPUT}"
+assert_eq "" "${OUTPUT}" "sans ARCHIVE_DIR, aucun répertoire n’est proposé (pas DESTINATION)"
+
+archive_default "/mnt/archives"
+assert_eq "/mnt/archives" "${OUTPUT}" "ARCHIVE_DIR est proposé tel quel"
+
+# La question, elle, doit dire où vit le dépôt : en ssh elle nomme l'hôte et ne
+# propose jamais le chemin du serveur comme un répertoire d'ici.
+archive_question() {
+	run_capture env TRANSPORT="$1" BSNG_LIB_DIR="${BSNG_ROOT}/lib" bash -c '
+		declare -A CFG=()
+		# `dest` : dest_is_remote vit là, et la question en dépend.
+		for m in util core ui config dest tui-i18n cmd_tui; do
+			# shellcheck source=/dev/null
+			source "${BSNG_LIB_DIR}/${m}.sh"
+		done
+		CFG[DEST_TRANSPORT]=${TRANSPORT}
+		CFG[SSH_HOST]="olivier@192.168.50.85"
+		DEST_RAW="/media/diskusb/data/backup/data"
+		_tui_icons
+		tui_i18n_init
+		_tui_archive_question
+	'
+}
+
+archive_question ssh
+assert_eq "0" "${RC}" "la question se calcule — ${OUTPUT}"
+assert_contains "olivier@192.168.50.85" "${OUTPUT}" "la question nomme l’hôte du dépôt"
+case ${OUTPUT} in
+*"/media/diskusb"*) fail "la question propose le chemin du serveur : ${OUTPUT}" ;;
+*) ok "la question ne propose pas le chemin du serveur" ;;
+esac
+
+archive_question mountpoint
+case ${OUTPUT} in
+*olivier@*) fail "hors ssh, la question parle d’un hôte : ${OUTPUT}" ;;
+*) ok "hors ssh, la question reste neutre" ;;
+esac
+
 # --- 5. le curseur du menu suit l'accent du mode --------------------------
 # Le cadre et le menu doivent parler la même couleur : un menu rose sous un cadre
 # bleu jure, et deux TUI identiques pour deux dépôts se confondent. `gum choose`

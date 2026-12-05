@@ -23,6 +23,20 @@
 
 ## 2.4.0 — non publiée
 
+- **L'écran d'archive ne propose plus un chemin du serveur.** En transport ssh, le
+  champ de sortie était pré-rempli avec `DESTINATION` — le chemin du dépôt **tel
+  que le serveur le voit**, inexistant ici — et même une destination locale
+  recevait la racine du dépôt, où un tarball n'a rien à faire (le snapshot suivant
+  le recopierait). Le champ ne propose plus que `ARCHIVE_DIR` ; en ssh, la
+  question dit que le répertoire est LOCAL et nomme l'hôte ; une réponse vide est
+  refusée avec la clé à renseigner. `archive help` et les manuels le disent
+  désormais aussi : le tarball est local, le snapshot est rapatrié d'abord.
+  Et un répertoire de sortie que le compte ne peut pas écrire est refusé **avant**
+  le premier geste, en nommant le répertoire, son propriétaire et le compte —
+  mesuré sur un `/mnt/archives` de root, où le run annonçait « creating archive »,
+  n'ouvrait même pas son journal, puis échouait sur « cannot fetch snapshot », en
+  accusant le rapatriement d'un problème de droits.
+
 - **`delete data REF` supprime la partie de CE snapshot, pas tout l'arbre.** La
   référence était ignorée : `delete data 2026-…` répondait « deleting part (data
   tree) data · from 2 snapshots » — le sens de MASSE de la cible — et proposait

@@ -23,6 +23,20 @@ English | [Français](CHANGELOG-fr.md)
 
 ## 2.4.0 — non publiée
 
+- **The archive screen no longer offers a server path.** In transport ssh the
+  output field was pre-filled with `DESTINATION` — the repository path **as the
+  server sees it**, which does not exist here — and even a local destination got
+  the repository root, where a tarball has no business (the next snapshot would
+  copy it back). The field proposes `ARCHIVE_DIR` and nothing else; when the
+  transport is ssh the question says the directory is LOCAL and names the host;
+  an empty answer is refused with the key to set. `archive help` and the manuals
+  now say it too: the tarball is local, the snapshot is fetched over ssh first.
+  And an output directory this account cannot write is refused **before** the
+  first gesture, naming the directory, its owner and the account — measured on a
+  root-owned `/mnt/archives`, where the run announced « creating archive », could
+  not even open its log, and then failed on « cannot fetch snapshot », blaming
+  the fetch for a permission problem.
+
 - **`delete data REF` deletes that snapshot's part, not the whole tree.** The
   reference was ignored: `delete data 2026-…` answered « deleting part (data
   tree) data · from 2 snapshots » — the target's BULK meaning — and offered to

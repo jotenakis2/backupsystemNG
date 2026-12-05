@@ -695,6 +695,25 @@ _tui_prune() {
 	_tui_pause
 }
 
+# Répertoire de sortie proposé pour une archive : ARCHIVE_DIR, et rien d'autre.
+# Le défaut historique était DESTINATION — faux dans les deux transports : en ssh
+# c'est un chemin du serveur, en local c'est la racine du dépôt. Voir
+# `_tui_archive` pour le message qui, lui, dit où vit le dépôt.
+_tui_archive_default() {
+	printf '%s\n' "${CFG[ARCHIVE_DIR]:-}"
+}
+
+# La question du répertoire de sortie : elle dit où vit le dépôt quand l'archive
+# ne peut pas y aller. En ssh, DESTINATION est un chemin du serveur ; la question
+# nomme l'hôte et rappelle que le répertoire est LOCAL.
+_tui_archive_question() {
+	if [[ -n $(_tui_archive_default) ]] || ! dest_is_remote; then
+		t_t archive.output
+	else
+		t_t archive.output_remote "${CFG[SSH_HOST]:-server}"
+	fi
+}
+
 _tui_archive() {
 	local -a rows=()
 	mapfile -t rows < <(_tui_snapshot_rows)
@@ -718,8 +737,18 @@ _tui_archive() {
 	fam=${row%%  *}
 	id=${row##*  }
 
+	# Le champ ne propose QUE ARCHIVE_DIR. DESTINATION ne peut pas servir de
+	# défaut : en transport ssh c'est un chemin du SERVEUR — il n'existe pas ici —
+	# et même en local c'est la racine du dépôt, où une archive n'a rien à faire
+	# (le snapshot suivant la recopierait). Constaté en capture : le champ
+	# proposait « /media/diskusb/data/backup/data », le chemin du dépôt distant.
 	local out
-	out=$(_tui_input "$(t_t archive.output) " "${CFG[ARCHIVE_DIR]:-${DEST_RAW}}") || return 0
+	out=$(_tui_input "$(_tui_archive_question)" "$(_tui_archive_default)") || return 0
+	if [[ -z ${out} ]]; then
+		_tui_fail "$(t_t archive.no_output)"
+		_tui_pause
+		return 0
+	fi
 
 	_tui_say "$(t_t archive.preview "${out}/${HOST_SAFE}-${fam}-${id}.tar.zst")"
 	if ! _tui_confirm "$(t_t archive.create)"; then
