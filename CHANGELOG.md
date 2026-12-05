@@ -21,7 +21,7 @@ English | [Français](CHANGELOG-fr.md)
   its view on first contact — `identity.json` is never rewritten, so a 2.3.x
   binary can still read the destination.
 
-## 2.4.0 — non publiée
+## 2.4.0 — 2026-12-05
 
 - **Sockets: copied as inert nodes, never archived, and counted once.** `rsync -a`
   includes `--specials`, so a socket is recreated inside the snapshot — an inert

@@ -21,7 +21,7 @@
   premier contact — `identity.json` n'est jamais réécrit, un binaire 2.3.x peut
   donc toujours lire la destination.
 
-## 2.4.0 — non publiée
+## 2.4.0 — 2026-12-05
 
 - **Sockets : copiés comme nœuds inertes, jamais archivés, comptés une fois.**
   `rsync -a` inclut `--specials`, donc un socket est recréé dans le snapshot — un
