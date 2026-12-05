@@ -23,7 +23,12 @@ shopt -s inherit_errexit
 #   2. bsng-mail et msmtp sont doublés par des gardes en tête de PATH (les cas
 #      qui les éprouvent posent leurs propres doublures dans $TS/bin, qui passe
 #      avant) ;
-#   3. le /etc de référence des comptes est un répertoire du bac à sable.
+#   3. le /etc de référence des comptes est un répertoire du bac à sable ;
+#   4. sudo est neutralisé : sans cela, un cas qui atteint un vrai `sudo` sur une
+#      machine où pam_fprintd est en tête de la pile (Omarchy) prend le lecteur
+#      d'empreintes pour trente secondes — les authentifications de la session
+#      échouent alors en « device already claimed » — et chacun de ses échecs
+#      compte pour pam_faillock, jusqu'au verrouillage du compte.
 if [[ ${BSNG_EFFECTS_ISOLATED:-0} != 1 ]]; then
 	BSNG_EFFECTS_ISOLATED=1
 	export BSNG_EFFECTS_ISOLATED
@@ -40,6 +45,21 @@ if [[ ${BSNG_EFFECTS_ISOLATED:-0} != 1 ]]; then
 		} >"${_iso_dir}/bin/${_c}"
 		chmod +x -- "${_iso_dir}/bin/${_c}"
 	done
+	# Un vrai sudo dans un test n'a rien à authentifier : la doublure retire ses
+	# options et exécute le reste avec l'identité du test.
+	cat >"${_iso_dir}/bin/sudo" <<'SH'
+#!/bin/sh
+# Doublure du harnais : sudo sans privilège, options retirées.
+while [ $# -gt 0 ]; do
+	case $1 in
+	--) shift && break ;;
+	-*) shift ;;
+	*) break ;;
+	esac
+done
+exec "$@"
+SH
+	chmod +x -- "${_iso_dir}/bin/sudo"
 	unset _c
 	export PATH="${_iso_dir}/bin:${PATH}"
 fi
