@@ -529,12 +529,58 @@ _tui_restore() {
 	_tui_pause
 }
 
+# Identifiants des snapshots du dépôt, du plus récent au plus ancien, une fois
+# chacun. Même source que le tableau (`list --json`, donc les manifestes) : la
+# liste de choix ne peut pas contredire ce que l'utilisateur vient de lire. Un
+# run sans --only écrit le MÊME identifiant dans les deux arbres : une entrée,
+# et `delete backups ID` l'enlève des deux — comme la CLI sans --part.
+#
+# Un dépôt vide n'est pas une erreur : la fonction rend 0 et ne dit rien. Sans
+# le `|| true`, le `grep` qui ne trouve rien rendait 1, `pipefail` le propageait,
+# et un appelant sous `set -e` mourait sur un dépôt sans snapshot.
+_tui_snapshot_ids() {
+	{
+		"${TUI_BIN}" "${TUI_ARGS[@]}" list --json 2>/dev/null |
+			grep -o '"id":"[^"]*"' |
+			sed -e 's/^"id":"//' -e 's/"$//' |
+			sort -ru
+	} || true
+}
+
 _tui_snapshots() {
 	# Rien à redessiner : `list` EST le tableau. La TUI le lance et le page,
 	# comme le ferait l'utilisateur au terminal — mêmes colonnes, mêmes
 	# chiffres, même message quand il n'y a aucun snapshot.
 	_tui_paged list
-	_tui_pause
+
+	# Supprimer un snapshot manquait : la seule voie était l'élagage, qui ne dit
+	# pas « celui-là ». La question posée ensuite est celle de la CLI (défaut
+	# « non »), donc un Entrée de trop ne supprime rien — et il n'y a pas deux
+	# confirmations pour le même geste.
+	local -a ids=()
+	mapfile -t ids < <(_tui_snapshot_ids)
+	if ((${#ids[@]} == 0)); then
+		_tui_say "$(t_t snaps.none)"
+		_tui_pause
+		return 0
+	fi
+	local picked
+	picked=$(_tui_choose "$(t_t snaps.pick)" "${ids[@]}") || {
+		_tui_pause
+		return 0
+	}
+	if [[ -z ${picked} ]]; then
+		_tui_pause
+		return 0
+	fi
+	# La TUI pose la question, la CLI reçoit `--yes` : c'est la convention de tous
+	# les gestes destructeurs d'ici (l'élagage fait pareil), et elle évite un
+	# `gum confirm` imbriqué dans le menu qui vient de se fermer.
+	if ! _tui_confirm "$(t_t snaps.confirm "${picked}")"; then
+		_tui_pause
+		return 0
+	fi
+	_tui_run action.delete_snapshot delete backups "${picked}" --yes
 }
 
 _tui_verify() {

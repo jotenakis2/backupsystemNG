@@ -23,6 +23,13 @@ English | [Français](CHANGELOG-fr.md)
 
 ## 2.4.0 — non publiée
 
+- **The TUI can delete a snapshot.** The snapshot screen only listed: pruning was
+  the sole way to free space, and pruning does not say « that one ». It now offers
+  the repository's snapshots — newest first, one entry per snapshot even when both
+  trees hold it — and deletes the chosen one after a single confirmation (the TUI
+  asks, the CLI gets `--yes`, as for every destructive gesture there). Bulk
+  deletion stays in the CLI, where the repository name has to be typed back.
+
 - **Timers can be removed one by one.** `schedule remove` was all-or-nothing:
   every timer of the configuration went, and the only way to drop one was to
   empty its calendar and reinstall — which says nothing about the archive unit or

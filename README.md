@@ -846,6 +846,11 @@ Details:
   installed for this configuration and lets you pick which ones to disable and
   delete (`x` toggles, enter confirms) — the whole-schedule removal is still
   there, one entry below.
+- **A snapshot can be deleted from the snapshot screen**: after the table it
+  offers the repository's snapshots, newest first, one entry per snapshot even
+  when both trees hold it, and deletes the chosen one after a single
+  confirmation. Bulk deletion (`delete backups all`, `store`) stays in the CLI,
+  where the repository name has to be typed back.
 - **Elevation**: launched without root, the TUI re-executes itself once via
   `pkexec` (Omarchy polkit agent, fingerprint) preserving `--config`/`--config-dir`.
   Under `--user` nothing is elevated: the process stays the account's, every

@@ -23,6 +23,14 @@
 
 ## 2.4.0 — non publiée
 
+- **La TUI peut supprimer un snapshot.** L'écran des snapshots ne faisait que
+  lister : l'élagage était la seule façon de libérer de la place, et l'élagage ne
+  dit pas « celui-là ». Il propose maintenant les snapshots du dépôt — du plus
+  récent au plus ancien, une entrée par snapshot même quand les deux arbres le
+  portent — et supprime celui qu'on choisit après une seule confirmation (la TUI
+  demande, la CLI reçoit `--yes`, comme pour tout geste destructeur d'ici). La
+  suppression en masse reste dans la CLI, où le nom du dépôt doit être retapé.
+
 - **Les minuteurs se retirent un par un.** `schedule remove` était « tout ou
   rien » : toutes les minuteries de la configuration partaient, et le seul moyen
   d'en retirer une était de vider son calendrier et de réinstaller — ce qui ne dit
