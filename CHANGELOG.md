@@ -23,6 +23,13 @@ English | [Français](CHANGELOG-fr.md)
 ## 2.4.0 — non publiée
 
 
+- **A lock failure now says why.** `bsng-lock` reports the reason the system
+  gives when it cannot create — or remove — the lock (`File exists` from a dead
+  symlink, a read-only mount, a refused removal) instead of a bare `cannot
+  create the lock`. And the client carries the helper's own `[ERROR] …` line
+  into its fatal message: under `--quiet` (the systemd units) that row is never
+  displayed, and a run stopped at preflight has no log file yet — so
+  `remote lock failed (code 1)` was the only trace left anywhere.
 - **One repository, several transports: the identity is the proof.** A repository
   initialised over `ssh` records the *server's* disk (`/dev/sdb1`, with its UUID);
   the same repository reached over NFS shows the client an export

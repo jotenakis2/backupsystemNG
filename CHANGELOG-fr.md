@@ -23,6 +23,13 @@
 ## 2.4.0 — non publiée
 
 
+- **Un échec de verrou dit pourquoi.** `bsng-lock` rapporte la raison que le
+  système donne quand il ne peut pas créer — ou retirer — le verrou (`File
+  exists` d'un lien mort, montage en lecture seule, retrait refusé) au lieu d'un
+  seul `cannot create the lock`. Et le client reprend la ligne `[ERROR] …` de
+  l'assistant dans son message fatal : sous `--quiet` (les unités systemd) elle
+  n'est jamais affichée, et un run arrêté au préflight n'a pas encore de journal
+  — `remote lock failed (code 1)` était donc la seule trace qui restait.
 - **Un dépôt, plusieurs transports : c'est l'identité qui fait foi.** Un dépôt
   initialisé en `ssh` enregistre le disque *du serveur* (`/dev/sdb1`, avec son
   UUID) ; le même dépôt atteint en NFS montre au client un export

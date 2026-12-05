@@ -59,4 +59,18 @@ assert_missing "${TS}/externe2/.backupsystem/lock" "le lien n'a pas servi de por
 run_capture env BSNG_LOCK_ROOT="${racine}" "${script}"
 assert_eq "2" "${RC}" "sans argument : usage (code 2)"
 
+# --- 7. la cause système accompagne un échec de création -------------------
+# Un lien mort (ou un fichier d'un autre type) : `-f` est faux, `mkdir` échoue
+# en EEXIST, `-d` est faux. L'ancien message ne disait que « cannot create the
+# lock » — ni la raison, ni même que le chemin était occupé par autre chose
+# qu'un répertoire. C'est cette raison qui distingue un dépôt abîmé d'un export
+# en lecture seule, et elle est la seule chose qui reste quand le run meurt
+# avant d'avoir un journal.
+ln -sfn -- "${TS}/nulle-part" "${depot}/.backupsystem/lock"
+run_capture lock "${depot}"
+assert_eq "1" "${RC}" "chemin occupé par un lien mort : échec (${RC})"
+assert_contains "[ERROR] cannot create the lock" "${OUTPUT}" "l'échec reste étiqueté"
+assert_contains "File exists" "${OUTPUT}" "la cause du système est nommée"
+rm -f -- "${depot}/.backupsystem/lock"
+
 exit 0

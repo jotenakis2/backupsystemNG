@@ -25,6 +25,13 @@ DEST_TRANSPORT_DESC=""
 # Vrai seulement si CE run a effectivement pris le verrou : un run qui échoue
 # au préflight (avant dest_lock) ne doit pas trancher le fichier d'un autre.
 BSNG_LOCK_HELD=0
+# Motif du dernier échec d'un assistant du serveur, tel qu'il l'a écrit
+# (« [ERROR] libellé<TAB>valeur »). Renseigné par dest_rsh_quiet. Il existe pour
+# les chemins qui MEURENT sur ce code : sous --quiet (les unités systemd) la
+# ligne n'est pas affichée, et un run arrêté avant l'ouverture du journal n'a
+# nulle part où la consigner — « remote lock failed (code 1) » sans cause a coûté
+# une soirée de chasse au pid.
+DEST_REMOTE_ERR=""
 
 # Charge la config et calcule tous les chemins dérivés.
 # $1 = "soft" : une configuration invalide n'arrête pas — c'est le mode dont
@@ -467,6 +474,7 @@ dest_ssh_cmd() {
 # échoue ; c'est l'erreur qui intéresse, pas la bannière.
 dest_rsh_quiet() {
 	local errf rc=0 line
+	DEST_REMOTE_ERR=''
 	errf=$(mktemp)
 	dest_rsh "$@" 2>"${errf}" || rc=$?
 	if ((rc != 0)) && [[ -s ${errf} ]]; then
@@ -474,12 +482,16 @@ dest_rsh_quiet() {
 		# poste le rend dans la MÊME grille que ses propres lignes, au lieu de
 		# recopier une phrase brute au milieu de colonnes alignées. Une ligne
 		# sans tabulation (message libre, texte de sudo) passe telle quelle.
+		# La dernière est retenue dans DEST_REMOTE_ERR : les appels qui meurent
+		# sur ce code la reprennent dans leur message, seule trace possible
+		# quand le run s'arrête avant d'avoir un journal.
 		while IFS= read -r line; do
 			case ${line} in
 			'#'* | '') continue ;;
 			*) ;;
 			esac
 			if [[ ${line} =~ ^\[ERROR\]\ ([^[:cntrl:]]*)$'	'(.*)$ ]]; then
+				DEST_REMOTE_ERR="${BASH_REMATCH[1]}: ${BASH_REMATCH[2]}"
 				log_err_row "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
 			else
 				printf '%s\n' "${line}" >&2
@@ -1851,7 +1863,11 @@ _dest_lock_remote() {
 		return 0
 	fi
 	if ((rc != 3)); then
-		die "${EX_PREFLIGHT}" "remote lock failed (code ${rc}) on $(dest_path "${DEST_META}/lock")"
+		# La raison que le serveur a donnée est reprise ici : sous --quiet elle
+		# n'est jamais affichée, et ce run meurt avant d'avoir un journal.
+		local why=''
+		[[ -z ${DEST_REMOTE_ERR} ]] || why=": ${DEST_REMOTE_ERR}"
+		die "${EX_PREFLIGHT}" "remote lock failed (code ${rc}) on $(dest_path "${DEST_META}/lock")${why}"
 	fi
 
 	holder=$(repo_lock_owner) || holder=''

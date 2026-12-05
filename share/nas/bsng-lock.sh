@@ -106,20 +106,30 @@ acquire)
 	# reprend ; fichier tenu → quelqu'un travaille, on refuse.
 	if [ -f "${lock}" ]; then
 		if exec 9<"${lock}" 2>/dev/null && flock -n 9 2>/dev/null; then
-			rm -f "${lock}" 2>/dev/null || true
+			# Le retrait peut échouer (attribut immuable, montage en lecture
+			# seule, droits du parent) : le taire ne laissait qu'un « cannot
+			# create the lock » sans cause, et c'est la cause qui dit quoi faire.
+			if ! reason=$( { rm -f -- "${lock}"; } 2>&1 ); then
+				printf '[ERROR] stale lock file cannot be removed	%s (%s)\n' \
+					"${lock}" "${reason}" >&2
+				exit 1
+			fi
 		else
-			printf '[ERROR] lock already held\t%s (flock)\n' "${lock}" >&2
+			printf '[ERROR] lock already held	%s (flock)\n' "${lock}" >&2
 			exit 3
 		fi
 	fi
-	if mkdir "${lock}" 2>/dev/null; then
+	# La sortie de mkdir est RETENUE : un échec qui n'est pas « déjà un
+	# répertoire » (lien mort, fichier d'un autre type, lecture seule, espace)
+	# n'a qu'une cause utile, celle du système — et l'ancien message la perdait.
+	if out=$( { mkdir -- "${lock}"; } 2>&1 ); then
 		exit 0
 	fi
 	if [ -d "${lock}" ]; then
-		printf '[ERROR] lock already held\t%s\n' "${lock}" >&2
+		printf '[ERROR] lock already held	%s\n' "${lock}" >&2
 		exit 3
 	fi
-	printf '[ERROR] cannot create the lock\t%s\n' "${lock}" >&2
+	printf '[ERROR] cannot create the lock	%s (%s)\n' "${lock}" "${out}" >&2
 	exit 1
 	;;
 *)
