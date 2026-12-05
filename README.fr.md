@@ -279,8 +279,10 @@ Cette marque est définitive. Un dépôt créé ainsi n'est jamais écrit par ro
 un dépôt de machine ne s'ouvre jamais en `--user` : une sauvegarde de home qui
 devient une sauvegarde de machine, c'est un nouveau dépôt, pas une conversion.
 Les commandes ouvertes sont `init`, `config`, `backup`, `list`, `verify`,
-`archive`, `delete`, `prune`, `restore` et `doctor` ; `schedule`, `chroot`,
-`server-setup`, `push` et `tui` exigent root.
+`archive`, `delete`, `prune`, `restore`, `schedule`, `doctor`, `update` et
+`tui` ; `chroot`, `server-setup` et `push` exigent root. En `--user`, la TUI
+n'est qu'un lanceur : ses écrans n'offrent que la famille data, et `push` n'y
+figure pas.
 
 ## Commandes
 
@@ -856,6 +858,7 @@ exclus. Bornes d'origine :
 ```bash
 sudo backupsystem tui            # ou simplement `backupsystem tui` : relance via pkexec
 sudo backupsystem tui --ascii    # sans police Nerd Font
+backupsystem --user tui          # le dépôt du compte : aucune élévation
 ```
 
 Menus Gum avec glyphes Nerd Font, mêmes actions que la CLI (aucune logique
@@ -882,6 +885,10 @@ Détails :
 
 - **Élévation** : lancée sans root, la TUI se ré-exécute une fois via `pkexec`
   (agent polkit d'Omarchy, empreinte) en conservant `--config`/`--config-dir`.
+  En `--user` rien n'est élevé : le processus reste celui du compte, chaque
+  commande relancée porte `--user` et la configuration du compte, les écrans
+  n'offrent que la famille data, et « Envoyer sur le cloud » ne figure pas au
+  menu (`push` exige root).
 - **Nerd Font** : les glyphes sont des icônes Font Awesome de la plage PUA,
   stables dans Nerd Fonts v3. `--ascii` ou `BSNG_TUI_PLAIN=1` les remplace par
   des repères texte.

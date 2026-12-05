@@ -23,6 +23,13 @@
 ## 2.4.0 — non publiée
 
 
+- **La TUI tourne en `--user`.** Elle exigeait root et se relançait par `pkexec`
+  — alors que toutes les commandes qu'elle ouvre sont accessibles au compte. En
+  `--user` elle n'est plus qu'un lanceur : chaque commande relancée porte
+  `--user` et la configuration du compte, les écrans de sauvegarde et de
+  restauration n'offrent que la famille data, celui de planification ne demande
+  que les calendriers data du compte, et `push` (qui sort du home) ne figure
+  pas au menu.
 - **Le squelette du dépôt n'a plus besoin de posséder sa racine.** En `--user`,
   le squelette était créé par un seul rsync visant la racine du dépôt
   elle-même. Quand cette racine appartient à l'administrateur du serveur,

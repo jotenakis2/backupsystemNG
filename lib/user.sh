@@ -23,9 +23,9 @@
 #      garde à vie : ni promotion vers root, ni conversion.
 #
 # Ce que le mode ouvre : init, config, backup, list, verify, archive, delete,
-# prune, restore, doctor, update. Ce qu'il n'ouvre pas : schedule (unités
-# système), chroot, server-setup, push, tui — et le transport ssh tant que la
-# poussée des assistants n'est pas livrée.
+# prune, restore, schedule, doctor, update, tui. Ce qu'il n'ouvre pas : chroot,
+# server-setup, push. La TUI suit les commandes qu'elle lance : en --user, les
+# écrans n'offrent que la famille data, et `push` n'y figure pas.
 
 # Le centre de configuration du compte. XDG d'abord : c'est la convention, et
 # un `XDG_CONFIG_HOME` posé ailleurs est une décision de l'utilisateur.
@@ -53,11 +53,12 @@ user_home() {
 # Commandes ouvertes au mode. La liste est FERMÉE : une commande absente est
 # refusée, pas laissée passer « au cas où ». `restore` est ouverte parce qu'une
 # restauration de chemins data dans une cible inscriptible n'a besoin d'aucun
-# privilège ; chroot, schedule, push, server-setup et tui en ont besoin par
-# nature, et le disent.
+# privilège ; chroot, server-setup et push en ont besoin par nature, et le
+# disent. `tui` n'est qu'un lanceur : il est ouvert, et c'est chaque commande
+# qu'il lance qui repasse le mode (l'écran n'offre que ce que le mode permet).
 user_mode_command_allowed() {
 	case ${1:-} in
-	init | backup | restore | list | verify | archive | delete | prune | config | schedule | doctor | update | help | version)
+	init | backup | restore | list | verify | archive | delete | prune | config | schedule | doctor | update | tui | help | version)
 		return 0
 		;;
 	*) return 1 ;;
@@ -75,7 +76,7 @@ user_mode_bootstrap() {
 	fi
 
 	if ! user_mode_command_allowed "${CMD:-}"; then
-		die "${EX_USAGE}" "'${CMD}' is not available in --user mode: it needs root (commands it opens: init, config, backup, list, verify, archive, delete, prune, restore, schedule, doctor, update)."
+		die "${EX_USAGE}" "'${CMD}' is not available in --user mode: it needs root (commands it opens: init, config, backup, list, verify, archive, delete, prune, restore, schedule, doctor, update, tui)."
 	fi
 
 	local center

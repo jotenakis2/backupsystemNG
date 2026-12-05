@@ -265,8 +265,9 @@ That mark is final. A repository created this way is never written by root, and
 a machine repository is never opened with `--user`: a home backup that becomes a
 machine backup is a new repository, not a conversion. The commands the mode
 opens are `init`, `config`, `backup`, `list`, `verify`, `archive`, `delete`,
-`prune`, `restore` and `doctor`; `schedule`, `chroot`, `server-setup`, `push` and
-`tui` need root.
+`prune`, `restore`, `schedule`, `doctor`, `update` and `tui`; `chroot`,
+`server-setup` and `push` need root. In `--user`, the TUI is only a launcher:
+its screens offer the data family alone, and `push` is not listed.
 
 ## Commands
 
@@ -800,6 +801,7 @@ skips it.
 ```bash
 sudo backupsystem tui            # or simply `backupsystem tui`: relaunches via pkexec
 sudo backupsystem tui --ascii    # without a Nerd Font
+backupsystem --user tui          # the account's own repository: no elevation
 ```
 
 Gum menus with Nerd Font glyphs, same actions as the CLI (no duplicated logic:
@@ -826,6 +828,10 @@ Details:
 
 - **Elevation**: launched without root, the TUI re-executes itself once via
   `pkexec` (Omarchy polkit agent, fingerprint) preserving `--config`/`--config-dir`.
+  Under `--user` nothing is elevated: the process stays the account's, every
+  command it runs carries `--user` with the account configuration, the screens
+  offer the data family alone, and `Upload to the cloud` is not listed (`push`
+  needs root).
 - **Nerd Font**: glyphs are Font Awesome icons from the PUA range, stable in
   Nerd Fonts v3. `--ascii` or `BSNG_TUI_PLAIN=1` replaces them with text markers.
 - **Scheduling**: the menu shows the calendars of the configuration before

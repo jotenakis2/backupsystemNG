@@ -23,6 +23,12 @@ English | [Français](CHANGELOG-fr.md)
 ## 2.4.0 — non publiée
 
 
+- **The TUI runs in `--user`.** It demanded root and relaunched itself through
+  `pkexec` — although every command it opens is available to the account. It is
+  now a plain launcher in that mode: each command it runs carries `--user` and
+  the account configuration, the backup and restore screens offer the data
+  family alone, the scheduling screen asks for the account's data calendars
+  only, and `push` (which leaves the home) is not listed.
 - **The repository skeleton no longer needs to own its root.** In `--user` mode
   the skeleton was created by one rsync aimed at the repository root itself. When
   that root belongs to the server's administrator, rsync's attempt to set its

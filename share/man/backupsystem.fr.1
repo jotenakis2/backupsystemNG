@@ -586,16 +586,21 @@ Les commandes ouvertes sont
 .IR delete ,
 .IR prune ,
 .IR restore ,
-.IR doctor
-et
-.IR update ;
 .IR schedule ,
-.IR chroot ,
-.IR server-setup ,
-.I push
+.IR doctor ,
+.IR update
 et
+.IR tui ;
+.IR chroot ,
+.IR server-setup
+et
+.I push
+exigent root. En
+.BR \-\-user ,
 .I tui
-exigent root.
+n'est qu'un lanceur : ses écrans n'offrent que la famille data, et
+.I push
+n'y figure pas.
 .I restore
 reste du ressort de la famille data : l'arbre système et
 .B \-\-in\-place

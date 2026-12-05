@@ -583,16 +583,21 @@ The commands it opens are
 .IR delete ,
 .IR prune ,
 .IR restore ,
-.IR doctor
-and
-.IR update ;
 .IR schedule ,
-.IR chroot ,
-.IR server-setup ,
-.I push
+.IR doctor ,
+.IR update
 and
+.IR tui ;
+.IR chroot ,
+.IR server-setup
+and
+.I push
+need root. In
+.BR \-\-user ,
 .I tui
-need root.
+is only a launcher: its screens offer the data family alone, and
+.I push
+is not listed.
 .I restore
 stays the data family's: the system tree and
 .B \-\-in\-place

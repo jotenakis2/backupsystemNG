@@ -322,6 +322,12 @@ _tui_backup() {
 	# BACKUP_SYSTEM=false est un refus d'usage (code 2), et la TUI n'a aucune
 	# raison de composer une commande vouée au refus.
 	local -i sys_on=1 data_on=1
+	# En --user la famille système n'existe pas : le mode ne sauvegarde que le
+	# home, et `backup --only system` y est un refus d'usage (code 2). On ne
+	# propose donc jamais une commande vouée au refus.
+	if user_mode_on; then
+		sys_on=0
+	fi
 	is_true "${CFG[BACKUP_SYSTEM]:-true}" || sys_on=0
 	is_true "${CFG[BACKUP_DATA]:-true}" || data_on=0
 	if ((sys_on == 0)) && ((data_on == 0)); then
@@ -435,7 +441,12 @@ _tui_restore() {
 	# Le menu ne propose que la partie de l'arbre choisi : elle porte son nom.
 	local part_choice part
 	local -a part_items part_names
-	if [[ ${fam} == "data" ]]; then
+	if user_mode_on; then
+		# --user restaure la famille data seule : « tout » et « système » y
+		# sont refusés (code 2), et le dépôt du compte ne porte que data.
+		part_items=("$(tui_item "${TUI_DATA}" "$(t_t restore.data)")")
+		part_names=(data)
+	elif [[ ${fam} == "data" ]]; then
 		part_items=(
 			"$(tui_item "${TUI_ALL}" "$(t_t restore.all_data)")"
 			"$(tui_item "${TUI_DATA}" "$(t_t restore.data)")"
@@ -754,29 +765,45 @@ _tui_schedule() {
 			# L'exemple une fois, puis chaque champ validé : sans ça, un champ
 			# « type something » acceptait n'importe quoi et la commande partait.
 			_tui_say "$(t_t schedule.calendar_hint)"
-			local c_bsys c_bdata c_psys c_pdata c_arch
-			_tui_calendar_input "$(t_t schedule.ask_backup_system)" "${CFG[SCHEDULE_SYSTEM_CALENDAR]:-}" || return 0
-			c_bsys=${TUI_CALENDAR}
-			_tui_calendar_input "$(t_t schedule.ask_backup_data)" "${CFG[SCHEDULE_DATA_CALENDAR]:-}" || return 0
-			c_bdata=${TUI_CALENDAR}
-			_tui_calendar_input "$(t_t schedule.ask_prune_system)" "${CFG[PRUNE_SYSTEM_CALENDAR]:-}" || return 0
-			c_psys=${TUI_CALENDAR}
-			_tui_calendar_input "$(t_t schedule.ask_prune_data)" "${CFG[PRUNE_DATA_CALENDAR]:-}" || return 0
-			c_pdata=${TUI_CALENDAR}
-			_tui_calendar_input "$(t_t schedule.ask_archive)" "${CFG[ARCHIVE_CALENDAR]:-}" || return 0
-			c_arch=${TUI_CALENDAR}
-			args+=(
-				--backup-calendar-system "${c_bsys}"
-				--backup-calendar-data "${c_bdata}"
-				--prune-calendar-system "${c_psys}"
-				--prune-calendar-data "${c_pdata}"
-			)
-			# Le couple archive + push n'a pas de drapeau « vide » : c'est
-			# --no-archive qui le retire.
-			if [[ -z ${c_arch} ]]; then
-				args+=(--no-archive)
+			if user_mode_on; then
+				# Le mode du compte n'a que la famille data, et pas d'unité
+				# d'archive : le gabarit du compte ne nomme ni les calendriers
+				# système ni ARCHIVE_CALENDAR, en poser un ici serait une
+				# promesse que la configuration ne tient pas.
+				local c_bdata c_pdata
+				_tui_calendar_input "$(t_t schedule.ask_backup_data)" "${CFG[SCHEDULE_DATA_CALENDAR]:-}" || return 0
+				c_bdata=${TUI_CALENDAR}
+				_tui_calendar_input "$(t_t schedule.ask_prune_data)" "${CFG[PRUNE_DATA_CALENDAR]:-}" || return 0
+				c_pdata=${TUI_CALENDAR}
+				args+=(
+					--backup-calendar-data "${c_bdata}"
+					--prune-calendar-data "${c_pdata}"
+				)
 			else
-				args+=(--archive-calendar "${c_arch}")
+				local c_bsys c_bdata c_psys c_pdata c_arch
+				_tui_calendar_input "$(t_t schedule.ask_backup_system)" "${CFG[SCHEDULE_SYSTEM_CALENDAR]:-}" || return 0
+				c_bsys=${TUI_CALENDAR}
+				_tui_calendar_input "$(t_t schedule.ask_backup_data)" "${CFG[SCHEDULE_DATA_CALENDAR]:-}" || return 0
+				c_bdata=${TUI_CALENDAR}
+				_tui_calendar_input "$(t_t schedule.ask_prune_system)" "${CFG[PRUNE_SYSTEM_CALENDAR]:-}" || return 0
+				c_psys=${TUI_CALENDAR}
+				_tui_calendar_input "$(t_t schedule.ask_prune_data)" "${CFG[PRUNE_DATA_CALENDAR]:-}" || return 0
+				c_pdata=${TUI_CALENDAR}
+				_tui_calendar_input "$(t_t schedule.ask_archive)" "${CFG[ARCHIVE_CALENDAR]:-}" || return 0
+				c_arch=${TUI_CALENDAR}
+				args+=(
+					--backup-calendar-system "${c_bsys}"
+					--backup-calendar-data "${c_bdata}"
+					--prune-calendar-system "${c_psys}"
+					--prune-calendar-data "${c_pdata}"
+				)
+				# Le couple archive + push n'a pas de drapeau « vide » : c'est
+				# --no-archive qui le retire.
+				if [[ -z ${c_arch} ]]; then
+					args+=(--no-archive)
+				else
+					args+=(--archive-calendar "${c_arch}")
+				fi
 			fi
 		fi
 		_tui_say "$(t_t tui.command) $(_tui_args_render "${TUI_ARGS[@]}" "${args[@]}")"
@@ -796,6 +823,24 @@ _tui_schedule() {
 	_tui_pause
 }
 
+# Ce que reçoit CHAQUE commande relancée : le mode d'abord — une TUI ouverte en
+# --user ne doit pas redevenir un lanceur root —, puis le fichier en service.
+# En --user le fichier est TOUJOURS nommé : une relance sans --config
+# retomberait sur /etc, que le mode interdit.
+_tui_args_reset() {
+	local -a args=()
+	if user_mode_on; then
+		args+=(--user)
+	fi
+	if user_mode_on || [[ -n ${OPT_CONFIG:-} ]]; then
+		args+=(--config "${TUI_CONF}")
+	fi
+	if ((${OPT_CONFIG_DIR_SET:-0} != 0)); then
+		args+=(--config-dir "${BSNG_CONFIG_DIR}")
+	fi
+	TUI_ARGS=("${args[@]}")
+}
+
 # Applique un fichier de configuration à toute la session : les commandes
 # lancées ensuite le portent, et l'en-tête dit lequel est en service. La langue
 # de la TUI en vient aussi, donc elle se recharge ici — une configuration
@@ -803,7 +848,7 @@ _tui_schedule() {
 _tui_conf_set() {
 	TUI_CONF=$1
 	OPT_CONFIG=${TUI_CONF}
-	TUI_ARGS=(--config "${TUI_CONF}")
+	_tui_args_reset
 	ctx_load
 	tui_i18n_init
 }
@@ -840,7 +885,14 @@ _tui_config_load() {
 		return 0
 	fi
 	local sortie rc=0
-	sortie=$("${TUI_BIN}" --config "${cible}" config check 2>&1) || rc=$?
+	# Le contrôle passe par la CLI, dans le mode de la session : en --user, un
+	# fichier vérifié hors du mode serait relu autrement par les commandes qui
+	# le prendront en service.
+	local -a cargs=(--config "${cible}")
+	if user_mode_on; then
+		cargs=(--user --config "${cible}")
+	fi
+	sortie=$("${TUI_BIN}" "${cargs[@]}" config check 2>&1) || rc=$?
 	if ((rc != 0)); then
 		printf '%s\n' "${sortie}" | gum pager
 		_tui_fail "$(t_t config.file_refused "$(basename -- "${cible}")" "$(basename -- "${TUI_CONF}")")"
@@ -875,21 +927,46 @@ _tui_doctor() {
 	_tui_pause
 }
 
+# Entrées et actions du menu, dans DEUX tableaux globaux : le menu s'en sert,
+# et le cas 140 les lit directement — un pty capturé ne garde pas le dessin de
+# `gum choose` (il redessine en place), donc « l'entrée push n'est pas dans le
+# journal » n'y prouverait rien. En --user, `push` n'est pas ouvert au mode et
+# la ligne disparaît ; des deux tableaux parallèles, aucun `case ${idx}` ne se
+# décale.
+TUI_MENU_ITEMS=()
+TUI_MENU_ACTS=()
+_tui_menu_entries() {
+	TUI_MENU_ITEMS=()
+	TUI_MENU_ACTS=()
+	TUI_MENU_ITEMS+=("$(tui_item "${TUI_BACKUP}" "$(t_t menu.backup)")")
+	TUI_MENU_ACTS+=(backup)
+	TUI_MENU_ITEMS+=("$(tui_item "${TUI_RESTORE}" "$(t_t menu.restore)")")
+	TUI_MENU_ACTS+=(restore)
+	TUI_MENU_ITEMS+=("$(tui_item "${TUI_SNAPS}" "$(t_t menu.snapshots)")")
+	TUI_MENU_ACTS+=(snapshots)
+	TUI_MENU_ITEMS+=("$(tui_item "${TUI_VERIFY}" "$(t_t menu.verify)")")
+	TUI_MENU_ACTS+=(verify)
+	TUI_MENU_ITEMS+=("$(tui_item "${TUI_PRUNE}" "$(t_t menu.prune)")")
+	TUI_MENU_ACTS+=(prune)
+	TUI_MENU_ITEMS+=("$(tui_item "${TUI_ARCHIVE}" "$(t_t menu.archive)")")
+	TUI_MENU_ACTS+=(archive)
+	if ! user_mode_on; then
+		TUI_MENU_ITEMS+=("$(tui_item "${TUI_CLOUD}" "$(t_t menu.push)")")
+		TUI_MENU_ACTS+=(push)
+	fi
+	TUI_MENU_ITEMS+=("$(tui_item "${TUI_CLOCK}" "$(t_t menu.schedule)")")
+	TUI_MENU_ACTS+=(schedule)
+	TUI_MENU_ITEMS+=("$(tui_item "${TUI_GEAR}" "$(t_t menu.config)")")
+	TUI_MENU_ACTS+=(config)
+	TUI_MENU_ITEMS+=("$(tui_item "${TUI_DOCTOR}" "$(t_t menu.doctor)")")
+	TUI_MENU_ACTS+=(doctor)
+	TUI_MENU_ITEMS+=("$(tui_item "${TUI_EXIT}" "$(t_t menu.quit)")")
+	TUI_MENU_ACTS+=(quit)
+}
+
 # --- boucle principale ----------------------------------------------------
 _tui_menu() {
-	local -a items=(
-		"$(tui_item "${TUI_BACKUP}" "$(t_t menu.backup)")"
-		"$(tui_item "${TUI_RESTORE}" "$(t_t menu.restore)")"
-		"$(tui_item "${TUI_SNAPS}" "$(t_t menu.snapshots)")"
-		"$(tui_item "${TUI_VERIFY}" "$(t_t menu.verify)")"
-		"$(tui_item "${TUI_PRUNE}" "$(t_t menu.prune)")"
-		"$(tui_item "${TUI_ARCHIVE}" "$(t_t menu.archive)")"
-		"$(tui_item "${TUI_CLOUD}" "$(t_t menu.push)")"
-		"$(tui_item "${TUI_CLOCK}" "$(t_t menu.schedule)")"
-		"$(tui_item "${TUI_GEAR}" "$(t_t menu.config)")"
-		"$(tui_item "${TUI_DOCTOR}" "$(t_t menu.doctor)")"
-		"$(tui_item "${TUI_EXIT}" "$(t_t menu.quit)")"
-	)
+	_tui_menu_entries
 	while true; do
 		# Écran propre à chaque retour : sans cela le menu s'empile sous la
 		# sortie de l'action précédente et l'utilisateur ne voit plus l'en-tête.
@@ -899,21 +976,21 @@ _tui_menu() {
 		_tui_clear
 		_tui_header "${BSNG_APP} ${BSNG_VERSION} — ${HOST_SAFE} · $(basename -- "${TUI_CONF}")"
 		local choice idx
-		choice=$(_tui_choose "$(t_t menu.question)" "${items[@]}") || break
-		idx=$(_tui_choice_index "${choice}" "${items[@]}")
+		choice=$(_tui_choose "$(t_t menu.question)" "${TUI_MENU_ITEMS[@]}") || break
+		idx=$(_tui_choice_index "${choice}" "${TUI_MENU_ITEMS[@]}")
 		((idx >= 0)) || continue
-		case ${idx} in
-		0) _tui_backup ;;
-		1) _tui_restore ;;
-		2) _tui_snapshots ;;
-		3) _tui_verify ;;
-		4) _tui_prune ;;
-		5) _tui_archive ;;
-		6) _tui_push ;;
-		7) _tui_schedule ;;
-		8) _tui_config ;;
-		9) _tui_doctor ;;
-		10) break ;;
+		case ${TUI_MENU_ACTS[${idx}]} in
+		backup) _tui_backup ;;
+		restore) _tui_restore ;;
+		snapshots) _tui_snapshots ;;
+		verify) _tui_verify ;;
+		prune) _tui_prune ;;
+		archive) _tui_archive ;;
+		push) _tui_push ;;
+		schedule) _tui_schedule ;;
+		config) _tui_config ;;
+		doctor) _tui_doctor ;;
+		quit) break ;;
 		*) ;;
 		esac
 	done
@@ -931,7 +1008,11 @@ cmd_tui() {
 	# on nomme la commande d'installation la plus courante, pas une seule distro.
 	need_cmd gum "install it first: pacman -S gum, apt install gum, or dnf install gum"
 
-	if ((EUID != 0)) && [[ ${BSNG_TESTING:-0} != 1 ]]; then
+	# pkexec remplace le processus par une TUI root : c'est le chemin d'un run
+	# système lancé par un compte. En --user il n'y a rien à élever — la TUI
+	# pilote les commandes du compte, et les élever les ferait écrire dans le
+	# dépôt de root.
+	if ((EUID != 0)) && ! user_mode_on && [[ ${BSNG_TESTING:-0} != 1 ]]; then
 		local -a re=("${BSNG_BIN_DIR}/backupsystem")
 		if [[ -n ${OPT_CONFIG:-} ]]; then
 			re+=(--config "$(realpath -m -- "${OPT_CONFIG}")")
@@ -954,17 +1035,12 @@ cmd_tui() {
 
 	ctx_load
 	TUI_BIN=$(schedule_binary)
-	TUI_ARGS=()
-	if [[ -n ${OPT_CONFIG:-} ]]; then
-		TUI_ARGS+=(--config "${OPT_CONFIG}")
-	fi
-	if ((${OPT_CONFIG_DIR_SET:-0} != 0)); then
-		TUI_ARGS+=(--config-dir "${BSNG_CONFIG_DIR}")
-	fi
 	# Le fichier en service : celui qu'on a passé, sinon le défaut du
-	# répertoire de configuration. C'est lui que le menu « configuration »
-	# affiche, et celui que les commandes relanceront après un chargement.
+	# répertoire de configuration (le centre du compte, en --user). C'est lui
+	# que le menu « configuration » affiche, et celui que les commandes
+	# relanceront après un chargement.
 	TUI_CONF=${OPT_CONFIG:-${BSNG_CONFIG_DIR}/backupsystemNG.conf}
+	_tui_args_reset
 
 	_tui_icons
 	# Les catalogues après ctx_load : TUI_LANGUAGE vient de la configuration.

@@ -990,7 +990,8 @@ EOF
 	_help_cont "${w}" "configuration comes from ~/.config/backupsystemNG,"
 	_help_cont "${w}" "the data family is implied, and the repository stays"
 	_help_cont "${w}" "the account's (init, config, backup, list, verify,"
-	_help_cont "${w}" "archive, delete, prune, restore, doctor, update)"
+	_help_cont "${w}" "archive, delete, prune, restore, schedule, doctor,"
+	_help_cont "${w}" "update, tui)"
 
 	_usage_marker BACKUP
 	cat <<EOF
