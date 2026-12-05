@@ -69,6 +69,26 @@ assert_exists "${newest}/manifest.env"
 assert_exists "${newest}/data/notes.txt"
 assert_exists "${newest}/meta/summary.env"
 assert_contains "COLLECTED=ok" "$(cat -- "${newest}/meta/summary.env")" "les métadonnées data sont complètes"
+# Tout snapshot du compte porte le tag USERDATA : il se reconnaît dans `list`,
+# dans une archive ou sur le serveur, sans ouvrir le manifeste ni se fier au nom
+# de l'hôte.
+case ${newest##*/} in
+*USERDATA) ;;
+*) fail "l'id du snapshot --user ne porte pas USERDATA : ${newest##*/}" ;;
+esac
+assert_contains "USERDATA" "${OUTPUT}" "l'id annoncé par le run porte USERDATA"
+
+# Le tag demandé reste possible, et USERDATA vient en QUEUE : un `*USERDATA` de
+# script marche quel que soit le tag — c'est une composition, pas un
+# remplacement.
+run_capture ub backup --tag vacances
+assert_eq "0" "${RC}" "backup --user --tag réussit — ${OUTPUT}"
+tagged=$(printf '%s\n' "${OUTPUT}" |
+	grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9-]+\+[0-9]{4}-vacances-USERDATA' | head -1)
+if [[ -z ${tagged} ]]; then
+	fail "le tag demandé n'est pas composé avec USERDATA — ${OUTPUT}"
+fi
+assert_is_dir "${snap_data}/${tagged}"
 # Le mode d'emploi du snapshot est celui du MODE : un dépôt de compte ne remet
 # pas un document qui raconte la reconstruction d'une machine sans prévenir.
 doc_fr=$(cat -- "${newest}/RESTORE-fr.md")

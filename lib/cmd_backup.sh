@@ -2468,6 +2468,14 @@ cmd_backup() {
 	if [[ -n ${OPT_SAMPLE_ARG:-} && ${tag} != *sample* ]]; then
 		tag="${tag:+${tag}-}sample"
 	fi
+	# En --user, TOUT instantané porte USERDATA : dans `list`, dans une archive ou
+	# sur le serveur, « ce snapshot vient du dépôt du compte, pas de la machine »
+	# se lit dans l'identifiant, sans ouvrir le manifeste ni se fier au nom de
+	# l'hôte. Composé comme `sample` (le tag de l'utilisateur d'abord, le nôtre
+	# en queue), donc stable pour un `*USERDATA` de script.
+	if user_mode_on && [[ ${tag} != *USERDATA* ]]; then
+		tag="${tag:+${tag}-}USERDATA"
+	fi
 	base=$(snap_new_id "${tag}")
 	id=${base}
 	# deux exécutions dans la même seconde (test, automatisation) ne doivent
