@@ -38,6 +38,23 @@ n_data=$(zcat "${data_log}" | grep -ac '^Number of regular files transferred:' |
 assert_eq 1 "${n_sys}" "la tranche system ne porte que la partie system"
 assert_eq 1 "${n_data}" "la tranche data ne porte que la partie data"
 
+# --- les trames de progression ne sont pas stockées -------------------------
+# --info=progress2 écrit une trame par mise à jour, séparées par un retour
+# chariot, et tout ce flux partait dans le journal : sur un run réel d'1 h 25,
+# 1 032 919 trames faisaient 79,7 Mio de texte pour 37 lignes utiles (mesuré),
+# soit 9,99 Mio gzippés. Le journal ne garde que la DERNIÈRE trame de chaque
+# ligne ; l'affichage en direct, lui, les reçoit toutes.
+for log in "${sys_log}" "${data_log}"; do
+	cr=$(zcat "${log}" | tr -cd '\r' | wc -c)
+	assert_eq 0 "${cr}" "aucun retour chariot stocké ($(basename -- "$(dirname -- "$(dirname -- "${log}")")"))"
+	# Contrôle positif : rsync a bien écrit des trames, et la dernière est là.
+	frames=$(zcat "${log}" | grep -ac 'to-chk=' || true)
+	if ((frames < 1)); then
+		fail "aucune trame de progression dans ${log} : le cas ne prouverait rien"
+	fi
+done
+ok "les trames de progression ne sont pas stockées"
+
 # --- relevé d'exclusions : UNE section par arbre -----------------------------
 # Même défaut que le journal rsync : les deux arbres recevaient le fichier
 # commun, donc l'arbre data annonçait « system part » et réciproquement. On

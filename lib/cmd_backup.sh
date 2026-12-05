@@ -3297,12 +3297,16 @@ _flush_logs_do() {
 			# (mesuré sur un run réel de 600 000 fichiers), et le réseau ne porte
 			# que le dixième. `-n` laisse le tampon reproductible — sans lui,
 			# l'horodatage et le nom rendent deux archives identiques différentes.
+			# Les trames de progression sont retirées avant compression : elles
+			# faisaient 99,9 % du fichier (9,99 Mio gzippés pour 37 lignes
+			# utiles), et le défilement en direct, lui, les a déjà reçues.
 			local gz
 			gz=$(mktemp) || die "${EX_FAIL}" "cannot create a temporary file"
 			if [[ -n ${from} ]]; then
-				_slice_bytes "${RSYNC_LOG}" "${from}" "${to}" | gzip -nc >"${gz}"
+				_slice_bytes "${RSYNC_LOG}" "${from}" "${to}" | strip_progress_frames |
+					gzip -nc >"${gz}"
 			else
-				gzip -nc "${RSYNC_LOG}" >"${gz}"
+				strip_progress_frames <"${RSYNC_LOG}" | gzip -nc >"${gz}"
 			fi
 			_deliver_file "${gz}" "${dir}/logs/rsync.log.gz" || rc=1
 			rm -f -- "${gz}"

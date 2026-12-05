@@ -244,6 +244,18 @@ trim() {
 	printf '%s' "${s}"
 }
 
+# Les trames de progression de rsync (--info=progress2) sont séparées par un
+# retour chariot, et tout ce flux part dans le journal : sur un run réel de 1 h 25,
+# 1 032 919 trames faisaient 79,7 Mio de texte pour 37 lignes utiles (mesuré). Ne
+# garder que la DERNIÈRE trame de chaque ligne tombe à quelques Kio sans perdre une
+# seule ligne de rsync — le journal est une mémoire, pas un écran : l'affichage
+# en direct, lui, continue de recevoir toutes les trames.
+strip_progress_frames() {
+	local cr
+	printf -v cr '\r'
+	sed "s/.*${cr}//"
+}
+
 # Vrai si la valeur est un id de snapshot plausible.
 is_snap_id() {
 	[[ ${1} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}(Z|[+-][0-9]{4})(-[A-Za-z0-9._-]+)?$ ]]
