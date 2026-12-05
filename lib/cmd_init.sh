@@ -369,7 +369,7 @@ cmd_init() {
 	# l'affaire de l'utilisateur, pas de l'initialisation. C'est ce qui permet à
 	# DESTINATION de nommer un chemin absent de cette machine.
 	if dest_is_remote; then
-		log_info "no local view of the destination needed in ssh: the repository is $(dest_path "${DEST_RAW}") on the server"
+		log_info_row "local view (ssh)" "none: the repository lives on the server"
 	else
 		if [[ ! -d ${DEST_RAW} ]]; then
 			if [[ -n ${OPT_DESTINATION:-} || ${OPT_FORCE:-0} -ne 0 ]]; then

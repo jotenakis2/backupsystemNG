@@ -23,6 +23,10 @@ English | [Français](CHANGELOG-fr.md)
 ## 2.4.0 — non publiée
 
 
+- **`init` keeps the grid.** The « no local view of the destination in ssh »
+  sentence cut across the two-column report it sat in; it is now a `local view
+  (ssh)` row — `none: the repository lives on the server` — like every other
+  fact of the initialisation.
 - **A lock failure now says why.** `bsng-lock` reports the reason the system
   gives when it cannot create — or remove — the lock (`File exists` from a dead
   symlink, a read-only mount, a refused removal) instead of a bare `cannot

@@ -40,8 +40,11 @@ run_capture bsng init --transport ssh --ssh-host backup@nas.invalid \
 assert_contains "ssh host configured" "${OUTPUT}" "le compte est annoncé"
 assert_contains "ssh path configured" "${OUTPUT}" "la racine est annoncée"
 assert_contains "transport configured: ssh" "${OUTPUT}" "le transport est annoncé"
-assert_contains "no local view of the destination needed in ssh" "${OUTPUT}" \
-	"aucune vue locale n'est réclamée"
+# Deux colonnes : le libellé, puis la valeur. La phrase d'origine tenait sur une
+# ligne libre et dépassait la grille de tout le reste de l'initialisation.
+assert_contains "local view (ssh)" "${OUTPUT}" "la ligne « vue locale » est un libellé"
+assert_contains "none: the repository lives on the server" "${OUTPUT}" \
+	"sa valeur dit qu'aucune vue locale n'est réclamée"
 config=$(cat -- "${CONF}")
 assert_contains 'SSH_HOST="backup@nas.invalid"' "${config}" "SSH_HOST écrit"
 assert_contains 'SSH_PATH="/srv/backup"' "${config}" "SSH_PATH écrit"
@@ -88,7 +91,7 @@ export PATH
 run_capture bsng init --reinit --yes
 assert_eq "0" "${RC}" "init complet avec un serveur simulé — ${OUTPUT}"
 assert_contains "initialization complete" "${OUTPUT}" "l'initialisation aboutit"
-assert_contains "no local view of the destination needed in ssh" "${OUTPUT}" \
-	"le chemin local reste ignoré"
+assert_contains "local view (ssh)" "${OUTPUT}" "le chemin local reste ignoré (libellé)"
+assert_contains "none: the repository lives on the server" "${OUTPUT}" "… et la valeur le dit"
 
 ok "init : dépôt ssh monté en une commande, sans vue locale"

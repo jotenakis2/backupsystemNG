@@ -23,6 +23,10 @@
 ## 2.4.0 — non publiée
 
 
+- **`init` garde la grille.** La phrase « no local view of the destination in
+  ssh » traversait le rapport en deux colonnes où elle s'insérait ; elle devient
+  une ligne `local view (ssh)` — `none: the repository lives on the server` —
+  comme les autres faits de l'initialisation.
 - **Un échec de verrou dit pourquoi.** `bsng-lock` rapporte la raison que le
   système donne quand il ne peut pas créer — ou retirer — le verrou (`File
   exists` d'un lien mort, montage en lecture seule, retrait refusé) au lieu d'un
