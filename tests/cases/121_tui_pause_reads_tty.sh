@@ -83,25 +83,49 @@ esac
 mkdir -p -- "${TS}/fakebin"
 printf '#!/bin/sh\nsleep 60\n' >"${TS}/fakebin/gum"
 chmod +x -- "${TS}/fakebin/gum"
-out=$(PATH="${TS}/fakebin:${PATH}" TMPDIR="${TS}" bash -c '
-	set -Eeuo pipefail
-	lib=$1
-	for m in util core ui config snapshot dest repo tui-i18n; do source "${lib}/${m}.sh"; done
-	source "${lib}/cmd_tui.sh"
-	gum &
-	sleep 0.3
-	avant=$(pgrep -x gum | tr "\n" " " || true)
-	_tui_reap_gum cas
-	sleep 0.3
-	apres=$(pgrep -x gum | tr "\n" " " || true)
-	if [[ -z ${avant} ]]; then
-		echo "AUCUN-GUM"
-	elif [[ -n ${apres} ]]; then
-		echo "RESTE:${apres}"
-	else
-		echo "RETIRE"
-	fi
-' _ "${BSNG_ROOT}/lib" 2>&1) || true
+# Le script intérieur est écrit à part : une chaîne « bash -c » entre apostrophes
+# oblige à fermer la chaîne dès qu'une apostrophe française apparaît (l'envoi,
+# l'ordonnanceur), ce qui rendait ce cas illisible.
+cat >"${TS}/reap.sh" <<'INNER'
+set -Eeuo pipefail
+lib=$1
+for m in util core ui config snapshot dest repo tui-i18n; do source "${lib}/${m}.sh"; done
+source "${lib}/cmd_tui.sh"
+# Les gum de NOTRE groupe seulement : `pgrep -x gum` voit aussi ceux d'un autre
+# cas qui tourne en parallèle (le cas 140 en lance un vrai dans un pty), et le
+# verdict tombait alors sur le gum du voisin.
+moi=$(ps -o pgid= -p "$$" | tr -d ' ')
+gums_ici() {
+	local p
+	for p in $(pgrep -x gum 2>/dev/null || true); do
+		[[ $(ps -o pgid= -p "${p}" 2>/dev/null | tr -d ' ') == "${moi}" ]] || continue
+		printf '%s ' "${p}"
+	done
+}
+gum &
+pid=$!
+sleep 0.3
+avant=$(gums_ici)
+_tui_reap_gum cas
+# Le signal est asynchrone : on attend la mort, puis on moissonne. Mesurer 0,3 s
+# après l'envoi mesurait l'ordonnanceur — le cas rougissait sous charge, sur un
+# zombie que le shell n'avait pas encore récolté.
+for _ in $(seq 1 30); do
+	st=$(ps -o stat= -p "${pid}" 2>/dev/null | tr -d " ") || st=""
+	[[ -z ${st} || ${st} == Z* ]] && break
+	sleep 0.1
+done
+wait "${pid}" 2>/dev/null || true
+apres=$(gums_ici)
+if [[ -z ${avant} ]]; then
+	echo "AUCUN-GUM"
+elif [[ -n ${apres} ]]; then
+	echo "RESTE:${apres}"
+else
+	echo "RETIRE"
+fi
+INNER
+out=$(PATH="${TS}/fakebin:${PATH}" TMPDIR="${TS}" bash "${TS}/reap.sh" "${BSNG_ROOT}/lib" 2>&1) || true
 case ${out} in
 *RETIRE*) ;;
 *AUCUN-GUM*) fail "le faux gum n'a pas démarré : ${out}" ;;
