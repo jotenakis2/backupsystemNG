@@ -32,10 +32,30 @@ jobs:
           # `age`, le cas du chiffrement échoue ; sans `ssh`, le cas du transport
           # distant parle d'autre chose (et un runner qui change d'image ne doit
           # pas changer le verdict).
-          sudo apt-get install -y -qq rsync shellcheck zsh groff findutils age openssh-client python3
+          sudo apt-get install -y -qq rsync zsh groff findutils age openssh-client python3
           # gum est la dépendance de la TUI ; le paquet n'existe pas dans toutes
           # les versions d'Ubuntu, le cas 10 accepte alors le refus documenté
           sudo apt-get install -y -qq gum || true
+
+      # La gate de lint est un programme, et sa version décide du verdict : le
+      # 0.11.0 que livrait ubuntu-latest rendait un SC2031 faux sur le cas 137
+      # (les globales posées par tests/lib.sh, analysé dans le même passage,
+      # passaient pour « modifiées dans un sous-shell ») que le 0.12.0 ne rend
+      # plus. Suivre la version de l'image, c'est laisser une mise à jour
+      # d'Ubuntu changer un vert en rouge sans qu'une ligne du dépôt ait bougé.
+      # On épingle donc la version mesurée localement (Arch, 0.12.0), par le
+      # tarball officiel et son empreinte ; check.sh nomme l'écart s'il y en a.
+      - name: shellcheck épinglé
+        run: |
+          set -e
+          version=0.12.0
+          tarball="shellcheck-v${version}.linux.x86_64.tar.xz"
+          url="https://github.com/koalaman/shellcheck/releases/download/v${version}/${tarball}"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" "$url"
+          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  $RUNNER_TEMP/$tarball" \
+            | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP"
+          sudo install -m 0755 "$RUNNER_TEMP/shellcheck-v${version}/shellcheck" /usr/local/bin/shellcheck
           shellcheck --version | head -2
 
       # La condition exacte de l'audit du 20/11 : un répertoire de travail

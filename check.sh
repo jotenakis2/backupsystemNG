@@ -85,6 +85,14 @@
 # -x servait à éviter. Les cinq passes sont indépendantes : elles tournent en
 # parallèle et leurs codes se cumulent.
 LINT_ENTRY_EXCLUDES=(-e "SC1091,SC2034")
+# La version de shellcheck décide du verdict : la CI l'épingle à celle-ci
+# (.github/workflows/ci.yml, tarball officiel + empreinte). Un écart local n'est
+# pas une faute — Arch avance — mais un rouge local qu'on ne comprend pas, ou un
+# vert ici et rouge là-bas, se lit souvent là d'abord : le 0.11.0 d'ubuntu-latest
+# rendait un SC2031 faux (les globales posées par tests/lib.sh, analysé dans le
+# même passage, passaient pour « modifiées dans un sous-shell ») que le 0.12.0
+# ne rend plus. Le lint nomme donc la version lue et l'écart.
+LINT_CI_VERSION="0.12.0"
 # Le harnais (check.sh, tests/lib.sh) n'a aucune raison d'avoir besoin des
 # exclusions des cas : il ne définit pas de globales lues ailleurs. Une faute de
 # frappe sur une variable y serait donc un vrai défaut, et doit rester visible.
@@ -337,6 +345,8 @@ if [[ ${mode} != "tests" ]]; then
 		# Une passe par famille de fichiers, toutes en parallèle. Leurs sorties
 		# sont recopiées telles quelles (shellcheck écrit sur stdout et stderr),
 		# et le code agrégé décide.
+		lint_num=$(awk '/^version:/ {print $2; exit}' <<<"${lint_version}") || lint_num=""
+		printf 'version %s (CI : %s)\n' "${lint_num:-inconnue}" "${LINT_CI_VERSION}"
 		tmp_lint=$(mktemp -d) || {
 			printf 'répertoire temporaire impossible\n' >&2
 			exit 1
