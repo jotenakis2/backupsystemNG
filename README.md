@@ -826,6 +826,8 @@ each choice calls the corresponding command):
 
 Details:
 
+- **Mode in the header**: the title names it and the frame follows — blue for
+  `--user` (the account's repository), pink for the machine (root).
 - **Elevation**: launched without root, the TUI re-executes itself once via
   `pkexec` (Omarchy polkit agent, fingerprint) preserving `--config`/`--config-dir`.
   Under `--user` nothing is elevated: the process stays the account's, every

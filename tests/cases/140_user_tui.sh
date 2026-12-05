@@ -104,7 +104,10 @@ if command -v gum >/dev/null 2>&1 && command -v script >/dev/null 2>&1; then
 			printf '\033'
 			sleep 0.25
 		done
-	) | TERM=xterm-256color timeout 45 script -qec "\"${BSNG_BIN}\" --no-color --user tui" /dev/null >"${TS}/tui.log" 2>&1
+	# `env -u NO_COLOR` : le harnais exporte NO_COLOR=1 (sorties stables), et gum
+	# le respecte — l'en-tête sortirait sans couleur et le contrôle ci-dessous ne
+	# mesurerait rien. La CLI, elle, est appelée avec --no-color.
+	) | env -u NO_COLOR TERM=xterm-256color timeout 45 script -qec "\"${BSNG_BIN}\" --no-color --user tui" /dev/null >"${TS}/tui.log" 2>&1
 	# PIPESTATUS[1] : le statut de script(1), pas celui du producteur de
 	# touches — celui-ci meurt en SIGPIPE dès que la TUI a quitté.
 	rc=${PIPESTATUS[1]}
@@ -112,6 +115,20 @@ if command -v gum >/dev/null 2>&1 && command -v script >/dev/null 2>&1; then
 	assert_eq "0" "${rc}" "la TUI --user démarre et se ferme (${rc})"
 	if ! grep -aq "backupsystemNG" "${TS}/tui.log"; then
 		fail "l'en-tête de la TUI doit être affiché : $(tail -5 "${TS}/tui.log")"
+	fi
+	# L'en-tête nomme le mode, et sa couleur le suit : bleu (38;5;39) pour le
+	# dépôt du compte, rose (38;5;212) pour la machine. Une couleur seule ne se
+	# lit ni dans une capture en noir et blanc ni dans un journal, et deux TUI
+	# identiques pour deux dépôts différents, c'est la confusion qui fait
+	# restaurer le mauvais.
+	if ! grep -aq -- "--user" "${TS}/tui.log"; then
+		fail "l'en-tête ne nomme pas le mode : $(tail -5 "${TS}/tui.log")"
+	fi
+	if ! grep -aq "38;5;39m" "${TS}/tui.log"; then
+		fail "l'en-tête --user n'est pas bleu : $(tail -5 "${TS}/tui.log" | cat -v)"
+	fi
+	if grep -aq "38;5;212m" "${TS}/tui.log"; then
+		fail "l'en-tête --user garde la couleur de la machine (rose 212)"
 	fi
 	# L'écran « backup » consulté (Entrée sur la première entrée) ne parle que
 	# de la famille data : en --user, `backup --only system` est un refus.

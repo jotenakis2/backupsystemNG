@@ -100,8 +100,17 @@ _tui_clear() {
 }
 
 _tui_header() {
-	local title=$1
-	gum style --border double --border-foreground 212 --foreground 212 \
+	local title=$1 colour=212
+	# Le mode se lit d'un coup d'œil : bleu pour le dépôt du COMPTE (`--user`),
+	# rose pour la machine (root). Deux TUI identiques au pixel près pour deux
+	# dépôts différents, c'est la confusion qui fait restaurer le mauvais — et le
+	# titre nomme le mode, parce qu'une couleur seule ne se lit pas dans un
+	# journal ni dans une capture en noir et blanc.
+	if user_mode_on; then
+		title+=" · --user"
+		colour=39
+	fi
+	gum style --border double --border-foreground "${colour}" --foreground "${colour}" \
 		--padding "0 2" --margin "1 0" --bold " ${TUI_SHIELD}  ${title} "
 }
 

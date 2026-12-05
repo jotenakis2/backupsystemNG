@@ -23,6 +23,10 @@
 ## 2.4.0 — non publiée
 
 
+- **L'en-tête de la TUI dit son mode.** Deux interfaces identiques au pixel près
+  pour deux dépôts différents — celui du compte et celui de la machine —, c'est
+  comme ça qu'on restaure le mauvais snapshot. Le titre porte `· --user` et le
+  cadre passe au bleu (39) ; le mode machine garde son rose (212).
 - **Le snapshot `--user` emporte son propre mode d'emploi.** Le `RESTORE.md` écrit
   dans chaque snapshot décrivait la restauration d'une machine entière —
   LVM/LUKS/RAID, fstab, chargeur — et se contentait de prévenir que ces sections

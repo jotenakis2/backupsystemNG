@@ -883,6 +883,8 @@ dupliquée : chaque choix appelle la commande correspondante) :
 
 Détails :
 
+- **Le mode dans l'en-tête** : le titre le nomme et le cadre le suit — bleu pour
+  `--user` (le dépôt du compte), rose pour la machine (root).
 - **Élévation** : lancée sans root, la TUI se ré-exécute une fois via `pkexec`
   (agent polkit d'Omarchy, empreinte) en conservant `--config`/`--config-dir`.
   En `--user` rien n'est élevé : le processus reste celui du compte, chaque
