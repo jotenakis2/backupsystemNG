@@ -337,7 +337,7 @@ Options globales : `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
             ├── latest -> 2026-11-10T03-00-00+0100
             └── 2026-11-10T03-00-00+0100/
                 ├── data/home/        # un dossier par chemin de données
-                ├── meta/             # summary.env (compteurs)
+                ├── meta/             # summary.env, crontabs, minuteurs du compte, paquets
                 ├── logs/             # les quatre mêmes, pour CETTE partie
                 └── manifest.env|json
 ```

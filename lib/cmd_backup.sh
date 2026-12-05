@@ -877,8 +877,10 @@ _backup_shell_env() {
 _backup_account_records() { # $1=meta $2=system|data
 	local meta=$1 scope=$2 user home
 	_backup_packages_tools "${meta}" "${scope}"
-	mkdir -p -- "${meta}/cron" 2>/dev/null || return 0
-	have_cmd crontab || return 0
+	local -i have_cron=0
+	if have_cmd crontab; then
+		mkdir -p -- "${meta}/cron" 2>/dev/null && have_cron=1
+	fi
 	while IFS= read -r user; do
 		[[ -n ${user} && ${user} != root ]] || continue
 		home=$(_user_home "${user}") || continue
@@ -888,9 +890,41 @@ _backup_account_records() { # $1=meta $2=system|data
 		else
 			_account_in_data "${user}" || continue
 		fi
-		crontab -u "${user}" -l >"${meta}/cron/crontab-${user}.txt" 2>/dev/null ||
-			rm -f -- "${meta}/cron/crontab-${user}.txt"
+		if ((have_cron)); then
+			crontab -u "${user}" -l >"${meta}/cron/crontab-${user}.txt" 2>/dev/null ||
+				rm -f -- "${meta}/cron/crontab-${user}.txt"
+		fi
+		# Ce qui se réveille chez ce compte, et quand. La partie system relève
+		# déjà les minuteries de chaque compte ; la partie data, elle, ne le
+		# faisait pas : restaurer un home redonnait les fichiers et laissait
+		# deviner quoi réarmer — alors que les unités elles-mêmes sont DANS
+		# l'arbre, et qu'un `systemctl --user` ne se devine pas.
+		_meta_account_timers "${meta}" "${user}"
 	done < <(_package_users)
+	return 0
+}
+
+# Minuteries du bus d'un compte, dans le résumé d'une partie.
+#
+# Le bus d'un compte n'existe que tant que sa session tourne (/run/user/<uid>) :
+# sans lui, `systemctl --user` ne voit rien et le relevé serait un mensonge par
+# vide. On écrit donc la liste ET le contenu des unités quand le bus répond, et
+# rien quand il ne répond pas — le résumé ne prétend pas avoir vu ce qu'il n'a
+# pas pu interroger.
+_meta_account_timers() { # $1=meta $2=compte
+	local meta=$1 user=$2 uid d
+	have_cmd systemctl || return 0
+	uid=$(id -u "${user}" 2>/dev/null) || uid=""
+	d=${uid:+/run/user/${uid}}
+	[[ -n ${d} && -d ${d} ]] || return 0
+	mkdir -p -- "${meta}/systemd" 2>/dev/null || return 0
+	local -i ntim=0
+	ntim=$(_meta_timers_dump "${meta}/systemd/timers-user-${user}" \
+		_meta_user_systemctl "${user}" "${d}") || ntim=0
+	if ((ntim > 0)); then
+		_run_detail "systemd timers (${user})" \
+			"$(plural "${ntim}" "unit enabled" "units enabled") in meta/systemd/timers-user-${user}.*"
+	fi
 	return 0
 }
 

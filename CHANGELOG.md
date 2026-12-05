@@ -23,6 +23,14 @@ English | [Français](CHANGELOG-fr.md)
 
 ## 2.4.0 — non publiée
 
+- **The data tree records what the account's timers are.** `meta/` of the data
+  part carried the accounts' crontabs and tool versions, never their systemd
+  timers — so a `--user` snapshot, which is a home and gets restored on its own,
+  could not say what wakes up at 02:05, although the units themselves are in the
+  tree. The account's bus is now recorded there too
+  (`meta/systemd/timers-user-<account>.list`, and `.units` with their contents),
+  when that bus answers: only a live session has one, and the summary does not
+  pretend to have seen what it could not ask.
 - **The account's timers say so in their name.** Under `--user` the units ended
   up with the bare names (`backupsystem-backup-data.timer`) — the same as the
   machine's, in another manager, so neither `systemctl`, a journal nor a `ps`

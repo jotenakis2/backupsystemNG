@@ -323,7 +323,7 @@ Global options: `--config`, `--config-dir`, `--dry-run`, `--yes`, `--quiet`,
             ├── latest -> 2026-11-10T03-00-00+0100
             └── 2026-11-10T03-00-00+0100/
                 ├── data/home/        # one directory per data path
-                ├── meta/             # summary.env (counters)
+                ├── meta/             # summary.env, crontabs, account timers, packages
                 ├── logs/             # same four, for THIS part only
                 └── manifest.env|json
 ```

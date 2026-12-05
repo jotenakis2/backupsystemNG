@@ -23,6 +23,14 @@
 
 ## 2.4.0 — non publiée
 
+- **L'arbre data relève les minuteurs du compte.** Le `meta/` de la partie data
+  portait les crontabs et les versions d'outils des comptes, jamais leurs
+  minuteurs systemd : un snapshot `--user` — un home, restauré seul — ne pouvait
+  donc pas dire ce qui se réveille à 02:05, alors que les unités sont dans
+  l'arbre. Le bus du compte y est relevé maintenant aussi
+  (`meta/systemd/timers-user-<compte>.list`, et `.units` avec leur contenu),
+  quand ce bus répond : seule une session vivante en a un, et le résumé ne
+  prétend pas avoir vu ce qu'il n'a pas pu interroger.
 - **Les minuteurs du compte le disent dans leur nom.** En `--user`, les unités
   portaient les noms nus (`backupsystem-backup-data.timer`) — les mêmes que
   celles de la machine, dans un autre gestionnaire : ni `systemctl`, ni un
