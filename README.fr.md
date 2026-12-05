@@ -896,6 +896,10 @@ Détails :
 
 - **Le mode dans l'en-tête** : le titre le nomme et le cadre le suit — bleu pour
   `--user` (le dépôt du compte), rose pour la machine (root).
+- **Un minuteur à la fois** : l'écran de planification liste les minuteurs
+  réellement installés pour cette configuration et laisse choisir lesquels
+  désarmer et retirer (`x` pour cocher, entrée pour valider) — le retrait de
+  toute la planification reste là, une entrée plus bas.
 - **Élévation** : lancée sans root, la TUI se ré-exécute une fois via `pkexec`
   (agent polkit d'Omarchy, empreinte) en conservant `--config`/`--config-dir`.
   En `--user` rien n'est élevé : le processus reste celui du compte, chaque
@@ -1101,6 +1105,14 @@ Un travail peut être re-décidé pour un run sans toucher au fichier :
 calendrier, et une valeur **vide** retire cette minuterie-là seulement.
 `--dry-run` affiche le plan sans rien toucher : aucune unité écrite, aucune
 minuterie activée.
+
+`schedule remove` seul est « tout ou rien » : toutes les minuteries de cette
+configuration sont désarmées et effacées. `--timer NAME` le restreint à celles
+qu'on nomme — `--timer backup-data --timer archive`, en forme courte ou en nom
+d'unité, avec ou sans `.timer` — et `--dry-run` liste alors ce qui partirait
+sans rien toucher. Un nom que cette configuration ne possède pas est refusé
+(code 2) au lieu d'être deviné : une faute de frappe ne doit pas retirer le
+minuteur de quelqu'un d'autre.
 
 Ce qui est généré : quatre unités, une paire par famille —
 `backupsystem-backup-system.{service,timer}`, `backupsystem-prune-system.{...}`,

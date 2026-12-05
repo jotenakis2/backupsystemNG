@@ -23,6 +23,17 @@
 
 ## 2.4.0 — non publiée
 
+- **Les minuteurs se retirent un par un.** `schedule remove` était « tout ou
+  rien » : toutes les minuteries de la configuration partaient, et le seul moyen
+  d'en retirer une était de vider son calendrier et de réinstaller — ce qui ne dit
+  rien de l'unité d'archive ni de celle des releases. `--timer NAME` (répétable,
+  forme courte `backup-data` ou nom d'unité, avec ou sans `.timer`) retire
+  exactement celles-là, `--dry-run` liste ce qui partirait, et un nom que la
+  configuration ne possède pas est refusé en code 2 au lieu d'être deviné.
+  L'écran de planification de la TUI liste les minuteurs réellement installés et
+  laisse choisir lesquels partent (`x` pour cocher, entrée pour valider) ; le
+  retrait de toute la planification reste une entrée plus bas.
+
 - **L'arbre data relève les minuteurs du compte.** Le `meta/` de la partie data
   portait les crontabs et les versions d'outils des comptes, jamais leurs
   minuteurs systemd : un snapshot `--user` — un home, restauré seul — ne pouvait

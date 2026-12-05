@@ -475,6 +475,12 @@ installe sans activer
 .na
 écrit les unités sans appeler systemctl
 .TP
+.BR \-\-timer " " \fINOM\fR
+.na
+avec « remove » : ne retire que cette minuterie (répétable ; nom court comme
+« backup-data », ou nom d'unité, avec ou sans .timer). Sans elle, toute la
+configuration part. Un nom que la configuration ne possède pas est refusé
+.TP
 .BR \-\-unit\-dir " " \fIDIR\fR
 .na
 où écrire les unités

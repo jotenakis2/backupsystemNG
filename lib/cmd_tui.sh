@@ -709,12 +709,37 @@ _tui_push() {
 	_tui_pause
 }
 
+# Choix MULTIPLE (gum choose --no-limit) : un retrait « tout ou rien » ne laisse
+# pas dire « celles-ci ». Renvoie les lignes choisies, une par ligne ; rien à
+# l'écran n'est écrit si l'utilisateur annule (code non nul d'Esc).
+_tui_choose_many() {
+	local header=$1
+	shift
+	gum choose --no-limit --header "${header}" --height 14 \
+		--cursor "${TUI_ARROW} " --cursor.foreground 212 --selected.foreground 212 "$@"
+}
+
+# Les unités de CETTE configuration réellement installées, dans l'ordre des
+# travaux : c'est la liste que la TUI montre, et rien d'autre ne peut être
+# retiré depuis elle. Les noms d'avant le marqueur de mode en font partie —
+# ils tournent encore, donc ils doivent pouvoir se retirer.
+_tui_schedule_units() {
+	local unit_dir unit
+	unit_dir=$(schedule_unit_dir) || return 0
+	while IFS= read -r unit; do
+		[[ -n ${unit} ]] || continue
+		[[ -e ${unit_dir}/${unit}.timer || -e ${unit_dir}/${unit}.service ]] || continue
+		printf '%s\n' "${unit}"
+	done < <(schedule_known_units)
+}
+
 _tui_schedule() {
 	local action
 	local -a actions=(
 		"$(tui_item "${TUI_CLOCK}" "$(t_t schedule.status)")"
 		"$(tui_item "${TUI_INFO}" "$(t_t schedule.show)")"
 		"$(tui_item "${TUI_CLOCK}" "$(t_t schedule.install)")"
+		"$(tui_item "${TUI_PRUNE}" "$(t_t schedule.remove_some)")"
 		"$(tui_item "${TUI_PRUNE}" "$(t_t schedule.remove)")"
 	)
 	action=$(_tui_choose "$(t_t schedule.title)" "${actions[@]}") || return 0
@@ -822,6 +847,32 @@ _tui_schedule() {
 		_tui_run action.schedule "${args[@]}"
 		;;
 	3)
+		# « celles-ci » : la liste des unités installées, choix multiple, puis la
+		# même confirmation que le retrait complet — un retrait partiel reste un
+		# retrait, et rien ne le défait.
+		local -a installed=()
+		mapfile -t installed < <(_tui_schedule_units)
+		if ((${#installed[@]} == 0)); then
+			_tui_say "$(t_t schedule.no_units)"
+			_tui_pause
+			return 0
+		fi
+		local picked
+		picked=$(_tui_choose_many "$(t_t schedule.pick_remove)" "${installed[@]}") || return 0
+		[[ -n ${picked} ]] || return 0
+		local -a args=(schedule remove)
+		local unit
+		while IFS= read -r unit; do
+			[[ -n ${unit} ]] || continue
+			args+=(--timer "${unit}")
+		done <<<"${picked}"
+		_tui_say "$(t_t tui.command) $(_tui_args_render "${TUI_ARGS[@]}" "${args[@]}")"
+		if ! _tui_confirm "$(t_t schedule.confirm_remove_some)"; then
+			return 0
+		fi
+		_tui_run action.schedule_remove "${args[@]}"
+		;;
+	4)
 		if ! _tui_confirm "$(t_t schedule.confirm_remove)"; then
 			return 0
 		fi

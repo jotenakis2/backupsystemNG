@@ -23,6 +23,16 @@ English | [Français](CHANGELOG-fr.md)
 
 ## 2.4.0 — non publiée
 
+- **Timers can be removed one by one.** `schedule remove` was all-or-nothing:
+  every timer of the configuration went, and the only way to drop one was to
+  empty its calendar and reinstall — which says nothing about the archive unit or
+  the release check. `--timer NAME` (repeatable, short form `backup-data` or a
+  unit name, with or without `.timer`) removes exactly those, `--dry-run` lists
+  what would go, and a name this configuration does not own is refused with exit
+  code 2 instead of guessed at. The TUI's scheduling screen lists the timers
+  actually installed and lets you pick which ones go (`x` toggles, enter
+  confirms); the whole-schedule removal stays one entry below.
+
 - **The data tree records what the account's timers are.** `meta/` of the data
   part carried the accounts' crontabs and tool versions, never their systemd
   timers — so a `--user` snapshot, which is a home and gets restored on its own,

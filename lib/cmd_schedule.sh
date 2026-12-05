@@ -1301,6 +1301,44 @@ schedule_install() {
 	return "${EX_OK}"
 }
 
+# Ce que CETTE configuration possède : les noms d'aujourd'hui, puis ceux d'avant
+# le marqueur de mode. C'est la liste blanche de `--timer` — un nom absent d'ici
+# (faute de frappe, unité d'une autre configuration) est refusé, jamais retiré
+# par ressemblance.
+schedule_known_units() {
+	local fam
+	local -a fams=("${SCHEDULE_FAMILIES[@]}")
+	((${#fams[@]} > 0)) || fams=(system data)
+	for fam in "${fams[@]}"; do
+		printf '%s\n' "$(schedule_backup_unit "${fam}")" "$(schedule_prune_unit "${fam}")"
+	done
+	printf '%s\n' "$(schedule_archive_unit)" "$(schedule_update_unit)"
+	schedule_legacy_units
+}
+
+# Traduit un nom écrit à la main en nom d'unité de cette configuration.
+# `backup-data`, `backupsystem-backup-data`, `backupsystem-backup-data.timer`
+# désignent la même paire : la forme courte est celle qui se tape, la longue
+# celle que `ls` montre. Le suffixe de mode est essayé aussi, pour que
+# `backup-data` marche en `--user` comme en root.
+schedule_resolve_unit() {
+	local want=$1 known suf try
+	want=${want%.timer}
+	want=${want%.service}
+	want=${want#backupsystem-}
+	suf=$(schedule_unit_suffix)
+	while IFS= read -r known; do
+		[[ -n ${known} ]] || continue
+		for try in "backupsystem-${want}" "backupsystem-${want}${suf}"; do
+			if [[ ${known} == "${try}" ]]; then
+				printf '%s\n' "${known}"
+				return 0
+			fi
+		done
+	done < <(schedule_known_units)
+	return 1
+}
+
 schedule_remove() {
 	schedule_start_title
 	schedule_load_config
@@ -1311,34 +1349,56 @@ schedule_remove() {
 	fi
 	local unit_dir
 	unit_dir=$(schedule_unit_dir)
-	local -a timers=() files=()
+	local -a timers=() files=() bases=()
 	local fam unit
-	for fam in "${SCHEDULE_FAMILIES[@]}"; do
-		unit=$(schedule_backup_unit "${fam}")
-		timers+=("${unit}.timer")
-		files+=("${unit}.timer" "${unit}.service")
-		unit=$(schedule_prune_unit "${fam}")
+
+	# --timer : « celles-ci ». Sans nom, tout part — le comportement d'avant.
+	# Le nom choisi est confronté à ce que cette configuration possède.
+	if ((${#OPT_TIMERS[@]} > 0)); then
+		local want got
+		for want in "${OPT_TIMERS[@]}"; do
+			if ! got=$(schedule_resolve_unit "${want}"); then
+				die "${EX_USAGE}" "no unit of this configuration matches '${want}' (known: $(schedule_known_units | tr '\n' ' '))"
+			fi
+			in_array "${got}" "${bases[@]}" || bases+=("${got}")
+		done
+	else
+		for fam in "${SCHEDULE_FAMILIES[@]}"; do
+			bases+=("$(schedule_backup_unit "${fam}")" "$(schedule_prune_unit "${fam}")")
+		done
+		bases+=("$(schedule_archive_unit)" "$(schedule_update_unit)")
+		# Une planification d'AVANT le marqueur de mode porte encore le nom nu
+		# dans le répertoire du compte : `remove` la retire aussi, sinon elle
+		# continuerait de tourner après un « schedule removed » qui aurait l'air
+		# complet. Seules les unités présentes entrent dans la liste — sinon le
+		# bilan annoncerait des timers absents.
+		while IFS= read -r unit; do
+			[[ -n ${unit} ]] || continue
+			[[ -e ${unit_dir}/${unit}.timer || -e ${unit_dir}/${unit}.service ]] || continue
+			in_array "${unit}" "${bases[@]}" || bases+=("${unit}")
+		done < <(schedule_legacy_units)
+	fi
+	for unit in "${bases[@]}"; do
 		timers+=("${unit}.timer")
 		files+=("${unit}.timer" "${unit}.service")
 	done
-	unit=$(schedule_archive_unit)
-	timers+=("${unit}.timer")
-	files+=("${unit}.timer" "${unit}.service")
-	unit=$(schedule_update_unit)
-	timers+=("${unit}.timer")
-	files+=("${unit}.timer" "${unit}.service")
 
-	# Une planification d'AVANT le marqueur de mode porte encore le nom nu dans le
-	# répertoire du compte : `remove` la retire aussi, sinon elle continuerait de
-	# tourner après un « schedule removed » qui aurait l'air complet. Seules les
-	# unités présentes entrent dans la liste — sinon le bilan annoncerait des
-	# timers absents.
-	while IFS= read -r unit; do
-		[[ -n ${unit} ]] || continue
-		[[ -e ${unit_dir}/${unit}.timer || -e ${unit_dir}/${unit}.service ]] || continue
-		timers+=("${unit}.timer")
-		files+=("${unit}.timer" "${unit}.service")
-	done < <(schedule_legacy_units)
+	# --dry-run : dire ce qui partirait, ne rien toucher. Un retrait « pour voir »
+	# qui désarme les minuteries serait le pire des essais.
+	if ((${OPT_DRY_RUN:-0} != 0)); then
+		local -i would=0
+		for unit in "${bases[@]}"; do
+			if [[ -e ${unit_dir}/${unit}.timer || -e ${unit_dir}/${unit}.service ]]; then
+				ui_dry_row "would remove" "${unit}.timer (+ .service)"
+				would=$((would + 1))
+			else
+				log_info_row "timer not installed" "${unit}.timer"
+			fi
+		done
+		log_ok_row "schedule remove (dry run)" "$(plural "${would}" "unit" "units") · ${unit_dir}"
+		schedule_end_title
+		return "${EX_OK}"
+	fi
 
 	# Seuls les timers RÉELLEMENT installés sont désarmés : `systemctl disable`
 	# sur un timer absent écrit « Failed to disable unit: … does not exist » sur
@@ -1564,6 +1624,12 @@ cmd_schedule() {
 		SCHEDULE_FAMILIES=(system data)
 	fi
 	local action=${ARGS[0]:-status}
+	# --timer nomme des unités à RETIRER : l'accepter pour `install` laisserait
+	# croire qu'une installation peut être partielle, alors que c'est le
+	# calendrier qui décide de ce qui existe.
+	if ((${#OPT_TIMERS[@]} > 0)) && [[ ${action} != remove && ${action} != uninstall ]]; then
+		die "${EX_USAGE}" "--timer goes with 'schedule remove' (it names the units to remove; 'install' decides from the calendars)."
+	fi
 	case ${action} in
 	install)
 		require_admin_or_user

@@ -107,6 +107,9 @@ parse_args() {
 	OPT_SCHEDULE_BACKEND="auto"
 	OPT_NO_PRUNE=0
 	OPT_NO_ARCHIVE=0
+	# --timer : les unités que `schedule remove` doit retirer. Vide = tout, comme
+	# avant ; répétable, et comparée à la liste blanche de la configuration.
+	OPT_TIMERS=()
 	OPT_NO_CAPABILITIES=0
 	OPT_NO_ENABLE=0
 	OPT_NO_SYSTEMCTL=0
@@ -443,6 +446,15 @@ parse_args() {
 			OPT_TAG=$2
 			shift 2
 			;;
+		--timer=*)
+			OPT_TIMERS+=("${arg#*=}")
+			shift
+			;;
+		--timer)
+			_need_value "${arg}" "$#"
+			OPT_TIMERS+=("$2")
+			shift 2
+			;;
 		--snapshot=*)
 			OPT_SNAPSHOT=${arg#*=}
 			OPT_SNAPSHOT_SET=1
@@ -755,6 +767,13 @@ parse_args() {
 		esac
 	fi
 
+	# --timer nomme des unités à retirer : seul `schedule remove` en fait quelque
+	# chose (son propre dispatcher refuse les autres actions). L'accepter ailleurs
+	# en silence ferait croire à un retrait ciblé qui n'a pas eu lieu — même
+	# piège que --only hors de backup/prune.
+	if ((${#OPT_TIMERS[@]} > 0)) && [[ ${CMD} != schedule ]]; then
+		die "${EX_USAGE}" "--timer applies to 'schedule remove' (it names the units to remove)."
+	fi
 	case ${CMD} in
 	backup)
 		# --part ne se lit pas ici : la sauvegarde ÉCRIT des arbres, elle n'en
@@ -879,7 +898,7 @@ _verb_options() {
 	delete) printf '%s' '--part TREE  --older-than AGE  --keep N' ;;
 	verify) printf '%s' '--snapshot REF  --part PART  --health  --sample N' ;;
 	chroot) printf '%s' '--shell PATH  --force' ;;
-	schedule) printf '%s' '--backend systemd|cron|auto  --backup-calendar-system EXPR  --backup-calendar-data EXPR  --prune-calendar-system EXPR  --prune-calendar-data EXPR  --daily HH:MM  --calendar EXPR  --prune-calendar EXPR  --archive-calendar EXPR  --random-delay SPAN  --no-prune  --no-archive  --no-enable  --no-systemctl  --unit-dir DIR' ;;
+	schedule) printf '%s' '--backend systemd|cron|auto  --backup-calendar-system EXPR  --backup-calendar-data EXPR  --prune-calendar-system EXPR  --prune-calendar-data EXPR  --daily HH:MM  --calendar EXPR  --prune-calendar EXPR  --archive-calendar EXPR  --random-delay SPAN  --no-prune  --no-archive  --no-enable  --no-systemctl  --timer NAME  --unit-dir DIR' ;;
 	update) printf '%s' '--check' ;;
 	*) printf '%s' '' ;;
 	esac
@@ -1239,6 +1258,14 @@ EOF
 	_help "${w}" "--no-enable" "write the units without enabling the timers"
 	_help "${w}" "--no-systemctl" "do not call systemctl (tests, packaging)"
 	_help "${w}" "--unit-dir DIR" "unit directory (default /etc/systemd/system)"
+	_help "${w}" "--timer NAME" "with 'remove': remove ONLY this timer, and nothing"
+	_help_cont "${w}" "else. Repeatable. The short name ('backup-data',"
+	_help_cont "${w}" "'prune-system', 'archive', 'update-check') or the unit"
+	_help_cont "${w}" "name, with or without .timer. A name this"
+	_help_cont "${w}" "configuration does not own is refused, never guessed"
+	_help_cont "${w}" "at. Without --timer, every timer of the"
+	_help_cont "${w}" "configuration goes — that is 'schedule remove'."
+	_help "${w}" "--dry-run" "with 'remove': list what would go, change nothing"
 	cat <<EOF
   A family disabled by BACKUP_SYSTEM=false / BACKUP_DATA=false gets neither
   unit: this configuration does not write that tree, so it has nothing to prune
@@ -1246,6 +1273,8 @@ EOF
   Unit names carry the configuration's file stem unless it is the default one:
   local.conf gives backupsystem-backup-system-local.service, so two
   configurations can schedule the same family without overwriting each other.
+  Under --user every name ends with -user: the units live in another manager,
+  and nothing else in 'systemctl', a journal or a 'ps' says which one they belong to.
 EOF
 
 	_usage_marker ARCHIVE

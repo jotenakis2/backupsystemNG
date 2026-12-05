@@ -840,6 +840,10 @@ Details:
 
 - **Mode in the header**: the title names it and the frame follows — blue for
   `--user` (the account's repository), pink for the machine (root).
+- **Timers one by one**: the scheduling screen lists the timers actually
+  installed for this configuration and lets you pick which ones to disable and
+  delete (`x` toggles, enter confirms) — the whole-schedule removal is still
+  there, one entry below.
 - **Elevation**: launched without root, the TUI re-executes itself once via
   `pkexec` (Omarchy polkit agent, fingerprint) preserving `--config`/`--config-dir`.
   Under `--user` nothing is elevated: the process stays the account's, every
@@ -1042,6 +1046,13 @@ One job can be re-decided for one run without touching the file:
 `--prune-calendar-system` and `--prune-calendar-data` each name one calendar,
 and an **empty** value removes that timer alone. `--dry-run` prints the plan and
 touches nothing — no unit written, no timer enabled.
+
+`schedule remove` alone is all-or-nothing: every timer of this configuration is
+disabled and deleted. `--timer NAME` narrows it to the ones you name —
+`--timer backup-data --timer archive`, in the short form or as a unit name, with
+or without `.timer` — and `--dry-run` then lists what would go without touching
+anything. A name this configuration does not own is refused (exit code 2) rather
+than guessed at: a typo must not remove a timer that belongs to something else.
 
 A unit exists only if **its** calendar is set: leave `SCHEDULE_DATA_CALENDAR`
 empty and no data snapshot timer is installed (an installed one is removed) —

@@ -335,6 +335,7 @@ _backupsystem() {
 				'--no-archive[do not install the archive + push unit]' \
 				'--no-enable[write the units without enabling the timers]' \
 				'--no-systemctl[do not call systemctl]' \
+				'--timer[with remove: remove only this timer (repeatable)]:unit name: ' \
 				'--unit-dir[unit directory]:directory:_directories'
 			;;
 		server-setup)

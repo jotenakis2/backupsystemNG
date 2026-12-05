@@ -472,6 +472,12 @@ installs without enabling
 .na
 writes the units without calling systemctl
 .TP
+.BR \-\-timer " " \fINAME\fR
+.na
+with « remove »: remove only this timer (repeatable; short form like
+« backup-data », or a unit name, with or without .timer). Without it, the whole
+configuration goes. A name it does not own is refused
+.TP
 .BR \-\-unit\-dir " " \fIDIR\fR
 .na
 where to write the units

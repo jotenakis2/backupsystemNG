@@ -136,7 +136,7 @@ _backupsystem() {
 		COMPREPLY=($(compgen -W "--daily --calendar --prune-calendar --archive-calendar
 			--backup-calendar-system --backup-calendar-data --prune-calendar-system --prune-calendar-data
 			--random-delay --no-prune --no-archive --no-enable --no-systemctl
-			--unit-dir help ${global[*]}" -- "${cur}"))
+			--timer --unit-dir help ${global[*]}" -- "${cur}"))
 		;;
 	server-setup)
 		COMPREPLY=($(compgen -W "--apply --destination --transport help ${global[*]}" -- "${cur}"))
