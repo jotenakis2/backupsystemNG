@@ -1,6 +1,6 @@
 # Maintainer: Olivier Lorillu <olivier.lorillu@protonmail.com>
 pkgname=backupsystemng
-pkgver=2.3.9
+pkgver=2.4.0
 pkgrel=1
 pkgdesc="System and data backups through rsync snapshots, readable as plain file trees"
 arch=('any')
@@ -21,13 +21,14 @@ optdepends=(
 source=("${pkgname}-${pkgver}.tar.gz::${url}/releases/download/v${pkgver}/backupsystemNG-${pkgver}.tar.gz")
 # L'empreinte est celle de l'ASSET PUBLIÉ (le .sha256 joint à la release). La
 # copie de ce fichier embarquée DANS le tarball ne peut pas, elle, être juste par
-# construction : la corriger changerait le tarball. C'est donc celle du dépôt —
-# celle qui part vers l'AUR — qui fait foi, et elle se recalcule à chaque release.
-sha256sums=('ae46c66eeb67590e40ebcc7ff9eddab7abaf6ede796b65011fec23ebbf4c6d6c')
+# construction : la corriger changerait le tarball. C'est donc celle du dépôt qui
+# fait foi, et elle se recalcule à chaque release. Le paquet se construit ici :
+# il n'est pas publié sur l'AUR.
+sha256sums=('f9469f6f3d8bbce7e99fb9d87b2c0efb81e62443b2a78bd05a6f14be90fe8900')
 
 # Toute retouche de ce fichier se suit de `makepkg --printsrcinfo > .SRCINFO` :
-# l'AUR refuse un .SRCINFO en retard sur le PKGBUILD, et le refus arrive après
-# le push.
+# les deux fichiers voyagent ensemble dans le dépôt et doivent dire la même
+# version.
 package() {
 	# L'archive du tag porte le préfixe backupsystemNG-<version>/
 	make -C "${srcdir}/backupsystemNG-${pkgver}" DESTDIR="${pkgdir}" PREFIX=/usr install
