@@ -2,6 +2,9 @@
 # shellcheck enable=all
 # shellcheck shell=bash
 # shellcheck source=../lib.sh
+# shellcheck disable=SC2094 # la veille LIT le journal qu'un autre bout du tube
+# ÉCRIT : c'est le contrat du cas (attendre le dessin avant d'envoyer une
+# touche). Rien n'y est relu puis réécrit.
 #
 # Cas 140 — la TUI en mode --user : un lanceur, pas un run root.
 #
@@ -25,6 +28,19 @@ dest=${TS}/repo
 mkdir -p -- "${dest}"
 
 ub() { "${BSNG_BIN}" --no-color --user "$@"; }
+
+# Attend un motif dans un journal qu'un programme écrit EN DIRECT (20 s au
+# plus). Ne rend jamais d'échec : c'est l'assertion qui suit qui nomme ce qui
+# manque, mieux qu'un délai. La lecture est une VEILLE d'un fichier qui
+# grandit — d'où le SC2094 désactivé en tête de fichier.
+wait_log() {
+	local pattern=$1 file=$2 i
+	for i in $(seq 1 200); do
+		grep -aq -- "${pattern}" "${file}" 2>/dev/null && return 0
+		sleep 0.1
+	done
+	return 0
+}
 
 run_capture ub init --destination "${dest}" --transport local
 assert_eq "0" "${RC}" "init --user réussit — ${OUTPUT}"
@@ -97,17 +113,27 @@ assert_contains "push" "${OUTPUT}" "en mode système, push reste proposé"
 if command -v gum >/dev/null 2>&1 && command -v script >/dev/null 2>&1; then
 	set +e
 	(
-		sleep 3
+		# Le menu est un programme Go : sa première frappe n'est lue
+		# qu'une fois la sonde de terminal (couleurs, taille) rendue — plus
+		# de 5 s sur un runner Ubuntu, contre ~0,3 s ici. Une minuterie
+		# fixe envoyait donc Entrée dans le vide (vécu en CI : « nothing
+		# selected »), et le cas n'atteignait jamais l'écran de sauvegarde.
+		# On attend le DESSIN du menu, puis celui de l'écran demandé.
+		wait_log "What do you want to do" "${TS}/tui.log"
+		sleep 0.3
 		printf '\r' # « Backup », première entrée du menu
-		sleep 3
+		wait_log "Only the data family" "${TS}/tui.log"
 		for _ in $(seq 1 40); do
-			printf '\033'
+			# 2>/dev/null et sortie au premier refus : la TUI a quitté, le
+			# tube est fermé, et quarante « write error: Broken pipe »
+			# noyaient le journal du cas.
+			printf '\033' 2>/dev/null || break
 			sleep 0.25
 		done
-	# `env -u NO_COLOR` : le harnais exporte NO_COLOR=1 (sorties stables), et gum
-	# le respecte — l'en-tête sortirait sans couleur et le contrôle ci-dessous ne
-	# mesurerait rien. La CLI, elle, est appelée avec --no-color.
-	) | env -u NO_COLOR TERM=xterm-256color timeout 45 script -qec "\"${BSNG_BIN}\" --no-color --user tui" /dev/null >"${TS}/tui.log" 2>&1
+	# `-u CI` : le runner pose CI=true, et gum refuse alors les couleurs —
+	# le contrôle de l'accent mesurerait un terminal qui n'existe pas.
+	# `-u NO_COLOR` : le harnais le pose (sorties stables), et gum le respecte.
+	) | env -u NO_COLOR -u CI TERM=xterm-256color timeout 45 script -qec "\"${BSNG_BIN}\" --no-color --user tui" /dev/null >"${TS}/tui.log" 2>&1
 	# PIPESTATUS[1] : le statut de script(1), pas celui du producteur de
 	# touches — celui-ci meurt en SIGPIPE dès que la TUI a quitté.
 	rc=${PIPESTATUS[1]}
@@ -121,13 +147,21 @@ if command -v gum >/dev/null 2>&1 && command -v script >/dev/null 2>&1; then
 	# lit ni dans une capture en noir et blanc ni dans un journal, et deux TUI
 	# identiques pour deux dépôts différents, c'est la confusion qui fait
 	# restaurer le mauvais.
-	if ! grep -aq -- "--user" "${TS}/tui.log"; then
-		fail "l'en-tête ne nomme pas le mode : $(tail -5 "${TS}/tui.log")"
+	#
+	# Le contrôle porte sur la LIGNE de l'en-tête, pas sur tout le journal :
+	# `gum input` colore le curseur de saisie en 212 par défaut, et l'écran
+	# « tag » de la sauvegarde en ouvre un. Chercher 212 partout ferait donc
+	# échouer le cas sur une couleur qui n'appartient pas au mode (constaté en
+	# CI, une fois l'écran atteint).
+	header_log=${TS}/tui-header.log
+	grep -a -- "--user" "${TS}/tui.log" >"${header_log}" || true
+	if [[ ! -s ${header_log} ]]; then
+		fail "l'en-tête ne nomme pas le mode : $(tail -5 "${TS}/tui.log" | cat -v)"
 	fi
-	if ! grep -aq "38;5;39m" "${TS}/tui.log"; then
+	if ! grep -aq "38;5;39m" "${header_log}"; then
 		fail "l'en-tête --user n'est pas bleu : $(tail -5 "${TS}/tui.log" | cat -v)"
 	fi
-	if grep -aq "38;5;212m" "${TS}/tui.log"; then
+	if grep -aq "38;5;212m" "${header_log}"; then
 		fail "l'en-tête --user garde la couleur de la machine (rose 212)"
 	fi
 	# L'écran « backup » consulté (Entrée sur la première entrée) ne parle que
@@ -224,11 +258,15 @@ if command -v gum >/dev/null 2>&1 && command -v script >/dev/null 2>&1; then
 		[[ ${mode} == user ]] && autre=212
 		set +e
 		(
-			sleep 2
-			printf '\033'
+			# Même attente que pour le menu complet : `gum choose` ne lit
+			# son clavier qu'une fois la sonde de terminal rendue. Un ESC
+			# envoyé avant ne ferme rien, et le probe resterait à l'écran
+			# jusqu'au délai.
+			wait_log "probe" "${TS}/accent-${mode}.log"
+			printf '\033' 2>/dev/null || true
 			sleep 1
 		) |
-			env -u NO_COLOR ACCENT_MODE="${mode}" BSNG_LIB_DIR="${BSNG_ROOT}/lib" \
+			env -u NO_COLOR -u CI ACCENT_MODE="${mode}" BSNG_LIB_DIR="${BSNG_ROOT}/lib" \
 				TERM=xterm-256color timeout 20 \
 				script -qec "stty rows 30 cols 100; bash '${accent_probe}'" /dev/null \
 				>"${TS}/accent-${mode}.log" 2>&1

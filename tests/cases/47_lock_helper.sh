@@ -70,7 +70,11 @@ ln -sfn -- "${TS}/nulle-part" "${depot}/.backupsystem/lock"
 run_capture lock "${depot}"
 assert_eq "1" "${RC}" "chemin occupé par un lien mort : échec (${RC})"
 assert_contains "[ERROR] cannot create the lock" "${OUTPUT}" "l'échec reste étiqueté"
-assert_contains "File exists" "${OUTPUT}" "la cause du système est nommée"
+# La forme du message système n'est pas au contrat : GNU coreutils dit
+# « File exists », uutils (Ubuntu 26.04) « Already exists » sur ce chemin.
+# Ce qui est éprouvé, c'est que la raison de mkdir soit REPORTÉE — le bug
+# d'origine était un message sans cause, pas une traduction.
+assert_contains "(mkdir:" "${OUTPUT}" "la cause du système est nommée"
 rm -f -- "${depot}/.backupsystem/lock"
 
 exit 0
