@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=backupsystemNG (home)
+Name[fr]=backupsystemNG (HOME)
+GenericName=Home directory backup
+GenericName[fr]=Sauvegarde du dossier personnel
+Comment=Back up your home directory into a repository of your own (interactive interface)
+Comment[fr]=Sauvegarder votre dossier personnel dans un dépôt qui vous appartient (interface interactive)
+# Pas de sudo, et c'est tout l'intérêt : en --user le compte écrit dans son
+# propre dépôt, configuré dans ${XDG_CONFIG_HOME}/backupsystemNG. Élever cette
+# TUI la ferait écrire dans le dépôt de root, ou refuser sur « --user is the
+# account's mode ». Le terminal reste indispensable : la TUI lit des touches et
+# dessine des cadres.
+Exec=bsng --user tui
+TryExec=bsng
+Icon=backupsystemNG
+Terminal=true
+Categories=System;
+Keywords=backup;snapshot;rsync;home;account;sauvegarde;dossier personnel;snapshots;
+StartupNotify=false

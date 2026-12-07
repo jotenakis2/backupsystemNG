@@ -64,15 +64,30 @@ assert_contains "Icon=backupsystemNG" "$(cat "${entree}")" \
 	"l'icône nommée est celle qui est installée"
 assert_contains "TryExec=bsng" "$(cat "${entree}")" \
 	"un bureau sait si le binaire est là avant de proposer l'entrée"
+# Le second lanceur ouvre la TUI du COMPTE : `--user` (le mode ne se déduit
+# jamais de l'uid) et pas de sudo (le mode refuse root). Deux entrées qui
+# porteraient le même nom sans dire lequel des deux dépôts elles ouvrent
+# seraient un piège.
+entree_user=${stage}/usr/share/applications/backupsystemNG-user.desktop
+assert_exists "${entree_user}" "le lanceur du mode --user est posé"
+assert_contains "Exec=bsng --user tui" "$(cat "${entree_user}")" \
+	"le lanceur --user porte l'option"
+assert_contains "Terminal=true" "$(cat "${entree_user}")" \
+	"la TUI du compte a besoin d'un terminal elle aussi"
+if [[ $(cat "${entree_user}") == *"Exec=sudo"* ]]; then
+	fail "le lanceur --user ne doit pas élever les droits"
+fi
 if command -v desktop-file-validate >/dev/null 2>&1; then
-	run_capture desktop-file-validate "${entree}"
-	assert_eq "0" "${RC}" "entrée de bureau valide — ${OUTPUT}"
+	for f in "${entree}" "${entree_user}"; do
+		run_capture desktop-file-validate "${f}"
+		assert_eq "0" "${RC}" "entrée de bureau valide (${f##*/}) — ${OUTPUT}"
+	done
 fi
 
 # --- l'uninstall reprend tout --------------------------------------------
 run_capture make -s -C "${BSNG_ROOT}" uninstall DESTDIR="${stage}" PREFIX=/usr
 assert_eq "0" "${RC}" "make uninstall en staging — ${OUTPUT}"
-for f in "${stage}/usr/bin/bsng" "${entree}" \
+for f in "${stage}/usr/bin/bsng" "${entree}" "${entree_user}" \
 	"${stage}/usr/share/icons/hicolor/scalable/apps/backupsystemNG.svg" \
 	"${stage}/usr/share/icons/hicolor/256x256/apps/backupsystemNG.png"; do
 	if [[ -e ${f} || -L ${f} ]]; then

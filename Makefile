@@ -57,6 +57,11 @@ install: install-completion
 	install -d $(DESTDIR)$(PREFIX)/share/applications
 	install -m 644 share/applications/backupsystemNG.desktop \
 		$(DESTDIR)$(PREFIX)/share/applications/backupsystemNG.desktop
+# Un second lanceur pour le mode --user : la TUI du compte n'a pas de sudo à
+# demander, et les deux entrées portent le même nom dans un menu de bureau sans
+# quoi on ne sait pas laquelle ouvre quel dépôt.
+	install -m 644 share/applications/backupsystemNG-user.desktop \
+		$(DESTDIR)$(PREFIX)/share/applications/backupsystemNG-user.desktop
 	install -d $(DESTDIR)$(PREFIX)/share/man/man1
 	install -m 644 share/man/backupsystem.1 $(DESTDIR)$(PREFIX)/share/man/man1/backupsystem.1
 # Page française : man-db résout la forme « <langue>/man1/<page>.1 », PAS le
@@ -90,6 +95,7 @@ uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/bsng
 	rm -f $(DESTDIR)$(BINDIR)/bsng-mail
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/backupsystemNG.desktop
+	rm -f $(DESTDIR)$(PREFIX)/share/applications/backupsystemNG-user.desktop
 	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/backupsystemNG.svg
 	for s in 32 48 64 128 256; do \
 		rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${s}x$${s}/apps/backupsystemNG.png; \
