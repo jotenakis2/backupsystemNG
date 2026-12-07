@@ -130,8 +130,26 @@ _config_fail() {
 # appartient à root sur une installation système. Suggérer `init` sans `sudo`
 # enverrait l'utilisateur dans un « permission denied » puis dans une seconde
 # erreur, alors que la commande est juste.
+# Devant un fichier ou un répertoire illisible : sous root, c'est une élévation
+# de droits qu'il faut ; en --user, le centre appartient au compte et `sudo` n'y
+# changerait rien — c'est à lui de regarder ses permissions.
+_config_read_hint() {
+	if user_mode_on; then
+		printf '%s' "check its permissions"
+	else
+		printf '%s' "run with sudo"
+	fi
+}
+
 _config_seed_hint() { # $1=chemin du fichier de configuration
 	local dir
+	# En --user le centre est celui du compte : la commande à taper porte
+	# l'option, et jamais sudo (le mode refuse root). Un lanceur de bureau ouvre
+	# la TUI sur un compte neuf : c'est ce message qu'il lit en premier.
+	if user_mode_on; then
+		printf '%s' "backupsystem --user init"
+		return 0
+	fi
 	dir=$(dirname -- "$1")
 	if [[ -w ${dir} ]]; then
 		printf '%s' "backupsystem init"
@@ -487,13 +505,13 @@ config_load() {
 		# qui existe déjà. Le diagnostic porte donc sur le répertoire avant de
 		# conclure à une absence.
 		if [[ -d ${dir} && ! -x ${dir} ]]; then
-			_config_fail "configuration directory unreadable: ${dir} (its file may exist: run with sudo)" || return 1
+			_config_fail "configuration directory unreadable: ${dir} (its file may exist: $(_config_read_hint))" || return 1
 		fi
 		hint=$(_config_seed_hint "${file}")
 		_config_fail "configuration file not found: ${file} (run '${hint}')" || return 1
 	fi
 	if [[ ! -r ${file} ]]; then
-		_config_fail "configuration file unreadable: ${file} (run with sudo)" || return 1
+		_config_fail "configuration file unreadable: ${file} ($(_config_read_hint))" || return 1
 	fi
 
 	_config_alias_init
@@ -1063,7 +1081,7 @@ config_set() {
 		# Même piège que dans `config_load` : un répertoire 750 root fait
 		# répondre faux à `-f` alors que le fichier est là.
 		if [[ -d ${dir} && ! -x ${dir} ]]; then
-			die "${EX_CONFIG}" "configuration directory unreadable: ${dir} (its file may exist: run with sudo)"
+			die "${EX_CONFIG}" "configuration directory unreadable: ${dir} (its file may exist: $(_config_read_hint))"
 		fi
 		hint=$(_config_seed_hint "${file}")
 		die "${EX_CONFIG}" "configuration file not found: ${file} (run '${hint}')"

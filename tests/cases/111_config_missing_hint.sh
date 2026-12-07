@@ -67,3 +67,31 @@ assert_contains "configuration directory unreadable" "${OUTPUT}" \
 	"config set : le répertoire est nommé, pas le fichier"
 
 chmod 700 -- "${cache}"
+
+# --- en --user, ni sudo ni option oubliée ---------------------------------
+# Le centre appartient au compte : `sudo backupsystem init` y serait refusé par
+# le mode lui-même. Ce message est la première chose que lit un lanceur de
+# bureau ouvert sur un compte qui n'a pas encore initialisé son dépôt.
+userhome=$(mktemp -d "${TS}/home-user.XXXXXX")
+run_capture env HOME="${userhome}" XDG_CONFIG_HOME="${userhome}/.config" \
+	BSNG_TEST_HOME="${userhome}" "${BSNG_BIN}" --no-color --user list
+assert_eq "3" "${RC}" "en --user, fichier absent : code de configuration — ${OUTPUT}"
+assert_contains "backupsystem --user init" "${OUTPUT}" \
+	"en --user, le conseil nomme l'option"
+if [[ ${OUTPUT} == *sudo* ]]; then
+	fail "en --user, le conseil ne doit pas porter sudo : ${OUTPUT}"
+fi
+
+# Le répertoire du centre illisible : « run with sudo » n'y changerait rien.
+mkdir -p "${userhome}/.config/backupsystemNG"
+printf 'HOST_LABEL=existant\n' >"${userhome}/.config/backupsystemNG/backupsystemNG.conf"
+chmod 600 -- "${userhome}/.config/backupsystemNG"
+run_capture env HOME="${userhome}" XDG_CONFIG_HOME="${userhome}/.config" \
+	BSNG_TEST_HOME="${userhome}" "${BSNG_BIN}" --no-color --user list
+assert_eq "3" "${RC}" "en --user, répertoire non traversable : même code — ${OUTPUT}"
+assert_contains "configuration directory unreadable" "${OUTPUT}" \
+	"en --user, le répertoire est nommé"
+if [[ ${OUTPUT} == *sudo* ]]; then
+	fail "en --user, un répertoire illisible ne se répare pas avec sudo : ${OUTPUT}"
+fi
+chmod 700 -- "${userhome}/.config/backupsystemNG"
