@@ -1244,6 +1244,19 @@ session graphique ouverte — serveur, machine déconnectée — il n'y a person
 prévenir : rien n'est envoyé, et ce n'est pas un échec. `doctor` dit dans lequel
 des deux cas tu es.
 
+L'annonce dit aussi où regarder : le fichier de configuration que le run a lu
+(il y en a souvent plusieurs dans `/etc/backupsystemNG`, et savoir lequel a
+servi évite de modifier le mauvais) et le journal du run. Sur un run en échec,
+la notification reste affichée jusqu'à ce que tu la fermes, et elle porte une
+action : un clic ouvre ce journal dans un terminal, à la fin du fichier, là où
+se trouve le verdict. Sans émulateur de terminal, elle est confiée au bureau.
+L'action n'est proposée que si le journal est sur cette machine et lisible par
+le compte de la session : un journal resté sur un serveur, ou fermé à ce
+compte, est nommé mais pas cliquable. Deux exigences à connaître : `notify-send`
+(de `libnotify`) pour l'action, puisque `busctl` et `gdbus` ne savent pas
+attendre une action, et `systemd-run` — le clic est attendu en dehors du run,
+parce qu'un minuteur systemd arrête tout son cgroup en s'arrêtant.
+
 Quand `MAIL_COMMAND` passe par `sendmail` (`mail`, `msmtp`, `sendmail`,
 `s-nail`), `doctor` voit aussi que `msmtp` cherche `/etc/msmtprc` quand il
 tourne en root — là où le `~/.config/msmtp/config` d'un utilisateur est

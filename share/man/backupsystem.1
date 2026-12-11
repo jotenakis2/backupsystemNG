@@ -786,6 +786,19 @@ found with
 .BR loginctl (1)
 and spoken to as its owner. With no graphical session open — a server, a
 logged-out machine — nothing is sent, and that is not a failure.
+.PP
+.na
+The announcement names the configuration file the run read and the run log. On
+a failure it stays on screen until dismissed, and clicking it opens that log in
+a terminal, at the end of the file, or with the desktop's default viewer when no
+terminal emulator is found. The action is only offered when the log is on this
+machine and readable by the session's account: a log left on a server, or closed
+to that account, is named but not clickable. It needs
+.BR notify-send (1)
+— the other clients cannot wait for an action — and
+.BR systemd-run (1),
+which waits for the click outside the run, because a systemd timer stops its
+whole cgroup when it ends.
 .SH LOCK
 .na
 One run at a time per repository. With the

@@ -2,6 +2,20 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.5.0 — non publiée
+
+- **A failed run can be opened from its notification.** The desktop
+  announcement now names the configuration file the run read — there are often
+  several in the configuration directory — and the run log, and carries an
+  action that opens that log in a terminal, at the end of the file where the
+  verdict is (or with the desktop's default viewer when no emulator is found).
+  A failed run also stays on screen until it is dismissed. The action is only
+  offered when the log is on this machine and readable by the session's
+  account: a log left on a server, or closed to that account, is named but not
+  clickable, and `busctl`/`gdbus` cannot wait for an action — they announce
+  without one. The click is waited for outside the run (`systemd-run --user`),
+  because a systemd timer stops its whole cgroup.
+
 ## 2.3.8 — 2026-12-04
 
 - **One view per machine, strictly checked.** A repository reached over `ssh`

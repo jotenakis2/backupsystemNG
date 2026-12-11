@@ -806,6 +806,20 @@ est retrouvée avec
 .BR loginctl (1)
 et sollicitée en tant que son propriétaire. Sans session graphique ouverte —
 serveur, machine déconnectée — rien n'est envoyé, et ce n'est pas un échec.
+.PP
+.na
+L'annonce nomme le fichier de configuration que le run a lu et le journal du
+run. Sur un échec elle reste affichée jusqu'à ce qu'on la ferme, et un clic
+ouvre ce journal dans un terminal, à la fin du fichier, ou avec la visionneuse
+par défaut du bureau quand aucun émulateur de terminal n'est trouvé. L'action
+n'est proposée que si le journal est sur cette machine et lisible par le compte
+de la session : un journal resté sur un serveur, ou fermé à ce compte, est nommé
+mais pas cliquable. Il faut
+.BR notify-send (1)
+— les autres clients ne savent pas attendre une action — et
+.BR systemd-run (1),
+qui attend le clic en dehors du run, parce qu'un minuteur systemd arrête tout
+son cgroup en s'arrêtant.
 .SH VERROU
 .na
 Un seul run à la fois par dépôt. Avec le transport

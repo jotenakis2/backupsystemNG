@@ -1168,6 +1168,19 @@ scope, with no session bus to talk to. The graphical session is found with
 server, a logged-out machine — there is nobody to tell, so nothing is sent, and
 that is not a failure. `doctor` says which of the two situations you are in.
 
+The announcement also says where to look: the configuration file the run read
+(there are often several in `/etc/backupsystemNG`, and knowing which one was
+used saves a wrong edit) and the run log. On a failed run the notification
+stays on screen until you dismiss it, and it carries an action — clicking it
+opens that log in a terminal, scrolled to the end of the file, where the
+verdict is. With no terminal emulator it is handed to the desktop instead. The
+action is only offered when the log is on this machine and the session's
+account can read it: a log left on a server, or closed to that account, is
+named but not clickable. Two requirements to know: `notify-send` (of
+`libnotify`) for the action, since `busctl` and `gdbus` cannot wait for one,
+and `systemd-run` — the click is waited for outside the run, because a systemd
+timer stops its whole cgroup when it ends.
+
 When `MAIL_COMMAND` goes through `sendmail` (`mail`, `msmtp`, `sendmail`,
 `s-nail`), `doctor` also notices that `msmtp` looks for `/etc/msmtprc` when it
 runs as root — where a user's `~/.config/msmtp/config` is invisible. If such a

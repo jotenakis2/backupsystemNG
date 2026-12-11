@@ -24,9 +24,33 @@
 #      graphique (loginctl) et parler à /run/user/<uid>/bus en tant que son
 #      propriétaire. Sans session graphique ouverte — serveur, session fermée —
 #      il n'y a personne à qui annoncer : on se tait, et ce n'est pas une erreur.
+#   4. LE CLIC — la notification porte une action « Open the run log », et le
+#      corps nomme le journal du run ET le fichier de configuration qui l'a
+#      piloté. Deux contraintes ont décidé de la forme :
+#      a) seul notify-send sait attendre une action (`--wait` rend l'identifiant
+#         de celle qu'on a cliquée). busctl et gdbus n'ont pas d'équivalent :
+#         il faudrait y écouter ActionInvoked, et ces clients ne servent que
+#         lorsque notify-send manque. Sans notify-send : annonce sans action,
+#         qui nomme quand même le journal.
+#      b) le veilleur doit survivre au run. Un timer est Type=oneshot et
+#         systemd tue tout son cgroup à la sortie : un processus lancé en
+#         arrière-plan depuis le run mourrait avant qu'on clique. L'attente est
+#         donc confiée au gestionnaire du compte (`systemd-run --user`), qui
+#         l'héberge hors du cgroup du run.
+#      Le clic n'est armé que si le journal est ICI (un chemin « hôte:/chemin »
+#      ne s'ouvre pas) et lisible par le compte qui regarde : un clic qui ouvre
+#      « permission denied » vaut moins que pas de clic. L'ouverture est un
+#      émulateur de terminal sur `less +G` (le verdict est à la fin), sinon le
+#      bureau décide (`xdg-open`).
 #
 # Rien ici ne peut faire échouer un run : chaque envoi est borné par `timeout`,
 # le code de sortie du run est déjà décidé, et un échec d'envoi ne le change pas.
+
+# État de l'annonce en cours : client résolu, session et commande d'ouverture
+# du journal. Déclarés vides ici : le module est sourcé dans un shell en
+# `set -u`, et `notify_send` peut être appelé sans préparation.
+_NOTIFY_CLIENT="" _NOTIFY_UID="" _NOTIFY_USER=""
+_NOTIFY_OPEN=()
 
 # Ce run doit-il être annoncé ? $1 = code de sortie du run.
 notify_wanted() {
@@ -82,11 +106,96 @@ notify_session() {
 	return 1
 }
 
-# Envoi brut. $1 = client, $2 = titre, $3 = corps, $4.. = préfixe d'exécution
-# (env, runuser…) qui place la commande sur le bon bus.
+# Commande d'ouverture d'un journal, posée dans _NOTIFY_OPEN : un émulateur de
+# terminal sur `less +G` (le verdict du run est à la fin du fichier, c'est là
+# qu'on veut arriver), et à défaut le bureau (`xdg-open`), qui fait ce qu'un
+# double-clic ferait. Aucun émulateur connu et pas de xdg-open : pas de clic.
+# Les binaires sont résolus en chemin absolu : le veilleur tourne dans
+# l'environnement du gestionnaire de session, dont le PATH n'est pas le nôtre.
+_notify_open_argv() { # $1 = fichier journal
+	local log=$1 t exe pager=""
+	_NOTIFY_OPEN=()
+	if have_cmd less; then
+		pager=$(command -v less) || pager=""
+	fi
+	if [[ -n ${pager} ]]; then
+		for t in kitty foot alacritty konsole wezterm gnome-terminal xterm x-terminal-emulator; do
+			have_cmd "${t}" || continue
+			exe=$(command -v -- "${t}") || continue
+			case ${t} in
+			kitty | foot) _NOTIFY_OPEN=("${exe}" "${pager}" +G "${log}") ;;
+			# wezterm et gnome-terminal séparent leurs options de la commande.
+			wezterm) _NOTIFY_OPEN=("${exe}" start -- "${pager}" +G "${log}") ;;
+			gnome-terminal) _NOTIFY_OPEN=("${exe}" --wait -- "${pager}" +G "${log}") ;;
+			*) _NOTIFY_OPEN=("${exe}" -e "${pager}" +G "${log}") ;;
+			esac
+			return 0
+		done
+	fi
+	have_cmd xdg-open || return 1
+	exe=$(command -v xdg-open) || return 1
+	_NOTIFY_OPEN=("${exe}" "${log}")
+}
+
+# Le compte qui reçoit l'annonce peut-il lire ce journal ? Un timer écrit en
+# root, et sans LOG_GROUP le fichier reste root:root 600 : le clic ouvrirait un
+# refus de lecture, ce qui est pire que pas de clic du tout.
+_notify_readable() { # $1 = fichier journal
+	if [[ ${_NOTIFY_UID} == "$(id -u)" ]]; then
+		[[ -r $1 ]]
+		return
+	fi
+	have_cmd runuser || return 1
+	runuser -u "${_NOTIFY_USER}" -- test -r "$1" 2>/dev/null
+}
+
+# Client et session, résolus UNE fois : le corps de l'annonce dépend de la
+# possibilité de cliquer, donc la décision précède l'envoi.
+notify_prepare() {
+	[[ -n ${_NOTIFY_CLIENT} ]] && return 0
+	local client
+	client=$(notify_client) || return 1
+	local -a sess=()
+	read -r -a sess <<<"$(notify_session || true)"
+	[[ -n ${sess[0]:-} && -n ${sess[1]:-} ]] || return 1
+	_NOTIFY_CLIENT=${client}
+	_NOTIFY_UID=${sess[0]}
+	_NOTIFY_USER=${sess[1]}
+	return 0
+}
+
+# Le clic « ouvrir le journal » est-il armable ? Trois conditions, et un refus
+# n'est pas une erreur : l'annonce part alors sans action.
+notify_click_ok() { # $1 = fichier journal ; pose _NOTIFY_OPEN
+	local log=$1
+	_NOTIFY_OPEN=()
+	# Un chemin distant (« hôte:/chemin ») ne s'ouvre pas ici : c'est le cas du
+	# journal resté sur le serveur en transport ssh.
+	[[ -n ${log} && ${log} != *:* && -f ${log} ]] || return 1
+	# notify-send est le seul client qui sait attendre une action ; busctl et
+	# gdbus n'ont pas d'équivalent (voir l'en-tête).
+	[[ ${_NOTIFY_CLIENT} == notify-send ]] || return 1
+	have_cmd systemd-run || return 1
+	_notify_readable "${log}" || return 1
+	_notify_open_argv "${log}"
+}
+
+# Envoi brut. $1 = client, $2 = titre, $3 = corps, $4 = durée d'affichage (ms),
+# $5 = urgence (« normal » ou « critical »), $6.. = préfixe d'exécution (env,
+# runuser…) qui place la commande sur le bon bus.
 _notify_call() {
-	local client=$1 title=$2 body=$3
-	shift 3
+	local client=$1 title=$2 body=$3 ttl=$4 urgency=$5
+	shift 5
+	# L'urgence est un OCTET dans les indications D-Bus, et une option chez
+	# notify-send. C'est elle, pas la durée, qui garde une annonce à l'écran :
+	# mesuré sur quickshell, une durée de 0 est ramenée à 8 s (plafond 30 s),
+	# alors qu'une urgence critical ne s'efface pas.
+	local unum=1
+	if [[ ${urgency} == critical ]]; then
+		unum=2
+	elif [[ ${urgency} == low ]]; then
+		unum=0
+	fi
 	# L'icône et l'entrée de bureau sont nommées par la même chaîne que
 	# l'application : `make install` pose share/icons/…/backupsystemNG.svg et
 	# share/applications/backupsystemNG.desktop. Sans elles, le démon affiche
@@ -97,13 +206,13 @@ _notify_call() {
 	case ${client} in
 	notify-send)
 		timeout 5 "$@" "${client}" --app-name="${BSNG_APP}" --icon="${BSNG_APP}" \
-			--expire-time=8000 "${title}" "${body}"
+			--urgency="${urgency}" --expire-time="${ttl}" "${title}" "${body}"
 		;;
 	busctl)
 		timeout 5 "$@" "${client}" --user call org.freedesktop.Notifications \
 			/org/freedesktop/Notifications org.freedesktop.Notifications Notify \
 			'susssasa{sv}i' "${BSNG_APP}" 0 "${BSNG_APP}" "${title}" "${body}" 0 \
-			1 desktop-entry s "${BSNG_APP}" 8000
+			2 desktop-entry s "${BSNG_APP}" urgency y "${unum}" "${ttl}"
 		;;
 	*)
 		timeout 5 "$@" "${client}" call --session \
@@ -111,34 +220,108 @@ _notify_call() {
 			--object-path /org/freedesktop/Notifications \
 			--method org.freedesktop.Notifications.Notify \
 			"${BSNG_APP}" 0 "${BSNG_APP}" "${title}" "${body}" "[]" \
-			"{'desktop-entry': <'${BSNG_APP}'>}" 8000
+			"{'desktop-entry': <'${BSNG_APP}'>, 'urgency': <byte ${unum}>}" "${ttl}"
 		;;
 	esac
 }
 
-# Envoi d'une notification. $1 = titre, $2 = corps. Ne meurt jamais.
+# Écrit le veilleur que `systemd-run` lancera dans le compte. Un fichier plutôt
+# qu'un `bash -c "…"` : le script ne porte alors aucune expansion à échapper et
+# se relit tel quel. Il vit dans le répertoire d'exécution du compte (tmpfs,
+# effacé à la déconnexion) : root peut y écrire, le compte peut l'exécuter.
+_notify_click_helper() { # $1 = chemin à écrire
+	cat >"$1" <<'SH' || return 1
+#!/bin/sh
+# Veilleur d'une annonce backupsystemNG : annonce (c'est notify-send qui porte
+# l'action), attend le clic, ouvre le journal. Arguments : notify-send,
+# application, durée d'affichage, urgence, titre, corps, puis la commande
+# d'ouverture.
+# Le fichier se retire : le shell lit la suite par le descripteur déjà ouvert.
+rm -f -- "$0"
+ns=$1 app=$2 ttl=$3 urgency=$4 title=$5 body=$6
+shift 6
+out=$("$ns" --app-name="$app" --icon="$app" --urgency="$urgency" \
+	--expire-time="$ttl" --wait --action="default=Open the run log" \
+	"$title" "$body") || exit 0
+[ "$out" = default ] || exit 0
+exec "$@"
+SH
+	chmod 755 -- "$1" || return 1
+}
+
+# Envoi qui porte l'action « Open the run log ». L'attente et l'ouverture sont
+# confiées au gestionnaire du compte (`systemd-run --user`) : un timer est
+# Type=oneshot, et systemd tue son cgroup à la sortie — un veilleur lancé depuis
+# le run mourrait avant le clic. L'unité se termine avec l'annonce, puis devient
+# l'émulateur de terminal (ou xdg-open) une fois le clic reçu.
+_notify_call_click() { # $1 = titre, $2 = corps, $3 = durée, $4 = urgence, $5.. = préfixe
+	local title=$1 body=$2 ttl=$3 urgency=$4
+	shift 4
+	local ns dir helper
+	ns=$(command -v notify-send) || return 1
+	dir=/run/user/${_NOTIFY_UID}
+	# Les cas de test n'ont pas de répertoire d'exécution à eux.
+	if [[ ${BSNG_TESTING:-0} == 1 && -n ${BSNG_NOTIFY_RUNTIME_DIR:-} ]]; then
+		dir=${BSNG_NOTIFY_RUNTIME_DIR}
+	fi
+	[[ -d ${dir} && -w ${dir} ]] || return 1
+	helper=${dir}/${BSNG_APP}-notify-$$.sh
+	_notify_click_helper "${helper}" || return 1
+	# Le veilleur se retire lui-même en démarrant ; si l'unité n'a pas pu être
+	# lancée, personne ne le fera.
+	if ! timeout 5 "$@" systemd-run --user --quiet --collect \
+		--unit="${BSNG_APP}-notify-$$-${RANDOM}" \
+		--description="${BSNG_APP} desktop notification" \
+		--setenv="DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/${_NOTIFY_UID}/bus}" \
+		-- /bin/sh "${helper}" "${ns}" "${BSNG_APP}" "${ttl}" "${urgency}" "${title}" \
+		"${body}" "${_NOTIFY_OPEN[@]}"; then
+		rm -f -- "${helper}" 2>/dev/null || true
+		return 1
+	fi
+}
+
+# Choisit le chemin : avec action si le clic a pu être armé, sinon l'appel
+# simple — y compris quand l'attente n'a pas pu être lancée, pour que l'annonce
+# parte quand même.
+_notify_deliver() { # $1 = titre, $2 = corps, $3 = durée, $4 = urgence, $5.. = préfixe
+	local title=$1 body=$2 ttl=$3 urgency=$4
+	shift 4
+	if ((${#_NOTIFY_OPEN[@]} > 0)); then
+		if _notify_call_click "${title}" "${body}" "${ttl}" "${urgency}" "$@"; then
+			return 0
+		fi
+	fi
+	_notify_call "${_NOTIFY_CLIENT}" "${title}" "${body}" "${ttl}" "${urgency}" "$@"
+}
+
+# Envoi d'une notification. $1 = titre, $2 = corps, $3 = « critical » pour un
+# échec. Ne meurt jamais.
 notify_send() {
-	local title=$1 body=$2 client
-	client=$(notify_client) || return 1
-	local -a sess=()
-	read -r -a sess <<<"$(notify_session || true)"
-	local uid=${sess[0]:-} user=${sess[1]:-}
-	# Personne devant un écran : silence, ce n'est pas un échec du run.
-	[[ -n ${uid} && -n ${user} ]] || return 1
-	local bus="unix:path=/run/user/${uid}/bus"
-	if [[ ${uid} == "$(id -u)" ]]; then
+	local title=$1 body=$2 urgency=${3:-normal}
+	[[ ${urgency} == critical ]] || urgency=normal
+	# Un échec reste à l'écran jusqu'à ce qu'on le ferme : c'est le seul qu'on
+	# doit voir. Un run réussi s'efface tout seul.
+	local ttl=8000
+	[[ ${urgency} == normal ]] || ttl=0
+	notify_prepare || return 1
+	local bus="unix:path=/run/user/${_NOTIFY_UID}/bus"
+	local -a prefix=(
+		env "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-${bus}}"
+		"XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/${_NOTIFY_UID}}"
+	)
+	if [[ ${_NOTIFY_UID} == "$(id -u)" ]]; then
 		# Run lancé par l'utilisateur : son bus est déjà dans l'environnement.
-		_notify_call "${client}" "${title}" "${body}" \
-			env DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-${bus}}"
+		_notify_deliver "${title}" "${body}" "${ttl}" "${urgency}" "${prefix[@]}"
 		return
 	fi
 	# Run de timer : root, sans session à lui. On parle au bus de la session en
 	# tant que son propriétaire.
-	if [[ $(id -u) != 0 ]] || ! have_cmd runuser || [[ ! -S /run/user/${uid}/bus ]]; then
+	if [[ $(id -u) != 0 ]] || ! have_cmd runuser || [[ ! -S /run/user/${_NOTIFY_UID}/bus ]]; then
 		return 1
 	fi
-	_notify_call "${client}" "${title}" "${body}" \
-		runuser -u "${user}" -- env DBUS_SESSION_BUS_ADDRESS="${bus}"
+	_notify_deliver "${title}" "${body}" "${ttl}" "${urgency}" \
+		runuser -u "${_NOTIFY_USER}" -- env \
+		"DBUS_SESSION_BUS_ADDRESS=${bus}" "XDG_RUNTIME_DIR=/run/user/${_NOTIFY_UID}"
 }
 
 # Annonce de fin de run. $1 = code de sortie, $2 = commande (« backup »…),
@@ -146,7 +329,9 @@ notify_send() {
 #
 # Le corps réutilise la conclusion du run (`log_conclusion`), celle-là même que
 # `--quiet` écrit dans le journal : la notification et la trace disent la même
-# chose, et il n'y a pas deux formulations à tenir à jour.
+# chose, et il n'y a pas deux formulations à tenir à jour. Il nomme ensuite le
+# fichier de configuration lu — il y en a plusieurs dans le répertoire de
+# configuration — et le journal du run, que le clic ouvre.
 notify_run_end() {
 	local rc=$1 what=$2 subject=${3:-}
 	notify_wanted "${rc}" || return 0
@@ -163,8 +348,26 @@ notify_run_end() {
 		body=${BSNG_LAST_ERROR:-code ${rc}}
 	fi
 	[[ -n ${HOST_RAW:-} ]] && body="${HOST_RAW} · ${body}"
-	if notify_send "${title}" "${body}"; then
-		log_info_row "notify" "desktop notification sent"
+	# Le clic est décidé AVANT le texte : le corps ne doit annoncer que ce qui
+	# est réellement possible (une action n'est jointe que si le journal est là
+	# et lisible).
+	local urgency=normal
+	((rc == 0)) || urgency=critical
+	local log=${BSNG_LOG_FILE:-} click=0
+	if notify_prepare && notify_click_ok "${log}"; then
+		click=1
+	fi
+	[[ -n ${BSNG_CONFIG_FILE:-} ]] && body+=$'\n'"config: ${BSNG_CONFIG_FILE}"
+	# Le journal est nommé même quand le clic n'est pas armé (chemin distant,
+	# fichier que le compte ne peut pas lire) : c'est ce qui permet d'aller le
+	# chercher avec sudo, ou de savoir qu'il est resté sur le serveur.
+	[[ -n ${log} ]] && body+=$'\n'"log: ${log}"
+	if notify_send "${title}" "${body}" "${urgency}"; then
+		if ((click != 0)); then
+			log_info_row "notify" "desktop notification sent (click opens the run log)"
+		else
+			log_info_row "notify" "desktop notification sent"
+		fi
 	else
 		# Pas de session graphique, ou session d'un autre compte, ou aucun
 		# client D-Bus : ce n'est pas un incident, et un run de serveur ne doit

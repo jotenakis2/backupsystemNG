@@ -2,6 +2,21 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.5.0 — non publiée
+
+- **Un run en échec s'ouvre depuis sa notification.** L'annonce de bureau nomme
+  désormais le fichier de configuration que le run a lu — il y en a souvent
+  plusieurs dans le répertoire de configuration — et le journal du run, et elle
+  porte une action qui ouvre ce journal dans un terminal, à la fin du fichier
+  où se trouve le verdict (ou avec la visionneuse par défaut du bureau quand
+  aucun émulateur n'est trouvé). Un run en échec reste aussi affiché jusqu'à ce
+  qu'on le ferme. L'action n'est proposée que si le journal est sur cette
+  machine et lisible par le compte de la session : un journal resté sur un
+  serveur, ou fermé à ce compte, est nommé mais pas cliquable, et
+  `busctl`/`gdbus` ne savent pas attendre une action — ils annoncent sans. Le
+  clic est attendu en dehors du run (`systemd-run --user`), parce qu'un
+  minuteur systemd arrête tout son cgroup.
+
 ## 2.3.8 — 2026-12-04
 
 - **Une vue par machine, contrôlée strictement.** Un dépôt atteint en `ssh` (le

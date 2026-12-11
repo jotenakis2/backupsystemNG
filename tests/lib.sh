@@ -45,6 +45,18 @@ if [[ ${BSNG_EFFECTS_ISOLATED:-0} != 1 ]]; then
 		} >"${_iso_dir}/bin/${_c}"
 		chmod +x -- "${_iso_dir}/bin/${_c}"
 	done
+	# L'annonce de bureau qui porte un clic confie l'attente à `systemd-run
+	# --user` : sans cette garde, un cas créerait une vraie unité transitoire
+	# dans la session de la personne qui travaille (mesuré : deux unités et
+	# deux scripts laissés dans /run/user/<uid>). Un cas qui éprouve le clic
+	# pose sa propre doublure dans $TS, plus proche dans le PATH.
+	{
+		printf '%s\n' '#!/bin/sh'
+		printf '%s\n' '# Doublure du harnais : aucune unité transitoire pendant les tests.'
+		printf '%s\n' "printf 'test isolation: systemd-run refused\\n' >&2"
+		printf '%s\n' 'exit 1'
+	} >"${_iso_dir}/bin/systemd-run"
+	chmod +x -- "${_iso_dir}/bin/systemd-run"
 	# Un vrai sudo dans un test n'a rien à authentifier : la doublure retire ses
 	# options et exécute le reste avec l'identité du test.
 	cat >"${_iso_dir}/bin/sudo" <<'SH'

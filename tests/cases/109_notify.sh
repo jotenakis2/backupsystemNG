@@ -18,7 +18,9 @@ mkdir -p -- "${stub}"
 cat >"${stub}/notify-send" <<'F'
 #!/usr/bin/env bash
 # Le client ne rend rien : ce qui compte est ce qu'on lui a demandé d'annoncer.
-printf '%s\n' "$*" >>"${NOTIFIED}"
+# Les sauts de ligne du corps sont aplatis : une annonce = une ligne tracée,
+# c'est ce qui rend « combien d'annonces ? » lisible.
+printf '%s\n' "${*//$'\n'/ }" >>"${NOTIFIED}"
 F
 chmod +x -- "${stub}/notify-send"
 
@@ -70,6 +72,10 @@ assert_contains "FAILED (code ${RC})" "$(last_announcement)" \
 	"l'annonce porte le code de sortie réel"
 assert_contains "backup (system)" "$(last_announcement)" \
 	"l'annonce nomme la commande et l'arbre"
+# Le répertoire de configuration porte plusieurs fichiers : l'annonce doit dire
+# lequel le run a lu, sinon il faut le deviner avant de changer une clé.
+assert_contains "config: ${CONF}" "$(last_announcement)" \
+	"l'annonce nomme le fichier de configuration lu"
 # Sans icône, le démon affiche une cloche générique : l'utilisateur ne
 # reconnaît pas qui lui parle parmi ses notifications.
 assert_contains "--icon=backupsystemNG" "$(last_announcement)" \
@@ -141,7 +147,7 @@ source "${BSNG_ROOT}/lib/util.sh"
 source "${BSNG_ROOT}/lib/ui.sh"
 source "${BSNG_ROOT}/lib/core.sh"
 source "${BSNG_ROOT}/lib/notify.sh"
-_notify_call "\$1" "titre" "corps"
+_notify_call "\$1" "titre" "corps" 8000 normal
 F
 
 mkdir -p -- "${TS}/clients"
@@ -165,4 +171,119 @@ assert_contains "desktop-entry" "$(cat "${TS}/argv-gdbus")" \
 assert_contains "'backupsystemNG'" "$(cat "${TS}/argv-gdbus")" \
 	"gdbus : l'icône est nommée"
 
-ok "annonce de bureau : mode, code, silence sans session, icône et entrée de bureau, jamais d'effet sur le run"
+# --- 9. le clic « ouvrir le journal », de l'action jusqu'à la commande ------
+# Trois doublures suffisent à prouver la chaîne sans bureau : notify-send rend
+# « default » quand on lui demande une action (c'est ce qu'il imprime après un
+# clic), systemd-run exécute ce qu'on lui confie, et l'émulateur note ce qu'on
+# lui passe. Ce qui est éprouvé : la décision d'armer le clic, ce que reçoit
+# notify-send, et la commande qui ouvre réellement le journal.
+click=${TS}/click
+run_dir=${TS}/run
+export OPENED=${TS}/opened
+mkdir -p -- "${click}" "${run_dir}"
+: >"${OPENED}"
+
+cat >"${click}/notify-send" <<F
+#!/usr/bin/env bash
+printf '%s\n' "\${*//\$'\\n'/ }" >>"\${NOTIFIED}"
+case " \$* " in *" --wait "*) printf 'default\n' ;; esac
+F
+
+cat >"${click}/systemd-run" <<'F'
+#!/usr/bin/env bash
+# Sauter les options jusqu'au « -- », puis lancer la commande : c'est le
+# contrat qu'on utilise (l'unité transitoire, elle, n'existe pas ici).
+while (($#)); do
+	[[ $1 != -- ]] || { shift && break; }
+	shift
+done
+exec "$@"
+F
+
+for t in kitty less; do
+	cat >"${click}/${t}" <<'F'
+#!/usr/bin/env bash
+printf '%s %s\n' "$(basename -- "$0")" "$*" >>"${OPENED}"
+F
+done
+chmod +x -- "${click}"/*
+
+appel_click=${TS}/appel-click.sh
+cat >"${appel_click}" <<F
+#!/usr/bin/env bash
+set -Eeuo pipefail
+BSNG_APP=backupsystemNG
+export BSNG_TESTING=1
+export BSNG_NOTIFY_RUNTIME_DIR=${run_dir}
+export BSNG_CONCLUSION="journaux livrés"
+export HOST_RAW=ordi
+declare -A CFG=()
+CFG[NOTIFY]=always
+source "${BSNG_ROOT}/lib/util.sh"
+source "${BSNG_ROOT}/lib/ui.sh"
+source "${BSNG_ROOT}/lib/core.sh"
+source "${BSNG_ROOT}/lib/notify.sh"
+# Après les sources : core.sh remet BSNG_LOG_FILE à vide en arrivant.
+export BSNG_LOG_FILE=\${LOG_TARGET}
+export BSNG_CONFIG_FILE=${CONF}
+notify_run_end "\$1" backup system
+F
+
+log_run=${run_dir}/2026-01-01T00-00-00.log
+: >"${log_run}"
+: >"${NOTIFIED}"
+PATH="${click}:${PATH}" LOG_TARGET="${log_run}" bash "${appel_click}" 5 >/dev/null
+recorded=$(cat -- "${NOTIFIED}")
+assert_contains "--action=default=Open the run log" "${recorded}" \
+	"un échec arme l'action qui ouvre le journal"
+assert_contains "--urgency=critical" "${recorded}" \
+	"un échec reste affiché jusqu'à ce qu'on le ferme"
+assert_contains "--expire-time=0" "${recorded}" \
+	"un échec ne s'efface pas tout seul"
+assert_contains "log: ${log_run}" "${recorded}" \
+	"l'annonce nomme le journal du run"
+assert_contains "config: ${CONF}" "${recorded}" \
+	"l'annonce nomme le fichier de configuration lu"
+# Le clic lui-même : notify-send rend « default », le veilleur doit lancer
+# l'émulateur sur `less +G` — le verdict est à la fin du journal. Les binaires
+# sont résolus en absolu : le veilleur ne tourne pas avec notre PATH.
+assert_contains "kitty ${click}/less +G ${log_run}" "$(cat -- "${OPENED}")" \
+	"le clic ouvre le journal dans un terminal, à la fin du fichier"
+
+# Un run réussi s'annonce aussi (NOTIFY=always) mais ne s'installe pas : 8 s.
+: >"${NOTIFIED}"
+: >"${OPENED}"
+PATH="${click}:${PATH}" LOG_TARGET="${log_run}" bash "${appel_click}" 0 >/dev/null
+assert_contains "--expire-time=8000" "$(cat -- "${NOTIFIED}")" \
+	"un run réussi s'affiche huit secondes, pas indéfiniment"
+assert_contains "--urgency=normal" "$(cat -- "${NOTIFIED}")" \
+	"un run réussi ne demande pas l'urgence critical"
+
+# Un journal qui n'est pas sur cette machine ne s'ouvre pas : pas d'action.
+remote_log=${run_dir}/serv:eur.log
+: >"${remote_log}"
+: >"${NOTIFIED}"
+: >"${OPENED}"
+PATH="${click}:${PATH}" LOG_TARGET="${remote_log}" bash "${appel_click}" 5 >/dev/null
+if [[ $(cat -- "${NOTIFIED}") == *--action* ]]; then
+	fail "un chemin distant ne doit pas armer le clic"
+fi
+assert_eq "" "$(cat -- "${OPENED}")" "un chemin distant n'ouvre rien"
+
+# Un journal que le compte ne peut pas lire n'est pas proposé non plus : le
+# clic ouvrirait un refus de lecture, ce qui est pire que pas de clic.
+closed_log=${run_dir}/priv.log
+: >"${closed_log}"
+chmod 000 -- "${closed_log}"
+: >"${NOTIFIED}"
+: >"${OPENED}"
+PATH="${click}:${PATH}" LOG_TARGET="${closed_log}" bash "${appel_click}" 5 >/dev/null
+if [[ $(cat -- "${NOTIFIED}") == *--action* ]]; then
+	fail "un journal illisible ne doit pas armer le clic"
+fi
+assert_eq "" "$(cat -- "${OPENED}")" "un journal illisible n'ouvre rien"
+# Il est quand même nommé : c'est ce qui permet d'aller le lire avec sudo.
+assert_contains "log: ${closed_log}" "$(cat -- "${NOTIFIED}")" \
+	"un journal illisible est nommé sans être cliquable"
+
+ok "annonce de bureau : mode, code, silence sans session, icône et entrée de bureau, clic vers le journal, jamais d'effet sur le run"
