@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md) | Français
 
-## 2.5.0 — non publiée
+## 2.5.0 — 2026-12-12
 
 - **Un fichier de configuration se crée depuis l'interface.** L'écran
   « Configuration » ne savait que lire : « Modifier » vise le fichier en

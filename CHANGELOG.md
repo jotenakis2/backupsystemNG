@@ -2,7 +2,7 @@
 
 English | [Français](CHANGELOG-fr.md)
 
-## 2.5.0 — non publiée
+## 2.5.0 — 2026-12-12
 
 - **A configuration file can be created from the interface.** The configuration
   screen only read: "Edit" targets the file in service, and "Load" refuses a
