@@ -124,8 +124,16 @@ cmd_config() {
 		;;
 	edit)
 		require_admin_or_user
-		local editor=${EDITOR:-vi}
-		have_cmd "${editor}" || die "${EX_CONFIG}" "editor not found: ${editor}"
+		# EDITOR peut contenir des ARGUMENTS : Omarchy livre
+		# « omarchy-launch-editor --inline ». Tester la valeur entière comme un nom
+		# de commande répondait « editor not found: omarchy-launch-editor --inline »
+		# alors que l'éditeur était installé, et l'exécuter entre guillemets aurait
+		# cherché un binaire portant ce nom avec son espace. On sépare donc le
+		# programme de ses arguments, une fois, et c'est le premier mot qui se teste.
+		local -a editor=()
+		read -r -a editor <<<"${EDITOR:-vi}" || true
+		((${#editor[@]} > 0)) || editor=(vi)
+		have_cmd "${editor[0]}" || die "${EX_CONFIG}" "editor not found: ${editor[0]}"
 		local file
 		file=$(config_file_path)
 		# `make install` ne dépose rien dans /etc : c'est `init` qui écrit la
@@ -133,17 +141,24 @@ cmd_config() {
 		# utilisateur ne trouve rien à régler. On part du gabarit livré, avec les
 		# modes de `init` : répertoire 750, fichier 600 (il nomme un hôte, un
 		# utilisateur, un courriel). Un fichier existant n'est jamais touché.
+		#
+		# Le gabarit suit le MODE, comme dans `init` : semé depuis le gabarit
+		# système en `--user`, le fichier porte DATA_ROOT="/home", LOG_GROUP et
+		# la famille système — il passe `config check` et n'échoue qu'au premier
+		# `backup` (« DATA_ROOT must be <home> »), c'est-à-dire trop tard.
 		if [[ ! -e ${file} ]]; then
-			local tpl=${BSNG_SHARE_DIR:-}/backupsystemNG.conf
+			local tpl_name=backupsystemNG.conf
+			user_mode_on && tpl_name=backupsystemNG-user.conf
+			local tpl=${BSNG_SHARE_DIR:-}/${tpl_name}
 			if [[ -z ${BSNG_SHARE_DIR:-} || ! -r ${tpl} ]]; then
 				die "${EX_CONFIG}" \
-					"configuration template not found (share/backupsystemNG/templates/backupsystemNG.conf)"
+					"configuration template not found (share/backupsystemNG/templates/${tpl_name})"
 			fi
 			install -d -m 750 -- "$(dirname -- "${file}")"
 			install -m 600 -- "${tpl}" "${file}"
 			ui_ok "created ${file} from the shipped template"
 		fi
-		"${editor}" "${file}"
+		"${editor[@]}" "${file}"
 		return "${EX_OK}"
 		;;
 	*)

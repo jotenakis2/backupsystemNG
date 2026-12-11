@@ -4,6 +4,12 @@ English | [Français](CHANGELOG-fr.md)
 
 ## 2.5.0 — non publiée
 
+- **`config edit` accepts an editor command that carries arguments.** Omarchy
+  ships `EDITOR="omarchy-launch-editor --inline"`; the whole value was looked up
+  as one command name, so the command answered `editor not found:
+  omarchy-launch-editor --inline` while that editor was installed. The program
+  is now the first word of `$EDITOR` and the rest is handed to it, and a real
+  refusal names only the command that is actually missing.
 - **A failed run can be opened from its notification.** The desktop
   announcement now names the configuration file the run read — there are often
   several in the configuration directory — and the run log, and carries an

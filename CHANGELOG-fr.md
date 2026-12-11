@@ -4,6 +4,12 @@
 
 ## 2.5.0 — non publiée
 
+- **`config edit` accepte une commande d'éditeur avec ses arguments.** Omarchy
+  livre `EDITOR="omarchy-launch-editor --inline"` ; la valeur entière était
+  cherchée comme un nom de commande unique, d'où « editor not found :
+  omarchy-launch-editor --inline » alors que cet éditeur était installé. Le
+  programme est désormais le premier mot de `$EDITOR`, le reste lui est
+  transmis, et un refus ne nomme que la commande réellement absente.
 - **Un run en échec s'ouvre depuis sa notification.** L'annonce de bureau nomme
   désormais le fichier de configuration que le run a lu — il y en a souvent
   plusieurs dans le répertoire de configuration — et le journal du run, et elle

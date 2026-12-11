@@ -37,3 +37,31 @@ fi
 # jouable ici : le binaire cherche aussi dans /usr/local/share et /usr/share, et
 # une machine qui a déjà installé l'outil les trouve. La branche reste une garde
 # lisible dans lib/cmd_config.sh, pas un tampon vide ouvert en silence.
+
+# $EDITOR peut porter des ARGUMENTS : Omarchy livre « omarchy-launch-editor
+# --inline ». La valeur entière était testée comme un nom de commande, d'où
+# « editor not found: omarchy-launch-editor --inline » alors que l'éditeur était
+# installé. Le programme est le premier mot, le reste lui appartient.
+cat >"${TS}/faux-editeur" <<'FAKE'
+#!/bin/sh
+# trace chaque argument reçu, un par ligne
+for a in "$@"; do printf 'ARG:%s\n' "$a" >>"${EDITOR_LOG}"; done
+FAKE
+chmod +x -- "${TS}/faux-editeur"
+log=${TS}/editeur.log
+run_capture env EDITOR="${TS}/faux-editeur --inline" EDITOR_LOG="${log}" \
+	"${BSNG_BIN}" --no-color --config-dir "${neuf}" config edit
+assert_eq "0" "${RC}" "un éditeur accompagné d'un argument est exécuté"
+assert_eq "ARG:--inline" "$(sed -n 1p "${log}" 2>/dev/null)" \
+	"l'argument donné dans EDITOR est transmis"
+assert_eq "ARG:${neuf}/backupsystemNG.conf" "$(sed -n 2p "${log}" 2>/dev/null)" \
+	"le fichier reste le dernier argument"
+
+# Absent, l'éditeur se nomme par sa commande : citer « pas-de-cet-editeur
+# --inline » entiers désignait un binaire qui n'existe pas plus que l'autre.
+run_capture env EDITOR="pas-de-cet-editeur --inline" \
+	"${BSNG_BIN}" --no-color --config-dir "${neuf}" config edit
+assert_eq "3" "${RC}" "un éditeur absent est un refus"
+assert_contains "editor not found: pas-de-cet-editeur" "${OUTPUT}" \
+	"le nom de la commande absente est cité, sans ses arguments"
+
