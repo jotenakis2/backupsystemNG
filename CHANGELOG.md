@@ -4,6 +4,25 @@ English | [Français](CHANGELOG-fr.md)
 
 ## 2.5.0 — non publiée
 
+- **A configuration file can be created from the interface.** The configuration
+  screen only read: "Edit" targets the file in service, and "Load" refuses a
+  path that does not exist. "New file…" asks for a name (a `.conf` suffix is
+  added, so the file shows up in "Load"), seeds it from the shipped template,
+  opens the editor and offers to load it for the session — no by default. A name
+  that already exists is refused rather than silently turning into "Edit". In
+  `--user` the seeded file is now the account's template: the machine's one
+  carries `DATA_ROOT="/home"`, a `LOG_GROUP` and the system family, so it passed
+  `config check` and only failed at the first `backup`.
+- **A repository can be initialised from the interface.** The TUI had no `init`
+  entry, and with no configuration file it stopped before the menu
+  (`configuration file not found`) — the desktop launcher opened a terminal,
+  printed that error and closed on a first run. A new "Initialize a repository"
+  screen asks for the destination only: the transport is deduced from the path
+  with the preflight's own rule (a mounted volume that is not the system disk ⇒
+  `mountpoint`, otherwise `local`), and `init` then writes the configuration and
+  the repository identity the interface was still missing. When the file is
+  absent at startup the screen is offered before the menu; when it is present
+  but invalid, the old refusal before taking over stands.
 - **`config edit` accepts an editor command that carries arguments.** Omarchy
   ships `EDITOR="omarchy-launch-editor --inline"`; the whole value was looked up
   as one command name, so the command answered `editor not found:

@@ -4,6 +4,26 @@
 
 ## 2.5.0 — non publiée
 
+- **Un fichier de configuration se crée depuis l'interface.** L'écran
+  « Configuration » ne savait que lire : « Modifier » vise le fichier en
+  service, et « Charger » refuse un chemin absent. « Nouveau fichier… » demande
+  un nom (le suffixe `.conf` est ajouté, sinon le fichier serait invisible à
+  « Charger »), le sème depuis le gabarit livré, ouvre l'éditeur et propose de
+  le charger pour la session — « non » par défaut. Un nom qui existe déjà est
+  refusé plutôt que de devenir « Modifier » en silence. En `--user`, le fichier
+  semé vient maintenant du gabarit du COMPTE : celui de la machine porte
+  `DATA_ROOT="/home"`, un `LOG_GROUP` et la famille système, donc il passait
+  `config check` et n'échouait qu'au premier `backup`.
+- **Un dépôt s'initialise depuis l'interface.** La TUI n'avait aucune entrée
+  `init`, et sans fichier de configuration elle s'arrêtait avant le menu
+  (« configuration file not found ») : au premier lancement, le lanceur de
+  bureau ouvrait un terminal, affichait cette erreur et se refermait. Un écran
+  « Initialiser un dépôt » ne demande que la destination : le transport se
+  déduit du chemin avec la règle du préflight (un volume monté qui n'est pas le
+  disque du système ⇒ `mountpoint`, sinon `local`), et `init` écrit ensuite la
+  configuration et l'identité du dépôt qui manquaient à l'interface. Fichier
+  absent au démarrage, l'écran est proposé avant le menu ; fichier présent mais
+  invalide, le refus d'avant, avant de prendre la main, tient toujours.
 - **`config edit` accepte une commande d'éditeur avec ses arguments.** Omarchy
   livre `EDITOR="omarchy-launch-editor --inline"` ; la valeur entière était
   cherchée comme un nom de commande unique, d'où « editor not found :

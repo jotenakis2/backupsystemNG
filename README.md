@@ -840,7 +840,8 @@ each choice calls the corresponding command):
 │   Archive                            │  tar.zst + SHA-256
 │   Upload to the cloud                │  rclone
 │   Scheduling                         │  status, preview, install, remove timers
-│   Configuration                      │  show, check, edit
+│   Initialize a repository            │  destination, deduced transport, identity
+│   Configuration                      │  show, check, edit, new file, load
 │   Diagnostic                         │  doctor
 │   Quit                               │
 ╰──────────────────────────────────────╯
@@ -852,6 +853,22 @@ Details:
   `--user` (the account's repository), pink for the machine (root). The menu's
   cursor takes the same colour, from one source: frame and selection never
   disagree.
+- **Initialize from the interface**: on a machine or an account with no
+  configuration, the TUI no longer stops on «configuration file not found» — it
+  offers to create it, asks for the repository directory, deduces the transport
+  from that path (a mounted volume ⇒ `mountpoint`, the system disk ⇒ `local`,
+  same rule as the preflight) and runs `init`. The same screen sits in the menu
+  ("Initialize a repository"), where it can also point an existing
+  configuration at another repository — the CLI's «replace destination?» guard
+  still asks before the old one is orphaned.
+- **Create a configuration file from the interface**: the configuration screen
+  gained "New file…" — a name (a `.conf` suffix is added), the shipped template
+  of the mode, then the editor, and the offer to load it for the session (the
+  answer is no by default, so the session is not moved without being told). A
+  name that already exists is refused instead of silently becoming "Edit". In
+  `--user` the seeded file is the account's template: the machine's one carries
+  `DATA_ROOT="/home"`, and passed `config check` before failing on the first
+  `backup`.
 - **Timers one by one**: the scheduling screen lists the timers actually
   installed for this configuration and lets you pick which ones to disable and
   delete (`x` toggles, enter confirms) — the whole-schedule removal is still

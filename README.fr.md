@@ -897,7 +897,8 @@ dupliquée : chaque choix appelle la commande correspondante) :
 │   Archiver                           │  tar.zst + SHA-256
 │   Envoyer vers le cloud              │  rclone
 │   Planification                      │  état, aperçu, installer, supprimer les timers
-│   Configuration                      │  afficher, vérifier, éditer
+│   Initialiser un dépôt               │  destination, transport déduit, identité
+│   Configuration                      │  afficher, vérifier, éditer, nouveau, charger
 │   Diagnostic                         │  doctor
 │   Quitter                            │
 ╰──────────────────────────────────────╯
@@ -909,6 +910,22 @@ Détails :
   `--user` (le dépôt du compte), rose pour la machine (root). Le curseur des
   menus prend la même couleur, d'une seule source : le cadre et la sélection ne
   se contredisent jamais.
+- **Initialiser depuis l'interface** : sur une machine ou un compte sans
+  configuration, la TUI ne s'arrête plus sur « configuration file not found » —
+  elle propose de la créer, demande le répertoire du dépôt, déduit le transport
+  de ce chemin (un volume monté ⇒ `mountpoint`, le disque du système ⇒ `local`,
+  même règle que le préflight) et lance `init`. Le même écran est au menu
+  (« Initialiser un dépôt »), où il peut aussi faire pointer une configuration
+  existante vers un autre dépôt — le garde de la CLI (« remplacer la
+  destination ? ») demande toujours avant d'orpheliner l'ancien.
+- **Créer un fichier de configuration depuis l'interface** : l'écran
+  « Configuration » a gagné « Nouveau fichier… » — un nom (le suffixe `.conf`
+  est ajouté), le gabarit livré du mode, puis l'éditeur, et la proposition de le
+  charger pour la session (réponse « non » par défaut : la session ne se déplace
+  pas sans qu'on le dise). Un nom qui existe déjà est refusé au lieu de devenir
+  silencieusement « Modifier ». En `--user`, le fichier semé est celui du
+  compte : le gabarit machine porte `DATA_ROOT="/home"`, passait
+  `config check` et n'échouait qu'au premier `backup`.
 - **Un minuteur à la fois** : l'écran de planification liste les minuteurs
   réellement installés pour cette configuration et laisse choisir lesquels
   désarmer et retirer (`x` pour cocher, entrée pour valider) — le retrait de

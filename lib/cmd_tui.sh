@@ -30,6 +30,8 @@ _tui_icons() {
 		TUI_GEAR="[G]"
 		TUI_DOCTOR="[D]"
 		TUI_FILE="[F]"
+		TUI_REPO="[I]"
+		TUI_PLUS="[N]"
 		TUI_EXIT="[Q]"
 		TUI_SYS="[S]"
 		TUI_DATA="[D]"
@@ -52,6 +54,8 @@ _tui_icons() {
 		TUI_GEAR=$'\uf013'    # gear
 		TUI_DOCTOR=$'\uf0fa'  # medkit
 		TUI_FILE=$'\uf15b'    # file
+		TUI_REPO=$'\uf1c0'    # database
+		TUI_PLUS=$'\uf067'    # plus
 		TUI_EXIT=$'\uf08b'    # sign-out
 		TUI_SYS=$'\uf0a0'     # hdd-o
 		TUI_DATA=$'\uf015'    # home
@@ -1052,12 +1056,66 @@ _tui_config_load() {
 	_tui_ok "$(t_t config.file_loaded "${cible}")"
 }
 
+# Créer un fichier de configuration NEUF : le gabarit livré (celui du mode),
+# puis l'éditeur. `config edit` fait exactement cela quand le fichier manque —
+# la TUI n'avait aucun moyen de le lui demander, « Modifier » ne visant que le
+# fichier en service et « Charger » refusant un chemin absent.
+#
+# Un NOM plutôt qu'un chemin : le répertoire de configuration est celui que
+# « Charger » liste et celui où `init` écrit. Un chemin absolu reste pris tel
+# quel — une configuration peut vivre ailleurs — mais l'usage courant est un nom.
+_tui_config_new() {
+	local dir name file
+	dir=$(dirname -- "${TUI_CONF}")
+	name=$(_tui_input "$(t_t config.new_name "${dir}") " "") || return 1
+	[[ -n ${name} ]] || return 1
+	case ${name} in
+	/*) file=${name} ;;
+	*) file=${dir}/${name} ;;
+	esac
+	# « Charger » ne liste que les .conf : sans suffixe, le fichier qu'on vient
+	# de créer serait invisible à l'écran suivant.
+	[[ ${file} == *.conf ]] || file+=.conf
+	if [[ -e ${file} ]]; then
+		# « Nouveau » qui ouvrirait un fichier existant serait « Modifier » sous
+		# un autre nom : il laisserait croire à une création, et n'en serait pas
+		# une.
+		_tui_fail "$(t_t config.new_exists "${file}")"
+		return 1
+	fi
+	# Les arguments de la commande, reconstruits avec le fichier VISÉ : la
+	# ligne affichée ne doit pas porter deux « --config » (la session en porte
+	# un, en --user et dès qu'un fichier a été chargé).
+	local -a base=()
+	user_mode_on && base+=(--user)
+	if ((${OPT_CONFIG_DIR_SET:-0} != 0)); then
+		base+=(--config-dir "${BSNG_CONFIG_DIR}")
+	fi
+	base+=(--config "${file}")
+	_tui_say "$(t_t tui.command) $(_tui_args_render "${base[@]}" config edit)"
+	if ! _tui_confirm "$(t_t config.new_start "${file}")" 1; then
+		return 1
+	fi
+	_tui_run action.config_new "${base[@]}" config edit
+	((TUI_LAST_RC == 0)) || return 1
+	[[ -r ${file} ]] || return 1
+	# Charger le fichier neuf bascule la session dessus : c'est le geste
+	# suivant, mais il se DEMANDE — la réponse par défaut est « non », on ne
+	# déplace pas la session sans l'avoir dit.
+	if ! _tui_confirm "$(t_t config.new_load "${name}")" 0; then
+		return 0
+	fi
+	_tui_conf_set "${file}"
+	return 0
+}
+
 _tui_config() {
 	local action
 	local -a actions=(
 		"$(tui_item "${TUI_INFO}" "$(t_t config.show)")"
 		"$(tui_item "${TUI_VERIFY}" "$(t_t config.check)")"
 		"$(tui_item "${TUI_GEAR}" "$(t_t config.edit)")"
+		"$(tui_item "${TUI_PLUS}" "$(t_t config.new_file)")"
 		"$(tui_item "${TUI_FILE}" "$(t_t config.file_load)")"
 	)
 	action=$(_tui_choose "$(t_t config.title) · $(basename -- "${TUI_CONF}")" "${actions[@]}") || return 0
@@ -1066,7 +1124,8 @@ _tui_config() {
 	0) _tui_paged config show ;;
 	1) _tui_run action.config_check config check ;;
 	2) _tui_run action.config_edit config edit ;;
-	3) _tui_config_load ;;
+	3) _tui_config_new || true ;; # refus annoncé à l'écran, menu conservé
+	4) _tui_config_load ;;
 	*) return 0 ;;
 	esac
 	_tui_pause
@@ -1075,6 +1134,86 @@ _tui_config() {
 _tui_doctor() {
 	_tui_paged doctor
 	_tui_pause
+}
+
+# --- init ------------------------------------------------------------------
+# « Initialiser un dépôt » : la seule chose qu'un compte neuf — ou une machine
+# neuve — ne pouvait pas faire sans quitter l'interface. `init` écrit la
+# configuration ET l'identité du dépôt ; il ne demande qu'une destination, le
+# reste des clés vient du gabarit livré.
+#
+# Le transport se DÉDUIT du chemin, il ne se demande pas : celui qui désigne un
+# disque monté ne pense pas « mountpoint », et lui poser la question
+# l'obligerait à connaître un vocabulaire interne pour une réponse que le
+# préflight sait calculer. La règle est la sienne (`dest_on_mounted_volume`),
+# donc la proposition ne peut pas diverger du contrôle qui suivra.
+#
+# Résultat dans TUI_INIT_* (globaux, comme TUI_CALENDAR), code 1 quand la table
+# de montage est illisible : l'appelant le dit, plutôt que de proposer un
+# transport au hasard.
+TUI_INIT_TRANSPORT=""
+TUI_INIT_MOUNT=""
+TUI_INIT_FSTYPE=""
+_tui_init_plan() { # $1 = destination proposée
+	local saved=${CFG[DEST_TRANSPORT]:-} rc=0
+	TUI_INIT_TRANSPORT="" TUI_INIT_MOUNT="" TUI_INIT_FSTYPE=""
+	# Le verdict de `dest_on_mounted_volume` ne parle QUE du mode mountpoint :
+	# avec une configuration en ssh ou en local, il répondrait 0 sans rien
+	# mesurer. La question posée ici est celle d'un dépôt neuf, donc mountpoint.
+	CFG[DEST_TRANSPORT]=mountpoint
+	dest_on_mounted_volume "$1" || rc=$?
+	if [[ -n ${saved} ]]; then
+		CFG[DEST_TRANSPORT]=${saved}
+	else
+		unset 'CFG[DEST_TRANSPORT]'
+	fi
+	TUI_INIT_MOUNT=${DEST_MOUNT_TARGET:-}
+	TUI_INIT_FSTYPE=${DEST_MOUNT_FSTYPE:-}
+	case ${rc} in
+	0) TUI_INIT_TRANSPORT=mountpoint ;;
+	1) TUI_INIT_TRANSPORT=local ;;
+	*) return 1 ;;
+	esac
+	return 0
+}
+
+# L'écran. Rend 0 quand la configuration attendue existe désormais (init réussi,
+# session rechargée), 1 sinon : l'appelant du démarrage s'en sert pour laisser
+# `ctx_load` dire pourquoi, avec le conseil que la CLI donne déjà.
+_tui_init() {
+	local dest defaut
+	defaut=${CFG[DESTINATION]:-}
+	# En --user, un dépôt dans le home est le cas courant et ne demande aucun
+	# disque : c'est un point de départ qu'on peut proposer. En mode système, le
+	# dépôt va sur un volume, et aucun chemin ne s'improvise.
+	if [[ -z ${defaut} ]] && user_mode_on; then
+		defaut="$(user_home)/backup"
+	fi
+	dest=$(_tui_input "$(t_t init.destination) " "${defaut}") || return 1
+	[[ -n ${dest} ]] || return 1
+	if ! _tui_init_plan "${dest}"; then
+		local cmd=backupsystem
+		user_mode_on && cmd="backupsystem --user"
+		_tui_fail "$(t_t init.no_mounttable "${cmd}")"
+		return 1
+	fi
+	if [[ ${TUI_INIT_TRANSPORT} == mountpoint ]]; then
+		_tui_say "$(t_t init.transport_mounted "${TUI_INIT_TRANSPORT}" "${TUI_INIT_MOUNT}" "${TUI_INIT_FSTYPE}")"
+	else
+		_tui_say "$(t_t init.transport_local "${TUI_INIT_TRANSPORT}")"
+	fi
+	local -a args=(init --destination "${dest}" --transport "${TUI_INIT_TRANSPORT}")
+	_tui_say "$(t_t tui.command) $(_tui_args_render "${TUI_ARGS[@]}" "${args[@]}")"
+	if ! _tui_confirm "$(t_t init.start)" 1; then
+		return 1
+	fi
+	_tui_run action.init "${args[@]}"
+	((TUI_LAST_RC == 0)) || return 1
+	[[ -e ${TUI_CONF} ]] || return 1
+	# La session vient de gagner sa configuration : les commandes relancées et
+	# la langue de l'interface en dépendent, d'où le rechargement complet.
+	_tui_conf_set "${TUI_CONF}"
+	return 0
 }
 
 # Entrées et actions du menu, dans DEUX tableaux globaux : le menu s'en sert,
@@ -1106,6 +1245,8 @@ _tui_menu_entries() {
 	fi
 	TUI_MENU_ITEMS+=("$(tui_item "${TUI_CLOCK}" "$(t_t menu.schedule)")")
 	TUI_MENU_ACTS+=(schedule)
+	TUI_MENU_ITEMS+=("$(tui_item "${TUI_REPO}" "$(t_t menu.init)")")
+	TUI_MENU_ACTS+=(init)
 	TUI_MENU_ITEMS+=("$(tui_item "${TUI_GEAR}" "$(t_t menu.config)")")
 	TUI_MENU_ACTS+=(config)
 	TUI_MENU_ITEMS+=("$(tui_item "${TUI_DOCTOR}" "$(t_t menu.doctor)")")
@@ -1138,6 +1279,7 @@ _tui_menu() {
 		archive) _tui_archive ;;
 		push) _tui_push ;;
 		schedule) _tui_schedule ;;
+		init) _tui_init || true ; _tui_pause ;; # annuler un init n'arrête pas la TUI
 		config) _tui_config ;;
 		doctor) _tui_doctor ;;
 		quit) break ;;
@@ -1183,7 +1325,9 @@ cmd_tui() {
 		exec pkexec "${re[@]}"
 	fi
 
-	ctx_load
+	# TUI_BIN et TUI_ARGS avant ctx_load : la TUI est la porte d'entrée d'un
+	# compte neuf (lanceur de bureau), et l'offre d'initialisation a besoin des
+	# deux pour relancer la CLI dans le bon mode.
 	TUI_BIN=$(schedule_binary)
 	# Le fichier en service : celui qu'on a passé, sinon le défaut du
 	# répertoire de configuration (le centre du compte, en --user). C'est lui
@@ -1193,7 +1337,27 @@ cmd_tui() {
 	_tui_args_reset
 
 	_tui_icons
-	# Les catalogues après ctx_load : TUI_LANGUAGE vient de la configuration.
+	# Centre vide : `ctx_load` mourait sur « configuration file not found »,
+	# donc le lanceur de bureau ouvrait un terminal, affichait une erreur, et
+	# se refermait — sans aucune action possible. `init` est donc proposé ici,
+	# une fois, et SEULEMENT quand le fichier manque : une configuration
+	# présente mais invalide reste refusée avant de prendre la main, comme
+	# avant.
+	#
+	# Refus (ou échec) : on laisse `ctx_load` dire pourquoi, avec le conseil
+	# que la CLI donne déjà — un seul message, donc, et il nomme la commande.
+	local -i pret=0
+	if [[ ! -e ${TUI_CONF} ]]; then
+		# Faute de configuration, la langue est celle de la locale.
+		tui_i18n_init
+		_tui_say "$(t_t init.missing "${TUI_CONF}")"
+		if _tui_confirm "$(t_t init.offer)" 1; then
+			_tui_init && pret=1
+		fi
+	fi
+	((pret != 0)) || ctx_load
+	# Les catalogues après ctx_load : TUI_LANGUAGE vient de la configuration —
+	# celle qu'on vient peut-être de créer.
 	tui_i18n_init
 	_tui_menu
 	return "${EX_OK}"
