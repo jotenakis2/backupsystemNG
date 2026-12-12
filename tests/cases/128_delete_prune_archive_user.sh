@@ -83,8 +83,21 @@ case ${OUTPUT} in
 esac
 
 # --- 5. l'état de version vit chez le compte -----------------------------
+# `update --check` interroge l'API GitHub : une doublure, comme le cas 102.
+# Sans elle ce cas dépendait du réseau et du quota de l'API — mesuré en CI :
+# « no answer from the release repository », donc aucun état écrit, et
+# l'assertion ci-dessous rougissait la porte pour une raison qui n'appartient
+# pas au produit.
+fake_bin=${TS}/fakebin
+mkdir -p -- "${fake_bin}"
+printf '%s\n' '#!/usr/bin/env bash' "printf '{\"tag_name\": \"v9.9.9\"}\\n'" \
+	>"${fake_bin}/curl"
+chmod +x -- "${fake_bin}/curl"
+export PATH="${fake_bin}:${PATH}"
 run_capture ub update --check
 assert_eq "0" "${RC}" "update --check en --user — ${OUTPUT}"
 assert_exists "${XDG_STATE_HOME}/backupsystemNG/update-check.env"
+assert_eq "9.9.9" "$(sed -n 's/^LATEST=//p' "${XDG_STATE_HOME}/backupsystemNG/update-check.env")" \
+	"l'état de version enregistre la réponse distante"
 
 ok "delete, prune et archive en --user : data seulement, refus nommés, état chez le compte"
