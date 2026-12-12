@@ -117,7 +117,12 @@ log=${TS}/tui-init.log
 set +e
 (
 	wait_log 'No configuration in' "${log}"
-	sleep 0.6
+	# L'offre elle-même, pas un délai : sur un runner lent, `gum confirm`
+	# n'est pas encore à l'écoute 0,6 s après la ligne qui l'annonce, et
+	# l'Entrée tombe dans le vide — mesuré en CI, la TUI sortait en 3
+	# (configuration manquante) après avoir ignoré l'acceptation.
+	wait_log 'Create the configuration and the repository now' "${log}"
+	sleep 0.3
 	printf '\r' # l'offre : le bouton par défaut est « Yes »
 	wait_log 'Repository directory' "${log}"
 	sleep 0.4
@@ -159,7 +164,8 @@ log_refus=${TS}/tui-refus.log
 set +e
 (
 	wait_log 'No configuration in' "${log_refus}"
-	sleep 0.6
+	wait_log 'Create the configuration and the repository now' "${log_refus}"
+	sleep 0.3
 	printf 'n' # « No » sur l'offre
 	sleep 0.5
 	printf '\r'
