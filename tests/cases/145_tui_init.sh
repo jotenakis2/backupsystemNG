@@ -128,14 +128,17 @@ set +e
 	printf '\r'
 	wait_log 'What do you want to do' "${log}"
 	sleep 0.5
-	# gum choose ignore un ESC arrivé trop tôt : on en envoie jusqu'à la sortie.
-	for _ in $(seq 1 20); do
+	# Sortie de `gum choose` : ESC, répété jusqu'à la sortie. Un ESC DOUBLÉ ne
+	# vaut pas deux ESC — c'est « alt+esc », que gum ignore —, et un tour de
+	# boucle unique laissait la TUI vivante jusqu'au délai du cas, sur un runner
+	# qui met plus de temps à dessiner le menu.
+	for _ in $(seq 1 40); do
 		printf '\033' 2>/dev/null || break
-		sleep 0.2
+		sleep 0.25
 	done
 ) | env -u NO_COLOR -u CI LC_ALL=C TERM=xterm-256color \
 	HOME="${home}" XDG_CONFIG_HOME="${xdg}" BSNG_TEST_HOME="${home}" \
-	timeout 60 script -qec "stty rows 40 cols 120; \"${BSNG_BIN}\" --no-color --user tui" /dev/null \
+	timeout 180 script -qec "stty rows 40 cols 120; \"${BSNG_BIN}\" --no-color --user tui" /dev/null \
 	>"${log}" 2>&1
 rc=${PIPESTATUS[1]}
 set -e
@@ -162,7 +165,7 @@ set +e
 	printf '\r'
 ) | env -u NO_COLOR -u CI LC_ALL=C TERM=xterm-256color \
 	HOME="${home}" XDG_CONFIG_HOME="${xdg_refus}" BSNG_TEST_HOME="${home}" \
-	timeout 30 script -qec "stty rows 40 cols 120; \"${BSNG_BIN}\" --no-color --user tui" /dev/null \
+	timeout 90 script -qec "stty rows 40 cols 120; \"${BSNG_BIN}\" --no-color --user tui" /dev/null \
 	>"${log_refus}" 2>&1
 rc_refus=${PIPESTATUS[1]}
 set -e

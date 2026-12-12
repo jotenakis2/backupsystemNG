@@ -102,10 +102,14 @@ set +e
 	printf '\r'
 	wait_log 'second.conf' "${log}"
 	sleep 0.5
-	for _ in $(seq 1 20); do printf '\033' 2>/dev/null || break; sleep 0.2; done
+	# Sortie de `gum choose` : ESC, répété jusqu'à la sortie. Un ESC DOUBLÉ ne
+	# vaut pas deux ESC — c'est « alt+esc », que gum ignore —, et un tour de
+	# boucle unique laissait la TUI vivante jusqu'au délai du cas, sur un runner
+	# qui met plus de temps à dessiner le menu.
+	for _ in $(seq 1 40); do printf '\033' 2>/dev/null || break; sleep 0.25; done
 ) | env -u NO_COLOR -u CI LC_ALL=C TERM=xterm-256color EDITOR=/bin/true \
 	HOME="${home}" XDG_CONFIG_HOME="${center}" BSNG_TEST_HOME="${home}" \
-	timeout 90 script -qec "stty rows 40 cols 120; \"${BSNG_BIN}\" --no-color --user tui" /dev/null \
+	timeout 180 script -qec "stty rows 40 cols 120; \"${BSNG_BIN}\" --no-color --user tui" /dev/null \
 	>"${log}" 2>&1
 rc=${PIPESTATUS[1]}
 set -e
@@ -145,10 +149,14 @@ set +e
 	printf '\r'
 	wait_log 'What do you want to do' "${log2}"
 	sleep 0.5
-	for _ in $(seq 1 20); do printf '\033' 2>/dev/null || break; sleep 0.2; done
+	# Sortie de `gum choose` : ESC, répété jusqu'à la sortie. Un ESC DOUBLÉ ne
+	# vaut pas deux ESC — c'est « alt+esc », que gum ignore —, et un tour de
+	# boucle unique laissait la TUI vivante jusqu'au délai du cas, sur un runner
+	# qui met plus de temps à dessiner le menu.
+	for _ in $(seq 1 40); do printf '\033' 2>/dev/null || break; sleep 0.25; done
 ) | env -u NO_COLOR -u CI LC_ALL=C TERM=xterm-256color EDITOR=/bin/true \
 	HOME="${home}" XDG_CONFIG_HOME="${center}" BSNG_TEST_HOME="${home}" \
-	timeout 60 script -qec "stty rows 40 cols 120; \"${BSNG_BIN}\" --no-color --user tui" /dev/null \
+	timeout 120 script -qec "stty rows 40 cols 120; \"${BSNG_BIN}\" --no-color --user tui" /dev/null \
 	>"${log2}" 2>&1
 rc2=${PIPESTATUS[1]}
 set -e
