@@ -1056,9 +1056,123 @@ _tui_config_load() {
 	_tui_ok "$(t_t config.file_loaded "${cible}")"
 }
 
+# Vérifie la destination choisie pour un fichier neuf. Renseigne TUI_NEW_* :
+# destination normalisée, hôte/chemin ssh, et le texte du verdict dans
+# TUI_NEW_REASON (succès ou cause du refus, déjà traduit). Rend 0 si la
+# destination est là, 1 sinon — sans rien écrire.
+TUI_NEW_DEST=""
+TUI_NEW_SSH_HOST=""
+TUI_NEW_SSH_PATH=""
+TUI_NEW_REASON=""
+_tui_config_new_check() { # $1 = transport, $2 = saisie de destination
+	local transport=$1 dest=$2
+	TUI_NEW_DEST="" TUI_NEW_SSH_HOST="" TUI_NEW_SSH_PATH=""
+	TUI_NEW_REASON=""
+	case ${transport} in
+	local | mountpoint)
+		if [[ -z ${dest} ]]; then
+			TUI_NEW_REASON=$(t_t config.new_dest_empty)
+			return 1
+		fi
+		if [[ ${dest} == "/" ]]; then
+			TUI_NEW_REASON=$(t_t config.new_dest_root)
+			return 1
+		fi
+		if ! is_abs "${dest}"; then
+			TUI_NEW_REASON=$(t_t config.new_dest_abs "${dest}")
+			return 1
+		fi
+		if [[ ${transport} == mountpoint ]]; then
+			# Même juge que le préflight, sans laisser CFG modifié derrière.
+			local saved=${CFG[DEST_TRANSPORT]:-} rc=0
+			CFG[DEST_TRANSPORT]=mountpoint
+			dest_on_mounted_volume "${dest}" || rc=$?
+			if [[ -n ${saved} ]]; then
+				CFG[DEST_TRANSPORT]=${saved}
+			else
+				unset 'CFG[DEST_TRANSPORT]'
+			fi
+			case ${rc} in
+			0) ;;
+			2)
+				TUI_NEW_REASON=$(t_t config.new_dest_mounttable "${dest}")
+				return 1
+				;;
+			*)
+				TUI_NEW_REASON=$(t_t config.new_dest_notmounted "${dest}")
+				return 1
+				;;
+			esac
+		fi
+		if [[ ! -e ${dest} ]]; then
+			TUI_NEW_REASON=$(t_t config.new_dest_missing "${dest}")
+			return 1
+		fi
+		if [[ ! -d ${dest} ]]; then
+			TUI_NEW_REASON=$(t_t config.new_dest_notdir "${dest}")
+			return 1
+		fi
+		TUI_NEW_DEST=${dest}
+		TUI_NEW_REASON=$(t_t config.new_dest_ok "${dest}")
+		return 0
+		;;
+	ssh)
+		if [[ ${dest} != *:* ]]; then
+			TUI_NEW_REASON=$(t_t config.new_dest_ssh_format "${dest}")
+			return 1
+		fi
+		local host=${dest%%:*} path=${dest#*:}
+		if [[ -z ${host} || -z ${path} || ${host} == -* || ${host} == *[[:space:]]* ]]; then
+			TUI_NEW_REASON=$(t_t config.new_dest_ssh_format "${dest}")
+			return 1
+		fi
+		if [[ ${path} == "/" ]]; then
+			TUI_NEW_REASON=$(t_t config.new_dest_root)
+			return 1
+		fi
+		if ! is_abs "${path}" || [[ ${path} == *[[:space:]]* || ${path} == *"'"* ||
+			/${path}/ == */./* || /${path}/ == */../* ]]; then
+			TUI_NEW_REASON=$(t_t config.new_dest_ssh_path "${path}")
+			return 1
+		fi
+		if ! have_cmd ssh; then
+			TUI_NEW_REASON=$(t_t config.new_dest_ssh_nocmd)
+			return 1
+		fi
+		local errf err="" rc=0
+		errf=$(mktemp)
+		ssh -n -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
+			-o StrictHostKeyChecking=yes -- "${host}" "test -d $(printf '%q' "${path}")" \
+			2>"${errf}" || rc=$?
+		if ((rc == 0)); then
+			rm -f -- "${errf}"
+			TUI_NEW_SSH_HOST=${host}
+			TUI_NEW_SSH_PATH=${path}
+			TUI_NEW_DEST="${host}:${path}"
+			TUI_NEW_REASON=$(t_t config.new_dest_ok "${TUI_NEW_DEST}")
+			return 0
+		fi
+		err=$(tail -n 1 -- "${errf}" 2>/dev/null) || err=""
+		rm -f -- "${errf}"
+		if ((rc == 1)) && [[ -z ${err} ]]; then
+			TUI_NEW_REASON=$(t_t config.new_dest_ssh_missing "${host}" "${path}")
+		else
+			[[ -n ${err} ]] || err="ssh exit ${rc}"
+			TUI_NEW_REASON=$(t_t config.new_dest_ssh_fail "${host}" "${err}")
+		fi
+		return 1
+		;;
+	*)
+		TUI_NEW_REASON=$(t_t config.new_transport)
+		return 1
+		;;
+	esac
+}
+
 # Créer un fichier de configuration NEUF : le gabarit livré (celui du mode),
-# puis l'éditeur. `config edit` fait exactement cela quand le fichier manque —
-# la TUI n'avait aucun moyen de le lui demander, « Modifier » ne visant que le
+# le transport et la destination choisis (testés avant d'ouvrir), puis
+# l'éditeur. `config edit` fait exactement cela quand le fichier manque — la
+# TUI n'avait aucun moyen de le lui demander, « Modifier » ne visant que le
 # fichier en service et « Charger » refusant un chemin absent.
 #
 # Un NOM plutôt qu'un chemin : le répertoire de configuration est celui que
@@ -1083,6 +1197,33 @@ _tui_config_new() {
 		_tui_fail "$(t_t config.new_exists "${file}")"
 		return 1
 	fi
+	# Transport : trois choix explicites, la liste du vocabulaire de la config.
+	local -a transports=(
+		"$(tui_item "${TUI_DATA}" "$(t_t config.new_transport_local)")"
+		"$(tui_item "${TUI_SYS}" "$(t_t config.new_transport_mountpoint)")"
+		"$(tui_item "${TUI_CLOUD}" "$(t_t config.new_transport_ssh)")"
+	)
+	local choice idx transport
+	choice=$(_tui_choose "$(t_t config.new_transport)" "${transports[@]}") || return 1
+	idx=$(_tui_choice_index "${choice}" "${transports[@]}")
+	case ${idx} in
+	0) transport=local ;;
+	1) transport=mountpoint ;;
+	2) transport=ssh ;;
+	*) return 1 ;;
+	esac
+	local dest defaut=""
+	if [[ ${transport} == ssh ]]; then
+		dest=$(_tui_input "$(t_t config.new_destination_ssh) " "") || return 1
+	else
+		defaut=${CFG[DESTINATION]:-}
+		dest=$(_tui_input "$(t_t config.new_destination) " "${defaut}") || return 1
+	fi
+	if ! _tui_config_new_check "${transport}" "${dest}"; then
+		_tui_fail "${TUI_NEW_REASON}"
+		return 1
+	fi
+	_tui_ok "${TUI_NEW_REASON}"
 	# Les arguments de la commande, reconstruits avec le fichier VISÉ : la
 	# ligne affichée ne doit pas porter deux « --config » (la session en porte
 	# un, en --user et dès qu'un fichier a été chargé).
@@ -1092,11 +1233,14 @@ _tui_config_new() {
 		base+=(--config-dir "${BSNG_CONFIG_DIR}")
 	fi
 	base+=(--config "${file}")
-	_tui_say "$(t_t tui.command) $(_tui_args_render "${base[@]}" config edit)"
-	if ! _tui_confirm "$(t_t config.new_start "${file}")" 1; then
-		return 1
+	local -a cargs=("${base[@]}" --transport "${transport}")
+	if [[ ${transport} == ssh ]]; then
+		cargs+=(--ssh-host "${TUI_NEW_SSH_HOST}" --ssh-path "${TUI_NEW_SSH_PATH}")
+	else
+		cargs+=(--destination "${TUI_NEW_DEST}")
 	fi
-	_tui_run action.config_new "${base[@]}" config edit
+	_tui_say "$(t_t tui.command) $(_tui_args_render "${cargs[@]}" config edit)"
+	_tui_run action.config_new "${cargs[@]}" config edit
 	((TUI_LAST_RC == 0)) || return 1
 	[[ -r ${file} ]] || return 1
 	# Charger le fichier neuf bascule la session dessus : c'est le geste

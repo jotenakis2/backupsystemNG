@@ -136,17 +136,54 @@ cmd_config() {
 		have_cmd "${editor[0]}" || die "${EX_CONFIG}" "editor not found: ${editor[0]}"
 		local file
 		file=$(config_file_path)
-		# `make install` ne dépose rien dans /etc : c'est `init` qui écrit la
-		# configuration. Sans lui, l'éditeur ouvrait un tampon VIDE — un premier
-		# utilisateur ne trouve rien à régler. On part du gabarit livré, avec les
-		# modes de `init` : répertoire 750, fichier 600 (il nomme un hôte, un
-		# utilisateur, un courriel). Un fichier existant n'est jamais touché.
-		#
-		# Le gabarit suit le MODE, comme dans `init` : semé depuis le gabarit
-		# système en `--user`, le fichier porte DATA_ROOT="/home", LOG_GROUP et
-		# la famille système — il passe `config check` et n'échoue qu'au premier
-		# `backup` (« DATA_ROOT must be <home> »), c'est-à-dire trop tard.
-		if [[ ! -e ${file} ]]; then
+		# Options de semis (TUI « Nouveau fichier… ») : elles ne valent que
+		# pour un fichier NEUF, et n'écrasent jamais un fichier existant.
+		local -a seed_opts=()
+		[[ -n ${OPT_TRANSPORT:-} ]] && seed_opts+=(--transport)
+		[[ -n ${OPT_DESTINATION:-} ]] && seed_opts+=(--destination)
+		[[ -n ${OPT_SSH_HOST:-} ]] && seed_opts+=(--ssh-host)
+		[[ -n ${OPT_SSH_PATH:-} ]] && seed_opts+=(--ssh-path)
+		if [[ -e ${file} ]]; then
+			((${#seed_opts[@]} == 0)) ||
+				die "${EX_USAGE}" "options ${seed_opts[*]} only seed a new file: '${file}' exists (use 'config set')."
+		else
+			# Les valeurs de semis suivent les mêmes règles que la validation
+			# de la configuration : refusées ici, avant d'écrire le fichier.
+			if [[ -n ${OPT_TRANSPORT:-} ]]; then
+				case ${OPT_TRANSPORT} in
+				local | mountpoint | ssh) ;;
+				*) die "${EX_USAGE}" "DEST_TRANSPORT must be local, mountpoint or ssh: ${OPT_TRANSPORT}" ;;
+				esac
+			fi
+			if [[ -n ${OPT_DESTINATION:-} ]]; then
+				if ! is_abs "${OPT_DESTINATION}"; then
+					die "${EX_USAGE}" "DESTINATION must be an absolute path: ${OPT_DESTINATION}"
+				elif [[ ${OPT_DESTINATION} == "/" ]]; then
+					die "${EX_USAGE}" "DESTINATION cannot be the root /"
+				fi
+			fi
+			if [[ ${OPT_TRANSPORT:-} == ssh ]]; then
+				if [[ -z ${OPT_SSH_HOST:-} ]]; then
+					die "${EX_USAGE}" "SSH_HOST is required when DEST_TRANSPORT=ssh (--ssh-host user@host)"
+				elif [[ -z ${OPT_SSH_PATH:-} ]]; then
+					die "${EX_USAGE}" "SSH_PATH is required when DEST_TRANSPORT=ssh (--ssh-path /path)"
+				elif ! is_abs "${OPT_SSH_PATH}" || [[ ${OPT_SSH_PATH} == "/" ]]; then
+					die "${EX_USAGE}" "SSH_PATH must be an absolute path other than /: ${OPT_SSH_PATH}"
+				elif [[ ${OPT_SSH_PATH} == *[[:space:]]* || ${OPT_SSH_PATH} == *"'"* ||
+					/${OPT_SSH_PATH}/ == */./* || /${OPT_SSH_PATH}/ == */../* ]]; then
+					die "${EX_USAGE}" "SSH_PATH must be a plain absolute path (no space, quote, . or ..): ${OPT_SSH_PATH}"
+				fi
+			fi
+			# `make install` ne dépose rien dans /etc : c'est `init` qui écrit la
+			# configuration. Sans lui, l'éditeur ouvrait un tampon VIDE — un premier
+			# utilisateur ne trouve rien à régler. On part du gabarit livré, avec les
+			# modes de `init` : répertoire 750, fichier 600 (il nomme un hôte, un
+			# utilisateur, un courriel). Un fichier existant n'est jamais touché.
+			#
+			# Le gabarit suit le MODE, comme dans `init` : semé depuis le gabarit
+			# système en `--user`, le fichier porte DATA_ROOT="/home", LOG_GROUP et
+			# la famille système — il passe `config check` et n'échoue qu'au premier
+			# `backup` (« DATA_ROOT must be <home> »), c'est-à-dire trop tard.
 			local tpl_name=backupsystemNG.conf
 			user_mode_on && tpl_name=backupsystemNG-user.conf
 			local tpl=${BSNG_SHARE_DIR:-}/${tpl_name}
@@ -156,6 +193,20 @@ cmd_config() {
 			fi
 			install -d -m 750 -- "$(dirname -- "${file}")"
 			install -m 600 -- "${tpl}" "${file}"
+			# Les options de semis sont écrites dans le fichier neuf, avant
+			# l'éditeur : l'utilisateur relit ses choix plutôt que le gabarit nu.
+			if [[ -n ${OPT_DESTINATION:-} ]]; then
+				config_set DESTINATION "${OPT_DESTINATION}" "${file}" novalidate
+			fi
+			if [[ -n ${OPT_SSH_HOST:-} ]]; then
+				config_set SSH_HOST "${OPT_SSH_HOST}" "${file}" novalidate
+			fi
+			if [[ -n ${OPT_SSH_PATH:-} ]]; then
+				config_set SSH_PATH "${OPT_SSH_PATH}" "${file}" novalidate
+			fi
+			if [[ -n ${OPT_TRANSPORT:-} ]]; then
+				config_set DEST_TRANSPORT "${OPT_TRANSPORT}" "${file}" novalidate
+			fi
 			ui_ok "created ${file} from the shipped template"
 		fi
 		"${editor[@]}" "${file}"

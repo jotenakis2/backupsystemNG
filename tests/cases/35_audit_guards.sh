@@ -65,8 +65,14 @@ sandbox_init
 # dans journalctl, qui est justement le lecteur des runs minutés.
 out=$(bsng --quiet prune --dry-run 2>/dev/null) || true
 assert_contains "backupsystemNG: prune (" "${out}" "prune --dry-run --quiet conclut"
+assert_contains "transport local" "${out}" "la conclusion nomme le transport"
+assert_contains "destination ${DEST}" "${out}" "la conclusion nomme la destination"
+assert_contains "config: ${CONF}" "${out}" "la conclusion nomme le fichier de configuration"
 out=$(bsng --quiet backup --dry-run --only system 2>/dev/null) || true
 assert_contains "backupsystemNG: backup " "${out}" "backup --dry-run --quiet conclut"
+assert_contains "transport local" "${out}" "la conclusion nomme le transport"
+assert_contains "destination ${DEST}" "${out}" "la conclusion nomme la destination"
+assert_contains "config: ${CONF}" "${out}" "la conclusion nomme le fichier de configuration"
 brut=$(bsng --quiet backup --dry-run --only system 2>/dev/null) || true
 stray=$(printf '%s\n' "${brut}" | grep -vc '^backupsystemNG: ' || true)
 assert_eq "0" "${stray}" "aucune autre ligne que la conclusion sous --quiet"

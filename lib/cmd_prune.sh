@@ -185,11 +185,11 @@ _prune_one_tree() {
 			PRUNE_JSON_KEEP=("${keep[@]}")
 			PRUNE_JSON_POLICY=("${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}")
 			_prune_json_plan
-			log_conclusion "prune (${SNAP_FAMILY}): no snapshot in the tree, nothing done"
+			log_conclusion "prune (${SNAP_FAMILY}): no snapshot in the tree, nothing done$(dest_conclusion_context)"
 			return "${EX_OK}"
 		fi
 		log_ok_row "nothing to prune (${SNAP_FAMILY})" "no snapshot"
-		log_conclusion "prune (${SNAP_FAMILY}): no snapshot in the tree, nothing done"
+		log_conclusion "prune (${SNAP_FAMILY}): no snapshot in the tree, nothing done$(dest_conclusion_context)"
 		return "${EX_OK}"
 	fi
 	if ((${#keep[@]} == 0)); then
@@ -215,7 +215,7 @@ _prune_one_tree() {
 		PRUNE_JSON_KEEP=("${keep[@]}")
 		PRUNE_JSON_POLICY=("${keep_last}" "${keep_daily}" "${keep_weekly}" "${keep_monthly}")
 		_prune_json_plan "${doomed[@]}"
-		log_conclusion "prune (${SNAP_FAMILY}): dry run, $(plural "${#doomed[@]}" snapshot) to delete"
+		log_conclusion "prune (${SNAP_FAMILY}): dry run, $(plural "${#doomed[@]}" snapshot) to delete$(dest_conclusion_context)"
 		return "${EX_OK}"
 	fi
 
@@ -227,7 +227,7 @@ _prune_one_tree() {
 		# La politique est déjà dans le bloc, en deux colonnes : la répéter ici
 		# en « 3/7/4/6 » donnait deux écritures du même fait dans la même sortie.
 		log_ok_row "nothing to prune (${SNAP_FAMILY})" "retention satisfied"
-		log_conclusion "prune (${SNAP_FAMILY}): 0 snapshot deleted, retention satisfied (policy ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})"
+		log_conclusion "prune (${SNAP_FAMILY}): 0 snapshot deleted, retention satisfied (policy ${keep_last}/${keep_daily}/${keep_weekly}/${keep_monthly})$(dest_conclusion_context)"
 		return "${EX_OK}"
 	fi
 
@@ -308,7 +308,7 @@ _prune_one_tree() {
 
 	if ((${OPT_DRY_RUN:-0} != 0)); then
 		log_ok "dry run (${SNAP_FAMILY} tree): $(plural "${#doomed[@]}" snapshot) would be deleted ($(fmt_bytes "${freed}") recorded, less if blocks are shared)"
-		log_conclusion "prune (${SNAP_FAMILY}): dry run, $(plural "${#doomed[@]}" snapshot) would be deleted · $(fmt_bytes "${freed}") recorded"
+		log_conclusion "prune (${SNAP_FAMILY}): dry run, $(plural "${#doomed[@]}" snapshot) would be deleted · $(fmt_bytes "${freed}") recorded$(dest_conclusion_context)"
 		return "${EX_OK}"
 	fi
 	local -i free_after=-1 reclaimed=-1
@@ -322,11 +322,11 @@ _prune_one_tree() {
 		# snapshot conservé ne disparaissent pas avec celui qu'on supprime.
 		log_ok_row "prune finished (${SNAP_FAMILY} tree)" \
 			"$(plural "$(( ${#doomed[@]} - bad ))" snapshot) · $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk · $(fmt_duration "$((SECONDS - tree_started))")"
-		log_conclusion "prune (${SNAP_FAMILY}): $(plural "$(( ${#doomed[@]} - bad ))" snapshot) deleted · $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk · $(fmt_duration "$((SECONDS - tree_started))")"
+		log_conclusion "prune (${SNAP_FAMILY}): $(plural "$(( ${#doomed[@]} - bad ))" snapshot) deleted · $(fmt_bytes "${freed}") recorded · $(fmt_bytes "${reclaimed}") freed on disk · $(fmt_duration "$((SECONDS - tree_started))")$(dest_conclusion_context)"
 	else
 		log_ok_row "prune finished (${SNAP_FAMILY} tree)" \
 			"$(plural "$(( ${#doomed[@]} - bad ))" snapshot) · $(fmt_bytes "${freed}") recorded · $(fmt_duration "$((SECONDS - tree_started))")"
-		log_conclusion "prune (${SNAP_FAMILY}): $(plural "$(( ${#doomed[@]} - bad ))" snapshot) deleted · $(fmt_bytes "${freed}") recorded · $(fmt_duration "$((SECONDS - tree_started))")"
+		log_conclusion "prune (${SNAP_FAMILY}): $(plural "$(( ${#doomed[@]} - bad ))" snapshot) deleted · $(fmt_bytes "${freed}") recorded · $(fmt_duration "$((SECONDS - tree_started))")$(dest_conclusion_context)"
 	fi
 	# Une suppression ratée est un échec de la commande, pas un détail : c'est
 	# le seul signal qu'un minuteur peut voir.

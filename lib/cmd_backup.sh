@@ -2840,7 +2840,7 @@ cmd_backup() {
 		_run_ok "dry run finished" "no file written (snapshot ${id})"
 		# Même règle que pour un run réel : une ligne, même sous --quiet. Un
 		# mode simulation silencieux ne dit pas s'il a tourné.
-		log_conclusion "backup (${BSNG_RUN_PARTS}) ${id}: dry run, nothing written"
+		log_conclusion "backup (${BSNG_RUN_PARTS}) ${id}: dry run, nothing written$(dest_conclusion_context)"
 		_run_end_title
 		return "${EX_OK}"
 	fi
@@ -3084,7 +3084,7 @@ cmd_backup() {
 	# Compte rendu d'une ligne, APRÈS le bloc : c'est ce que journalctl montrera
 	# d'un run lancé par minuteur (`--quiet`), et ce qui reste lisible six mois
 	# plus tard. Placée au milieu du tableau, elle le coupait en deux.
-	log_conclusion "backup (${BSNG_RUN_PARTS}) ${id} ${status}: $(plural "${files}" file) · $(fmt_bytes "${size}") · $(fmt_duration "${duration}")"
+	log_conclusion "backup (${BSNG_RUN_PARTS}) ${id} ${status}: $(plural "${files}" file) · $(fmt_bytes "${size}") · $(fmt_duration "${duration}")$(dest_conclusion_context)"
 	# Rappel du titre avec l'heure de FIN : la sortie est encadrée par deux
 	# horodatages, et la durée se lit sans calcul.
 	local finished_local
@@ -3679,7 +3679,7 @@ _backup_exit() {
 	# L'échec aussi, en une ligne : sous --quiet, le message d'erreur détaillé
 	# peut avoir été coupé, et journalctl ne garderait que le code de sortie.
 	if ((rc != 0 && ${BSNG_RUN_OK:-0} == 0)); then
-		log_conclusion "backup (${BSNG_RUN_PARTS:-?}) ${BSNG_RUN_ID:-?} FAILED (code ${rc})"
+		log_conclusion "backup (${BSNG_RUN_PARTS:-?}) ${BSNG_RUN_ID:-?} FAILED (code ${rc})$(dest_conclusion_context)"
 	fi
 	# Annonce de bureau : même conclusion, autre canal. Ici, avant la livraison
 	# des journaux, pour que la ligne « notification envoyée » parte avec eux.

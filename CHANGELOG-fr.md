@@ -2,6 +2,34 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.5.1 — 2026-12-14
+
+- **Les conclusions de run dans le journal disent où ils sont allés.** Un run
+  `--quiet` laisse une seule ligne dans `journalctl` ; elle nomme désormais
+  aussi le transport, la destination et le fichier de configuration lu. Deux
+  runs sur deux dépôts — ou depuis deux fichiers de configuration — ne
+  produisent plus la même ligne. En `ssh`, la destination s'écrit `hôte:chemin`
+  pour que le serveur ne soit pas deviné à partir du seul chemin.
+- **Créer un fichier de configuration demande le transport et contrôle la
+  destination.** « Nouveau fichier… » dans l'interface demande maintenant le
+  transport (`local`, `mountpoint`, `ssh`, sous forme de liste), puis la
+  destination — en `ssh`, au format `utilisateur@hôte:/chemin`. Elle est testée
+  avant toute création : le répertoire doit exister, un `mountpoint` doit être
+  porté par un volume monté, et en `ssh` le serveur doit répondre et voir le
+  répertoire. En cas d'échec la cause s'affiche et aucun fichier n'est créé ;
+  en cas de succès les valeurs choisies sont écrites dans le gabarit semé avant
+  l'ouverture de l'éditeur. `config edit` accepte `--transport`, `--destination`,
+  `--ssh-host` et `--ssh-path` pour un fichier neuf seulement (refusés sur un
+  fichier existant).
+- **Un clic sur la notification ouvre l'interface.** Un clic sur la notification
+  de bureau de n'importe quel run — réussi ou en échec, local ou `ssh`, backup,
+  prune ou archive — ouvre l'interface interactive dans un terminal, lancée avec
+  le fichier de configuration exactement lu par le run, et avec `--user` quand
+  le run était en mode compte. Les anciennes cibles du clic (journal en échec,
+  snapshot local) disparaissent : l'interface montre le dépôt, y compris distant
+  en `ssh`. L'action exige toujours `notify-send`, `systemd-run` et un émulateur
+  de terminal.
+
 ## 2.5.0 — 2026-12-12
 
 - **Un fichier de configuration se crée depuis l'interface.** L'écran

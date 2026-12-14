@@ -2,6 +2,32 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.5.1 — 2026-12-14
+
+- **Run conclusions in the journal say where they went.** A `--quiet` run
+  leaves a single line in `journalctl`; it now also names the transport, the
+  destination and the configuration file it read. Two runs against different
+  repositories — or from different configuration files — no longer produce the
+  same line. Over `ssh`, the destination is written `host:path` so the server is
+  not guessed from the path alone.
+- **Creating a configuration file asks transport and checks the destination.**
+  "New file…" in the interface now asks for the transport (`local`,
+  `mountpoint`, `ssh`, as a list), then for the destination — for `ssh`, as
+  `user@host:/path`. It tests it before any file is created: the directory must
+  exist, a `mountpoint` must sit on a mounted volume, and over `ssh` the server
+  must answer and see the directory. On failure the reason is displayed and no
+  file is created; on success the chosen values are written into the seeded
+  template before the editor opens. `config edit` accepts `--transport`,
+  `--destination`, `--ssh-host` and `--ssh-path` for a new file only (refused on
+  an existing one).
+- **A notification click opens the interface.** Clicking the desktop
+  notification of any run — successful or failed, local or `ssh`, backup, prune
+  or archive — opens the interactive interface in a terminal, launched with the
+  exact configuration file the run read, and with `--user` when the run was in
+  account mode. The old click targets (log on failure, local snapshot) are
+  gone: the interface shows the repository, including a remote one over `ssh`.
+  The action still needs `notify-send`, `systemd-run` and a terminal emulator.
+
 ## 2.5.0 — 2026-12-12
 
 - **A configuration file can be created from the interface.** The configuration

@@ -200,7 +200,7 @@ done
 exec "$@"
 F
 
-for t in kitty less; do
+for t in kitty less xdg-open; do
 	cat >"${click}/${t}" <<'F'
 #!/usr/bin/env bash
 printf '%s %s\n' "$(basename -- "$0")" "$*" >>"${OPENED}"
@@ -219,6 +219,7 @@ export BSNG_CONCLUSION="journaux livrés"
 export HOST_RAW=ordi
 declare -A CFG=()
 CFG[NOTIFY]=always
+OPT_USER=\${PROBE_USER_MODE:-0}
 source "${BSNG_ROOT}/lib/util.sh"
 source "${BSNG_ROOT}/lib/ui.sh"
 source "${BSNG_ROOT}/lib/core.sh"
@@ -234,8 +235,8 @@ log_run=${run_dir}/2026-01-01T00-00-00.log
 : >"${NOTIFIED}"
 PATH="${click}:${PATH}" LOG_TARGET="${log_run}" bash "${appel_click}" 5 >/dev/null
 recorded=$(cat -- "${NOTIFIED}")
-assert_contains "--action=default=Open the run log" "${recorded}" \
-	"un échec arme l'action qui ouvre le journal"
+assert_contains "--action=default=Open the interface" "${recorded}" \
+	"un échec arme l'action qui ouvre la TUI"
 assert_contains "--urgency=critical" "${recorded}" \
 	"un échec reste affiché jusqu'à ce qu'on le ferme"
 assert_contains "--expire-time=0" "${recorded}" \
@@ -244,11 +245,11 @@ assert_contains "log: ${log_run}" "${recorded}" \
 	"l'annonce nomme le journal du run"
 assert_contains "config: ${CONF}" "${recorded}" \
 	"l'annonce nomme le fichier de configuration lu"
-# Le clic lui-même : notify-send rend « default », le veilleur doit lancer
-# l'émulateur sur `less +G` — le verdict est à la fin du journal. Les binaires
+# Le clic lui-même : notify-send rend « default », le veilleur lance
+# l'émulateur sur la TUI avec le bon fichier de configuration. Les binaires
 # sont résolus en absolu : le veilleur ne tourne pas avec notre PATH.
-assert_contains "kitty ${click}/less +G ${log_run}" "$(cat -- "${OPENED}")" \
-	"le clic ouvre le journal dans un terminal, à la fin du fichier"
+assert_contains "kitty ${BSNG_BIN} --config ${CONF} tui" "$(cat -- "${OPENED}")" \
+	"le clic ouvre la TUI avec le fichier de configuration du run"
 
 # Un run réussi s'annonce aussi (NOTIFY=always) mais ne s'installe pas : 8 s.
 : >"${NOTIFIED}"
@@ -258,32 +259,42 @@ assert_contains "--expire-time=8000" "$(cat -- "${NOTIFIED}")" \
 	"un run réussi s'affiche huit secondes, pas indéfiniment"
 assert_contains "--urgency=normal" "$(cat -- "${NOTIFIED}")" \
 	"un run réussi ne demande pas l'urgence critical"
+assert_contains "--action=default=Open the interface" "$(cat -- "${NOTIFIED}")" \
+	"un run réussi porte aussi l'action vers la TUI"
 
-# Un journal qui n'est pas sur cette machine ne s'ouvre pas : pas d'action.
+# Un run --user rouvre la TUI avec --user et le même fichier de configuration.
+: >"${NOTIFIED}"
+: >"${OPENED}"
+PATH="${click}:${PATH}" LOG_TARGET="${log_run}" PROBE_USER_MODE=1 \
+	bash "${appel_click}" 0 >/dev/null
+assert_contains "kitty ${BSNG_BIN} --user --config ${CONF} tui" "$(cat -- "${OPENED}")" \
+	"le clic --user rouvre la TUI dans le mode du run"
+
+# Un journal resté sur le serveur (ssh) n'empêche pas le clic : la TUI s'ouvre
+# sur le dépôt, qui sait le lire par ssh. Le chemin distant reste nommé.
 remote_log=${run_dir}/serv:eur.log
 : >"${remote_log}"
 : >"${NOTIFIED}"
 : >"${OPENED}"
 PATH="${click}:${PATH}" LOG_TARGET="${remote_log}" bash "${appel_click}" 5 >/dev/null
-if [[ $(cat -- "${NOTIFIED}") == *--action* ]]; then
-	fail "un chemin distant ne doit pas armer le clic"
-fi
-assert_eq "" "$(cat -- "${OPENED}")" "un chemin distant n'ouvre rien"
+assert_contains "--action=default=Open the interface" "$(cat -- "${NOTIFIED}")" \
+	"un journal distant arme quand même le clic vers la TUI"
+assert_contains "log: ${remote_log}" "$(cat -- "${NOTIFIED}")" \
+	"un journal distant est nommé dans l'annonce"
+assert_contains "kitty ${BSNG_BIN} --config ${CONF} tui" "$(cat -- "${OPENED}")" \
+	"un journal distant ouvre la TUI, pas un chemin local"
 
-# Un journal que le compte ne peut pas lire n'est pas proposé non plus : le
-# clic ouvrirait un refus de lecture, ce qui est pire que pas de clic.
+# Même chose pour un journal illisible : c'est la TUI qui montrera l'état.
 closed_log=${run_dir}/priv.log
 : >"${closed_log}"
 chmod 000 -- "${closed_log}"
 : >"${NOTIFIED}"
 : >"${OPENED}"
 PATH="${click}:${PATH}" LOG_TARGET="${closed_log}" bash "${appel_click}" 5 >/dev/null
-if [[ $(cat -- "${NOTIFIED}") == *--action* ]]; then
-	fail "un journal illisible ne doit pas armer le clic"
-fi
-assert_eq "" "$(cat -- "${OPENED}")" "un journal illisible n'ouvre rien"
-# Il est quand même nommé : c'est ce qui permet d'aller le lire avec sudo.
+assert_contains "--action=default=Open the interface" "$(cat -- "${NOTIFIED}")" \
+	"un journal illisible arme quand même le clic vers la TUI"
 assert_contains "log: ${closed_log}" "$(cat -- "${NOTIFIED}")" \
-	"un journal illisible est nommé sans être cliquable"
+	"un journal illisible est nommé dans l'annonce"
+chmod 600 -- "${closed_log}"
 
-ok "annonce de bureau : mode, code, silence sans session, icône et entrée de bureau, clic vers le journal, jamais d'effet sur le run"
+ok "annonce de bureau : mode, code, silence sans session, icône et entrée de bureau, clic vers la TUI, jamais d'effet sur le run"

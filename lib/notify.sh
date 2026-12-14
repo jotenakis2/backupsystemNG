@@ -24,9 +24,12 @@
 #      graphique (loginctl) et parler à /run/user/<uid>/bus en tant que son
 #      propriétaire. Sans session graphique ouverte — serveur, session fermée —
 #      il n'y a personne à qui annoncer : on se tait, et ce n'est pas une erreur.
-#   4. LE CLIC — la notification porte une action « Open the run log », et le
+#   4. LE CLIC — la notification porte une action « Open the interface », et le
 #      corps nomme le journal du run ET le fichier de configuration qui l'a
-#      piloté. Deux contraintes ont décidé de la forme :
+#      piloté. Un clic relance la TUI avec le fichier de configuration du run et
+#      `--user` quand le run était dans ce mode — même en ssh, où la TUI montre
+#      le dépôt distant au lieu d'un chemin local. Deux contraintes ont décidé
+#      de la forme :
 #      a) seul notify-send sait attendre une action (`--wait` rend l'identifiant
 #         de celle qu'on a cliquée). busctl et gdbus n'ont pas d'équivalent :
 #         il faudrait y écouter ActionInvoked, et ces clients ne servent que
@@ -50,7 +53,7 @@
 # du journal. Déclarés vides ici : le module est sourcé dans un shell en
 # `set -u`, et `notify_send` peut être appelé sans préparation.
 _NOTIFY_CLIENT="" _NOTIFY_UID="" _NOTIFY_USER=""
-_NOTIFY_OPEN=()
+_NOTIFY_OPEN=() _NOTIFY_ACTION=""
 
 # Ce run doit-il être annoncé ? $1 = code de sortie du run.
 notify_wanted() {
@@ -106,47 +109,40 @@ notify_session() {
 	return 1
 }
 
-# Commande d'ouverture d'un journal, posée dans _NOTIFY_OPEN : un émulateur de
-# terminal sur `less +G` (le verdict du run est à la fin du fichier, c'est là
-# qu'on veut arriver), et à défaut le bureau (`xdg-open`), qui fait ce qu'un
-# double-clic ferait. Aucun émulateur connu et pas de xdg-open : pas de clic.
-# Les binaires sont résolus en chemin absolu : le veilleur tourne dans
-# l'environnement du gestionnaire de session, dont le PATH n'est pas le nôtre.
-_notify_open_argv() { # $1 = fichier journal
-	local log=$1 t exe pager=""
-	_NOTIFY_OPEN=()
-	if have_cmd less; then
-		pager=$(command -v less) || pager=""
-	fi
-	if [[ -n ${pager} ]]; then
-		for t in kitty foot alacritty konsole wezterm gnome-terminal xterm x-terminal-emulator; do
-			have_cmd "${t}" || continue
-			exe=$(command -v -- "${t}") || continue
-			case ${t} in
-			kitty | foot) _NOTIFY_OPEN=("${exe}" "${pager}" +G "${log}") ;;
-			# wezterm et gnome-terminal séparent leurs options de la commande.
-			wezterm) _NOTIFY_OPEN=("${exe}" start -- "${pager}" +G "${log}") ;;
-			gnome-terminal) _NOTIFY_OPEN=("${exe}" --wait -- "${pager}" +G "${log}") ;;
-			*) _NOTIFY_OPEN=("${exe}" -e "${pager}" +G "${log}") ;;
-			esac
-			return 0
-		done
-	fi
-	have_cmd xdg-open || return 1
-	exe=$(command -v xdg-open) || return 1
-	_NOTIFY_OPEN=("${exe}" "${log}")
+# Émulateur de terminal trouvé, posé dans _NOTIFY_OPEN : il exécute la commande
+# passée en arguments. Les binaires sont résolus en chemin absolu : le veilleur
+# tourne dans l'environnement du gestionnaire de session, dont le PATH n'est
+# pas le nôtre.
+_notify_terminal_argv() {
+	local t exe
+	(($# > 0)) || return 1
+	for t in kitty foot alacritty konsole wezterm gnome-terminal xterm x-terminal-emulator; do
+		have_cmd "${t}" || continue
+		exe=$(command -v -- "${t}") || continue
+		case ${t} in
+		kitty | foot) _NOTIFY_OPEN=("${exe}" "$@") ;;
+		# wezterm et gnome-terminal séparent leurs options de la commande.
+		wezterm) _NOTIFY_OPEN=("${exe}" start -- "$@") ;;
+		gnome-terminal) _NOTIFY_OPEN=("${exe}" --wait -- "$@") ;;
+		*) _NOTIFY_OPEN=("${exe}" -e "$@") ;;
+		esac
+		return 0
+	done
+	return 1
 }
 
-# Le compte qui reçoit l'annonce peut-il lire ce journal ? Un timer écrit en
-# root, et sans LOG_GROUP le fichier reste root:root 600 : le clic ouvrirait un
-# refus de lecture, ce qui est pire que pas de clic du tout.
-_notify_readable() { # $1 = fichier journal
-	if [[ ${_NOTIFY_UID} == "$(id -u)" ]]; then
-		[[ -r $1 ]]
-		return
-	fi
-	have_cmd runuser || return 1
-	runuser -u "${_NOTIFY_USER}" -- test -r "$1" 2>/dev/null
+# Binaire backupsystem à relancer pour la TUI. `BSNG_BIN_DIR` est posé par le
+# point d'entrée ; `BSNG_BIN` par les tests ; sinon on prend celui du PATH.
+_notify_binary() {
+	local b
+	for b in "${BSNG_BIN_DIR:+${BSNG_BIN_DIR}/backupsystem}" "${BSNG_BIN:-}"; do
+		if [[ -n ${b} && -x ${b} ]]; then
+			printf '%s\n' "${b}"
+			return 0
+		fi
+	done
+	b=$(command -v backupsystem 2>/dev/null) || return 1
+	printf '%s\n' "${b}"
 }
 
 # Client et session, résolus UNE fois : le corps de l'annonce dépend de la
@@ -164,20 +160,24 @@ notify_prepare() {
 	return 0
 }
 
-# Le clic « ouvrir le journal » est-il armable ? Trois conditions, et un refus
-# n'est pas une erreur : l'annonce part alors sans action.
-notify_click_ok() { # $1 = fichier journal ; pose _NOTIFY_OPEN
-	local log=$1
-	_NOTIFY_OPEN=()
-	# Un chemin distant (« hôte:/chemin ») ne s'ouvre pas ici : c'est le cas du
-	# journal resté sur le serveur en transport ssh.
-	[[ -n ${log} && ${log} != *:* && -f ${log} ]] || return 1
+# Le clic « ouvrir la TUI » est-il armable ? Trois conditions, et un refus
+# n'est pas une erreur : l'annonce part alors sans action. La commande porte
+# le fichier de configuration du run et `--user` quand le run était dans ce
+# mode : la TUI s'ouvre sur le bon dépôt, sans dépôt par défaut à deviner.
+notify_tui_ok() {
+	_NOTIFY_OPEN=() _NOTIFY_ACTION=""
 	# notify-send est le seul client qui sait attendre une action ; busctl et
 	# gdbus n'ont pas d'équivalent (voir l'en-tête).
 	[[ ${_NOTIFY_CLIENT} == notify-send ]] || return 1
 	have_cmd systemd-run || return 1
-	_notify_readable "${log}" || return 1
-	_notify_open_argv "${log}"
+	local bin
+	bin=$(_notify_binary) || return 1
+	local -a args=()
+	(((${OPT_USER:-0}) != 0)) && args+=(--user)
+	[[ -n ${BSNG_CONFIG_FILE:-} ]] && args+=(--config "${BSNG_CONFIG_FILE}")
+	args+=(tui)
+	_notify_terminal_argv "${bin}" "${args[@]}" || return 1
+	_NOTIFY_ACTION="Open the interface"
 }
 
 # Envoi brut. $1 = client, $2 = titre, $3 = corps, $4 = durée d'affichage (ms),
@@ -233,15 +233,15 @@ _notify_click_helper() { # $1 = chemin à écrire
 	cat >"$1" <<'SH' || return 1
 #!/bin/sh
 # Veilleur d'une annonce backupsystemNG : annonce (c'est notify-send qui porte
-# l'action), attend le clic, ouvre le journal. Arguments : notify-send,
-# application, durée d'affichage, urgence, titre, corps, puis la commande
-# d'ouverture.
+# l'action), attend le clic, ouvre la cible (dossier du snapshot ou journal).
+# Arguments : notify-send, application, durée d'affichage, urgence, libellé de
+# l'action, titre, corps, puis la commande d'ouverture.
 # Le fichier se retire : le shell lit la suite par le descripteur déjà ouvert.
 rm -f -- "$0"
-ns=$1 app=$2 ttl=$3 urgency=$4 title=$5 body=$6
-shift 6
+ns=$1 app=$2 ttl=$3 urgency=$4 action=$5 title=$6 body=$7
+shift 7
 out=$("$ns" --app-name="$app" --icon="$app" --urgency="$urgency" \
-	--expire-time="$ttl" --wait --action="default=Open the run log" \
+	--expire-time="$ttl" --wait --action="default=$action" \
 	"$title" "$body") || exit 0
 [ "$out" = default ] || exit 0
 exec "$@"
@@ -249,11 +249,12 @@ SH
 	chmod 755 -- "$1" || return 1
 }
 
-# Envoi qui porte l'action « Open the run log ». L'attente et l'ouverture sont
+# Envoi qui porte une action (« Open the interface » : l'action est passée
+# dans _NOTIFY_ACTION). L'attente et l'ouverture sont
 # confiées au gestionnaire du compte (`systemd-run --user`) : un timer est
 # Type=oneshot, et systemd tue son cgroup à la sortie — un veilleur lancé depuis
 # le run mourrait avant le clic. L'unité se termine avec l'annonce, puis devient
-# l'émulateur de terminal (ou xdg-open) une fois le clic reçu.
+# l'émulateur de terminal qui héberge la TUI une fois le clic reçu.
 _notify_call_click() { # $1 = titre, $2 = corps, $3 = durée, $4 = urgence, $5.. = préfixe
 	local title=$1 body=$2 ttl=$3 urgency=$4
 	shift 4
@@ -273,7 +274,7 @@ _notify_call_click() { # $1 = titre, $2 = corps, $3 = durée, $4 = urgence, $5..
 		--unit="${BSNG_APP}-notify-$$-${RANDOM}" \
 		--description="${BSNG_APP} desktop notification" \
 		--setenv="DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/${_NOTIFY_UID}/bus}" \
-		-- /bin/sh "${helper}" "${ns}" "${BSNG_APP}" "${ttl}" "${urgency}" "${title}" \
+		-- /bin/sh "${helper}" "${ns}" "${BSNG_APP}" "${ttl}" "${urgency}" "${_NOTIFY_ACTION}" "${title}" \
 		"${body}" "${_NOTIFY_OPEN[@]}"; then
 		rm -f -- "${helper}" 2>/dev/null || true
 		return 1
@@ -331,7 +332,8 @@ notify_send() {
 # `--quiet` écrit dans le journal : la notification et la trace disent la même
 # chose, et il n'y a pas deux formulations à tenir à jour. Il nomme ensuite le
 # fichier de configuration lu — il y en a plusieurs dans le répertoire de
-# configuration — et le journal du run, que le clic ouvre.
+# configuration — et le journal du run. Un clic ouvre la TUI sur ce fichier (et
+# en `--user` quand le run l'était).
 notify_run_end() {
 	local rc=$1 what=$2 subject=${3:-}
 	notify_wanted "${rc}" || return 0
@@ -349,22 +351,26 @@ notify_run_end() {
 	fi
 	[[ -n ${HOST_RAW:-} ]] && body="${HOST_RAW} · ${body}"
 	# Le clic est décidé AVANT le texte : le corps ne doit annoncer que ce qui
-	# est réellement possible (une action n'est jointe que si le journal est là
-	# et lisible).
+	# est réellement possible (une action n'est jointe que si notify-send, le
+	# veilleur et un émulateur de terminal sont là).
 	local urgency=normal
 	((rc == 0)) || urgency=critical
 	local log=${BSNG_LOG_FILE:-} click=0
-	if notify_prepare && notify_click_ok "${log}"; then
+	if notify_prepare && notify_tui_ok; then
 		click=1
 	fi
-	[[ -n ${BSNG_CONFIG_FILE:-} ]] && body+=$'\n'"config: ${BSNG_CONFIG_FILE}"
+	# La conclusion porte déjà le fichier de configuration quand il est connu :
+	# ne pas l'écrire deux fois dans le même corps.
+	if [[ -n ${BSNG_CONFIG_FILE:-} && ${body} != *"config: ${BSNG_CONFIG_FILE}"* ]]; then
+		body+=$'\n'"config: ${BSNG_CONFIG_FILE}"
+	fi
 	# Le journal est nommé même quand le clic n'est pas armé (chemin distant,
 	# fichier que le compte ne peut pas lire) : c'est ce qui permet d'aller le
 	# chercher avec sudo, ou de savoir qu'il est resté sur le serveur.
 	[[ -n ${log} ]] && body+=$'\n'"log: ${log}"
 	if notify_send "${title}" "${body}" "${urgency}"; then
 		if ((click != 0)); then
-			log_info_row "notify" "desktop notification sent (click opens the run log)"
+			log_info_row "notify" "desktop notification sent (click opens the interface)"
 		else
 			log_info_row "notify" "desktop notification sent"
 		fi

@@ -104,6 +104,35 @@ ctx_load() {
 dest_transport() { printf '%s\n' "${CFG[DEST_TRANSPORT]:-mountpoint}"; }
 dest_is_remote() { [[ $(dest_transport) == ssh ]]; }
 
+# Contexte d'une conclusion en une ligne (`log_conclusion`) : transport,
+# destination et fichier de configuration. Sous `--quiet`, journald ne garde
+# que cette ligne ; sans ces trois faits, deux dépôts ou deux configurations
+# produisaient la même conclusion. Vide tant que le contexte n'est pas chargé
+# (échec avant `ctx_load`, configuration illisible).
+dest_conclusion_context() {
+	local -a bits=()
+	if declare -p CFG >/dev/null 2>&1 && [[ -n ${CFG[DEST_TRANSPORT]:-} ]]; then
+		bits+=("transport ${CFG[DEST_TRANSPORT]}")
+	fi
+	if [[ -n ${DEST_RAW:-} ]]; then
+		local dest=${DEST_RAW}
+		# En ssh, DEST_RAW est le chemin du serveur : sans l'hôte, la
+		# destination ne dit pas où elle se trouve.
+		if [[ ${CFG[DEST_TRANSPORT]:-} == ssh && -n ${CFG[SSH_HOST]:-} ]]; then
+			dest="${CFG[SSH_HOST]}:${dest}"
+		fi
+		bits+=("destination ${dest}")
+	fi
+	local conf=${OPT_CONFIG:-${BSNG_CONFIG_FILE:-}}
+	if [[ -n ${conf} ]]; then
+		bits+=("config: ${conf}")
+	fi
+	((${#bits[@]} == 0)) && return 0
+	printf ' · %s' "${bits[@]}"
+	printf '\n'
+	return 0
+}
+
 # Assistant d'empreintes côté serveur : installe par prepare-nas.sh, autorise
 # en root par sudo. Il lit le disque du NAS, donc rien ne traverse le reseau.
 readonly DEST_VERIFY_HELPER=/usr/local/sbin/bsng-verify

@@ -1068,9 +1068,13 @@ config_validate() {
 }
 
 # Réécrit une clé en préservant les commentaires et l'ordre du fichier.
+# $4 = "novalidate" : le semis d'un fichier neuf (options de `config edit`)
+# n'a pas à rejouer la validation complète du gabarit, qui peut tenir à un
+# fait de la machine (groupe LOG_GROUP absent tant qu'`init` n'a pas tourné).
 config_set() {
 	local key=$1 value=$2
 	local file=${3:-$(config_file_path)}
+	local validate=${4:-}
 	config_key_refuse_alias "${key}"
 	config_is_known "${key}" || die "${EX_USAGE}" "unknown key: ${key}"
 	if [[ -f ${file} ]]; then
@@ -1102,17 +1106,19 @@ config_set() {
 	' "${file}" >"${tmp}"
 	# Valider AVANT de remplacer : « DESTINATION=/ » et « NICENESS=99 » étaient
 	# acceptés ici, puis refusés au run suivant, la configuration restant cassée.
-	local why
-	why=$(
-		config_load "${tmp}" >/dev/null 2>&1 || {
-			printf 'configuration unreadable after writing\n'
-			exit 0
-		}
-		config_validate 2>&1
-	) || true
-	if [[ -n ${why} ]]; then
-		rm -f -- "${tmp}"
-		die "${EX_USAGE}" "value refused for ${key}=${value}: ${why}"
+	if [[ ${validate} != novalidate ]]; then
+		local why
+		why=$(
+			config_load "${tmp}" >/dev/null 2>&1 || {
+				printf 'configuration unreadable after writing\n'
+				exit 0
+			}
+			config_validate 2>&1
+		) || true
+		if [[ -n ${why} ]]; then
+			rm -f -- "${tmp}"
+			die "${EX_USAGE}" "value refused for ${key}=${value}: ${why}"
+		fi
 	fi
 	mv -f -- "${tmp}" "${file}"
 	return 0

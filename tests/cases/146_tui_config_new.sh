@@ -47,6 +47,65 @@ assert_eq "0" "${RC}" "config edit sème aussi en mode système — ${OUTPUT}"
 cmp -s "${BSNG_ROOT}/share/templates/backupsystemNG.conf" "${sysdir}/neuf.conf"
 assert_eq "0" "$?" "en mode système, le gabarit est celui de la machine"
 
+# Les options de semis écrivent transport et destination dans le fichier neuf,
+# avant l'éditeur (c'est ce que la TUI passe désormais).
+seeddest=${TS}/seed-dest
+mkdir -p -- "${seeddest}"
+run_capture env EDITOR=/bin/true "${BSNG_BIN}" --no-color \
+	--config "${sysdir}/seed.conf" --transport local --destination "${seeddest}" config edit
+assert_eq "0" "${RC}" "config edit sème avec transport et destination — ${OUTPUT}"
+assert_contains "DEST_TRANSPORT=\"local\"" "$(cat -- "${sysdir}/seed.conf")" "le transport est écrit"
+assert_contains "DESTINATION=\"${seeddest}\"" "$(cat -- "${sysdir}/seed.conf")" "la destination est écrite"
+run_capture "${BSNG_BIN}" --no-color --config "${sysdir}/seed.conf" config check
+assert_eq "0" "${RC}" "le fichier semé avec options passe le contrôle — ${OUTPUT}"
+# Un fichier existant n'est jamais réécrit par ces options.
+run_capture env EDITOR=/bin/true "${BSNG_BIN}" --no-color \
+	--config "${sysdir}/seed.conf" --transport mountpoint config edit
+assert_eq "2" "${RC}" "les options de semis refusent un fichier existant — ${OUTPUT}"
+assert_contains "DEST_TRANSPORT=\"local\"" "$(cat -- "${sysdir}/seed.conf")" "le fichier existant reste intact"
+run_capture env EDITOR=/bin/true "${BSNG_BIN}" --no-color \
+	--config "${sysdir}/ssh.conf" --transport ssh --ssh-host backup@nas --ssh-path /srv/backup config edit
+assert_eq "0" "${RC}" "config edit sème un transport ssh — ${OUTPUT}"
+assert_contains "DEST_TRANSPORT=\"ssh\"" "$(cat -- "${sysdir}/ssh.conf")" "le transport ssh est écrit"
+assert_contains "SSH_HOST=\"backup@nas\"" "$(cat -- "${sysdir}/ssh.conf")" "l'hôte ssh est écrit"
+assert_contains "SSH_PATH=\"/srv/backup\"" "$(cat -- "${sysdir}/ssh.conf")" "le chemin ssh est écrit"
+run_capture "${BSNG_BIN}" --no-color --config "${sysdir}/ssh.conf" config check
+assert_eq "0" "${RC}" "le fichier ssh semé passe le contrôle — ${OUTPUT}"
+
+# --- 1b. le contrôle de destination (transport + présence) ----------------
+# Même fonction que la TUI appelle avant d'ouvrir le fichier : un répertoire
+# présent passe, un chemin absent est refusé avec sa cause, et un mountpoint
+# sur le disque système est refusé comme au préflight.
+check_new() { # $1 transport, $2 destination
+	run_capture env CHECK_T="$1" CHECK_D="$2" BSNG_LIB_DIR="${BSNG_ROOT}/lib" bash -c '
+		set -uo pipefail
+		declare -A CFG=()
+		for m in util core ui config dest tui-i18n cmd_tui; do
+			# shellcheck source=/dev/null
+			source "${BSNG_LIB_DIR}/${m}.sh"
+		done
+		tui_i18n_init
+		rc=0
+		_tui_config_new_check "${CHECK_T}" "${CHECK_D}" || rc=$?
+		printf "%s\t%s\t%s\n" "${rc}" "${TUI_NEW_DEST}" "${TUI_NEW_REASON}"
+	'
+	read -r new_rc new_dest new_reason < <(printf '%s\n' "${OUTPUT}")
+}
+present=${TS}/dest-presente
+mkdir -p -- "${present}"
+check_new local "${present}"
+assert_eq "0" "${new_rc}" "une destination présente est acceptée"
+assert_eq "${present}" "${new_dest}" "la destination retenue est le chemin saisi"
+check_new local "${TS}/dest-absente"
+assert_eq "1" "${new_rc}" "une destination absente est refusée"
+[[ -n ${new_reason} ]] || fail "le refus d'une destination absente doit dire pourquoi"
+check_new local "relatif/dest"
+assert_eq "1" "${new_rc}" "une destination relative est refusée"
+check_new mountpoint "${present}"
+assert_eq "1" "${new_rc}" "un mountpoint sur le disque système est refusé"
+check_new ssh "pas-de-deux-points"
+assert_eq "1" "${new_rc}" "une destination ssh mal formée est refusée"
+
 # --- 2. l'écran, dans un vrai terminal ------------------------------------
 if ! command -v gum >/dev/null 2>&1 || ! command -v script >/dev/null 2>&1; then
 	ok "gum ou script(1) absent : parcours interactif non joué"
@@ -67,6 +126,8 @@ wait_log() {
 
 center=${TS}/xdg-tui
 dest=${TS}/repo
+newdest=${TS}/dest-nouvelle
+mkdir -p -- "${newdest}"
 run_capture env HOME="${home}" XDG_CONFIG_HOME="${center}" BSNG_TEST_HOME="${home}" \
 	"${BSNG_BIN}" --no-color --user init --destination "${dest}" --transport local
 assert_eq "0" "${RC}" "le dépôt de départ s'initialise — ${OUTPUT}"
@@ -89,9 +150,13 @@ set +e
 	wait_log 'Name of the new file' "${log}"
 	sleep 0.4
 	printf 'second\r' # sans suffixe : le .conf est ajouté
-	wait_log 'and open it in the editor' "${log}"
+	wait_log 'Destination transport' "${log}"
 	sleep 0.4
-	printf '\r'
+	printf '\r' # premier choix : local
+	wait_log 'Repository directory' "${log}"
+	sleep 0.4
+	printf '\025%s\r' "${newdest}"
+	wait_log 'Destination found' "${log}"
 	wait_log 'for this session' "${log}"
 	sleep 0.4
 	printf 'y' # charger la session sur le fichier neuf
@@ -120,9 +185,10 @@ assert_contains "second.conf" "$(cat -v "${log}")" "la session bascule sur le fi
 assert_exists "${center}/backupsystemNG/second.conf" "le nom sans suffixe devient un .conf"
 assert_eq "600" "$(stat -c '%a' "${center}/backupsystemNG/second.conf" 2>/dev/null)" \
 	"le fichier créé est en 600 (il nomme un hôte, un utilisateur, un courriel)"
-cmp -s "${BSNG_ROOT}/share/templates/backupsystemNG-user.conf" \
-	"${center}/backupsystemNG/second.conf"
-assert_eq "0" "$?" "le contenu est le gabarit du compte"
+assert_contains "DEST_TRANSPORT=\"local\"" "$(cat -- "${center}/backupsystemNG/second.conf")" \
+	"le transport choisi est écrit dans le fichier"
+assert_contains "DESTINATION=\"${newdest}\"" "$(cat -- "${center}/backupsystemNG/second.conf")" \
+	"la destination choisie est écrite dans le fichier"
 run_capture env HOME="${home}" XDG_CONFIG_HOME="${center}" BSNG_TEST_HOME="${home}" \
 	"${BSNG_BIN}" --no-color --user --config "${center}/backupsystemNG/second.conf" config check
 assert_eq "0" "${RC}" "le fichier créé passe le contrôle — ${OUTPUT}"

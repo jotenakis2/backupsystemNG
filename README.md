@@ -830,7 +830,7 @@ Gum menus with Nerd Font glyphs, same actions as the CLI (no duplicated logic:
 each choice calls the corresponding command):
 
 ```
-󰒓  backupsystemNG 2.5.0 — machine
+󰒓  backupsystemNG 2.5.1 — machine
 ╭──────────────────────────────────────╮
 │   Backup                             │  part selection, tag, checksums, dry-run
 │   Restore                            │  snapshot, part, source, target
@@ -862,11 +862,15 @@ Details:
   configuration at another repository — the CLI's «replace destination?» guard
   still asks before the old one is orphaned.
 - **Create a configuration file from the interface**: the configuration screen
-  gained "New file…" — a name (a `.conf` suffix is added), the shipped template
-  of the mode, then the editor, and the offer to load it for the session (the
-  answer is no by default, so the session is not moved without being told). A
-  name that already exists is refused instead of silently becoming "Edit". In
-  `--user` the seeded file is the account's template: the machine's one carries
+  gained "New file…" — a name (a `.conf` suffix is added), the transport chosen
+  from a list (`local`, `mountpoint`, `ssh`), then the destination, tested
+  before the file is opened: a missing directory, an unmounted volume or an
+  unreachable server is refused with its reason. When the destination answers,
+  those values are written into the shipped template of the mode before the
+  editor opens, and the session then offers to load the file (the answer is no
+  by default, so the session is not moved without being told). A name that
+  already exists is refused instead of silently becoming "Edit". In `--user`
+  the seeded file is the account's template: the machine's one carries
   `DATA_ROOT="/home"`, and passed `config check` before failing on the first
   `backup`.
 - **Timers one by one**: the scheduling screen lists the timers actually
@@ -1187,16 +1191,16 @@ that is not a failure. `doctor` says which of the two situations you are in.
 
 The announcement also says where to look: the configuration file the run read
 (there are often several in `/etc/backupsystemNG`, and knowing which one was
-used saves a wrong edit) and the run log. On a failed run the notification
-stays on screen until you dismiss it, and it carries an action — clicking it
-opens that log in a terminal, scrolled to the end of the file, where the
-verdict is. With no terminal emulator it is handed to the desktop instead. The
-action is only offered when the log is on this machine and the session's
-account can read it: a log left on a server, or closed to that account, is
-named but not clickable. Two requirements to know: `notify-send` (of
+used saves a wrong edit) and the run log. Clicking the notification opens the
+interactive interface (TUI) in a terminal, launched with that configuration
+file and with `--user` when the run was in account mode — in every case,
+including over `ssh`, where the interface shows the remote repository. On a
+failed run the notification stays on screen until you dismiss it, and clicking
+it opens the same interface. Three requirements to know: `notify-send` (of
 `libnotify`) for the action, since `busctl` and `gdbus` cannot wait for one,
-and `systemd-run` — the click is waited for outside the run, because a systemd
-timer stops its whole cgroup when it ends.
+`systemd-run` — the click is waited for outside the run, because a systemd
+timer stops its whole cgroup when it ends — and a terminal emulator to host the
+interface.
 
 When `MAIL_COMMAND` goes through `sendmail` (`mail`, `msmtp`, `sendmail`,
 `s-nail`), `doctor` also notices that `msmtp` looks for `/etc/msmtprc` when it

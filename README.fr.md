@@ -887,7 +887,7 @@ Menus Gum avec glyphes Nerd Font, mêmes actions que la CLI (aucune logique
 dupliquée : chaque choix appelle la commande correspondante) :
 
 ```
-󰒓  backupsystemNG 2.5.0 — machine
+󰒓  backupsystemNG 2.5.1 — machine
 ╭──────────────────────────────────────╮
 │   Sauvegarder                        │  choix des parties, tag, empreintes, dry-run
 │   Restaurer                          │  snapshot, partie, source, cible
@@ -920,9 +920,13 @@ Détails :
   destination ? ») demande toujours avant d'orpheliner l'ancien.
 - **Créer un fichier de configuration depuis l'interface** : l'écran
   « Configuration » a gagné « Nouveau fichier… » — un nom (le suffixe `.conf`
-  est ajouté), le gabarit livré du mode, puis l'éditeur, et la proposition de le
-  charger pour la session (réponse « non » par défaut : la session ne se déplace
-  pas sans qu'on le dise). Un nom qui existe déjà est refusé au lieu de devenir
+  est ajouté), le transport choisi dans une liste (`local`, `mountpoint`,
+  `ssh`), puis la destination, testée avant d'ouvrir le fichier : un chemin
+  absent, un volume non monté ou un serveur injoignable est refusé avec sa
+  cause. Quand la destination répond, ses valeurs sont écrites dans le gabarit
+  livré du mode avant l'ouverture de l'éditeur, puis la session propose de
+  charger le fichier (réponse « non » par défaut : la session ne se déplace pas
+  sans qu'on le dise). Un nom qui existe déjà est refusé au lieu de devenir
   silencieusement « Modifier ». En `--user`, le fichier semé est celui du
   compte : le gabarit machine porte `DATA_ROOT="/home"`, passait
   `config check` et n'échouait qu'au premier `backup`.
@@ -1263,16 +1267,16 @@ des deux cas tu es.
 
 L'annonce dit aussi où regarder : le fichier de configuration que le run a lu
 (il y en a souvent plusieurs dans `/etc/backupsystemNG`, et savoir lequel a
-servi évite de modifier le mauvais) et le journal du run. Sur un run en échec,
-la notification reste affichée jusqu'à ce que tu la fermes, et elle porte une
-action : un clic ouvre ce journal dans un terminal, à la fin du fichier, là où
-se trouve le verdict. Sans émulateur de terminal, elle est confiée au bureau.
-L'action n'est proposée que si le journal est sur cette machine et lisible par
-le compte de la session : un journal resté sur un serveur, ou fermé à ce
-compte, est nommé mais pas cliquable. Deux exigences à connaître : `notify-send`
-(de `libnotify`) pour l'action, puisque `busctl` et `gdbus` ne savent pas
-attendre une action, et `systemd-run` — le clic est attendu en dehors du run,
-parce qu'un minuteur systemd arrête tout son cgroup en s'arrêtant.
+servi évite de modifier le mauvais) et le journal du run. Un clic sur la
+notification ouvre l'interface interactive (TUI) dans un terminal, lancée avec
+ce fichier de configuration et avec `--user` quand le run était dans ce mode —
+dans tous les cas, y compris en `ssh`, où l'interface montre le dépôt distant.
+Sur un run en échec, la notification reste affichée jusqu'à ce que tu la
+fermes, et un clic ouvre la même interface. Trois exigences à connaître :
+`notify-send` (de `libnotify`) pour l'action, puisque `busctl` et `gdbus` ne
+savent pas attendre une action, `systemd-run` — le clic est attendu en dehors
+du run, parce qu'un minuteur systemd arrête tout son cgroup en s'arrêtant — et
+un émulateur de terminal pour héberger l'interface.
 
 Quand `MAIL_COMMAND` passe par `sendmail` (`mail`, `msmtp`, `sendmail`,
 `s-nail`), `doctor` voit aussi que `msmtp` cherche `/etc/msmtprc` quand il
