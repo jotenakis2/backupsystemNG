@@ -1,7 +1,7 @@
 .\" Page de manuel de backupsystemNG — version française.
 .\" Écrite à la main : à tenir en phase avec `backupsystem --help` ET avec
 .\" backupsystem.1 (l'anglais fait référence, les deux disent la même chose).
-.TH BACKUPSYSTEM 1 "2026-12-15" "backupsystemNG 2.6.0" "Commandes utilisateur"
+.TH BACKUPSYSTEM 1 "2026-12-15" "backupsystemNG 2.7.0" "Commandes utilisateur"
 .ss 12 0
 .SH NOM
 .na
@@ -210,7 +210,7 @@ ne repose pas les capacités de fichiers
 .B list
 .na
 .br
-Liste les snapshots, les parties d'un snapshot ou les fichiers d'un arbre.
+Liste les snapshots, les parties d'un snapshot, les fichiers d'un arbre, ou les archives du répertoire de sortie des archives.
 .RS 9
 .na
 .TP
@@ -304,11 +304,20 @@ ici d'abord, et DESTINATION est un chemin du serveur, jamais la sortie
 .B \-\-skip\-existing
 .na
 ne réécrit pas une archive déjà présente
+.TP
+.BR \-\-test " " \fIFILE\fR
+.na
+teste une archive en la décompressant dans ~/.cache/testbsng
+(vidé au préalable)
+.TP
+.BR \-\-key " " \fIFILE\fR
+.na
+clé privée age lue par --test sur une archive chiffrée (.age)
 .RE
 .na
 .RS 7.5
 .na
-Le chiffrement est celui de age ; sans clé configurée, l'archive est refusée plutôt qu'écrite en clair.
+Le chiffrement est celui de age ; sans clé configurée, l'archive est refusée plutôt qu'écrite en clair. La clé privée n'est jamais mise en configuration : elle est passée à --test avec --key.
 .RE
 .na
 .TP

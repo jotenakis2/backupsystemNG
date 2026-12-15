@@ -160,8 +160,9 @@ cmd_list() {
 		;;
 	parts | parts-of) list_parts ;;
 	files) list_files ;;
+	archives) list_archives ;;
 	*)
-		die "${EX_USAGE}" "unknown object for list: ${what} (snapshots, parts, files)"
+		die "${EX_USAGE}" "unknown object for list: ${what} (snapshots, parts, files, archives)"
 		;;
 	esac
 	_list_end_title
@@ -291,6 +292,84 @@ list_snapshots() { # $1=copie rapatriée (vide : dépôt local) $2=fichier des l
 		printf '%3d %s %s %s %s %s %s\n' "${num}" \
 			"$(ui_pad "${id}" "${w_id}")" "$(ui_pad "${fam}" 7)" "$(ui_pad "${display_status}" "${w_status}")" \
 			"$(ui_pad "${size_txt}" 12)" "$(ui_pad "${parts}" 20)" "${mark}"
+	done
+	return "${EX_OK}"
+}
+
+# Archives de sortie : les fichiers .tar.zst (et .tar.zst.age) du dossier que
+# `archive` écrit — `--output`, sinon ARCHIVE_DIR (même résolution que la
+# commande, archive_output_dir). Triées de la plus récente à la plus ancienne.
+# Lecture seule : ni le dépôt ni la configuration ne sont modifiés.
+list_archives() {
+	local out
+	out=$(archive_output_dir)
+	[[ -n ${out} ]] || _archive_out_required
+	if [[ ! -d ${out} ]]; then
+		die "${EX_PREFLIGHT}" "archive directory missing: ${out}"
+	fi
+	local -a files=()
+	mapfile -t files < <(find "${out}" -maxdepth 1 -type f \
+		\( -name '*.tar.zst' -o -name '*.tar.zst.age' \) -printf '%T@	%f\n' 2>/dev/null |
+		sort -rn | cut -f2-)
+	if ((${#files[@]} == 0)); then
+		if ((${OPT_JSON:-0} != 0)); then
+			printf '{"directory":"%s","archives":[]}\n' "$(json_escape "${out}")"
+			return "${EX_OK}"
+		fi
+		if ((${OPT_QUIET:-0} != 0)); then
+			log_conclusion "list archives: 0 archive — ${out}"
+			return "${EX_OK}"
+		fi
+		log_info_row "archives" "none in ${out}"
+		return "${EX_OK}"
+	fi
+
+	if ((${OPT_JSON:-0} != 0)); then
+		printf '{"directory":"%s","archives":[' "$(json_escape "${out}")"
+		local first=1 f size mtime encrypted
+		for f in "${files[@]}"; do
+			((first == 1)) || printf ','
+			first=0
+			size=$(stat -c '%s' -- "${out}/${f}" 2>/dev/null) || size=0
+			mtime=$(stat -c '%Y' -- "${out}/${f}" 2>/dev/null) || mtime=0
+			encrypted=false
+			[[ ${f} == *.age ]] && encrypted=true
+			printf '{"name":"%s","size_bytes":%s,"mtime":%s,"encrypted":%s}' \
+				"$(json_escape "${f}")" "${size}" "${mtime}" "${encrypted}"
+		done
+		printf ']}\n'
+		return "${EX_OK}"
+	fi
+
+	if ((${OPT_QUIET:-0} != 0)); then
+		log_conclusion "list archives: $(plural "${#files[@]}" archive) — ${out}"
+		return "${EX_OK}"
+	fi
+
+	ui_kv "directory" "${out}"
+	ui_blank
+	# Largeur de la colonne ARCHIVE sur la valeur la plus longue : un nom
+	# d'hôte et un identifiant longs ne décalent pas les colonnes suivantes.
+	local -i w_name=7
+	local f
+	for f in "${files[@]}"; do
+		((${#f} > w_name)) && w_name=${#f}
+	done
+	((w_name > 72)) && w_name=72
+	printf '%3s %s %s %s %s\n' "NUM" "$(ui_pad ARCHIVE "${w_name}")" \
+		"$(ui_pad SIZE 12)" "$(ui_pad DATE 16)" ENCRYPTED
+	local -i num=0
+	local size size_txt date_txt encrypted
+	for f in "${files[@]}"; do
+		num=$((num + 1))
+		size=$(stat -c '%s' -- "${out}/${f}" 2>/dev/null) || size=0
+		mtime=$(stat -c '%Y' -- "${out}/${f}" 2>/dev/null) || mtime=0
+		size_txt=$(fmt_bytes "${size}")
+		date_txt=$(date -d "@${mtime}" '+%Y-%m-%d %H:%M' 2>/dev/null) || date_txt="${mtime}"
+		encrypted="-"
+		[[ ${f} == *.age ]] && encrypted="yes"
+		printf '%3d %s %s %s %s\n' "${num}" "$(ui_pad "${f}" "${w_name}")" \
+			"$(ui_pad "${size_txt}" 12)" "$(ui_pad "${date_txt}" 16)" "${encrypted}"
 	done
 	return "${EX_OK}"
 }

@@ -2,6 +2,22 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.7.0 — 2026-12-15
+
+- **Le menu Archive de l'interface : afficher, créer, tester.** L'entrée
+  Archiver ouvre désormais un menu à trois actions au lieu de créer
+  directement : *Afficher les archives* montre les archives du répertoire de
+  sortie, *Créer une archive* reprend le parcours d'avant, et *Tester une
+  archive* décompresse celle choisie dans `~/.cache/testbsng` pour prouver
+  qu'elle se restaure (la clé privée age est demandée si l'archive est
+  chiffrée).
+- **`list archives` et `archive --test FILE [--key FILE]`.** La CLI gagne les
+  deux commandes derrière ces écrans : `list archives` montre les fichiers
+  d'archive du répertoire de sortie (taille, date, chiffrement, `--json`
+  compris), et `archive --test FILE` en décompresse une dans
+  `~/.cache/testbsng` — vidé au préalable — avec `--key FILE` nommant la clé
+  privée age d'une archive `.age`.
+
 ## 2.6.0 — 2026-12-15
 
 - **Les conclusions d'archive et de push disent où ils sont allés.** Un run

@@ -678,6 +678,13 @@ key, which is by definition not on the machine that made the backup.
     age -d -i ~/.config/bsng/backup.key -o /tmp/a.tar.zst a.tar.zst.age
     tar -xf /tmp/a.tar.zst -C /mnt/restore-system
 
+`backupsystem list archives` lists the archive files of the archive output
+directory, newest first, with size, date and whether they are encrypted.
+`backupsystem archive --test FILE` decompresses one into `~/.cache/testbsng`
+(emptied first) to prove it restores; an encrypted `.age` archive needs its
+private key, passed with `--key FILE`. In the interactive interface, **Archive**
+now offers three actions: show the archives, create one, test one.
+
 `age` refuses `ecdsa` SSH keys (ed25519 and RSA work); a private key named in
 `AGE_KEY` is refused by the configuration check, which says where it belongs.
 
@@ -830,7 +837,7 @@ Gum menus with Nerd Font glyphs, same actions as the CLI (no duplicated logic:
 each choice calls the corresponding command):
 
 ```
-󰒓  backupsystemNG 2.6.0 — machine
+󰒓  backupsystemNG 2.7.0 — machine
 ╭──────────────────────────────────────╮
 │   Backup                             │  part selection, tag, checksums, dry-run
 │   Restore                            │  snapshot, part, source, target

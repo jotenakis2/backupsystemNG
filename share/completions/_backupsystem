@@ -262,7 +262,7 @@ _backupsystem() {
 			# donc une seule spécification — deux `1:` dans le même appel font
 			# « doubled argument definition ».
 			_arguments -s -S "${common[@]}" \
-				'1:argument:(help snapshots parts files)' \
+				'1:argument:(help snapshots parts files archives)' \
 				'--snapshot[snapshot reference]:snapshot:__bsng_snapshots_all' \
 				'--part[tree to read]:family:(system data all)' \
 				'--json[JSON output]'
@@ -298,7 +298,9 @@ _backupsystem() {
 				'--part[tree to archive]:family:(system data)' \
 				'--output[archive output directory]:directory:_directories' \
 				'--no-encrypt[leave it in clear even when AGE_KEY is set]' \
-				'--skip-existing[keep an existing archive instead of failing]'
+				'--skip-existing[keep an existing archive instead of failing]' \
+				'--test[test an archive by decompressing it into ~/.cache/testbsng]:file:_files' \
+				'--key[age private key for --test on an encrypted archive]:file:_files'
 			;;
 		push)
 			_arguments -s -S "${common[@]}" "${cmd_help[@]}" \

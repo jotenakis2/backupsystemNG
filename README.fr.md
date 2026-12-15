@@ -732,6 +732,14 @@ privée, qui n'est par définition pas sur la machine qui a fait la sauvegarde.
     age -d -i ~/.config/bsng/backup.key -o /tmp/a.tar.zst a.tar.zst.age
     tar -xf /tmp/a.tar.zst -C /mnt/restore-system
 
+`backupsystem list archives` liste les fichiers d'archive du répertoire de
+sortie, du plus récent au plus ancien, avec taille, date et chiffrement.
+`backupsystem archive --test FILE` en décompresse une dans `~/.cache/testbsng`
+(vidé au préalable) pour prouver qu'elle se restaure ; une archive chiffrée
+`.age` exige sa clé privée, passée avec `--key FILE`. Dans l'interface
+interactive, **Archiver** propose désormais trois actions : afficher les
+archives, en créer une, en tester une.
+
 `age` refuse les clés SSH `ecdsa` (ed25519 et RSA passent) ; une clé privée
 nommée dans `AGE_KEY` est refusée par la vérification de configuration, qui dit
 où elle doit rester.
@@ -887,7 +895,7 @@ Menus Gum avec glyphes Nerd Font, mêmes actions que la CLI (aucune logique
 dupliquée : chaque choix appelle la commande correspondante) :
 
 ```
-󰒓  backupsystemNG 2.6.0 — machine
+󰒓  backupsystemNG 2.7.0 — machine
 ╭──────────────────────────────────────╮
 │   Sauvegarder                        │  choix des parties, tag, empreintes, dry-run
 │   Restaurer                          │  snapshot, partie, source, cible

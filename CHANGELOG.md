@@ -2,6 +2,20 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.7.0 — 2026-12-15
+
+- **Archive menu in the interface: show, create, test.** The Archive entry now
+  opens a menu with three actions instead of going straight to creation:
+  *Show the archives* prints the archives of the output directory, *Create an
+  archive* is the previous flow, and *Test an archive* decompresses the chosen
+  one into `~/.cache/testbsng` to prove it restores (asking for the age private
+  key when the archive is encrypted).
+- **`list archives` and `archive --test FILE [--key FILE]`.** The CLI gained the
+  two commands behind those screens: `list archives` shows the archive files of
+  the output directory (size, date, encrypted or not, `--json` included), and
+  `archive --test FILE` decompresses one into `~/.cache/testbsng` — emptied
+  first — with `--key FILE` naming the age private key for a `.age` archive.
+
 ## 2.6.0 — 2026-12-15
 
 - **Archive and push conclusions say where they went.** A `--quiet` run of

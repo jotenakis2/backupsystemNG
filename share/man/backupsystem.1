@@ -1,6 +1,6 @@
 .\" Man page for backupsystemNG
 .\" Written by hand: keep it in sync with `backupsystem --help`.
-.TH BACKUPSYSTEM 1 "2026-12-15" "backupsystemNG 2.6.0" "User commands"
+.TH BACKUPSYSTEM 1 "2026-12-15" "backupsystemNG 2.7.0" "User commands"
 .ss 12 0
 .SH NAME
 .na
@@ -207,7 +207,7 @@ does not reapply file capabilities
 .B list
 .na
 .br
-Lists snapshots, the parts of a snapshot, or the files of a tree.
+Lists snapshots, the parts of a snapshot, the files of a tree, or the archives in the archive output directory.
 .RS 9
 .na
 .TP
@@ -301,11 +301,20 @@ writes the archive in the clear (not advised)
 .B \-\-skip\-existing
 .na
 does not rewrite an archive that already exists
+.TP
+.BR \-\-test " " \fIFILE\fR
+.na
+tests an archive by decompressing it into ~/.cache/testbsng
+(which is emptied first)
+.TP
+.BR \-\-key " " \fIFILE\fR
+.na
+age private key read by --test on an encrypted (.age) archive
 .RE
 .na
 .RS 7.5
 .na
-Encryption is age's; without a configured key the archive is refused rather than written in the clear.
+Encryption is age's; without a configured key the archive is refused rather than written in the clear. The private key is never stored in the configuration: it is passed to --test with --key.
 .RE
 .na
 .TP

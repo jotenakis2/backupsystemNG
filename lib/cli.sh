@@ -74,6 +74,11 @@ parse_args() {
 	OPT_OUTPUT=""
 	OPT_ARCHIVE=""
 	OPT_REMOTE=""
+	# `archive --test FILE` : décompresse une archive dans ~/.cache/testbsng pour
+	# prouver qu'elle se restaure ; `--key FILE` nomme la clé privée age d'une
+	# archive chiffrée. Vides : les commandes ordinaires ne les lisent pas.
+	OPT_ARCHIVE_TEST=""
+	OPT_ARCHIVE_KEY=""
 	# Rétention par famille : quatre compteurs par arbre. Vides = la
 	# configuration décide ; renseignés, ils écrasent la clé de la famille.
 	OPT_KEEP_SYSTEM_LAST=""
@@ -563,6 +568,24 @@ parse_args() {
 			OPT_ARCHIVE=$2
 			shift 2
 			;;
+		--test=*)
+			OPT_ARCHIVE_TEST=${arg#*=}
+			shift
+			;;
+		--test)
+			_need_value "${arg}" "$#"
+			OPT_ARCHIVE_TEST=$2
+			shift 2
+			;;
+		--key=*)
+			OPT_ARCHIVE_KEY=${arg#*=}
+			shift
+			;;
+		--key)
+			_need_value "${arg}" "$#"
+			OPT_ARCHIVE_KEY=$2
+			shift 2
+			;;
 		--remote=*)
 			OPT_REMOTE=${arg#*=}
 			shift
@@ -774,6 +797,19 @@ parse_args() {
 	if ((${#OPT_TIMERS[@]} > 0)) && [[ ${CMD} != schedule ]]; then
 		die "${EX_USAGE}" "--timer applies to 'schedule remove' (it names the units to remove)."
 	fi
+	# --test et --key ne vivent que sous `archive --test FILE [--key FILE]` : les
+	# accepter ailleurs ferait croire à un essai qui n'a pas eu lieu.
+	if [[ -n ${OPT_ARCHIVE_TEST:-} ]] && [[ ${CMD} != archive ]]; then
+		die "${EX_USAGE}" "--test applies to 'archive --test FILE' (decompresses an archive into ~/.cache/testbsng)."
+	fi
+	if [[ -n ${OPT_ARCHIVE_KEY:-} ]]; then
+		if [[ ${CMD} != archive ]]; then
+			die "${EX_USAGE}" "--key applies to 'archive --test FILE --key FILE' (age private key of an encrypted archive)."
+		fi
+		if [[ -z ${OPT_ARCHIVE_TEST:-} ]]; then
+			die "${EX_USAGE}" "--key is read only with --test: 'archive --test FILE --key FILE'."
+		fi
+	fi
 	case ${CMD} in
 	backup)
 		# --part ne se lit pas ici : la sauvegarde ÉCRIT des arbres, elle n'en
@@ -893,7 +929,7 @@ _verb_options() {
 	restore) printf '%s' '--snapshot REF  --part PART  --source DIR  --chroot  --layout-map=LIST  --layout=MODE  --to DIR  --only PATH  --mkdir  --in-place  --no-capabilities' ;;
 	list) printf '%s' '--snapshot REF  --part TREE  --json' ;;
 	prune) printf '%s' '--only FAMILY  --keep-system-last N  --keep-system-daily N  --keep-system-weekly N  --keep-system-monthly N  --keep-data-last N  --keep-data-daily N  --keep-data-weekly N  --keep-data-monthly N' ;;
-	archive) printf '%s' '--snapshot REF  --part PART  --output DIR  --no-encrypt  --skip-existing' ;;
+	archive) printf '%s' '--snapshot REF  --part PART  --output DIR  --no-encrypt  --skip-existing  --test FILE  --key FILE' ;;
 	push) printf '%s' '--snapshot REF  --part PART  --output DIR  --remote REMOTE  --archive FILE' ;;
 	delete) printf '%s' '--part TREE  --older-than AGE  --keep N' ;;
 	verify) printf '%s' '--snapshot REF  --part PART  --health  --sample N' ;;
@@ -1224,11 +1260,14 @@ EOF
 	_help "${w}" "parts-of" "the same, under its older name"
 	_help "${w}" "files [N]" "the files of one part, one path per line; N stops"
 	_help_cont "${w}" "after N lines"
+	_help "${w}" "archives" "the archive files in the archive output directory,"
+	_help_cont "${w}" "newest first, with size, date and encryption"
 	_help "${w}" "--snapshot REF" "which snapshot 'parts' and 'files' read: latest"
 	_help_cont "${w}" "(default), an exact identifier, or a unique prefix"
 	_help "${w}" "--part TREE" "which part 'files' reads; without it, the part"
 	_help_cont "${w}" "named after the tree (system or data)"
-	_help "${w}" "--json" "objects instead of the table: snapshots, parts, files"
+	_help "${w}" "--json" "objects instead of the table: snapshots, parts, files,"
+	_help_cont "${w}" "archives"
 	_usage_marker SCHEDULING
 	cat <<EOF
 
@@ -1293,9 +1332,14 @@ EOF
 	_help "${w}" "--no-encrypt" "leave the tarball in clear even when AGE_KEY is set"
 	_help "${w}" "--skip-existing" "keep an archive that already exists instead of failing"
 	_help_cont "${w}" "(the scheduled archive + push unit uses it)"
+	_help "${w}" "--test FILE" "test an archive: decompress it into ~/.cache/testbsng"
+	_help_cont "${w}" "(a .age archive also needs --key)"
+	_help "${w}" "--key FILE" "age private key used by --test on an encrypted archive"
 	cat <<EOF
   The tarball is HOST-tree-SNAPSHOT.tar.zst, with .age appended when AGE_KEY
   encrypts it. Sending it is 'backupsystem push' — see 'push help'.
+  '--test FILE' cleans ~/.cache/testbsng and extracts the archive there, so a
+  '.age' one needs its private key (--key FILE); it touches nothing else.
 EOF
 
 	_usage_marker PUSH

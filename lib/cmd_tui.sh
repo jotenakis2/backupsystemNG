@@ -718,7 +718,41 @@ _tui_archive_question() {
 	fi
 }
 
+# Le répertoire où `archive --test` décompresse : même règle que la CLI
+# (~/.cache/testbsng, XDG_CACHE_HOME respecté).
+_tui_archive_test_dir() {
+	printf '%s\n' "${XDG_CACHE_HOME:-${HOME}/.cache}/testbsng"
+}
+
+# Sous-menu d'ARCHIVE : montrer les archives présentes, en créer une, ou en
+# tester une (décompression dans ~/.cache/testbsng, avec la clé privée age
+# quand l'archive est chiffrée). Le menu ne propose que des actions réelles :
+# chacune est une commande CLI (`list archives`, `archive`, `archive --test`).
 _tui_archive() {
+	local action
+	local -a actions=(
+		"$(tui_item "${TUI_ARCHIVE}" "$(t_t archive.show)")"
+		"$(tui_item "${TUI_PLUS}" "$(t_t archive.create_action)")"
+		"$(tui_item "${TUI_VERIFY}" "$(t_t archive.test)")"
+	)
+	action=$(_tui_choose "$(t_t menu.question)" "${actions[@]}") || return 0
+	case $(_tui_choice_index "${action}" "${actions[@]}") in
+	0) _tui_archive_show ;;
+	1) _tui_archive_create ;;
+	2) _tui_archive_test ;;
+	*) return 0 ;;
+	esac
+}
+
+# « Afficher » : `list archives` du dossier de sortie, dans le pager.
+_tui_archive_show() {
+	_tui_paged list archives
+	_tui_pause
+}
+
+# « Créer » : le parcours d'origine — un snapshot, un dossier de sortie local,
+# confirmation, puis `archive`.
+_tui_archive_create() {
 	local -a rows=()
 	mapfile -t rows < <(_tui_snapshot_rows)
 	if ((${#rows[@]} == 0)); then
@@ -762,6 +796,66 @@ _tui_archive() {
 	local arch_part="system"
 	[[ ${fam} == "data" ]] && arch_part="data"
 	_tui_run action.archive archive --snapshot "${id}" --part "${arch_part}" --output "${out}"
+	_tui_pause
+}
+
+# « Tester » : choisit une archive du dossier de sortie, demande la clé privée
+# age si elle est chiffrée (`.age`), puis `archive --test` la décompresse dans
+# ~/.cache/testbsng. La liste vient de `list archives --json` — la même source
+# que le CLI et l'écran « Afficher ».
+_tui_archive_test() {
+	local out
+	out=$(_tui_input "$(_tui_archive_question)" "$(_tui_archive_default)") || return 0
+	if [[ -z ${out} ]]; then
+		_tui_fail "$(t_t archive.no_output)"
+		_tui_pause
+		return 0
+	fi
+	out=${out%/}
+
+	local json
+	json=$("${TUI_BIN}" "${TUI_ARGS[@]}" list archives --output "${out}" --json 2>/dev/null) || json=""
+	local -a names=()
+	mapfile -t names < <(printf '%s\n' "${json}" | grep -o '"name":"[^"]*"' | sed 's/^"name":"//; s/"$//')
+	if ((${#names[@]} == 0)); then
+		_tui_fail "$(t_t archive.no_archives "${out}")"
+		_tui_pause
+		return 0
+	fi
+
+	local -a items=()
+	local name
+	for name in "${names[@]}"; do
+		items+=("$(tui_item "${TUI_ARCHIVE}" "${name}")")
+	done
+	local choice
+	choice=$(_tui_choose "$(t_t archive.test_which)" "${items[@]}") || return 0
+	name=${choice#*  }
+
+	local -a args=(archive --test "${out}/${name}")
+	if [[ ${name} == *.age ]]; then
+		local defkey=""
+		if [[ ${CFG[AGE_KEY]:-} == *.pub ]]; then
+			defkey="${CFG[AGE_KEY]%.pub}.key"
+		fi
+		local key
+		key=$(_tui_input "$(t_t archive.key) " "${defkey}") || return 0
+		if [[ -z ${key} ]]; then
+			_tui_fail "$(t_t archive.key_required)"
+			_tui_pause
+			return 0
+		fi
+		args+=(--key "${key}")
+	fi
+
+	local target
+	target=$(_tui_archive_test_dir)
+	_tui_say "$(t_t archive.test_preview "${name}" "${target}")"
+	_tui_say "$(t_t tui.command) $(_tui_args_render "${TUI_ARGS[@]}" "${args[@]}")"
+	if ! _tui_confirm "$(t_t archive.test_start)" 1; then
+		return 0
+	fi
+	_tui_run action.archive_test "${args[@]}"
 	_tui_pause
 }
 

@@ -232,6 +232,69 @@ _archive_one() {
 	return "${EX_OK}"
 }
 
+# Décompresse une archive dans un dossier : zstd | tar, et age -d devant quand
+# l'archive est chiffrée (la clé privée est passée en clair, jamais mise en
+# configuration). `pipefail` : une erreur de age ou zstd ne doit pas se cacher
+# derrière tar.
+_archive_extract() { # $1=archive $2=dossier cible $3=clé privée (vide si claire)
+	local file=$1 target=$2 key=${3:-}
+	if [[ -n ${key} ]]; then
+		(
+			set -o pipefail
+			age -d -i "${key}" -- "${file}" |
+				tar -C "${target}" --acls --xattrs --xattrs-include='*' -I zstd -xf -
+		)
+	else
+		tar -C "${target}" --acls --xattrs --xattrs-include='*' -I zstd -xf "${file}"
+	fi
+}
+
+# `archive --test FILE [--key FILE]` : décompresse l'archive dans
+# ~/.cache/testbsng (vidé au préalable) pour prouver qu'elle se restaure. Une
+# archive `.age` exige la clé privée age ; une archive en clair refuse une clé
+# donnée. Ne lit ni n'écrit le dépôt, n'a pas besoin de la configuration.
+_archive_test() {
+	local file=${OPT_ARCHIVE_TEST}
+	local key=${OPT_ARCHIVE_KEY:-}
+	# Une option d'archive ordinaire ici ne serait pas lue : refus, pas silence.
+	if ((${OPT_SNAPSHOT_SET:-0} != 0)) || ((${OPT_PART_SET:-0} != 0)) ||
+		[[ -n ${OPT_OUTPUT:-} ]] || ((${OPT_NO_ENCRYPT:-0} != 0)) ||
+		((${OPT_SKIP_EXISTING:-0} != 0)); then
+		die "${EX_USAGE}" "--test reads only the file it is given: no --snapshot, --part, --output, --no-encrypt or --skip-existing."
+	fi
+	[[ -f ${file} ]] || die "${EX_PREFLIGHT}" "archive missing: ${file}"
+	need_cmd tar "archive --test needs tar to decompress the archive: pacman -S tar, apt install tar"
+	need_cmd zstd "archive --test needs zstd to decompress the tarball: pacman -S zstd, apt install zstd"
+	if [[ ${file} == *.age ]]; then
+		need_cmd age "this archive is encrypted: archive --test needs age — pacman -S age, apt install age"
+		[[ -n ${key} ]] || die "${EX_USAGE}" "encrypted archive: pass the age private key with --key FILE (e.g. ~/.config/bsng/backup.key)."
+		[[ -f ${key} && -r ${key} ]] || die "${EX_PREFLIGHT}" "key file missing or unreadable: ${key}"
+	elif [[ -n ${key} ]]; then
+		die "${EX_USAGE}" "--key is for an encrypted archive (.age): ${file} is in clear."
+	fi
+
+	local cache=${XDG_CACHE_HOME:-${HOME}/.cache}
+	local target=${cache}/testbsng
+	[[ -n ${cache} && ${target} != / ]] || die "${EX_PREFLIGHT}" "cannot resolve the test directory"
+	# Un dossier vidé d'abord : un reste d'un essai précédent ferait croire à un
+	# fichier rendu par cette archive.
+	if ! rm -rf -- "${target}" 2>/dev/null || ! mkdir -p -- "${target}" 2>/dev/null; then
+		die "${EX_PREFLIGHT}" "cannot prepare the test directory: ${target}"
+	fi
+	local start=${SECONDS} rc=0
+	ui_run_with_spinner "decompressing $(basename -- "${file}")" \
+		_archive_extract "${file}" "${target}" "${key}" || rc=$?
+	if ((rc != 0)); then
+		die "${EX_CLOUD}" "archive test failed: cannot decompress ${file} into ${target} (code ${rc})."
+	fi
+	local elapsed=$((SECONDS - start)) size
+	size=$(stat -c '%s' -- "${file}" 2>/dev/null) || size=0
+	log_ok_row "archive extracted" "$(basename -- "${file}") · $(fmt_bytes "${size}") · $(fmt_duration "${elapsed}")"
+	ui_kv "output" "${target}"
+	log_conclusion "archive test: $(basename -- "${file}") → ${target} · $(fmt_duration "${elapsed}")"
+	return "${EX_OK}"
+}
+
 cmd_archive() {
 	log_title "${BSNG_APP} ${BSNG_VERSION} — start $(now_local)"
 	ui_blank
@@ -243,6 +306,13 @@ cmd_archive() {
 	fi
 	if [[ -n ${OPT_REMOTE:-} ]]; then
 		die "${EX_USAGE}" "--remote is a push destination: 'push --remote REMOTE'. 'archive' writes into --output."
+	fi
+
+	# `--test FILE` décompresse une archive existante : pas de snapshot, pas de
+	# dépôt à lire, pas de clé de configuration à charger.
+	if [[ -n ${OPT_ARCHIVE_TEST:-} ]]; then
+		_archive_test
+		return $?
 	fi
 
 	ctx_load
