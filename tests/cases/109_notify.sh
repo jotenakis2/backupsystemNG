@@ -251,12 +251,12 @@ assert_contains "config: ${CONF}" "${recorded}" \
 assert_contains "kitty ${BSNG_BIN} --config ${CONF} tui" "$(cat -- "${OPENED}")" \
 	"le clic ouvre la TUI avec le fichier de configuration du run"
 
-# Un run réussi s'annonce aussi (NOTIFY=always) mais ne s'installe pas : 8 s.
+# Un run réussi s'annonce aussi (NOTIFY=always) mais ne s'installe pas : 30 s.
 : >"${NOTIFIED}"
 : >"${OPENED}"
 PATH="${click}:${PATH}" LOG_TARGET="${log_run}" bash "${appel_click}" 0 >/dev/null
-assert_contains "--expire-time=8000" "$(cat -- "${NOTIFIED}")" \
-	"un run réussi s'affiche huit secondes, pas indéfiniment"
+assert_contains "--expire-time=30000" "$(cat -- "${NOTIFIED}")" \
+	"un run réussi s'affiche trente secondes, pas indéfiniment"
 assert_contains "--urgency=normal" "$(cat -- "${NOTIFIED}")" \
 	"un run réussi ne demande pas l'urgence critical"
 assert_contains "--action=default=Open the interface" "$(cat -- "${NOTIFIED}")" \

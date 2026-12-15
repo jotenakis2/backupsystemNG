@@ -301,8 +301,10 @@ notify_send() {
 	local title=$1 body=$2 urgency=${3:-normal}
 	[[ ${urgency} == critical ]] || urgency=normal
 	# Un échec reste à l'écran jusqu'à ce qu'on le ferme : c'est le seul qu'on
-	# doit voir. Un run réussi s'efface tout seul.
-	local ttl=8000
+	# doit voir. Un run réussi s'efface tout seul après 30 s — le plafond que
+	# quickshell applique aux notifications normales, et le temps de laisser
+	# cliquer l'action qui porte le fichier de configuration du run.
+	local ttl=30000
 	[[ ${urgency} == normal ]] || ttl=0
 	notify_prepare || return 1
 	local bus="unix:path=/run/user/${_NOTIFY_UID}/bus"
