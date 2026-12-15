@@ -2,6 +2,19 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.6.0 — 2026-12-15
+
+- **Archive and push conclusions say where they went.** A `--quiet` run of
+  `archive` or `push` now ends with the same context as `backup` and `prune`:
+  the transport, the destination and the configuration file it read. Two runs
+  against different repositories — or from different configuration files — no
+  longer leave the same line in `journalctl`.
+- **A successful run's desktop notification stays thirty seconds.** The "Open
+  the interface" action carries the configuration file the run read and is
+  only usable while the notification is shown; the success notification now
+  stays up thirty seconds instead of eight. Failures still stay until
+  dismissed.
+
 ## 2.5.1 — 2026-12-14
 
 - **Run conclusions in the journal say where they went.** A `--quiet` run
