@@ -31,6 +31,17 @@ run_capture tar -tf "${TS}/out/${HOST_SAFE}-system-${id}.tar.zst"
 assert_eq "0" "${RC}" "archive lisible"
 assert_contains "${id}/system/etc/motd" "${OUTPUT}" "contenu de l'archive"
 
+# --- la conclusion situe le geste, comme backup et prune -----------------
+# Sous --quiet, journalctl ne garde que cette ligne : sans transport ni
+# destination ni fichier de configuration, deux dépôts se ressemblent.
+rm -f -- "${TS}/out/${HOST_SAFE}-system-${id}.tar.zst" "${TS}/out/${HOST_SAFE}-system-${id}.tar.zst.sha256"
+run_capture bsng --quiet archive --snapshot "${id}" --part system --output "${TS}/out"
+assert_eq "0" "${RC}" "archive --quiet"
+assert_contains "backupsystemNG: archive (system):" "${OUTPUT}" "archive --quiet conclut"
+assert_contains "transport local" "${OUTPUT}" "la conclusion nomme le transport"
+assert_contains "destination ${DEST}" "${OUTPUT}" "la conclusion nomme la destination"
+assert_contains "config: ${CONF}" "${OUTPUT}" "la conclusion nomme le fichier de configuration"
+
 # --- les xattrs traversent l'archive -------------------------------------
 # Sans --xattrs, les capacités de fichier (security.capability) et les attributs
 # utilisateur disparaissent : l'archive ne sert alors plus à restaurer fidèlement.
@@ -66,6 +77,23 @@ assert_eq "0" "${RC}" "archive existante avec --force"
 # --- push sans rclone -----------------------------------------------------
 run_capture bsng push --archive "${TS}/out/${HOST_SAFE}-system-${id}.tar.zst" --remote "PCloud:backups"
 assert_eq "7" "${RC}" "rclone absent => code 7 (archive/cloud)"
+
+# --- la conclusion de push situe le geste aussi --------------------------
+mkdir -p -- "${TS}/fakebin"
+cat >"${TS}/fakebin/rclone" <<'F'
+#!/usr/bin/env bash
+[[ ${1:-} == listremotes ]] && echo "Fake:"
+exit 0
+F
+chmod +x -- "${TS}/fakebin/rclone"
+run_capture env PATH="${TS}/fakebin:${PATH}" "${BSNG_BIN}" --config "${CONF}" --quiet \
+	push --archive "${TS}/out/${HOST_SAFE}-system-${id}.tar.zst" --remote "Fake:backups"
+assert_eq "0" "${RC}" "push --quiet avec un rclone simulé"
+assert_contains "backupsystemNG: push archive:" "${OUTPUT}" "push --quiet conclut"
+assert_contains "→ Fake:backups" "${OUTPUT}" "la conclusion nomme le remote"
+assert_contains "transport local" "${OUTPUT}" "la conclusion nomme le transport"
+assert_contains "destination ${DEST}" "${OUTPUT}" "la conclusion nomme la destination"
+assert_contains "config: ${CONF}" "${OUTPUT}" "la conclusion nomme le fichier de configuration"
 
 # --- archiveur figé : clé obsolète ignorée, pas d'injection --------------
 pwned="${TS}/pwned"
