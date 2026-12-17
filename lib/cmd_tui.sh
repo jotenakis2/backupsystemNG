@@ -870,8 +870,14 @@ _tui_push() {
 
 	local dir
 	dir=${CFG[ARCHIVE_DIR]:-${DEST_RAW}}
+	# La liste vient de `list archives --json` — la même source que « Afficher »
+	# et que le choix de « Tester ». Un `find` sur `*.tar.zst` oubliait les
+	# archives chiffrées (`.tar.zst.age`), que `push` accepte pourtant : on
+	# proposait au choix tout sauf ce qu'on venait de chiffrer.
+	local json
+	json=$("${TUI_BIN}" "${TUI_ARGS[@]}" list archives --output "${dir}" --json 2>/dev/null) || json=""
 	local -a archives=()
-	mapfile -t archives < <(find "${dir}" -maxdepth 1 -type f -name '*.tar.zst' -printf '%f\n' 2>/dev/null | sort)
+	mapfile -t archives < <(printf '%s\n' "${json}" | grep -o '"name":"[^"]*"' | sed 's/^"name":"//; s/"$//')
 	if ((${#archives[@]} == 0)); then
 		_tui_fail "$(t_t push.none "${dir}")"
 		_tui_pause
