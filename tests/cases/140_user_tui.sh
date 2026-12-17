@@ -158,10 +158,12 @@ if command -v gum >/dev/null 2>&1 && command -v script >/dev/null 2>&1; then
 	if [[ ! -s ${header_log} ]]; then
 		fail "l'en-tête ne nomme pas le mode : $(tail -5 "${TS}/tui.log" | cat -v)"
 	fi
-	if ! grep -aq "38;5;39m" "${header_log}"; then
+	# gum peut fusionner couleur et gras en un seul SGR (« 1;38;5;39;48;5;16m »)
+	# ou les séparer : on cherche la couleur, pas le terminateur qui la suit.
+	if ! grep -aqE "38;5;39[;m]" "${header_log}"; then
 		fail "l'en-tête --user n'est pas bleu : $(tail -5 "${TS}/tui.log" | cat -v)"
 	fi
-	if grep -aq "38;5;212m" "${header_log}"; then
+	if grep -aqE "38;5;212[;m]" "${header_log}"; then
 		fail "l'en-tête --user garde la couleur de la machine (rose 212)"
 	fi
 	# L'écran « backup » consulté (Entrée sur la première entrée) ne parle que
@@ -271,10 +273,10 @@ if command -v gum >/dev/null 2>&1 && command -v script >/dev/null 2>&1; then
 				script -qec "stty rows 30 cols 100; bash '${accent_probe}'" /dev/null \
 				>"${TS}/accent-${mode}.log" 2>&1
 		set -e
-		if ! grep -aq "38;5;${attendu}m" "${TS}/accent-${mode}.log"; then
+		if ! grep -aqE "38;5;${attendu}[;m]" "${TS}/accent-${mode}.log"; then
 			fail "curseur du menu (${mode}) : accent ${attendu} absent — $(cat -v "${TS}/accent-${mode}.log" | tail -2)"
 		fi
-		if grep -aq "38;5;${autre}m" "${TS}/accent-${mode}.log"; then
+		if grep -aqE "38;5;${autre}[;m]" "${TS}/accent-${mode}.log"; then
 			fail "curseur du menu (${mode}) : il porte encore la couleur de l'autre mode (${autre})"
 		fi
 	done
