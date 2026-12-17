@@ -1,6 +1,6 @@
 # Maintainer: Olivier Lorillu <olivier.lorillu@protonmail.com>
 pkgname=backupsystemng
-pkgver=2.7.0
+pkgver=2.7.1
 pkgrel=1
 pkgdesc="System and data backups through rsync snapshots, readable as plain file trees"
 arch=('any')
@@ -24,7 +24,7 @@ source=("${pkgname}-${pkgver}.tar.gz::${url}/releases/download/v${pkgver}/backup
 # construction : la corriger changerait le tarball. C'est donc celle du dépôt qui
 # fait foi, et elle se recalcule à chaque release. Le paquet se construit ici :
 # il n'est pas publié sur l'AUR.
-sha256sums=('d5a55f7a38a2b041f8f6f4d067b5cb3054c0779cf945b6f341bba4b8599449b8')
+sha256sums=('b62dfa8ec6475401ff9238248510a74ddb0c243bd397d242142f44d4e2966a98')
 
 # Toute retouche de ce fichier se suit de `makepkg --printsrcinfo > .SRCINFO` :
 # les deux fichiers voyagent ensemble dans le dépôt et doivent dire la même
