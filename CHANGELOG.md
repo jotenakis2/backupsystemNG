@@ -2,6 +2,17 @@
 
 English | [Français](CHANGELOG-fr.md)
 
+## 2.7.1 — 2026-12-17
+
+- **`list` says which repository it read.** The snapshot table now opens with
+  two `[INFO]` rows: the transport and its target (the mount point locally, the
+  ssh host), then the destination path. Two repositories — or two transports —
+  no longer produce the same table without saying it.
+- **`push` in the interface offers encrypted archives.** The upload menu listed
+  only `.tar.zst` files, so an archive encrypted with age (`.tar.zst.age`) — the
+  one the command line prefers — never appeared in it. The menu now reads the
+  same list as Show and Test: clear and encrypted, newest first.
+
 ## 2.7.0 — 2026-12-15
 
 - **Archive menu in the interface: show, create, test.** The Archive entry now

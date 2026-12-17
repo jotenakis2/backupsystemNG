@@ -2,6 +2,18 @@
 
 [English](CHANGELOG.md) | Français
 
+## 2.7.1 — 2026-12-17
+
+- **`list` dit quel dépôt il a lu.** Le tableau des snapshots commence désormais
+  par deux lignes `[INFO]` : le transport et sa cible (le point de montage en
+  local, l'hôte en ssh), puis le chemin de la destination. Deux dépôts — ou
+  deux transports — ne rendent plus le même tableau sans le dire.
+- **`push` dans l'interface propose les archives chiffrées.** Le menu d'envoi ne
+  listait que les fichiers `.tar.zst` : une archive chiffrée avec age
+  (`.tar.zst.age`) — celle que la ligne de commande privilégie — n'y
+  apparaissait jamais. Le menu lit désormais la même liste que Afficher et
+  Tester : claires et chiffrées, de la plus récente à la plus ancienne.
+
 ## 2.7.0 — 2026-12-15
 
 - **Le menu Archive de l'interface : afficher, créer, tester.** L'entrée

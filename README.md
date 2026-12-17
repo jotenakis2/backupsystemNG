@@ -837,7 +837,7 @@ Gum menus with Nerd Font glyphs, same actions as the CLI (no duplicated logic:
 each choice calls the corresponding command):
 
 ```
-󰒓  backupsystemNG 2.7.0 — machine
+󰒓  backupsystemNG 2.7.1 — machine
 ╭──────────────────────────────────────╮
 │   Backup                             │  part selection, tag, checksums, dry-run
 │   Restore                            │  snapshot, part, source, target
