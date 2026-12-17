@@ -219,6 +219,12 @@ list_snapshots() { # $1=copie rapatriée (vide : dépôt local) $2=fichier des l
 		return "${EX_OK}"
 	fi
 
+	# Où la lecture a eu lieu : le transport et la destination, en tête du
+	# bloc, comme au démarrage d'une sauvegarde. Deux dépôts — ou deux
+	# transports — ne rendent plus le même tableau sans le dire.
+	log_info_row "transport ($(dest_transport))" "$(dest_transport_target)"
+	log_info_row destination "${DEST_RAW}"
+
 	if ((any == 0)); then
 		ui_info "no snapshot in ${SNAP_ROOT} (system, data)"
 		return "${EX_OK}"

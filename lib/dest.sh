@@ -104,6 +104,22 @@ ctx_load() {
 dest_transport() { printf '%s\n' "${CFG[DEST_TRANSPORT]:-mountpoint}"; }
 dest_is_remote() { [[ $(dest_transport) == ssh ]]; }
 
+# Ce que le transport traverse, pour une ligne d'affichage : le point de
+# montage qui porte la destination en local, l'hôte en ssh. Aucune sonde
+# distante : une commande en lecture seule (`list`) dit où elle lit sans
+# payer l'aller-retour de `dest_check_transport`.
+dest_transport_target() {
+	local mp
+	case $(dest_transport) in
+	ssh) printf '%s\n' "${CFG[SSH_HOST]:-?}" ;;
+	mountpoint | local)
+		mp=$(dest_mount_target "${DEST_RAW}" 2>/dev/null) || mp=""
+		printf '%s\n' "${mp:-?}"
+		;;
+	*) printf '%s\n' "${DEST_RAW}" ;;
+	esac
+}
+
 # Contexte d'une conclusion en une ligne (`log_conclusion`) : transport,
 # destination et fichier de configuration. Sous `--quiet`, journald ne garde
 # que cette ligne ; sans ces trois faits, deux dépôts ou deux configurations
@@ -669,20 +685,13 @@ dest_count_files() {
 dest_check_transport() {
 	if ! dest_is_remote; then
 		# Rien à vérifier en local, mais la ligne de contexte doit dire où
-		# rsync écrit : le point de montage s'il y en a un, « local » si la
-		# destination est sur le système de fichiers racine.
-		local mp
-		mp=$(dest_mount_target "${DEST_RAW}" 2>/dev/null) || mp=""
-		if [[ -z ${mp} ]]; then
-			mp="?"
-		fi
-		# La ligne dit ce qui a été DÉCLARÉ, pas ce que le noyau constate : un
-		# « mountpoint » dont le volume est absent est refusé plus tôt.
-		# La ligne est « transport (mountpoint) » ou « transport (local) » : le
-		# libellé porte le mode déclaré, la valeur ce qui le caractérise — le
-		# point de montage, ici. Pas de doublon avec le chemin du dépôt.
+		# rsync écrit. La ligne dit ce qui a été DÉCLARÉ, pas ce que le noyau
+		# constate : un « mountpoint » dont le volume est absent est refusé
+		# plus tôt. Le libellé porte le mode déclaré, la valeur ce qui le
+		# caractérise — le point de montage, ici. Pas de doublon avec le chemin
+		# du dépôt.
 		case $(dest_transport) in
-		mountpoint | local) DEST_TRANSPORT_DESC="${mp}" ;;
+		mountpoint | local) DEST_TRANSPORT_DESC=$(dest_transport_target) ;;
 		*) DEST_TRANSPORT_DESC="" ;;
 		esac
 		return 0
@@ -738,7 +747,7 @@ dest_check_transport() {
 	# La ligne est rendue par l'appelant, dans le bloc libellé/valeur : un
 	# « [INFO] … : … » casserait l'alignement en deux colonnes. Valeur = la CIBLE
 	# du transport (l'hôte), le chemin restant sur la ligne « destination ».
-	DEST_TRANSPORT_DESC=${CFG[SSH_HOST]}
+	DEST_TRANSPORT_DESC=$(dest_transport_target)
 	return 0
 }
 
